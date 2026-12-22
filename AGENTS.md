@@ -18,7 +18,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/main.cpp` | Arguments and the interactive loop, nothing else |
 | `src/world.h` | `World`, `Events`, `Signals`, `SIM_DT`, `Collision`, and the declarations of all systems |
 | `src/loop.cpp` | `game_init`, `game_free`, `sim_advance`, `render_frame`, frame timer |
-| `src/window.cpp`, `src/input.cpp` | SDL window and GL context, keyboard and mouse to `Events` |
+| `src/window.cpp`, `src/input.cpp` | SDL window and GL context (off-screen framebuffer when headless), SDL events to `Events` |
+| `src/control.cpp` | `--control`: the commands that scripts and tests drive the game with |
 | `src/debug_ui.cpp`, `src/imgui.h` | ImGui windows and helpers |
 | `src/aircraft.h`, `src/aircraft.cpp` | `Aircraft`, `AircraftControls`, load from templates, spawn, reload, remove |
 | `src/aircraft_controls.cpp` | User input to `AircraftControls`, travel of slow devices |
@@ -38,7 +39,9 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/math.{h,cpp}`, `src/graphics.{h,cpp}` | Geometry and flight math, OpenGL wrappers |
 | `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
 | `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |
-| `tests/` | See Tests |
+| `tests/unit/`, `tests/e2e/`, `tests/fixtures/` | See Tests |
+| `tools/openysf_client.py` | Python client of the control protocol |
+| `tools/mcp/server.py` | MCP server over stdio, uses the client |
 
 ## Build System
 
@@ -61,20 +64,40 @@ New files in src/, tests/ and tests/unit/ are found by a glob, no need to edit C
 Build:
   cmake -S. -Bbuild
   cmake --build build -j
-  ./build/bin/Debug/open-ysf [--assets <dir>] [--headless]
-  ctest --test-dir build -j
+  ./build/bin/Debug/open-ysf [--assets <dir>] [--headless [--size <w>x<h>]] [--control]
+  ctest --test-dir build -j4
 ```
 
 The YSFLIGHT files are found by `--assets`, then the environment variable `OPENYSF_ASSETS_DIR`, then the
 CMake option of the same name (default `<repo>/assets`). In code use `assets_path("aircraft")`, never a literal path.
 
 ## Tests
-- One suite is one `TEST_SUITE(test_something)` in `tests/unit/*.cpp` with `mu_test(condition)` checks. ctest runs
+- Unit: one suite is one `TEST_SUITE(test_something)` in `tests/unit/*.cpp` with `mu_test(condition)` checks. ctest runs
   every suite in its own process, and `open-ysf-tests <filter>` runs the ones that match.
-- `tests/fixtures.h` makes a `World` from tiny hand written files, it needs no YSFLIGHT files, window or sound.
-- A suite that needs the original files starts with `TEST_NEEDS_ASSETS()`, and is reported as skipped without them.
-- Tests of the whole game set `world.headless = true` before `game_init()`.
+- `tests/fixtures.h` makes a `World` from `tests/fixtures/`, it needs no YSFLIGHT files, window or sound.
+- A unit suite that needs the original files starts with `TEST_NEEDS_ASSETS()`, and is reported as skipped without them.
+  If it runs the whole game it sets `world.headless = true` before `game_init()`.
+- End-to-end: one ctest test for each `tests/e2e/test_*.py`, `unittest` files that end with `harness.main()`. They start the
+  real game with `harness.fixture_game()`, or with `harness.original_game()` which skips without the original files. Tests of the
+  original files are in `test_assets_*.py`, because ctest can only report a whole file as skipped.
+  A slow file gets shards by `E2E_SHARDS_<name>` in CMakeLists.txt and `harness.shard(items)`.
+- `tests/fixtures/` has the layout of a YSFLIGHT installation with a few made up files, `open-ysf --assets tests/fixtures` works.
+  The text files are written by hand, `generate.py` writes the images and sounds.
 - Never commit an original file, or a part or a screenshot of one.
+
+## Control protocol
+```
+printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --headless --control
+```
+- One command per line on stdin, one line of JSON on stdout: `{"ok":true,...}` or `{"ok":false,"error":"..."}`. Nothing else may
+  print to stdout, the logger prints to stderr. The end of stdin ends the game.
+- `help` lists everything. To add a command add an entry to `COMMANDS` in `src/control.cpp`, to make a value settable by tests
+  add one to `PROPERTIES`, and to show a value add a `_put()` to `_cmd_state`.
+- Only `step` advances time. `load-scenery`, `start`, `spawn` and `set` change the world at once, but models move to
+  their new place in the next step, so step once before a `screenshot`.
+- `key` and `mouse` push SDL events that `sys::events_collect` handles as if they were real, at the next `step`.
+  `key press` counts as held for one frame. Arrow keys move the stick only while Space is held, as in the game.
+- Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
 
 ## Contracts between domains
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
@@ -83,7 +106,13 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal and area. Nothing else may assume a flat ground at y=0.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
   `loop_timer.delta_time`, and never draw, play sounds, or push to canvas or `TEXT_OVERLAY`.
+- **Loading**: `sim_load(world)` loads and removes what is marked, without simulated time. Every step starts with it. Add aircraft
+  by `aircraft_add(world, template)`, because `World::aircrafts` may move and `Camera::aircraft` points into it.
 - **Rendering**: `render_frame(world)` moves the camera and draws. `*_prepare_render` systems only read simulation state.
+  Sizes come from `window_drawable_size(world)`, the window of a headless game has another size.
+- **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
+  friends, otherwise scripts can't control it.
+- **Meshes**: the function given to `meshes_foreach` returns false to skip the children of a mesh, the other meshes go on.
 - **Events**: levels (`stick_left`) are set as long as the key is pressed. One-shots (`brake`) stay set until the first
   simulation step or the camera handles them, so anybody who reads them must do it in that phase.
 - **Units**: metres, seconds, radians, kilograms and newtons. +Y is down in the world, up in files. The physics
@@ -94,7 +123,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 
 ```
 struct World {
-  bool headless
+  bool headless, ivec2 headless_size
+  bool controlled                          // by control_loop()
   SDL_Window*, SDL_GLContext
 
   ImGuiWindowLogger (arena-backed log buffer)
@@ -126,6 +156,7 @@ struct World {
   Settings                                 // fullscreen, fps limit, rendering options
 
   Canvas                                   // deferred render command buffer (arena-allocated)
+  mu::Str screenshot_path                  // render_frame saves the frame there
   SysMon                                   // per-system latency profiling
 }
 ```
@@ -215,11 +246,14 @@ GroundObj { GroundObjTemplate; Model; DATMap
 ## Main Loop
 ```
 loop_timer_update       real time since the last frame, at most 0.25 s
-events_collect          keyboard and mouse to Events
+events_collect          SDL events to Events
 sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
-  scenery_update          load, place fields, fire `scenery_loaded`
-  aircrafts_update        start positions, reload, remove, controls, physics, animation
-  ground_objs_update      spawn from Field.gobs, reload, remove, move
+  sim_load
+    scenery_update        load, place fields, fire `scenery_loaded`
+    aircrafts_load        start positions, reload, remove
+    ground_objs_load      spawn from Field.gobs, reload, remove
+  aircrafts_update        controls, physics, animation
+  ground_objs_update      move
   models_handle_collision AABB pairs to World::collisions
 render_frame
   projection_update, camera_update, cached_matrices_recalc
@@ -227,6 +261,7 @@ render_frame
   canvas_render_*, imgui windows, swap, reset tmp memory
 aircrafts_update_audio  engine sounds by distance to the camera
 ```
+With `--control` the loop is `control_loop()`, and `step` does the same for each of its frames, but draws only if the window is visible.
 
 ## Domain Vocabulary
 | Term | Meaning |
@@ -345,7 +380,7 @@ Events (see Contracts):
   One-shot, camera:     camera_cycle, cockpit_toggle, tower_cycle
   Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}
   Camera:   camera_tracking_{up/down/right/left}, camera_flying_{up/down/right/left}
-  vec2 mouse_pos
+  vec2 mouse_pos, bool keys_down[]
 
 Signals (persistent until handled):
   quit, wnd_configs_changed, scenery_loaded
@@ -395,4 +430,5 @@ OpenGL wrappers (graphics.h):
 - `mu::memory::reset_tmp()` and the canvas arena leak their blocks (~27 KB per frame): `mu::memory::Arena` has no move
   assignment. Before fixing it, make sure that nothing keeps tmp memory between frames.
 - Parsers `mu::panic` (abort) on malformed files.
-- The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`.
+- The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.
+- `ATTITUDE` of .stp is in degrees with heading first, but `aircraft_set_start` takes it as radians with roll first.

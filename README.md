@@ -15,11 +15,13 @@ Or keep them where they are, and tell OpenYSF by one of:
 - the environment variable `OPENYSF_ASSETS_DIR=<dir>`
 - `cmake -DOPENYSF_ASSETS_DIR=<dir>` when you build
 
-# Build Dependencies
+# Build
+Dependencies:
 - cmake 3.21.0
 - C/C++ compiler (MSVC/Clang/GCC)
-- OpenGL
+- OpenGL 3.3
 - (Linux) Zenity
+- (only for the end-to-end tests and the MCP server) Python 3.8, its standard library is enough
 
 ```sh
 cmake -S. -Bbuild
@@ -32,12 +34,74 @@ cmake --build build --target open-ysf -j
 # Tests
 ```sh
 cmake --build build -j
-ctest --test-dir build -j
+ctest --test-dir build -j4
 
-# only some of them
+# only some of the unit tests
 ./build/bin/Debug/open-ysf-tests parser
+
+# one file of the end-to-end tests
+python3 tests/e2e/test_commands.py
 ```
-Tests that need the original game files are skipped when the files are missing.
+- `tests/unit` tests the code without a window.
+- `tests/e2e` starts the real game with a hidden window and controls it.
+
+Both have their own made up data in `tests/fixtures`. Tests that need the original game files are skipped when the files are missing.
+
+The hidden window still needs OpenGL. On a Linux machine without a display run `xvfb-run ctest --test-dir build`.
+
+# Control the game from a script
+`open-ysf --control` obeys commands from stdin, one per line, and prints one line of JSON for each. The log goes to stderr.
+Simulated time only advances by the command `step`, so the same commands always give the same result.
+
+- `--headless` hides the window and makes no sound
+- `--size 640x480` is the size of the pictures of a headless game
+
+```sh
+$ ./build/bin/Debug/open-ysf --headless --control
+load-scenery HAWAII
+{"ok":true}
+key down Q
+{"ok":true}
+step 120
+{"ok":true,"time":2.0166666666666644}
+screenshot hawaii.png
+{"ok":true,"path":"hawaii.png","width":1028,"height":680}
+fly
+{"ok":false,"error":"unknown command 'fly', see `help`"}
+```
+`help` lists all the commands, and `python3 tools/openysf_client.py` prints them in a readable way.
+The same file is a small Python client:
+
+```python
+from openysf_client import Game
+
+with Game() as game:
+    game.key("press", "G")
+    game.step(60)
+    print(game.state()["aircraft"][0]["controls"]["gear"])
+```
+
+# MCP server
+`tools/mcp/server.py` is a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio, that lets an AI assistant
+start the game, fly it, and look at it. It needs Python 3.8 and nothing else.
+Its tools are `start`, `stop`, `command`, `step`, `state`, `press_key` and `screenshot`.
+
+Build the game, then add this to the configuration of the client (`.mcp.json`, `claude_desktop_config.json`, ...):
+```json
+{
+  "mcpServers": {
+    "openysf": {
+      "command": "python3",
+      "args": ["/path/to/OpenYSF/tools/mcp/server.py"],
+      "env": {
+        "OPENYSF_EXE": "/path/to/OpenYSF/build/bin/Debug/open-ysf",
+        "OPENYSF_ASSETS_DIR": "/path/to/ysflight"
+      }
+    }
+  }
+}
+```
+Both variables are optional: the default is the build of this repo, and the files it was built with.
 
 # License
 TODO
