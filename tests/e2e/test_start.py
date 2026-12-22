@@ -1,0 +1,77 @@
+"""Starting and ending the game."""
+import json
+import subprocess
+import tempfile
+import unittest
+
+import harness
+
+
+def run(*args, commands="", env=None):
+    return subprocess.run(
+        [harness.EXE, *args], input=commands.encode(), capture_output=True, timeout=60,
+        env={**harness.os.environ, **(env or {})},
+    )
+
+
+CONTROL = ("--assets", str(harness.FIXTURES), "--headless", "--control")
+
+
+class Start(unittest.TestCase):
+    def test_loads_the_fixtures(self):
+        with harness.fixture_game() as game:
+            state = game.state()
+            self.assertEqual([a["name"] for a in state["aircraft"]], ["TEST_PLANE"])
+            self.assertEqual(state["player"], 0)
+            self.assertEqual(state["scenery"], {"name": "TEST_FIELD", "starts": 1, "viewpoints": 1})
+            self.assertEqual(state["counts"]["ground_objects"], 1)
+            self.assertAlmostEqual(state["aircraft"][0]["fuel"], 2000, delta=1)  # 2t in plane.dat
+            self.assertEqual(game.close(), 0)
+
+    def test_quit(self):
+        done = run(*CONTROL, commands="quit\nstate\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines(), [b'{"ok":true}'])  # nothing after quit
+
+    def test_end_of_input(self):
+        done = run(*CONTROL, commands="step 1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(done.stdout.splitlines()), 1)
+
+    def test_escape_quits(self):
+        with harness.fixture_game() as game:
+            game.key("press", "Escape")
+            game.step()
+            self.assertEqual(game.process.wait(20), 0)
+            with self.assertRaises(harness.GameError):
+                game.step()
+
+    def test_one_json_line_for_each_command_and_nothing_else(self):
+        done = run(*CONTROL, commands="help\n\nstate\nscreenshot /no/such/dir/a.png\nload-scenery TEST_FIELD_AIR\nstep 2\n")
+        replies = [json.loads(line) for line in done.stdout.splitlines()]
+        self.assertEqual([reply["ok"] for reply in replies], [True, False, True, False, True, True])
+        self.assertIn(b"[error] failed to save the screenshot", done.stderr)  # the log goes there
+
+    def test_no_opengl(self):
+        # the dummy driver of SDL has no OpenGL
+        done = run(*CONTROL, env={"SDL_VIDEODRIVER": "dummy"})
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(b"OpenGL 3.3", done.stderr)
+        self.assertEqual(done.stdout, b"")
+
+    def test_no_assets(self):
+        with tempfile.TemporaryDirectory() as empty:
+            done = run("--assets", empty, "--headless", "--control")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(b"OpenYSF needs the data files of YSFLIGHT", done.stderr)
+
+    def test_bad_arguments(self):
+        for args in (["--what"], ["--assets"], ["--headless", "--size"], ["--headless", "--size", "0x10"],
+                     ["--headless", "--size", "10"], ["--headless", "--size", "10x10x10"], ["--size", "100x100"]):
+            with self.subTest(args=args):
+                done = run(*args)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(b"usage", done.stderr)
+
+
+harness.main()

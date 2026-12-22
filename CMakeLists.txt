@@ -186,6 +186,35 @@ add_custom_command(TARGET open-ysf-tests POST_BUILD
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-ctest.cmake "include(\"${CMAKE_CURRENT_BINARY_DIR}/open-ysf-suites.cmake\" OPTIONAL)\n")
 set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-ctest.cmake)
 
+# end-to-end tests, each file drives the real game in its own ctest test
+find_package(Python3 3.8 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+	set(E2E_SHARDS_test_assets_aircraft 4) # takes long, runs as that many tests at once
+	file(GLOB E2E_FILES CONFIGURE_DEPENDS tests/e2e/test_*.py)
+	foreach(E2E_FILE ${E2E_FILES})
+		get_filename_component(E2E_NAME ${E2E_FILE} NAME_WE)
+		set(E2E_SHARDS 1)
+		if(DEFINED E2E_SHARDS_${E2E_NAME})
+			set(E2E_SHARDS ${E2E_SHARDS_${E2E_NAME}})
+		endif()
+		math(EXPR E2E_LAST "${E2E_SHARDS} - 1")
+		foreach(E2E_SHARD RANGE ${E2E_LAST})
+			set(E2E_TEST e2e_${E2E_NAME})
+			if(E2E_SHARDS GREATER 1)
+				string(APPEND E2E_TEST _${E2E_SHARD})
+			endif()
+			add_test(NAME ${E2E_TEST} COMMAND ${Python3_EXECUTABLE} ${E2E_FILE})
+			set_tests_properties(${E2E_TEST} PROPERTIES
+				ENVIRONMENT "OPENYSF_EXE=$<TARGET_FILE:open-ysf>;OPENYSF_SHARD=${E2E_SHARD}/${E2E_SHARDS};PYTHONDONTWRITEBYTECODE=1"
+				SKIP_RETURN_CODE 77
+				TIMEOUT 300
+			)
+		endforeach()
+	endforeach()
+else()
+	message(WARNING "no Python 3, the end-to-end tests of tests/e2e are left out")
+endif()
+
 set_property(TARGET open-ysf-lib open-ysf open-ysf-tests
 	PROPERTY
 		CXX_STANDARD 20
