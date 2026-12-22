@@ -11,6 +11,10 @@ namespace sys {
 		}
 		const Aircraft& aircraft = *world.camera.aircraft;
 
+		// Lengths and radii are parts of the width of the picture, as in canvas::hud::Circle, but places go from 0 to 1 in
+		// both directions.
+		const auto on_screen = [&](glm::vec2 v) { return glm::vec2{v.x, v.y * world.projection.aspect}; };
+
 		float airspeed_kt = aircraft_airspeed(aircraft) * 1.94384f;
 		const float ground_y = world_surface_at(world, aircraft.translation).y;
 		float altitude_ft = aircraft_altitude(aircraft, ground_y) * 3.28084f;
@@ -105,7 +109,7 @@ namespace sys {
 			float screen_angle = RADIANS_MAX/4 - tick_compass_rad + heading_rad; // y is up here, and the nose is at the top
 			bool major = (i % 3 == 0);
 			float inner = major ? hdg.radius * 0.78f : hdg.radius * 0.88f;
-			glm::vec2 dir = {std::cos(screen_angle), std::sin(screen_angle)};
+			glm::vec2 dir = on_screen({std::cos(screen_angle), std::sin(screen_angle)});
 			canvas_add(world.canvas, canvas::hud::Line{
 				.p0 = hdg.position + dir * inner,
 				.p1 = hdg.position + dir * hdg.radius,
@@ -117,7 +121,7 @@ namespace sys {
 		for (int c = 0; c < 4; c++) {
 			float card_compass_rad = (c * 90.0f) / 360.0f * RADIANS_MAX;
 			float screen_angle = RADIANS_MAX/4 - card_compass_rad + heading_rad;
-			glm::vec2 lp = hdg.position + glm::vec2{std::cos(screen_angle), std::sin(screen_angle)} * (hdg.radius * 0.68f);
+			glm::vec2 lp = hdg.position + on_screen({std::cos(screen_angle), std::sin(screen_angle)}) * (hdg.radius * 0.68f);
 			canvas_add(world.canvas, canvas::hud::Text{
 				.text = mu::str_tmpf("{}", card_names[c]),
 				.p = lp - glm::vec2{0.012f, 0.018f},
@@ -129,7 +133,7 @@ namespace sys {
 		float heading_deg = heading_rad / RADIANS_MAX * 360.0f;
 		canvas_add(world.canvas, canvas::hud::Text{
 			.text = mu::str_tmpf("{:03.0f}", heading_deg),
-			.p = {hdg.position.x - 0.02f, hdg.position.y - hdg.radius - 0.03f},
+			.p = {hdg.position.x - 0.02f, hdg.position.y - on_screen({0, hdg.radius}).y - 0.03f},
 			.scale = 0.4f,
 			.color = hdg.color,
 		});
@@ -149,7 +153,7 @@ namespace sys {
 			float angle = RADIANS_MAX/2 - val / 6.0f * RADIANS_MAX/8;
 			bool major = (val == 0 || val == 6 || val == -6);
 			float inner = major ? vsi.radius * 0.78f : vsi.radius * 0.88f;
-			glm::vec2 dir = {std::cos(angle), std::sin(angle)};
+			glm::vec2 dir = on_screen({std::cos(angle), std::sin(angle)});
 			canvas_add(world.canvas, canvas::hud::Line{
 				.p0 = vsi.position + dir * inner,
 				.p1 = vsi.position + dir * vsi.radius,
@@ -166,7 +170,7 @@ namespace sys {
 		}
 
 		float vsi_angle = RADIANS_MAX/2 - glm::clamp(vsi_ftmin, -6000.0f, 6000.0f) / 6000.0f * RADIANS_MAX/8;
-		glm::vec2 needle_dir = {std::cos(vsi_angle), std::sin(vsi_angle)};
+		glm::vec2 needle_dir = on_screen({std::cos(vsi_angle), std::sin(vsi_angle)});
 		canvas_add(world.canvas, canvas::hud::Line{
 			.p0 = vsi.position - needle_dir * 0.008f,
 			.p1 = vsi.position + needle_dir * vsi.radius * 0.85f,
@@ -188,13 +192,10 @@ namespace sys {
 
 			auto& adi = world.settings.hud.adi;
 
-			canvas_add(world.canvas, canvas::hud::FilledArc{adi.position, adi.radius, roll_rad, roll_rad + RADIANS_MAX/2, adi.ground_color});
-			canvas_add(world.canvas, canvas::hud::FilledArc{adi.position, adi.radius, roll_rad + RADIANS_MAX/2, roll_rad, adi.sky_color});
-
 			float pitch_scale = adi.radius * 0.85f / 30.0f;
 			float horizon_off = -pitch_deg * pitch_scale;
-			glm::vec2 up_dir = {-std::sin(roll_rad), std::cos(roll_rad)};
-			glm::vec2 h_dir = {std::cos(roll_rad), std::sin(roll_rad)};
+			glm::vec2 up_dir = on_screen({-std::sin(roll_rad), std::cos(roll_rad)});
+			glm::vec2 h_dir = on_screen({std::cos(roll_rad), std::sin(roll_rad)});
 			glm::vec2 h_center = adi.position + up_dir * glm::clamp(horizon_off, -adi.radius, adi.radius);
 			canvas_add(world.canvas, canvas::hud::Line{
 				.p0 = h_center - h_dir * (adi.radius * 0.95f),

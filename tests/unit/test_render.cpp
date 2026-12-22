@@ -81,6 +81,40 @@ TEST_SUITE(test_render_hud) {
 	mu_test(_hud_text(world, "N").p.x < center.x);
 }
 
+// in pixels, whatever the shape of the window
+TEST_SUITE(test_render_hud_angles) {
+	for (const float aspect : {1.0f, 1.6f, 2.0f, 0.7f}) {
+		World world {};
+		fixture_world_init(world);
+		sim_advance(world, SIM_DT);
+		world.projection.aspect = aspect;
+		world.aircrafts[0].orientation = glm::angleAxis(glm::radians(60.0f), glm::vec3{0, 0, 1}); // right wing down
+		sys::hud_prepare_render(world);
+
+		const auto& adi = world.settings.hud.adi;
+		const auto pixels = [&](glm::vec2 p) { return p * glm::vec2{aspect, 1}; };
+		int horizons = 0;
+		for (const auto& line : world.canvas.hud_geoms.list_lines) {
+			const auto along = pixels(line.p1 - line.p0);
+			const bool through_center = glm::distance((line.p0 + line.p1) / 2.0f, adi.position) < 0.001f;
+			if (through_center && glm::length(along) > 1.8f * adi.radius * aspect) {
+				horizons++;
+				mu_test(std::abs(glm::degrees(std::atan2(along.y, along.x)) - 60) < 0.1f);
+				mu_test(glm::length(along) < 2 * adi.radius * aspect);
+			}
+		}
+		mu_test(horizons == 1);
+
+		// all marks of the compass end at its circle
+		const auto& compass = world.settings.hud.heading;
+		int marks = 0;
+		for (const auto& line : world.canvas.hud_geoms.list_lines) {
+			marks += std::abs(glm::length(pixels(line.p1 - compass.position)) - compass.radius * aspect) < 0.0001f;
+		}
+		mu_test(marks == 36);
+	}
+}
+
 // eyes of the original aircraft are inside of their cockpits
 TEST_SUITE(test_render_original_cockpits) {
 	TEST_NEEDS_ASSETS();

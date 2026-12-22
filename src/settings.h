@@ -62,8 +62,6 @@ struct Settings {
 			glm::vec2 position {0.50f, 0.50f};
 			float radius = 0.156f;
 			glm::vec4 color {1,1,1,0.9f};
-			glm::vec4 sky_color {0.1f, 0.4f, 0.7f, 0.85f};
-			glm::vec4 ground_color {0.35f, 0.25f, 0.15f, 0.0f};
 		} adi;
 
 		struct {

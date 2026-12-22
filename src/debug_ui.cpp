@@ -337,8 +337,6 @@ namespace sys {
 				ImGui::DragFloat2("Pos##adi", glm::value_ptr(world.settings.hud.adi.position), 0.005f, 0.0f, 1.0f);
 				ImGui::DragFloat("Radius##adi", &world.settings.hud.adi.radius, 0.002f, 0.01f, 0.5f);
 				ImGui::ColorEdit4("Outline##adi", glm::value_ptr(world.settings.hud.adi.color));
-				ImGui::ColorEdit4("Sky##adi", glm::value_ptr(world.settings.hud.adi.sky_color));
-				ImGui::ColorEdit4("Ground##adi", glm::value_ptr(world.settings.hud.adi.ground_color));
 
 				ImGui::Separator();
 				ImGui::Text("AoA Indicator");
