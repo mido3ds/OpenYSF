@@ -185,9 +185,9 @@ class Commands(unittest.TestCase):
         self.game.set("aircraft.0.engine_speed", 1)
         self.game.step(30)
         x, y, z = self.plane()["velocity"]
-        self.assertGreater(x, 10)
-        self.assertLess(abs(z), 1)
-        self.assertLess(y, 9.8)
+        self.assertGreater(x, 0.5)
+        self.assertLess(abs(z), 0.1)
+        self.assertLess(y, 9.80665 / 2)  # falls less than without thrust
 
     def test_malformed_commands(self):
         for line in (

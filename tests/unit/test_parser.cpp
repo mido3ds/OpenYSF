@@ -53,10 +53,18 @@ TEST_SUITE(test_parser) {
 	parser_expect(parser, ' ');
 	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 0.06096f));
 	parser_expect(parser, ' ');
-	mu_test(almost_equal((float)parser_token_i64(parser) * parser_accept_unit(parser), 15.0f));
+	mu_test(almost_equal((float)parser_token_i64(parser) * parser_accept_unit(parser), 15 * 745.69987f)); // watts
 	parser_expect(parser, ' ');
 	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 1.2));
 	parser_expect(parser, ' ');
 	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 0.02));
 	mu_test(parser_finished(parser));
+
+	// all in kg
+	parser = parser_from_str("3kg 2t 1000lb", mu::memory::tmp());
+	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 3));
+	parser_expect(parser, ' ');
+	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 2000));
+	parser_expect(parser, ' ');
+	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 453.592f));
 }

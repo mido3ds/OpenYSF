@@ -71,6 +71,12 @@ inline bool almost_equal(const float& a, const float& b) {
 	return ::fabs(a - b) < EPS;
 }
 
+// glm::normalize() of zero is not a number
+inline glm::vec3 normalize_or_zero(const glm::vec3& v) {
+	const float length = glm::length(v);
+	return length > 1e-6f ? v / length : glm::vec3{0, 0, 0};
+}
+
 // http://paulbourke.net/geometry/pointlineplane/
 // http://paulbourke.net/geometry/pointlineplane/lineline.c
 bool lines_intersect(const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, const glm::vec3& p4);
@@ -122,28 +128,10 @@ inline LocalEulerAngles local_euler_angles_from_mat(const glm::mat4& m) {
 // lines:         [0, 1, 1, 2, 2, 3]
 mu::Vec<glm::vec2> line_segments_to_lines(const mu::Vec<glm::vec2>& line_segments);
 
-// f(x) = a*x^2 + b*x + c
-// consts = {a,b,c}
-using QuadraticFuncConsts = glm::vec3;
+constexpr float GRAVITY = 9.80665f; // m/s^2
 
-// using center and a point on parabola
-QuadraticFuncConsts quad_func_new(glm::vec2 c, glm::vec2 p);
-
-// f(x)
-inline float quad_func_eval(QuadraticFuncConsts c, float x) {
-	return c[0]*x*x + c[1]*x + c[2];
-}
-
-// f(x) = a*x + b
-// consts = {a,b}
-using LinearFuncConsts = glm::vec2;
-
-LinearFuncConsts linear_func_new(glm::vec2 p1, glm::vec2 p2);
-
-// f(x)
-inline float linear_func_eval(LinearFuncConsts c, float x) {
-	return c[0]*x + c[1];
-}
+// kg/m^3 at metres above the sea, https://en.wikipedia.org/wiki/International_Standard_Atmosphere
+float air_density_at(float altitude);
 
 namespace fmt {
 	template<>

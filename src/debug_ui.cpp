@@ -653,7 +653,6 @@ namespace sys {
 
 						ImGui::SliderFloat("Landing Gear (1=down)", &aircraft.controls.gear.command, 0, 1);
 						ImGui::SliderFloat("Throttle", &aircraft.controls.throttle, 0.0f, 1.0f);
-						ImGui::DragFloat("Thrust Coeff", &aircraft.thrust_multiplier);
 						ImGui::SliderFloat("Friction Coeff", &aircraft.friction_coeff, 0.0f, 1.0f);
 
 						if (ImGui::TreeNode("Aerodynamic Coefficients")) {
@@ -681,21 +680,18 @@ namespace sys {
 								ImPlot::EndPlot();
 							}
 
-							ImGui::DragFloat("Cd.x", &aircraft.cd_consts.x, 0.0001, 0, 0.08);
-							ImGui::DragFloat("Cd.y", &aircraft.cd_consts.y, 0.1);
-							ImGui::DragFloat("Cd.z", &aircraft.cd_consts.z, 0.1);
-							ImGui::Spacing();
-							aircraft.cl_consts.quad_funcs_dirty = false;
-							aircraft.cl_consts.quad_funcs_dirty |= ImGui::DragFloat("Cl.AoA_crit-", &aircraft.cl_consts.aoa_crit_neg, 5, -100, 0);
-							aircraft.cl_consts.quad_funcs_dirty |= ImGui::DragFloat("Cl.AoA_crit+", &aircraft.cl_consts.aoa_crit_pos, 5, 0, 100);
+							ImGui::DragFloat("Cd.zero", &aircraft.cd_consts.zero, 0.001f, 0, 1, "%.4f");
+							ImGui::DragFloat("Cd.induced", &aircraft.cd_consts.induced, 0.0001f, 0, 1, "%.5f");
+							ImGui::DragFloat("Cl.zero", &aircraft.cl_consts.zero, 0.01f, -1, 5);
+							ImGui::DragFloat("Cl.slope", &aircraft.cl_consts.slope, 0.01f, 0, 1);
+							ImGui::DragFloat("Cl.AoA_crit-", &aircraft.cl_consts.aoa_crit_neg, 1, -90, 0);
+							ImGui::DragFloat("Cl.AoA_crit+", &aircraft.cl_consts.aoa_crit_pos, 1, 0, 90);
 
 							ImGui::TreePop();
 						}
 
 						ImGui::BeginDisabled();
 							ImGui::SliderFloat("Engine Speed %%", &aircraft.engine.speed_percent, 0.0f, 1.0f);
-							ImGui::DragFloat("Engine MAX power", &aircraft.engine.max_power);
-							ImGui::DragFloat("Engine IDLE power", &aircraft.engine.idle_power);
 
 							auto accel = glm::length(aircraft.acceleration);
 							auto vel = glm::length(aircraft.velocity);
@@ -704,13 +700,14 @@ namespace sys {
 
 						ImGui::EndDisabled();
 
-						ImGui::Text("Forces (mega-newtons)");
+						ImGui::Text("Forces (newtons)");
 						ImGui::Checkbox("Render Total", &aircraft.render_total_force);
 						ImGui::BeginDisabled();
-							MyImGui::SliderMultiplier("Thrust", &aircraft.forces.thrust, 1);
-							MyImGui::SliderMultiplier("Drag", &aircraft.forces.drag, 1);
-							MyImGui::SliderMultiplier("Airlift", &aircraft.forces.airlift, 1);
-							MyImGui::SliderMultiplier("Weight", &aircraft.forces.weight, 1);
+							ImGui::DragFloat("Thrust", &aircraft.forces.thrust);
+							ImGui::DragFloat("Drag", &aircraft.forces.drag);
+							ImGui::DragFloat("Airlift", &aircraft.forces.airlift);
+							ImGui::DragFloat("Side", &aircraft.forces.side);
+							ImGui::DragFloat("Weight", &aircraft.forces.weight);
 						ImGui::EndDisabled();
 
 						ImGui::Text("Fuel Consumption (kg/s)");
@@ -720,10 +717,10 @@ namespace sys {
 						ImGui::TreePop();
 					}
 
-					if (ImGui::TreeNode("Mass (tons)")) {
-						ImGui::DragFloat("Clean", &aircraft.mass.clean, 0.05);
-						ImGui::DragFloat("Fuel", &aircraft.mass.fuel, 0.05);
-						ImGui::DragFloat("Load", &aircraft.mass.load, 0.05);
+					if (ImGui::TreeNode("Mass (kg)")) {
+						ImGui::DragFloat("Clean", &aircraft.mass.clean, 10, 1, 1e6);
+						ImGui::DragFloat("Fuel", &aircraft.mass.fuel, 10, 0, 1e6);
+						ImGui::DragFloat("Load", &aircraft.mass.load, 10, 0, 1e6);
 
 						ImGui::BeginDisabled();
 						float eff_rate = aircraft.engine.fuel_mili + (aircraft.controls.afterburner ? aircraft.engine.fuel_abrn : 0);

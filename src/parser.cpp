@@ -85,13 +85,14 @@ double parser_accept_unit(Parser& self) {
 	if (parser_accept(self, "kt"))   { return 0.514444;  }
 	if (parser_accept(self, "km/h")) { return 0.277778;  }
 	if (parser_accept(self, "MACH")) { return 340.29;    }
-	if (parser_accept(self, "kg"))   { return 1000;      }
-	if (parser_accept(self, "t"))    { return 1000*1000; }
+	if (parser_accept(self, "kg"))   { return 1;         }
+	if (parser_accept(self, "t"))    { return 1000;      }
+	if (parser_accept(self, "lb"))   { return 0.45359237; }
+	if (parser_accept(self, "HP"))   { return 745.69987; }
 	if (parser_accept(self, "%"))    { return .01; }
 
 	// accept those units to avoid crashing on them later
 	if (parser_accept(self, "deg"))  { return 1;    }
-	if (parser_accept(self, "HP"))   { return 1;    }
 	if (parser_accept(self, "m^2"))  { return 1;    }
 	if (parser_accept(self, "m/s"))  { return 1;    }
 	if (parser_accept(self, "m"))    { return 1;    }

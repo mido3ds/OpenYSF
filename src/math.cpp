@@ -316,22 +316,10 @@ mu::Vec<glm::vec2> line_segments_to_lines(const mu::Vec<glm::vec2>& line_segment
 	return lines;
 }
 
-QuadraticFuncConsts quad_func_new(glm::vec2 c, glm::vec2 p) {
-	glm::vec2 t { c.x-p.x, p.y }; // 3rd point is mirrored
-	glm::mat3 M {
-		c.x*c.x, c.x, 1,
-		p.x*p.x, p.x, 1,
-		t.x*t.x, t.x, 1,
-	};
-	glm::vec3 y { c.y, p.y, t.y };
-	return glm::inverse(glm::transpose(M)) * y;
-}
-
-LinearFuncConsts linear_func_new(glm::vec2 p1, glm::vec2 p2) {
-	glm::mat2 M {
-		p1.x, 1,
-		p2.x, 1,
-	};
-	glm::vec2 y { p1.y, p2.y };
-	return glm::inverse(glm::transpose(M)) * y;
+float air_density_at(float altitude) {
+	constexpr float TROPOPAUSE = 11000;
+	if (altitude < TROPOPAUSE) {
+		return 1.225f * std::pow(1 - 2.25577e-5f * std::max(altitude, 0.0f), 4.2559f);
+	}
+	return 0.36391f * std::exp((TROPOPAUSE - altitude) / 6341.62f); // no colder from there on
 }

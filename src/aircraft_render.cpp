@@ -11,7 +11,7 @@ namespace sys {
 			TEXT_OVERLAY("elevator = {}%", int(self.controls.elevator * 100));
 			TEXT_OVERLAY("aileron = {}%", int(self.controls.aileron * 100));
 			TEXT_OVERLAY("rudder = {}%", int(self.controls.rudder * 100));
-			TEXT_OVERLAY("fuel = {:.1f}t", self.mass.fuel);
+			TEXT_OVERLAY("fuel = {:.1f}t", self.mass.fuel / 1000);
 			float eff_burn = self.engine.fuel_mili + (self.controls.afterburner ? self.engine.fuel_abrn : 0);
 			TEXT_OVERLAY("burn = {:.2f}kg/s", (self.engine.cutoff ? 0.0f : eff_burn * self.engine.speed_percent));
 		}
@@ -54,8 +54,8 @@ namespace sys {
 				canvas_add(world.canvas, canvas::Vector {
 					.label = mu::str_tmpf("total={}", total_mag),
 					.p = aircraft.translation,
-					.dir = glm::normalize(total),
-					.len = std::min(total_mag, 15.0f),
+					.dir = normalize_or_zero(total),
+					.len = std::min(total_mag / aircraft_mass_total(aircraft), 15.0f),
 					.color = glm::vec4{1,1,0,0.3}
 				});
 			}

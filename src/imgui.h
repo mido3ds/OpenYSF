@@ -43,11 +43,4 @@ namespace MyImGui {
 		}
 		return changed;
 	}
-
-	inline void SliderMultiplier(const char* label, float* v, float multiplier) {
-		float v2 = (*v) / multiplier;
-		if (ImGui::DragFloat(label, &v2)) {
-			*v = v2 * multiplier;
-		}
-	}
 }

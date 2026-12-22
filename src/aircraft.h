@@ -26,13 +26,12 @@ struct ControlDevice {
 struct AircraftControls {
 	float throttle; // 0..1, the engine follows it by engine.speed_percent
 	bool afterburner;
-	float elevator; // [-1,1], +ve -> elevator upside, both wings
+	float elevator; // [-1,1], +ve -> stick to the front, nose down
 	float aileron;  // [-1,1], +ve -> right aileron is right-side, left one is the opposite direction
 	float rudder;   // [-1,1], +ve -> rudder is right-side
-	float trim;     // [-1,1], same direction as elevator, physics ignores it for now
+	float trim;     // [-1,1], added to elevator, +ve -> nose down
 	bool wheel_brake = true;
 
-	// physics and animation ignore all but the gear for now
 	ControlDevice gear {1, 1};   // 1 -> down
 	ControlDevice flap;          // 1 -> fully extended
 	ControlDevice spoiler;       // 1 -> fully open, a.k.a. air brake
@@ -59,10 +58,7 @@ struct Aircraft {
 
 	glm::vec3 translation;
 	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
-	glm::vec3 angular_velocity{0.0f};
-	glm::vec3 torque{0.0f};
-	glm::mat3 inertia_tensor_inv{0.0f};
-	glm::vec3 thrust_offset{0.0f};                 // engine→CG arm for thrust-pitch (body), default=off
+	glm::vec3 angular_velocity{0.0f}; // radians/s around right, down and front, +ve -> nose up, nose right, right wing down
 	float wheelbase = 5.0f;                       // nose→main gear Z-distance, computed from DAT
 	bool visible = true;
 
@@ -71,27 +67,49 @@ struct Aircraft {
 
 	float wing_area; // m^2
 	float friction_coeff = 0.032f;
-	float thrust_multiplier = 500; // too lazy to calculate real thrust
-	float pitch_input_max;
-	float yaw_input_max;
-	float roll_input_max;
+	bool auto_variable_wing;         // wings go from extended to swept between these speeds (m/s)
+	glm::vec2 variable_wing_speeds;
 
 	AircraftControls controls;
 
+	// See aircraft_calc_lift_coeff() and aircraft_calc_drag_coeff(). by_*: how much of the whole such a part adds.
 	struct {
-		LinearFuncConsts linear;
-
-		bool quad_funcs_dirty;
-		float aoa_crit_neg, aoa_crit_pos;
-		QuadraticFuncConsts quad_neg, quad_pos;
+		float zero;                       // at no angle of attack
+		float slope;                      // for each degree
+		float aoa_crit_neg, aoa_crit_pos; // degrees, the wing stalls outside
+		float by_flap, by_variable_wing;
 	} cl_consts;
-	QuadraticFuncConsts cd_consts;
+	struct {
+		float zero;    // at no angle of attack
+		float induced; // for each squared degree
+		float by_flap, by_gear, by_spoiler, by_variable_wing;
+	} cd_consts;
+
+	// how the stick turns the aircraft, see _turn()
+	struct {
+		float speed_min, speed_full; // m/s, controls do nothing below the first, everything above the second
+		float pitch_input_max;       // degrees of angle of attack
+		float yaw_input_max;         // degrees of sideslip
+		float roll_input_max;        // degrees/s
+		float pitch_spring, pitch_damper;
+		float yaw_spring, yaw_damper;
+		float roll_damper;
+		glm::vec3 hover_omega;       // radians/s like angular_velocity, what thrust does where the air is too slow
+	} maneuver;
 
 	struct {
 		float speed_percent; // 0 -> 1
 		bool cutoff = false;
 		float propeller_angle; // radians
-		float max_power, idle_power; // HP
+
+		// at the sea, either propeller_power or the two others
+		float thrust_mili;          // newtons
+		float thrust_abrn;          // newtons with afterburner, 0 if it has none
+		float propeller_power;      // watts
+		float propeller_min_speed;  // m/s, thrust is the same below it
+		float reverser_efficiency;  // of thrust, 0 if it has none
+		glm::vec3 nozzle_dirs[2];   // to where thrust pushes the aircraft, at nozzle 0 and 1
+
 		float fuel_mili = 0.45f;     // kg/s at military power
 		float fuel_abrn = 0.0f;      // kg/s additional with afterburner
 	} engine;
@@ -99,9 +117,10 @@ struct Aircraft {
 	// in newtons
 	struct {
 		float thrust, airlift, drag, weight;
+		float side; // to the right
 	} forces;
 
-	// in tons
+	// in kg
 	struct {
 		float clean, load, fuel;
 	} mass;
@@ -132,12 +151,15 @@ void aircraft_load(Aircraft& self);
 
 LocalEulerAngles aircraft_angles(const Aircraft& self);
 
-// degrees
+// degrees between the nose and where the air comes from, +ve -> air comes from below, 0 if it stands still
 float aircraft_angle_of_attack(const Aircraft& self);
 
 float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack);
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack);
+
+// newtons, throttle: 0..1 of what the engine can do
+float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density);
 
 void aircraft_unload(Aircraft& self);
 
@@ -149,14 +171,16 @@ constexpr float AIRCRAFT_STAND_HEIGHT = 1.0f;
 // ground_y: GroundSurface::y under the aircraft
 bool aircraft_on_ground(const Aircraft& self, float ground_y);
 
+// kg
 float aircraft_mass_total(const Aircraft& self);
 
 // what the pilot feels, in g: lift over weight in the air, and at least 1 on the wheels
 float aircraft_load_factor(const Aircraft& self, float ground_y);
 
-inline glm::vec3 aircraft_thrust(const Aircraft& self)   { return aircraft_angles(self).front * self.forces.thrust; }
-inline glm::vec3 aircraft_drag(const Aircraft& self)     { return -aircraft_angles(self).front * self.forces.drag;  }
-inline glm::vec3 aircraft_airlift(const Aircraft& self)  { return aircraft_angles(self).up * self.forces.airlift;   }
-inline glm::vec3 aircraft_weight(const Aircraft& self)   { return glm::vec3{0,1,0} * self.forces.weight;  }
-
+// world vectors of Aircraft::forces
+glm::vec3 aircraft_thrust(const Aircraft& self);
+glm::vec3 aircraft_drag(const Aircraft& self);
+glm::vec3 aircraft_airlift(const Aircraft& self);
+glm::vec3 aircraft_side(const Aircraft& self);
+glm::vec3 aircraft_weight(const Aircraft& self);
 glm::vec3 aircraft_forces_total(const Aircraft& self);

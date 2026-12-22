@@ -221,7 +221,7 @@ static const Property PROPERTIES[] = {
 	{"aircraft.nozzle",           1,  0, 1, AIRCRAFT_SETTER((self.controls.nozzle = {v[0], v[0]}))},
 	{"aircraft.reverser",         1,  0, 1, AIRCRAFT_SETTER((self.controls.reverser = {v[0], v[0]}))},
 	{"aircraft.bomb_bay",         1,  0, 1, AIRCRAFT_SETTER((self.controls.bomb_bay = {v[0], v[0]}))},
-	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0] / 1000)}, // kg
+	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0])}, // kg
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
 
 	{"camera.zoom",               1,  0.1, 1000, WORLD_SETTER(world.camera.zoom_multiplier = v[0])},
@@ -321,7 +321,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "bomb_bay", controls.bomb_bay);
 		out += '}';
 		_put(out, "engine_speed", aircraft.engine.speed_percent);
-		_put(out, "fuel", aircraft.mass.fuel * 1000); // kg
+		_put(out, "fuel", aircraft.mass.fuel); // kg
 		_put(out, "airspeed", glm::length(aircraft.velocity));
 		_put(out, "altitude", ground_y - aircraft.translation.y);
 		_put(out, "aoa", aircraft_angle_of_attack(aircraft));

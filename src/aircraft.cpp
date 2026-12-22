@@ -7,6 +7,60 @@ Aircraft aircraft_new(AircraftTemplate aircraft_template) {
 	};
 }
 
+// "ClZero,CdZero is fixed by Cruising condition" and "ClSlope,CdConst is fixed by Landing condition" say the files.
+// At both, lift is the weight and drag is the thrust.
+// shortcut: a full tank, and swept wings at cruise, and wings, flaps and gear out at landing, change when compared to YSFLIGHT
+static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
+	auto& cl = self.cl_consts;
+	auto& cd = self.cd_consts;
+	const float weight = mass * GRAVITY;
+
+	// REFVCRUS 470km/h              #CRUISING SPEED
+	// REFACRUS 18000ft              #CRUISING ALTITUDE
+	// REFTCRUS 0.85                 #CRUISING THROTTLE SETTING
+	float cruise_speed = 0, cruise_altitude = 0, cruise_throttle = 0;
+	cl.zero = 0.2f;
+	cd.zero = 0.03f;
+	const bool has_cruise = datmap_get_floats(self.dat, "REFVCRUS", {&cruise_speed}) && cruise_speed > 0
+		&& datmap_get_floats(self.dat, "REFACRUS", {&cruise_altitude})
+		&& datmap_get_floats(self.dat, "REFTCRUS", {&cruise_throttle}) && cruise_throttle > 0;
+	if (has_cruise) {
+		const float air_density = air_density_at(cruise_altitude);
+		const float dynamic_force = 0.5f * air_density * cruise_speed * cruise_speed * self.wing_area;
+		cl.zero = weight / dynamic_force;
+		cd.zero = aircraft_calc_thrust(self, cruise_throttle, false, cruise_speed, air_density) / dynamic_force;
+	}
+
+	// REFVLAND 100kt                #LANDING SPEED
+	// REFAOALD 5deg                 #LANDING AOA
+	// REFTHRLD 0.8                  #LANDING THROTTLE SETTING
+	float landing_speed = 0, landing_aoa = 0, landing_throttle = 0;
+	cl.slope = 0.08f;
+	cd.induced = 0.0004f;
+	if (datmap_get_floats(self.dat, "REFVLAND", {&landing_speed})
+		&& datmap_get_floats(self.dat, "REFAOALD", {&landing_aoa})
+		&& datmap_get_floats(self.dat, "REFTHRLD", {&landing_throttle})) {
+		if (landing_speed <= 0 || landing_aoa <= 0) {
+			// a helicopter, its thrust carries it
+			// shortcut: PROPELLR at PROPVMIN is too weak for that in half of them, so take what carries it at cruise
+			// throttle, model the rotor when helicopters are compared to YSFLIGHT
+			cl.zero = cl.slope = cd.induced = 0;
+			if (has_cruise) {
+				self.engine.propeller_power = 0;
+				self.engine.thrust_mili = weight / cruise_throttle;
+			}
+			return;
+		}
+		const float air_density = air_density_at(0);
+		const float dynamic_force = 0.5f * air_density * landing_speed * landing_speed * self.wing_area;
+		const float landing_cl = weight / dynamic_force / (1 + cl.by_flap + cl.by_variable_wing);
+		const float landing_cd = aircraft_calc_thrust(self, landing_throttle, false, landing_speed, air_density)
+			/ dynamic_force / (1 + cd.by_flap + cd.by_gear + cd.by_variable_wing);
+		cl.slope = std::max((landing_cl - cl.zero) / landing_aoa, 0.0f);
+		cd.induced = std::max((landing_cd - cd.zero) / (landing_aoa * landing_aoa), 0.0f);
+	}
+}
+
 void aircraft_load(Aircraft& self) {
 	self.model = model_from_dnm_file(self.aircraft_template.dnm);
 
@@ -43,88 +97,104 @@ void aircraft_load(Aircraft& self) {
 
 	self.dat = datmap_from_dat_file(self.aircraft_template.dat);
 
+	const auto get = [&self](const char* key, float fallback) {
+		datmap_get_floats(self.dat, key, {&fallback});
+		return fallback;
+	};
+
 	// mass
 	// WEIGHCLN 19.0t                #WEIGHT CLEAN
-	self.mass.clean = 15.0f;
-	if (datmap_get_floats(self.dat, "WEIGHCLN", {&self.mass.clean})) { self.mass.clean /= 1e6; }
+	self.mass.clean = std::max(get("WEIGHCLN", 15000), 1.0f);
 	// WEIGFUEL  5.0t                #WEIGHT OF FUEL
-	self.mass.fuel = 5.0f;
-	if (datmap_get_floats(self.dat, "WEIGFUEL", {&self.mass.fuel}))  { self.mass.fuel /= 1e6; }
-	// WEIGLOAD  4.5t                #WEIGHT OF PAYLOAD
-	self.mass.load = 4.5f;
-	if (datmap_get_floats(self.dat, "WEIGLOAD", {&self.mass.load}))  { self.mass.load /= 1e6; }
+	// INITFUEL 75%                  #INITIAL FUEL
+	const float fuel_max = get("WEIGFUEL", 5000);
+	self.mass.fuel = fuel_max * get("INITFUEL", 1);
+	// INITLOAD 0.0t                 #INITIAL PAYLOAD
+	self.mass.load = get("INITLOAD", 0);
 
-	// engine power, assume engines are equal
-	// REALPROP 0 MAXPOWER       3060HP      # 1 argument.  Maximum horse power or J/s
-	self.engine.max_power = 3060;
-	datmap_get_floats(self.dat, "REALPROP 0 MAXPOWER", {&self.engine.max_power});
-
-	// REALPROP 0 IDLEPOWER      30HP        # 1 argument.  Idling horse power or J/s
-	self.engine.idle_power = 30;
-	datmap_get_floats(self.dat, "REALPROP 0 IDLEPOWER", {&self.engine.idle_power});
+	// engine
+	// THRMILIT  7.4t                #THRUST AT MILITARY POWER
+	self.engine.thrust_mili = get("THRMILIT", 5000) * GRAVITY;
+	// AFTBURNR TRUE                 #HAVE AFTERBURNER?
+	// THRAFTBN  12.0t               #THRUST WITH AFTERBURNER
+	self.engine.thrust_abrn = datmap_get_str(self.dat, "AFTBURNR") == "TRUE" ? get("THRAFTBN", 0) * GRAVITY : 0;
+	// PROPELLR 6120HP               #PROPELLER ENGINE
+	// PROPEFCY 0.65
+	self.engine.propeller_power = get("PROPELLR", 0) * get("PROPEFCY", 1);
+	// PROPVMIN 20m/s                #Minimum speed that T=P/V becomes valid
+	self.engine.propeller_min_speed = std::max(get("PROPVMIN", 60), 1.0f);
+	// THRSTREV 0.2                  #EFFICIENCY OF THRUST REVERSER
+	self.engine.reverser_efficiency = get("THRSTREV", 0);
+	// TRSTDIR0 0.0m 0.0m 1.0m       #Thrust vector 0
+	// TRSTDIR1 0.0m 1.0m 0.0m       #Thrust vector 1
+	for (int i = 0; i < 2; i++) {
+		auto& dir = self.engine.nozzle_dirs[i] = {0, 0, 1};
+		datmap_get_floats(self.dat, i == 0 ? "TRSTDIR0" : "TRSTDIR1", {&dir.x, &dir.y, &dir.z});
+		dir.y = -dir.y; // files have +y up
+	}
 
 	// FUELMILI  0.45kg               # FUEL CONSUMPTION at military power
-	self.engine.fuel_mili = 0.45f;
-	if (datmap_get_floats(self.dat, "FUELMILI", {&self.engine.fuel_mili})) { self.engine.fuel_mili /= 1000; }
+	self.engine.fuel_mili = get("FUELMILI", 0.45f);
 	// FUELABRN  6.5kg                # FUEL CONSUMPTION additional with afterburner
-	self.engine.fuel_abrn = 0.0f;
-	if (datmap_get_floats(self.dat, "FUELABRN", {&self.engine.fuel_abrn})) { self.engine.fuel_abrn /= 1000; }
+	self.engine.fuel_abrn = get("FUELABRN", 0);
 
 	// MAXSPEED 480km/h              #MAXIMUM SPEED
-	self.max_velocity = 133;
-	datmap_get_floats(self.dat, "MAXSPEED", {&self.max_velocity});
+	self.max_velocity = get("MAXSPEED", 133);
 
 	// WINGAREA 91m^2                #WING AREA
-	self.wing_area = 91;
-	datmap_get_floats(self.dat, "WINGAREA", {&self.wing_area});
-
-	// Cl
-	// REALPROP 0 CL 0deg 0.2 15deg 1.2      # 4 argument.  AOA1 cl1 AOA2 cl2   (Approximated by a linear function)
-	{
-		float aoa1 = 0, cl1 = 0.2, aoa2 = 15, cl2 = 1.2;
-		datmap_get_floats(self.dat, "REALPROP 0 CL", {&aoa1, &cl1, &aoa2, &cl2});
-		self.cl_consts.linear = linear_func_new({aoa1, cl1}, {aoa2, cl2});
-		self.cl_consts.quad_funcs_dirty = true;
-	}
+	self.wing_area = std::max(get("WINGAREA", 91), 0.1f);
 
 	// CRITAOAP  20deg               #CRITICAL AOA POSITIVE
-	self.cl_consts.aoa_crit_pos = 20;
-	datmap_get_floats(self.dat, "CRITAOAP", {&self.cl_consts.aoa_crit_pos});
-
+	self.cl_consts.aoa_crit_pos = get("CRITAOAP", 20);
 	// CRITAOAM -15deg               #CRITICAL AOA NEGATIVE
-	self.cl_consts.aoa_crit_neg = -15;
-	datmap_get_floats(self.dat, "CRITAOAM", {&self.cl_consts.aoa_crit_neg});
+	self.cl_consts.aoa_crit_neg = get("CRITAOAM", -15);
+	// CLVARGEO 0.0                  #EFFECT OF VARIABLE GEOMETRY WING FOR Cl
+	self.cl_consts.by_variable_wing = get("CLVARGEO", 0);
+	// CDVARGEO 0.0                  #EFFECT OF VARIABLE GEOMETRY WING FOR Cd
+	self.cd_consts.by_variable_wing = get("CDVARGEO", 0);
+	// CLBYFLAP 0.1                  #EFFECT OF FLAP FOR Cl
+	self.cl_consts.by_flap = get("CLBYFLAP", 0);
+	// CDBYFLAP 0.2                  #EFFECT OF FLAP FOR Cd
+	self.cd_consts.by_flap = get("CDBYFLAP", 0);
+	// CDBYGEAR 0.5                  #EFFECT OF GEAR FOR Cd
+	self.cd_consts.by_gear = get("CDBYGEAR", 0);
+	// CDSPOILR 2.0                  #EFFECT OF SPOILER FOR Cd
+	self.cd_consts.by_spoiler = get("CDSPOILR", 0);
+	_aircraft_fit_coeffs(self, self.mass.clean + fuel_max);
 
-	// Cd
-	// REALPROP 0 CD -5deg 0.006 20deg 0.4   # 4 argument.  AOAminCd minCd AOA1 cd1 (Approximated by a quadratic function)
-	{
-		float aoa_min = -5, cd_min = 0.006f, aoa1 = 20, cl1 = 0.4f;
-		datmap_get_floats(self.dat, "REALPROP 0 CD", {&aoa_min, &cd_min, &aoa1, &cl1});
-		self.cd_consts = quad_func_new({aoa_min, cd_min}, {aoa1, cl1});
-	}
+	// CTLINVGW 1.0                  #CONTROL VARIABLE GEOMETRY WING
+	self.controls.variable_wing.command = self.controls.variable_wing.actual = get("CTLINVGW", 0);
+	// CTLATVGW TRUE                 #CONTROL AUTO VARIABLE GEOMETRY WING
+	self.auto_variable_wing = datmap_get_str(self.dat, "CTLATVGW") == "TRUE";
+	// VGWSPED1 40kt
+	// VGWSPED2 150kt
+	// shortcut: guessed speeds, only 4 files have them, change when compared to YSFLIGHT
+	self.variable_wing_speeds = {get("VGWSPED1", 150), get("VGWSPED2", 250)};
 
 	// MXIPTAOA 20.0deg              #MAX INPUT AOA
-	self.pitch_input_max = 20;
-	datmap_get_floats(self.dat, "MXIPTAOA", {&self.pitch_input_max});
-
+	self.maneuver.pitch_input_max = get("MXIPTAOA", 20);
 	// MXIPTSSA 5.0deg               #MAX INPUT SSA
-	self.yaw_input_max = 5;
-	datmap_get_floats(self.dat, "MXIPTSSA", {&self.yaw_input_max});
-
+	self.maneuver.yaw_input_max = get("MXIPTSSA", 5);
 	// MXIPTROL 60.0deg              #MAX INPUT ROLL
-	self.roll_input_max = 60;
-	datmap_get_floats(self.dat, "MXIPTROL", {&self.roll_input_max});
-
-	float mass_kg = (self.mass.clean + self.mass.fuel + self.mass.load) * 1e6f;
-	glm::vec3 size = self.initial_aabb.max - self.initial_aabb.min;
-	float ix = (1.0f/12.0f) * mass_kg * (size.y*size.y + size.z*size.z);
-	float iy = (1.0f/12.0f) * mass_kg * (size.x*size.x + size.z*size.z);
-	float iz = (1.0f/12.0f) * mass_kg * (size.x*size.x + size.y*size.y);
-	self.inertia_tensor_inv = glm::inverse(glm::mat3(
-		ix, 0, 0,
-		0, iy, 0,
-		0, 0, iz
-	));
+	self.maneuver.roll_input_max = get("MXIPTROL", 60);
+	// MANESPD1 40kt                 #MINIMUM MANEUVABLE SPEED
+	self.maneuver.speed_min = get("MANESPD1", 30);
+	// MANESPD2 80kt                 #FULLY MANEUVABLE SPEED
+	self.maneuver.speed_full = get("MANESPD2", 40);
+	// CPITMANE 4.0                  #PITCH MANEUVERBILITY CONSTANT
+	self.maneuver.pitch_spring = std::max(get("CPITMANE", 5), 0.0f);
+	// CPITSTAB 12.0                 #PITCH STABILITY CONSTANT
+	self.maneuver.pitch_damper = get("CPITSTAB", 3);
+	// CYAWMANE 5.0                  #YAW MANEUVABILITY CONSTANT
+	self.maneuver.yaw_spring = std::max(get("CYAWMANE", 5), 0.0f);
+	// CYAWSTAB 3.0                  #YAW STABILITY CONSTANT
+	self.maneuver.yaw_damper = get("CYAWSTAB", 3);
+	// CROLLMAN 1.5                  #ROLL MANEUVABILITY CONSTANT
+	self.maneuver.roll_damper = get("CROLLMAN", 3);
+	// PSTMPTCH 40deg                #Post-Stall Maneuver VPitch
+	// PSTMYAW_ 30deg                #Post-Stall Maneuver VYaw
+	// PSTMROLL 80deg                #Post-Stall Maneuver VRoll
+	self.maneuver.hover_omega = glm::radians(glm::vec3{get("PSTMPTCH", 0), get("PSTMYAW_", 0), get("PSTMROLL", 0)});
 
 	// wheelbase from DAT gear positions (Z-distance: nose→main gear midpoint)
 	{
@@ -229,24 +299,6 @@ namespace sys {
 		}
 	}
 
-	void _aircrafts_update_cl_function(World& world) {
-		DEF_SYSTEM
-
-		for (auto& aircraft : world.aircrafts) {
-			if (aircraft.cl_consts.quad_funcs_dirty) {
-				aircraft.cl_consts.quad_funcs_dirty = false;
-				aircraft.cl_consts.quad_neg = quad_func_new(
-					{aircraft.cl_consts.aoa_crit_neg, linear_func_eval(aircraft.cl_consts.linear, aircraft.cl_consts.aoa_crit_neg)},
-					{-100, 2}
-				);
-				aircraft.cl_consts.quad_pos = quad_func_new(
-					{aircraft.cl_consts.aoa_crit_pos, linear_func_eval(aircraft.cl_consts.linear, aircraft.cl_consts.aoa_crit_pos)},
-					{100, -2}
-				);
-			}
-		}
-	}
-
 	void aircrafts_init(World& world) {
 		DEF_SYSTEM
 
@@ -288,7 +340,6 @@ namespace sys {
 
 		_aircrafts_reload(world);
 		_aircrafts_remove(world);
-		_aircrafts_update_cl_function(world);
 	}
 
 	void aircrafts_update(World& world) {

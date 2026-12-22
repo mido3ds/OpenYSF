@@ -14,7 +14,7 @@ struct Settings {
 	bool custom_aspect_ratio = false;
 	float current_angle_max = DEGREES_MAX;
 	bool handle_collision = true;
-	float brake_coeff = 1.0f;
+	float brake_coeff = 0.5f; // friction of a braked wheel on a dry runway
 	bool debug_ui = true; // draw the debug windows, force vectors and world axis
 
 	struct {
@@ -86,17 +86,10 @@ constexpr float AFTERBURNER_THROTTLE_THRESHOLD = 0.80f;
 
 constexpr float THROTTLE_SPEED = 1.0f;
 
-constexpr float ENGINE_PROPELLERS_RESISTENCE = 15.0f;
+constexpr float ENGINE_PROPELLERS_RESISTENCE = 5.0f; // seconds that an engine takes from idle to full power
 
-// control surface efficiency coefficients (airspeed-scaled torques)
-constexpr float CTRL_SURFACE_SPEED = 1.9f;
-constexpr float ROLL_EFFICIENCY     = 0.5f;
-constexpr float ELEVATOR_EFFICIENCY = 0.3f;
-constexpr float RUDDER_EFFICIENCY   = 0.1f;
-constexpr float ADVERSE_YAW_COEFF   = 0.2f;
-
-// elevator deflection lift contribution (tail downforce)
-constexpr float ELEVATOR_LIFT_SCALE = 5.0f;
+constexpr float CTRL_SURFACE_SPEED = 1.9f; // stick and pedals by keys, of their whole travel in a second
+constexpr float ADVERSE_YAW_COEFF  = 0.2f; // sideslip by a full aileron, of MXIPTSSA
 
 // ground handling
 constexpr float MAX_WHEEL_STEER_ANGLE = 0.5f;   // ~30° max nose-wheel deflection
