@@ -103,6 +103,9 @@ constexpr float MAX_WHEEL_STEER_ANGLE = 0.5f;   // ~30° max nose-wheel deflecti
 // lights
 constexpr float LIGHT_RADIUS = 0.2f; // metres
 constexpr float LIGHT_MIN_PIXELS = 3.0f; // width of a light that is far away
+// Opacity that is left of one that would be smaller than that. By day the sun outshines them, otherwise they cover the
+// whole runway from far away.
+constexpr float LIGHT_MIN_STRENGTH_NIGHT = 0.7f, LIGHT_MIN_STRENGTH_DAY = 0.0f;
 
 // models smaller than this part of the height of the picture are drawn by their coarse one
 constexpr float COARSE_MODEL_SIZE = 0.05f;

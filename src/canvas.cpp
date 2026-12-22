@@ -559,6 +559,7 @@ namespace sys {
 		_program_use(world, self.program);
 		gl_program_uniform_set(self.program, "pixels", pixels);
 		gl_program_uniform_set(self.program, "pixels_min", LIGHT_MIN_PIXELS);
+		gl_program_uniform_set(self.program, "strength_min", world.environment.night ? LIGHT_MIN_STRENGTH_NIGHT : LIGHT_MIN_STRENGTH_DAY);
 		glDepthMask(GL_FALSE);
 
 		for (const auto& lights : self.list_lights) {

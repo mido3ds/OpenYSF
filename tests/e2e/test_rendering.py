@@ -258,6 +258,19 @@ class Rendering(unittest.TestCase):
         self.assertGreater(found[1, 0][30], 5, "navigation lights have another switch")
         self.assertLess(max(found[1, 0][33], found[1, 0][34]), 5, "landing lights are switched off")
 
+    def test_far_lamps_only_at_night(self):
+        faces = [quad((0, 255, 0), half=0.02, bright=True), quad((20, 20, 20), half=5, z=1)]
+        self.add_ground_object("WITH_LAMP", srf(faces, lamps=[0]))
+        self.add_ground_object("WITHOUT", srf(faces))
+        found = {}
+        for night in (0, 1):
+            for distance in (10, 1500):
+                on, off = (self.pixels(self.look_at(name, distance=distance, environment__night=night, settings__fog=False))
+                           for name in ("WITH_LAMP", "WITHOUT"))
+                found[night, distance] = max(abs(p - q) for a, b in zip(on, off) for p, q in zip(a, b))
+        self.assertGreater(min(found[0, 10], found[1, 10], found[1, 1500]), 100, found)
+        self.assertLess(found[0, 1500], 15, found)
+
     def test_shadow(self):
         game = self.game()
         game.command("spawn", "TEST_PLANE")

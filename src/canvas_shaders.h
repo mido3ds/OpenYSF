@@ -275,6 +275,7 @@ constexpr const char* LIGHTS_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 
 	uniform mat4 projection_view_model;
 	uniform float pixels, pixels_min; // width at one metre, and of far lights
+	uniform float strength_min;
 
 	out vec3 vs_clip;
 	out vec3 vs_color;
@@ -288,7 +289,7 @@ constexpr const char* LIGHTS_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 		// far ones get darker as they can't get smaller
 		float size = pixels / max(gl_Position.w, 0.01);
 		gl_PointSize = clamp(size, pixels_min, 64.0);
-		vs_strength = clamp(sqrt(size / pixels_min), 0.7, 1.0);
+		vs_strength = clamp(size / pixels_min, strength_min, 1.0);
 	}
 )GLSL";
 
