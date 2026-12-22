@@ -260,7 +260,11 @@ namespace sys {
 
 		if (signal_handle(world.signals.scenery_loaded)) {
 			for (int i = 0; i < world.aircrafts.size(); i++) {
-				aircraft_set_start(world.aircrafts[i], world.scenery.start_infos[i]);
+				if (i < world.scenery.start_infos.size()) {
+					aircraft_set_start(world.aircrafts[i], world.scenery.start_infos[i]);
+				} else {
+					mu::log_warning("'{}' has no start position for aircraft {}, leave it where it is", world.scenery.scenery_template.name, i);
+				}
 			}
 		}
 

@@ -27,7 +27,6 @@ N -1 1 0 -1 0 0
 V 0 1 3
 E
 
-
 PCK gear.srf 25
 SURF
 V 0 0 4
@@ -54,7 +53,6 @@ C 0 0 255
 N -1 1 0 -1 0 0
 V 0 1 3
 E
-
 
 SRF "Body"
 FIL body.srf

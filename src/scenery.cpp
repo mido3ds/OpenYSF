@@ -48,7 +48,6 @@ namespace sys {
 		DEF_SYSTEM
 
 		auto& self = world.scenery;
-		const auto all_fields = field_list_recursively(self.root_fld, mu::memory::tmp());
 
 		if (self.should_be_loaded) {
 			scenery_unload(self);
@@ -58,6 +57,9 @@ namespace sys {
 
 		if (self.root_fld.should_be_transformed) {
 			self.root_fld.should_be_transformed = false;
+
+			// after loading, which replaces all the fields
+			const auto all_fields = field_list_recursively(self.root_fld, mu::memory::tmp());
 
 			// transform fields
 			self.root_fld.transformation = glm::identity<glm::mat4>();
@@ -240,12 +242,9 @@ namespace sys {
 				canvas_add(world.canvas, canvas::Mesh {
 					.vao = mesh.gl_buf.vao,
 					.buf_len = mesh.gl_buf.len,
-					.projection_view_model =
-						world.mats.projection_view
-						* mesh.transformation
-						* fld->transformation,
-					.model_normal = glm::transpose(glm::inverse(
-						glm::mat3(mesh.transformation * fld->transformation)))
+					// mesh.transformation has the one of its field already
+					.projection_view_model = world.mats.projection_view * mesh.transformation,
+					.model_normal = glm::transpose(glm::inverse(glm::mat3(mesh.transformation)))
 				});
 
 				return true;
