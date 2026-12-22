@@ -139,6 +139,25 @@ TEST_SUITE(test_scenery_places_what_is_in_subfields) {
 	mu_test(almost_equal(plane.velocity, 100.0f * glm::vec3(-std::sqrt(0.75f), -0.5f, 0)));
 }
 
+// ground.yfs has a tank of the other team, a broken line, and a thing that has no template
+TEST_SUITE(test_scenery_ground_objects_of_yfs) {
+	World world {};
+	fixture_world_init(world);
+	world.scenery.scenery_template.yfs = fixture_path("scenery/ground.yfs");
+	sim_load(world);
+
+	mu_test(world.ground_objs.size() == 2); // the first is of field.fld
+	const auto& tank = world.ground_objs[1];
+	mu_test(almost_equal(tank.translation, glm::vec3(10, -5, -20)));
+	mu_test(almost_equal(tank.angles.front, glm::vec3(-1, 0, 0))); // to the left
+	mu_test(tank.spawn.iff == 1 && tank.spawn.is_primary_target);
+
+	world.scenery.scenery_template.yfs = "/no/such/file.yfs";
+	world.scenery.should_be_loaded = true;
+	sim_load(world);
+	mu_test(world.ground_objs.size() == 1);
+}
+
 // only the ground of the root field is endless
 TEST_SUITE(test_scenery_ground_color) {
 	World world {};

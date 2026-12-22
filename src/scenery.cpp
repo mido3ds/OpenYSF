@@ -1,5 +1,7 @@
 #include "world.h"
 
+#include "parser.h"
+
 Scenery scenery_new(const SceneryTemplate& scenery_template) {
 	return Scenery {
 		.scenery_template = scenery_template,
@@ -7,10 +9,53 @@ Scenery scenery_new(const SceneryTemplate& scenery_template) {
 	};
 }
 
+static glm::vec3 _parse_vec3(Parser& parser) {
+	glm::vec3 out;
+	for (int i = 0; i < 3; i++) {
+		while (parser_accept(parser, ' ')) {}
+		out[i] = parser_token_float(parser);
+		out[i] *= parser_accept_unit(parser);
+	}
+	return out;
+}
+
+// .yfs is a flight, the one that comes with a scenery only has ground objects
+static mu::Vec<GroundObjSpawn> _ground_objs_from_yfs_file(mu::StrView path) {
+	mu::Vec<GroundObjSpawn> out;
+	parser_try(path, [&] {
+		auto parser = parser_from_file(path);
+		bool has_unknown = false;
+		while (!parser_finished(parser)) {
+			if (parser_accept(parser, "GROUNDOB ")) {
+				out.push_back(GroundObjSpawn { .name = parser_token_str(parser) });
+			} else if (!out.empty() && parser_accept(parser, "GNDPOSIT ")) {
+				out.back().pos = _parse_vec3(parser);
+				out.back().pos.y = -out.back().pos.y; // files have +y up
+			} else if (!out.empty() && parser_accept(parser, "GNDATTIT ")) {
+				out.back().rotation = glm::radians(_parse_vec3(parser));
+			} else if (!out.empty() && parser_accept(parser, "IDENTIFY ")) {
+				out.back().iff = parser_token_u8(parser);
+			} else if (!out.empty() && parser_accept(parser, "PRTARGET")) {
+				out.back().is_primary_target = true;
+			} else if (!parser_peek(parser, '\n') && !has_unknown) {
+				has_unknown = true;
+				mu::log_warning("{}:{}: skip '{}', only ground objects are read", path, parser.curr_line+1, parser_token_str(parser));
+			}
+			parser_skip_after(parser, '\n');
+		}
+	});
+	return out;
+}
+
 void scenery_load(Scenery& self) {
 	self.ground = {}; // points into the old fields
 	self.root_fld = field_from_fld_file(self.scenery_template.fld);
 	field_load_to_gpu(self.root_fld);
+	if (!self.scenery_template.yfs.empty()) {
+		for (auto& gob : _ground_objs_from_yfs_file(self.scenery_template.yfs)) {
+			self.root_fld.gobs.push_back(std::move(gob));
+		}
+	}
 
 	self.start_infos = start_info_from_stp_file(self.scenery_template.stp);
 	self.should_be_loaded = false;
