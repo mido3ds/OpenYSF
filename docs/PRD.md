@@ -212,7 +212,7 @@ Known textures across shipped scenery:
 
 ### EXCAMERA — Implemented
 
-`datmap_get_excameras()` in assets.h fully parses EXCAMERA blocks from DAT files into a `Vec<ExternalCameraLocation>` with position, angles, and inside/outside flag. This function existed as dead code and is now wired up: called on aircraft load, stored on Aircraft. F10 cycles through the positions.
+`datmap_get_excameras()` in src/dat.cpp fully parses EXCAMERA blocks from DAT files into a `Vec<ExternalCameraLocation>` with position, angles, and inside/outside flag. This function existed as dead code and is now wired up: called on aircraft load, stored on Aircraft. F10 cycles through the positions.
 
 ### Cockpit Mesh — Loaded, Not Rendered
 
@@ -268,21 +268,19 @@ On `Events` struct:
 
 - Add `CameraMode` enum and `mode` + `camera_index` to `Camera` struct (camera.h)
 - Remove `excamera_index` and `cockpit_mode` from `Aircraft` struct (aircraft.h)
-- Add `mu::Map<Str, GLuint> textures` to `Field` struct (assets.h)
-- Add `mu::Str tex_name` to `TerrMesh` struct (assets.h)
+- Add `mu::Map<Str, GLuint> textures` to `Field` struct (src/field.h)
+- Add `mu::Str tex_name` to `TerrMesh` struct (src/field.h)
 - Add `GLuint texture_id` and `bool tex_enabled` to `canvas::Mesh` (canvas.h)
 
 ### Startup
 
-Startup tests run when `--test` CLI flag is passed. Five tests exist:
+Tests are in `tests/unit/`, in their own executable `open-ysf-tests` (see AGENTS.md). At the time of this document they were:
 
-1. `test_parser()` in parser.h — generic parser acceptance tests
-2. `test_aabbs_intersection()` in math.h — AABB overlap detection
-3. `test_polygons_to_triangles()` in math.h — polygon triangulation
-4. `test_line_segments_to_lines()` in math.h — line segment conversion
-5. `test_rotational_physics()` in math.h — quaternion math, torque pipeline, angular acceleration (484 lines, the most extensive)
-
-These follow the existing pattern: inline functions, mu_assert on failure, no framework, no new build target.
+1. `test_parser()` — generic parser acceptance tests
+2. `test_aabbs_intersection()` — AABB overlap detection
+3. `test_polygons_to_triangles()` — polygon triangulation
+4. `test_line_segments_to_lines()` — line segment conversion
+5. `test_rotational_physics()` — quaternion math, torque pipeline, angular acceleration (484 lines, the most extensive)
 
 ### Rendering Pipeline
 
@@ -312,7 +310,7 @@ Test the math, not the frame integration. The rotational dynamics math is determ
 
 ### Current Testing Seams
 
-The highest existing seam is the startup assertion framework (`--test` CLI flag). This is an inline function pattern in `main()` with `mu_assert` on failure — no test framework, no new build target. The prior art includes:
+`open-ysf-tests` runs suites of `mu_test` checks, one ctest test per suite. The prior art includes:
 
 - `test_parser()` — validates the generic text parser (accept/peek/expect/panic)
 - `test_aabbs_intersection()` — validates AABB overlap detection
@@ -349,7 +347,7 @@ The highest existing seam is the startup assertion framework (`--test` CLI flag)
 
 ### Prior Art
 
-All tests follow the pattern established by the existing test functions: inline in source files, `mu_assert` on failure, gated behind `--test` CLI flag. No framework, no new build target. This pattern is preferred for new tests.
+New tests are `TEST_SUITE`s in `tests/unit/*.cpp`, see AGENTS.md.
 
 ## Out of Scope
 
@@ -389,9 +387,8 @@ All tests follow the pattern established by the existing test functions: inline 
 - **Hawaii scenery** is the primary test case for terrain features (contains TEXMAN road-mask textures across ~150 lines of base64 data).
 - **v1 implementation gap**: The torque pipeline uses v²/max_v² scaling instead of full dynamic pressure (0.5 × ρ × v² × wing_area). This means torque does not change with altitude. Full dynamic pressure remains deferred.
 - **v2 implementation gap**: Cockpit SRF mesh is loaded to GPU but rendering is disabled due to invisible mesh issues (likely GL_CULL_FACE direction reversed for interior geometry, and mesh may not align correctly to the pilot eyepoint in the local coordinate system).
-- **Single-file monolith**: The total codebase is 7527 lines across 7 source files. main.cpp alone is 3889 lines. assets.h is 2261 lines. This is a known structural debt that makes navigation harder but changes faster.
 - **Assets read-only rule**: The assets/ directory contains original YS Flight Simulator game files and must never be modified. All work is reverse-engineering: reading existing formats, implementing support for what the actual files contain.
-- **Physics source areas**: Physics changes are confined to src/math.h and src/aircraft.h/.cpp. Never modify src/parser.h or src/assets.h for physics.
-- **Audio source area**: The audio subsystem is self-contained in src/audio.h and src/main.cpp.
-- **HUD source area**: Canvas primitives live in canvas.h/canvas.cpp. Instrument rendering is in the aircraft render-prep phase.
+- **Physics source areas**: Physics changes are confined to src/math.h/.cpp, src/aircraft.h/.cpp and src/aircraft_physics.cpp. Never modify the parsers for physics.
+- **Audio source area**: The audio subsystem is self-contained in src/audio.h/.cpp and src/aircraft_audio.cpp.
+- **HUD source area**: Canvas primitives live in canvas.h/canvas.cpp. Instruments are in src/hud.cpp.
 - **Camera source area**: Camera lives in camera.h/camera.cpp with fields on both Camera and Aircraft structs.

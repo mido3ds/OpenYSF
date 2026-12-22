@@ -1,27 +1,44 @@
 # OpenYSF Agent Knowledge Base
-Last updated: 2026-06-16
+Last updated: 2026-12-22
 
 ## Project Overview
-OpenYSF is a YS Flight Simulator clone in C++ (single-file monolith: `src/main.cpp` = 3889 lines).
+OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
 - Reads native YS formats: `.fld` (terrain), `.stp` (starts), `.dat` (params), `.dnm` (model), `.srf` (mesh)
 - Implements full flight model (lift/drag/thrust/weight), CLA/STA animation, scenery hierarchy
 - Stack: SDL2 + OpenGL 3.3 + ImGui + ImPlot + GLAD + FreeType + glm + mu (custom util lib)
-- Sole contributor: Mahmoud Adas (303/305 commits). Dormant since June 2024 (last: 2024-06-09).
+- Main contributor: Mahmoud Adas.
 
 ## Golden Rule: Assets Are Read-Only
 The `assets/` directory contains original YS Flight Simulator game files. **We must never modify these files.** All work is reverse-engineering: read the formats, parse the keys/values as they exist, and write code that interprets them correctly. We do NOT invent new DAT keys, FLD tokens, DNM blocks, or any other format terms — only implement support for what the actual files contain. If a key/value isn't in the shipped assets, we don't add it.
 
-## Source Files (7527 total lines)
+## Source Files
 
-| File | Lines | Role |
-|------|-------|------|
-| `src/main.cpp` | 3889 | Monolith: all systems, physics, UI, render, Canvas |
-| `src/assets.h` | 2164 | Data types (Mesh, Field, DATMap, Model), all asset parsing, template loading |
-| `src/math.h` | 654 | Physics math (AABB, intersections, AoA, lift/drag), YS angle format |
-| `src/parser.h` | 323 | Generic text parser (str, pos, line) + accept/peek/expect/panic |
-| `src/graphics.h` | 242 | OpenGL wrappers (GLProgram, GLBuf, vertex attribs, shader helpers) |
-| `src/audio.h` | 200 | AudioDevice, AudioBuffer, SDL audio callback mixing |
-| `src/imgui.h` | 55 | ImGui helpers (EnumsCombo, SliderAngle, SliderMultiplier) |
+| File | Role |
+|------|------|
+| `src/main.cpp` | Arguments and the interactive loop, nothing else |
+| `src/world.h` | `World`, `Events`, `Signals`, `SIM_DT`, `Collision`, and the declarations of all systems |
+| `src/loop.cpp` | `game_init`, `game_free`, `sim_advance`, `render_frame`, frame timer |
+| `src/window.cpp`, `src/input.cpp` | SDL window and GL context, keyboard and mouse to `Events` |
+| `src/debug_ui.cpp`, `src/imgui.h` | ImGui windows and helpers |
+| `src/aircraft.h`, `src/aircraft.cpp` | `Aircraft`, `AircraftControls`, load from templates, spawn, reload, remove |
+| `src/aircraft_controls.cpp` | User input to `AircraftControls`, travel of slow devices |
+| `src/aircraft_physics.cpp` | Engine, fuel, forces, torques, ground contact |
+| `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
+| `src/aircraft_audio.cpp`, `src/audio.{h,cpp}` | Engine sounds, audio device and mixing |
+| `src/aircraft_render.cpp`, `src/hud.cpp` | Push aircraft and HUD to the canvas |
+| `src/ground_obj.{h,cpp}` | Ground objects, all systems |
+| `src/scenery.{h,cpp}` | `Scenery`, `scenery_surface_at`, load, place and draw fields |
+| `src/collision.cpp` | AABB tests to `World::collisions`, draw boxes |
+| `src/camera.{h,cpp}` | Camera modes, projection, cached matrices |
+| `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls |
+| `src/model.{h,cpp}` | `.dnm` and `.srf` |
+| `src/field.{h,cpp}` | `.fld` |
+| `src/dat.{h,cpp}`, `src/stp.{h,cpp}`, `src/templates.{h,cpp}` | `.dat`, `.stp`, `.lst` |
+| `src/parser.{h,cpp}` | Generic text parser (str, pos, line): accept/peek/expect/panic |
+| `src/math.{h,cpp}`, `src/graphics.{h,cpp}` | Geometry and flight math, OpenGL wrappers |
+| `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
+| `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |
+| `tests/` | See Tests |
 
 ## Build System
 
@@ -36,26 +53,56 @@ Dependencies via CPM.cmake:
   - portable-file-dialogs (0.1.0)
   - _glad (extern/glad), _imgui (extern/imgui-1.85), _implot (extern/implot-0.16)
 
-Compile defs: ASSETS_DIR, OS_WINDOWS/LINUX/MACOS, COMPILER_{CLANG,GNU,MSVC}
+Compile defs: OPENYSF_ASSETS_DIR, OPENYSF_FONT_FILE, OS_WINDOWS/LINUX/MACOS, COMPILER_{CLANG,GNU,MSVC}, DEBUG
+
+Targets: open-ysf-lib (static, src/ without main.cpp), open-ysf, open-ysf-tests
+New files in src/, tests/ and tests/unit/ are found by a glob, no need to edit CMakeLists.txt.
 
 Build:
   cmake -S. -Bbuild
-  cmake --build build --target open-ysf -j
-  ./build/bin/Debug/open-ysf
+  cmake --build build -j
+  ./build/bin/Debug/open-ysf [--assets <dir>] [--headless]
+  ctest --test-dir build -j
 ```
+
+The YSFLIGHT files are found by `--assets`, then the environment variable `OPENYSF_ASSETS_DIR`, then the
+CMake option of the same name (default `<repo>/assets`). In code use `assets_path("aircraft")`, never a literal path.
+
+## Tests
+- One suite is one `TEST_SUITE(test_something)` in `tests/unit/*.cpp` with `mu_test(condition)` checks. ctest runs
+  every suite in its own process, and `open-ysf-tests <filter>` runs the ones that match.
+- `tests/fixtures.h` makes a `World` from tiny hand written files, it needs no YSFLIGHT files, window or sound.
+- A suite that needs the original files starts with `TEST_NEEDS_ASSETS()`, and is reported as skipped without them.
+- Tests of the whole game set `world.headless = true` before `game_init()`.
+- Never commit an original file, or a part or a screenshot of one.
+
+## Contracts between domains
+- **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
+  (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay). Physics, animation and HUD read `actual`.
+  `aircraft_controls_advance` moves `actual`.
+- **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal and area. Nothing else may assume a flat ground at y=0.
+- **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
+  `loop_timer.delta_time`, and never draw, play sounds, or push to canvas or `TEXT_OVERLAY`.
+- **Rendering**: `render_frame(world)` moves the camera and draws. `*_prepare_render` systems only read simulation state.
+- **Events**: levels (`stick_left`) are set as long as the key is pressed. One-shots (`brake`) stay set until the first
+  simulation step or the camera handles them, so anybody who reads them must do it in that phase.
+- **Units**: metres, seconds, radians, kilograms and newtons. +Y is down in the world, up in files. The physics
+  doesn't follow it everywhere yet, see Known problems.
 
 ## Architecture
 **Single World struct + free-function systems** (`sys::name(World&)`) with `DEF_SYSTEM` macro for SysMon profiling:
 
 ```
 struct World {
+  bool headless
   SDL_Window*, SDL_GLContext
 
   ImGuiWindowLogger (arena-backed log buffer)
   mu::Str imgui_ini_file_path
   mu::Vec<mu::Str> text_overlay_list     // TEXT_OVERLAY() macro
 
-  LoopTimer                                // delta_time, frame pacing
+  LoopTimer                                // real delta_time, frame pacing
+  sim { time }                             // simulated seconds
 
   // Template maps (loaded from *.lst files in assets/)
   mu::Map<Str, AircraftTemplate>           // from air*.lst (dat, dnm, collision, cockpit)
@@ -68,13 +115,14 @@ struct World {
   mu::Vec<Aircraft>                        // active aircraft instances
   mu::Vec<GroundObj>                       // active ground objects
   Scenery scenery                          // current loaded scenery
+  mu::Vec<Collision> collisions            // of the last simulation step
 
   Camera                                   // Tracking (orbit) or Flying (FPS)
   PerspectiveProjection                    // near=0.1, far=100000, fovy=45°
   CachedMatrices                           // view, proj, view·proj + inverses
 
   Signals                                  // quit, wnd_configs_changed, scenery_loaded
-  Events                                   // per-frame input (keyboard/mouse)
+  Events                                   // input (keyboard/mouse/scripts)
   Settings                                 // fullscreen, fps limit, rendering options
 
   Canvas                                   // deferred render command buffer (arena-allocated)
@@ -82,7 +130,7 @@ struct World {
 }
 ```
 
-### Key Data Types (in assets.h)
+### Key Data Types
 
 ```
 AircraftTemplate {                        // from air*.lst
@@ -149,11 +197,11 @@ Aircraft {                                // per-instance
   vec3 translation; LocalEulerAngles angles
   vec3 acceleration, velocity; float max_velocity
   float wing_area, friction_coeff=0.032f, thrust_multiplier=500
-  float throttle, pitch/yaw/roll_input_max
-  float elevator/aileron/rudder_perc
+  AircraftControls controls                // throttle, stick, trim, brake, slow devices
+  float pitch/yaw/roll_input_max
   ClConsts { LinearFuncConsts; QuadraticFuncConsts pos/neg }
   QuadraticFuncConsts cd_consts
-  Engine { speed_percent, burner_enabled, power, ... }
+  Engine { speed_percent, cutoff, power, fuel, ... }
 }
 
 Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo> }
@@ -164,20 +212,21 @@ GroundObj { GroundObjTemplate; Model; DATMap
 }
 ```
 
-## Main Loop (fixed/variable timestep)
-1. `loop_timer_update` → delta_time
-2. `events_collect` → keyboard/mouse → Events
-3. `projection_update` → aspect on resize
-4. `camera_update` → Tracking (orbit) or Flying (FPS)
-5. `cached_matrices_recalc` → view, proj, view·proj
-6. `scenery_update` → load Field hierarchy, fire `scenery_loaded`
-7. `scenery_prepare_render` → push Ground/Pictures/Terrains/Meshes to Canvas
-8. `aircrafts_update` → reload/remove/physics/controls
-9. `aircrafts_prepare_render` → push Aircraft meshes + ZL points to Canvas
-10. `ground_objs_update` → reload/remove/physics (spawn from Field.gobs)
-11. `ground_objs_prepare_render` → push GroundObj meshes to Canvas
-12. `models_handle_collision` → AABB broad-phase
-13. `canvas_rendering_begin/end` → execute all draw calls + ImGui
+## Main Loop
+```
+loop_timer_update       real time since the last frame, at most 0.25 s
+events_collect          keyboard and mouse to Events
+sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
+  scenery_update          load, place fields, fire `scenery_loaded`
+  aircrafts_update        start positions, reload, remove, controls, physics, animation
+  ground_objs_update      spawn from Field.gobs, reload, remove, move
+  models_handle_collision AABB pairs to World::collisions
+render_frame
+  projection_update, camera_update, cached_matrices_recalc
+  scenery/aircrafts/hud/ground_objs/collisions _prepare_render
+  canvas_render_*, imgui windows, swap, reset tmp memory
+aircrafts_update_audio  engine sounds by distance to the camera
+```
 
 ## Domain Vocabulary
 | Term | Meaning |
@@ -197,10 +246,9 @@ GroundObj { GroundObjTemplate; Model; DATMap
 
 ## Physics Pipeline (per aircraft/frame)
 ```
-_user_controls → elevator/aileron/rudder percents → euler_rotate
-             → throttle Q/A [0,1], afterburner TAB
+_user_controls → AircraftControls (elevator, aileron, rudder, throttle Q/A, afterburner TAB, gear G, brake B)
 _apply_physics:
-  → anti-coll lights (periodic)
+  → aircraft_controls_advance (gear and other slow devices)
   → engine spool (speed_percent → throttle, resistence=15)
   → air density by altitude (ISA model)
   → AoA = aircraft_angle_of_attack(angles)
@@ -208,10 +256,10 @@ _apply_physics:
   → Weight = mass_total * 9.86
   → Drag = Cd(AoA) * ρ * v² * 0.05 * wing_area
   → Airlift = Cl(AoA) * ρ * v² * wing_area
-  → Ground friction when y ≥ -1
+  → Ground friction and contact by scenery_surface_at
   → a = F/m → v = clamp(v+a, max_vel) → pos += v·dt
   → AABB update (rotation + translation)
-  → Mesh animation (CLA: gear, prop, burner, flaps, etc.)
+_animate: anti-coll lights, gear, propellers, mesh transformations
 ```
 
 **DAT Keys → Aircraft Fields:**
@@ -292,11 +340,11 @@ Modes:
 
 ## Events & Input
 ```
-Events (per-frame, reset each cycle):
-  Aircraft: afterburner_toggle, stick_{right/left/front/back},
-            rudder_{right/left}, throttle_{increase/decrease}
-  Camera:   camera_tracking_{up/down/right/left},
-            camera_flying_{up/down/right/left}_rotate_enabled
+Events (see Contracts):
+  One-shot, simulation: afterburner_toggle, brake, landing_gear_toggle, mouse_dx, mouse_dy
+  One-shot, camera:     camera_cycle, cockpit_toggle, tower_cycle
+  Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}
+  Camera:   camera_tracking_{up/down/right/left}, camera_flying_{up/down/right/left}
   vec2 mouse_pos
 
 Signals (persistent until handled):
@@ -324,7 +372,7 @@ assets/
 ├─ aircraft/    → .dat, .dnm            (air*.lst → AircraftTemplate)
 ├─ ground/      → .dat, .dnm, .srf      (gro*.lst → GroundObjTemplate)
 ├─ sound/       → engine0-9.wav, prop0-9.wav, burner.wav
-├─ fonts/       → zig.ttf
+├─ fonts/       → zig.ttf (ours, in git)
 └─ misc/        → groundtile.png, rwlight.png
 
 parser.h → Parser (str, pos, line) + accept/peek/expect/panic/fork
@@ -341,31 +389,10 @@ OpenGL wrappers (graphics.h):
   gl_buf_new_dyn → dynamic GPU buffer (GL_DYNAMIC_DRAW)
 ```
 
-## Hotspots (Risk Areas)
-| File | Changes | Bug-fixes | Role |
-|------|---------|-----------|------|
-| `src/main.cpp` | 271 | 24 | Monolith: all systems, physics, UI, render |
-| `src/audio.h` | 23 | 3 | AudioDevice + buffer management |
-| `src/parser.h` | 11 | 1 | All asset parsing |
-| `src/math.h` | 12 | 1 | Physics math (AABB, intersections, AoA, lift/drag) |
-| `src/utils.hpp` | 9 | 2 | Memory (Arena, Vec, Map), string, file I/O |
-
-All owned by Mahmoud Adas (sole contributor). No emergency/revert commits since 2023-01-01.
-
-## Key Files to Read First
-1. `src/main.cpp` — entire architecture, physics, render loop (lines 1-3889)
-2. `src/assets.h` — all data types, asset parsing, template loading (lines 1-2164)
-3. `src/parser.h` — generic text parser foundation (lines 1-323)
-4. `src/math.h` — flight math primitives, YS angle format (lines 1-654)
-5. `src/graphics.h` — OpenGL wrappers: GLProgram, GLBuf, shader helpers (lines 1-242)
-6. `src/audio.h` — audio callback mixing (lines 1-200)
-7. `src/imgui.h` — ImGui helper widgets (lines 1-55)
-
-## Refactor Opportunities
-- Extract systems from `main.cpp` into separate files (`sys_physics.cpp`, `sys_render.cpp`, `sys_audio.cpp`, `sys_scenery.cpp`, `sys_aircraft.cpp`, `sys_groundobj.cpp`)
-- `World` → split into domain contexts (RenderWorld, PhysicsWorld, AudioWorld, UIWorld)
-- Parser → separate `.cpp` per format (fld_parser, dnm_parser, dat_parser, srf_parser)
-- Canvas → dedicated render backend
-- Add unit tests for physics math (AoA, lift/drag, AABB)
-- Extract template loading from assets.h into a loader module
-- Flatten assets.h (2164 lines) — split into domain headers (field.h, model.h, dat.h)
+## Known problems
+- Physics isn't in SI: `aircraft_mass_total` returns grams, thrust has a factor to make up for it
+  (`thrust_multiplier`), and velocity changes by the acceleration once per step, without dt.
+- `mu::memory::reset_tmp()` and the canvas arena leak their blocks (~27 KB per frame): `mu::memory::Arena` has no move
+  assignment. Before fixing it, make sure that nothing keeps tmp memory between frames.
+- Parsers `mu::panic` (abort) on malformed files.
+- The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`.

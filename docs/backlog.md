@@ -36,7 +36,7 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 |---|---|---|
 | ~~Terrain textures~~ | **[v3]** TEXMAN/TEX MAIN parsed, multiply-blend shader. TXL/TXC deferred. | `v3-spec.md` |
 | Terrain side colors | Render BOT/RIG/LEF parsed side colors | Code exists but untested |
-| SPEC flag on TerMesh | Specular flag per terrain patch — affects rendering path | Parser skip at assets.h:1444 |
+| SPEC flag on TerMesh | Specular flag per terrain patch — affects rendering path | Parser skip at `src/field.cpp` |
 | Water rendering | AreaKind::WATER parsed but no water surface drawn | New render pass needed |
 | Airport markings (Pict2 DST) | DST in Pict2 primitives has unknown format (heathrow.fld) | Reverse engineering needed |
 | Small.fld tessellation bug | "biggest pic doesn't tessellate correctly from left side" | Needs debugging |
@@ -63,7 +63,7 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 
 | Item | Detail |
 |---|---|
-| AABB per mesh | Currently one AABB per entire model | Split in assets.h |
+| AABB per mesh | Currently one AABB per entire model | Split in `src/model.cpp` |
 | OBB instead of AABB | Oriented bounding boxes for tighter fit | math.h extension |
 | Collision meshes | coll.dnm files exist but unused | Load and use for ground/aircraft collision |
 | Crash detection | Hard impact → damage/fire/explosion | |
@@ -83,7 +83,7 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 
 | Item | Detail |
 |---|---|
-| AIRROUTE parsing | AI aircraft flight routes in FLD files | Parser skip at assets.h:1420 |
+| AIRROUTE parsing | AI aircraft flight routes in FLD files | Parser skip at `src/field.cpp` |
 | AI aircraft | Computer-controlled traffic following AIRROUTE waypoints | |
 | Ground vehicle AI | GOB spawns with movement along taxi paths | |
 | Mission / campaign system | Original YS has mission scoring, objectives | |
@@ -112,9 +112,6 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 
 | Item | Detail |
 |---|---|
-| Extract systems from main.cpp | Separate files per domain (sys_physics, sys_render, etc.) |
-| Split assets.h | ~2261 lines — extract into field.h, model.h, dat.h, parsers/ |
-| Split parser.h per format | fld_parser, dnm_parser, dat_parser, srf_parser |
 | Dedicated render backend | Canvas → proper abstraction |
 | Quaternion everywhere | Replace remaining Euler angle usage in rendering / camera |
 | Strict integer tokenization | Parser enhancement for performance |
