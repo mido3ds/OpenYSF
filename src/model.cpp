@@ -50,8 +50,8 @@ void meshes_foreach(mu::Vec<Mesh>& meshes, std::function<bool(Mesh&)> f) {
 	}
 	while (stack.empty() == false) {
 		Mesh& mesh = *stack.back();
-		if (f(mesh) == false) return;
 		stack.pop_back();
+		if (f(mesh) == false) continue;
 		for (auto& child : mesh.children) {
 			stack.push_back(&child);
 		}
@@ -65,8 +65,8 @@ void meshes_foreach(const mu::Vec<Mesh>& meshes, std::function<bool(const Mesh&)
 	}
 	while (stack.empty() == false) {
 		const Mesh& mesh = *stack.back();
-		if (f(mesh) == false) return;
 		stack.pop_back();
+		if (f(mesh) == false) continue;
 		for (auto& child : mesh.children) {
 			stack.push_back(&child);
 		}
@@ -93,8 +93,12 @@ AABB aabb_from_meshes(const mu::Vec<Mesh>& meshes) {
 
 Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 	// aircraft/cessna172r.dnm has Surf instead of SURF (and .fld files use Surf)
-	if (parser_accept(parser, "SURF\n") == false) {
-		parser_expect(parser, "Surf\n");
+	if (parser_accept(parser, "SURF") == false) {
+		parser_expect(parser, "Surf");
+	}
+	// aircraft/cessna172_cockpit.srf has nothing after that, not even a new line
+	if (parser_finished(parser) == false) {
+		parser_expect(parser, '\n');
 	}
 
 	Mesh mesh { .name = mu::Str(name) };

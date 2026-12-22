@@ -249,6 +249,7 @@ void mesh_load_to_gpu(Mesh& self);
 
 void mesh_unload_from_gpu(Mesh& self);
 
+// every mesh before its children, f returns false to skip the children of the mesh
 void meshes_foreach(mu::Vec<Mesh>& meshes, std::function<bool(Mesh&)> f);
 
 void meshes_foreach(const mu::Vec<Mesh>& meshes, std::function<bool(const Mesh&)> f);
