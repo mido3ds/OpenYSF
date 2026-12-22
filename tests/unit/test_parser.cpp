@@ -68,3 +68,21 @@ TEST_SUITE(test_parser) {
 	parser_expect(parser, ' ');
 	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 453.592f));
 }
+
+TEST_SUITE(test_parser_fork) {
+	auto parser = parser_from_str("a\nb\nc\nEND\nd\nEND");
+	auto one = parser_fork(parser, 1);
+	mu_test(one.str == "a\n" && one.curr_line == 0);
+	auto two = parser_fork_until(parser, "END");
+	mu_test(two.str == "b\nc\n" && two.curr_line == 1);
+	mu_test(parser.curr_line == 4 && parser_accept(parser, "d\n"));
+
+	auto nothing = parser_fork_until(parser, "END"); // the last line has no new line
+	mu_test(parser_finished(nothing) && parser_finished(parser));
+
+	for (const auto& too_far : {std::function([&] { parser_fork(parser, 1); }), std::function([&] { parser_fork_until(parser, "END"); })}) {
+		bool thrown = false;
+		try { too_far(); } catch (const ParserError&) { thrown = true; }
+		mu_test(thrown);
+	}
+}

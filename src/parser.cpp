@@ -214,12 +214,22 @@ bool parser_finished(Parser& self) {
 	return self.pos >= self.str.size();
 }
 
-Parser parser_fork(Parser& self, size_t lines) {
-	auto other = self;
+// a parser of what is before end, self goes on from there
+static Parser _parser_split(Parser& self, size_t end, size_t lines) {
+	Parser other {
+		.str = self.str.substr(self.pos, end - self.pos), // only that, a file has many parts
+		.file_path = self.file_path,
+		.curr_line = self.curr_line,
+	};
+	self.pos = end;
+	self.curr_line += lines;
+	return other;
+}
 
-	size_t i = other.pos;
+Parser parser_fork(Parser& self, size_t lines) {
+	size_t i = self.pos;
 	size_t lines_in_other = 0;
-	while (i < other.str.size() && lines_in_other < lines) {
+	while (i < self.str.size() && lines_in_other < lines) {
 		if (self.str[i] == '\n') {
 			lines_in_other++;
 		}
@@ -228,12 +238,22 @@ Parser parser_fork(Parser& self, size_t lines) {
 	if (lines_in_other != lines) {
 		parser_panic(self, "failed to fork parser, can't find {} lines in str", lines);
 	}
+	return _parser_split(self, i, lines);
+}
 
-	other.str.resize(i);
-	self.pos = i;
-	self.curr_line += lines;
-
-	return other;
+Parser parser_fork_until(Parser& self, mu::StrView last_line) {
+	const mu::StrView str = self.str;
+	size_t lines = 0;
+	for (size_t line = self.pos; line < str.size(); lines++) {
+		const size_t line_end = std::min(str.find('\n', line), str.size());
+		if (str.substr(line, line_end - line) == last_line) {
+			auto other = _parser_split(self, line, lines);
+			parser_skip_after(self, '\n');
+			return other;
+		}
+		line = line_end + 1;
+	}
+	parser_panic(self, "failed to find the line '{}'", last_line);
 }
 
 void _str_unquote(mu::Str& s) {
