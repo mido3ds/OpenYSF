@@ -184,7 +184,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   them. Reset them by `memory_reset_tmp()` and `arena_reset()`, because `mu::memory::reset_tmp()` and `arena = {}` leak.
 - **Sound**: only `sounds.cpp` plays something, once after each `sim_advance`, and it only reads. To add a sound for something that
   happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
-  anymore, so nobody has to stop it. There may be no audio device or no file, then everything else works.
+  anymore, so nobody has to stop it. There may be no audio device or no file in `sound/`, then everything else works.
 - **Views**: `Camera::aircraft` is the player and nothing else, `camera_viewed_aircraft()` is what the picture is about, and
   `camera_shows_hud()` and `camera_eye_in_cockpit()` say what belongs in it. Never compare `Camera::mode` for that. Everything
   that `*_prepare_render` does may happen twice in a frame, the second time with the camera of the sub window in `World::camera`.
