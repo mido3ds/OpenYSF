@@ -2,8 +2,24 @@
 #define SDL_MAIN_HANDLED
 #include "world.h"
 
+static int _usage() {
+	fmt::print(stderr,
+		"usage: open-ysf [--assets <dir with YSFLIGHT files>] [--headless [--size <width>x<height>]] [--control]\n"
+		"  --headless  hidden window, no sound, draws to a picture of the given size\n"
+		"  --control   obey commands from stdin, one per line, send `help` to list them\n"
+	);
+	return 1;
+}
+
+static bool _parse_size(const char* str, glm::ivec2& out) {
+	constexpr int MAX = 8192;
+	char rest;
+	return sscanf(str, "%5dx%5d%c", &out.x, &out.y, &rest) == 2 && out.x > 0 && out.y > 0 && out.x <= MAX && out.y <= MAX;
+}
+
 int main(int argc, char* argv[]) {
 	World world {};
+	bool size_given = false;
 
 	for (int i = 1; i < argc; i++) {
 		const mu::StrView arg = argv[i];
@@ -11,10 +27,17 @@ int main(int argc, char* argv[]) {
 			assets_dir_set(argv[++i]);
 		} else if (arg == "--headless") {
 			world.headless = true;
+		} else if (arg == "--size" && i+1 < argc && _parse_size(argv[i+1], world.headless_size)) {
+			size_given = true;
+			i++;
+		} else if (arg == "--control") {
+			world.controlled = true;
 		} else {
-			fmt::print(stderr, "usage: open-ysf [--assets <dir with YSFLIGHT files>] [--headless]\n");
-			return 1;
+			return _usage();
 		}
+	}
+	if (size_given && !world.headless) {
+		return _usage();
 	}
 
 	if (const auto msg = assets_missing_message(); !msg.empty()) {
@@ -28,6 +51,12 @@ int main(int argc, char* argv[]) {
 	mu_defer(game_free(world));
 
 	signal_listen(world.signals.quit);
+
+	if (world.controlled) {
+		control_loop(world);
+		return 0;
+	}
+
 	while (!signal_handle(world.signals.quit)) {
 		sys::loop_timer_update(world);
 		if (!world.loop_timer.ready) {

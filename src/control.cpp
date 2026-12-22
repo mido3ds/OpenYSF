@@ -1,0 +1,754 @@
+// The control protocol of `open-ysf --control`, for tests, scripts and tools/mcp.
+//
+// One command per line on stdin: a name and arguments separated by spaces, "in quotes" if they have spaces.
+// Exactly one line of JSON on stdout for each: {"ok":true,...} or {"ok":false,"error":"..."}. Logs go to stderr.
+//
+// Time only advances by `step`, and keys and mouse act when it runs. So the same commands always give the same result.
+// To add a command add an entry to COMMANDS, and to make something settable add one to PROPERTIES.
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <string>
+
+#include "world.h"
+
+using Args = mu::Vec<mu::Str>;
+
+struct Command {
+	const char* name;
+	const char* args; // for help
+	int min_args, max_args;
+	const char* help;
+
+	// writes the fields of the reply by _put(), returns what went wrong or an empty string
+	mu::Str (*run)(World& world, const Args& args, mu::Str& out);
+};
+
+// what `set` can change, to put the world in the state that a test needs
+struct Property {
+	const char* path; // aircraft.* belongs to one aircraft, its index comes after "aircraft."
+	int num_values;
+	double min, max;  // of each value
+	void (*set)(World& world, Aircraft* aircraft, const float* values);
+};
+
+///////////////////////////// JSON /////////////////////////////
+
+static void _put_escaped(mu::Str& out, mu::StrView str) {
+	out += '"';
+	for (const unsigned char c : str) {
+		if (c == '"' || c == '\\') {
+			out += '\\';
+			out += c;
+		} else if (c < 0x20 || c >= 0x7F) {
+			mu::str_push(out, "\\u{:04x}", c); // names in files may not be UTF-8, but the reply must be
+		} else {
+			out += c;
+		}
+	}
+	out += '"';
+}
+
+// key is empty inside arrays
+static void _put_key(mu::Str& out, mu::StrView key) {
+	if (out.back() != '{' && out.back() != '[') {
+		out += ',';
+	}
+	if (!key.empty()) {
+		_put_escaped(out, key);
+		out += ':';
+	}
+}
+
+static void _open(mu::Str& out, mu::StrView key, char bracket) {
+	_put_key(out, key);
+	out += bracket;
+}
+
+template<typename T>
+static void _put(mu::Str& out, mu::StrView key, const T& value) {
+	_put_key(out, key);
+	if constexpr (std::is_same_v<T, bool>) {
+		out += value ? "true" : "false";
+	} else if constexpr (std::is_same_v<T, std::nullptr_t>) {
+		out += "null";
+	} else if constexpr (std::is_arithmetic_v<T>) {
+		if (std::isfinite((double) value)) {
+			mu::str_push(out, "{}", value);
+		} else {
+			out += "null"; // JSON has no NaN
+		}
+	} else if constexpr (std::is_same_v<T, glm::vec3>) {
+		out += '[';
+		_put(out, "", value.x);
+		_put(out, "", value.y);
+		_put(out, "", value.z);
+		out += ']';
+	} else {
+		_put_escaped(out, value);
+	}
+}
+
+static void _put(mu::Str& out, mu::StrView key, const ControlDevice& device) {
+	_open(out, key, '{');
+	_put(out, "command", device.command);
+	_put(out, "actual", device.actual);
+	out += '}';
+}
+
+///////////////////////////// arguments /////////////////////////////
+
+// empty string if the line is fine
+static mu::Str _split_line(mu::StrView line, Args& args) {
+	for (size_t i = 0; i < line.size();) {
+		if (isspace((unsigned char) line[i])) {
+			i++;
+		} else if (line[i] == '"') {
+			auto& arg = args.emplace_back();
+			for (i++; i < line.size() && line[i] != '"'; i++) {
+				if (line[i] == '\\' && i+1 < line.size()) {
+					i++; // \" and backslash itself
+				}
+				arg += line[i];
+			}
+			if (i == line.size()) {
+				return "missing closing quote";
+			}
+			i++;
+		} else {
+			auto& arg = args.emplace_back();
+			for (; i < line.size() && !isspace((unsigned char) line[i]); i++) {
+				arg += line[i];
+			}
+		}
+	}
+	return {};
+}
+
+static mu::Str _parse_num(const mu::Str& str, double min, double max, double& out) {
+	char* end;
+	out = strtod(str.c_str(), &end);
+	if (str.empty() || *end != '\0' || !(out >= min && out <= max)) { // false for NaN too
+		return mu::str_format("'{}' isn't a number from {} to {}", str, min, max);
+	}
+	return {};
+}
+
+static mu::Str _parse_index(const mu::Str& str, size_t size, int& out) {
+	double num;
+	if (!_parse_num(str, 0, (double) size - 1, num).empty() || num != std::floor(num)) {
+		return mu::str_format("no index '{}', there are {}", str, size);
+	}
+	out = num;
+	return {};
+}
+
+template<typename T>
+static mu::Vec<mu::Str> _sorted_names(const mu::Map<mu::Str, T>& map) {
+	mu::Vec<mu::Str> names;
+	for (const auto& [name, _] : map) {
+		names.push_back(name);
+	}
+	std::sort(names.begin(), names.end());
+	return names;
+}
+
+static const StartInfo* _find_start(const World& world, mu::StrView name) {
+	for (const auto& start : world.scenery.start_infos) {
+		if (start.name == name) {
+			return &start;
+		}
+	}
+	return nullptr;
+}
+
+///////////////////////////// attitude /////////////////////////////
+
+// Degrees. Heading is clockwise from +z towards +x as on the HUD, pitch is nose up, bank is right wing down.
+struct Attitude {
+	float heading, pitch, bank;
+};
+
+static Attitude _attitude_from_orientation(const Aircraft& aircraft) {
+	const auto angles = aircraft_angles(aircraft);
+	const float heading = std::atan2(angles.front.x, angles.front.z);
+	const float pitch = std::asin(glm::clamp(-angles.front.y, -1.0f, 1.0f));
+	const glm::vec3 level_right {std::cos(heading), 0, -std::sin(heading)};
+	const glm::vec3 level_up = glm::cross(level_right, angles.front);
+	const float bank = std::atan2(glm::dot(angles.up, level_right), glm::dot(angles.up, level_up));
+	return Attitude {
+		.heading = glm::degrees(heading < 0 ? heading + RADIANS_MAX : heading),
+		.pitch = glm::degrees(pitch),
+		.bank = glm::degrees(bank),
+	};
+}
+
+static glm::quat _orientation_from_attitude(const Attitude& self) {
+	const float heading = glm::radians(self.heading), pitch = glm::radians(self.pitch), bank = glm::radians(self.bank);
+	const glm::vec3 level_front {std::sin(heading), 0, std::cos(heading)};
+	const glm::vec3 level_right {std::cos(heading), 0, -std::sin(heading)};
+	const glm::vec3 world_up {0, -1, 0};
+
+	const auto front = std::cos(pitch) * level_front + std::sin(pitch) * world_up;
+	const auto up = std::cos(bank) * (std::cos(pitch) * world_up - std::sin(pitch) * level_front) + std::sin(bank) * level_right;
+	return glm::quat_cast(local_euler_angles_matrix(LocalEulerAngles { .up = up, .front = front }, {}));
+}
+
+///////////////////////////// set /////////////////////////////
+
+#define AIRCRAFT_SETTER(statement) [](World&, Aircraft* aircraft, const float* v) { auto& self = *aircraft; statement; }
+#define WORLD_SETTER(statement)    [](World& world, Aircraft*, const float* v) { statement; }
+
+static const Property PROPERTIES[] = {
+	{"aircraft.position",         3, -1e6, 1e6, AIRCRAFT_SETTER((self.translation = {v[0], v[1], v[2]}))}, // m, +y is down
+	{"aircraft.velocity",         3, -1e4, 1e4, AIRCRAFT_SETTER((self.velocity = {v[0], v[1], v[2]}))},    // m/s
+	{"aircraft.attitude",         3, -360, 360, AIRCRAFT_SETTER((self.orientation = _orientation_from_attitude({v[0], v[1], v[2]})))},
+	{"aircraft.angular_velocity", 3, -100, 100, AIRCRAFT_SETTER((self.angular_velocity = {v[0], v[1], v[2]}))}, // rad/s around right, down, front
+	{"aircraft.throttle",         1,  0, 1, AIRCRAFT_SETTER(self.controls.throttle = v[0])},
+	{"aircraft.engine_speed",     1,  0, 1, AIRCRAFT_SETTER(self.engine.speed_percent = v[0])},
+	{"aircraft.afterburner",      1,  0, 1, AIRCRAFT_SETTER(self.controls.afterburner = v[0] != 0)},
+	{"aircraft.elevator",         1, -1, 1, AIRCRAFT_SETTER(self.controls.elevator = v[0])},
+	{"aircraft.aileron",          1, -1, 1, AIRCRAFT_SETTER(self.controls.aileron = v[0])},
+	{"aircraft.rudder",           1, -1, 1, AIRCRAFT_SETTER(self.controls.rudder = v[0])},
+	{"aircraft.trim",             1, -1, 1, AIRCRAFT_SETTER(self.controls.trim = v[0])},
+	{"aircraft.wheel_brake",      1,  0, 1, AIRCRAFT_SETTER(self.controls.wheel_brake = v[0] != 0)},
+	// at once, without the time that they take to travel
+	{"aircraft.gear",             1,  0, 1, AIRCRAFT_SETTER((self.controls.gear = {v[0], v[0]}))},
+	{"aircraft.flap",             1,  0, 1, AIRCRAFT_SETTER((self.controls.flap = {v[0], v[0]}))},
+	{"aircraft.spoiler",          1,  0, 1, AIRCRAFT_SETTER((self.controls.spoiler = {v[0], v[0]}))},
+	{"aircraft.variable_wing",    1,  0, 1, AIRCRAFT_SETTER((self.controls.variable_wing = {v[0], v[0]}))},
+	{"aircraft.nozzle",           1,  0, 1, AIRCRAFT_SETTER((self.controls.nozzle = {v[0], v[0]}))},
+	{"aircraft.reverser",         1,  0, 1, AIRCRAFT_SETTER((self.controls.reverser = {v[0], v[0]}))},
+	{"aircraft.bomb_bay",         1,  0, 1, AIRCRAFT_SETTER((self.controls.bomb_bay = {v[0], v[0]}))},
+	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0] / 1000)}, // kg
+	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
+
+	{"camera.zoom",               1,  0.1, 1000, WORLD_SETTER(world.camera.zoom_multiplier = v[0])},
+	{"camera.yaw",                1, -89, 89,    WORLD_SETTER(world.camera.yaw = glm::radians(v[0]))},   // up and down
+	{"camera.pitch",              1, -360, 360,  WORLD_SETTER(world.camera.pitch = glm::radians(v[0]))}, // around
+
+	{"settings.debug_ui",         1,  0, 1, WORLD_SETTER(world.settings.debug_ui = v[0] != 0)},
+	{"settings.hud",              1,  0, 1, WORLD_SETTER(world.settings.hud.enabled = v[0] != 0)},
+	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
+	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
+};
+
+static mu::Str _cmd_set(World& world, const Args& args, mu::Str&) {
+	mu::Str path = args[0];
+	Aircraft* aircraft = nullptr;
+
+	// aircraft.3.fuel -> aircraft.fuel and aircraft 3
+	constexpr mu::StrView PREFIX = "aircraft.";
+	if (path.starts_with(PREFIX)) {
+		const auto dot = path.find('.', PREFIX.size());
+		if (dot == mu::Str::npos) {
+			return "expected aircraft.<index>.<property>";
+		}
+		int index;
+		if (auto err = _parse_index(path.substr(PREFIX.size(), dot - PREFIX.size()), world.aircrafts.size(), index); !err.empty()) {
+			return err;
+		}
+		aircraft = &world.aircrafts[index];
+		path.erase(PREFIX.size(), dot+1 - PREFIX.size());
+	}
+
+	for (const auto& property : PROPERTIES) {
+		if (path != property.path) {
+			continue;
+		}
+		if (args.size()-1 != property.num_values) {
+			return mu::str_format("'{}' takes {} value(s)", args[0], property.num_values);
+		}
+		float values[3];
+		for (int i = 0; i < property.num_values; i++) {
+			double num;
+			if (auto err = _parse_num(args[i+1], property.min, property.max, num); !err.empty()) {
+				return err;
+			}
+			values[i] = num;
+		}
+		property.set(world, aircraft, values);
+		return {};
+	}
+	return mu::str_format("can't set '{}', see `help`", args[0]);
+}
+
+///////////////////////////// commands /////////////////////////////
+
+constexpr const char* CAMERA_MODES[] = {"orbit", "chase", "tower", "external", "cockpit"}; // same order as CameraMode
+
+static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
+	_put(out, "time", world.sim.time);
+
+	const int player = player_index(world);
+	if (player == -1) {
+		_put(out, "player", nullptr);
+	} else {
+		_put(out, "player", player);
+	}
+
+	_open(out, "aircraft", '[');
+	for (const auto& aircraft : world.aircrafts) {
+		const auto& controls = aircraft.controls;
+		const auto attitude = _attitude_from_orientation(aircraft);
+		const float ground_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y;
+
+		_open(out, "", '{');
+		_put(out, "name", aircraft.aircraft_template.short_name);
+		_put(out, "position", aircraft.translation);
+		_put(out, "velocity", aircraft.velocity);
+		_open(out, "attitude", '{');
+			_put(out, "heading", attitude.heading);
+			_put(out, "pitch", attitude.pitch);
+			_put(out, "bank", attitude.bank);
+		out += '}';
+		_put(out, "angular_velocity", aircraft.angular_velocity);
+		_open(out, "controls", '{');
+			_put(out, "throttle", controls.throttle);
+			_put(out, "afterburner", controls.afterburner);
+			_put(out, "elevator", controls.elevator);
+			_put(out, "aileron", controls.aileron);
+			_put(out, "rudder", controls.rudder);
+			_put(out, "trim", controls.trim);
+			_put(out, "wheel_brake", controls.wheel_brake);
+			_put(out, "gear", controls.gear);
+			_put(out, "flap", controls.flap);
+			_put(out, "spoiler", controls.spoiler);
+			_put(out, "variable_wing", controls.variable_wing);
+			_put(out, "nozzle", controls.nozzle);
+			_put(out, "reverser", controls.reverser);
+			_put(out, "bomb_bay", controls.bomb_bay);
+		out += '}';
+		_put(out, "engine_speed", aircraft.engine.speed_percent);
+		_put(out, "fuel", aircraft.mass.fuel * 1000); // kg
+		_put(out, "airspeed", glm::length(aircraft.velocity));
+		_put(out, "altitude", ground_y - aircraft.translation.y);
+		_put(out, "aoa", aircraft_angle_of_attack(aircraft));
+		_put(out, "g", aircraft_load_factor(aircraft, ground_y));
+		_put(out, "on_ground", aircraft_on_ground(aircraft, ground_y));
+		_put(out, "damage", nullptr); // shortcut: always null, fill it when aircraft can be damaged
+		_put(out, "visible", aircraft.visible);
+		out += '}';
+	}
+	out += ']';
+
+	_open(out, "camera", '{');
+		_put(out, "mode", CAMERA_MODES[(int) world.camera.mode]);
+		_put(out, "index", world.camera.camera_index);
+		_put(out, "position", world.camera.position);
+		_put(out, "target", world.camera.target_pos);
+		_put(out, "zoom", world.camera.zoom_multiplier);
+		_put(out, "yaw", glm::degrees(world.camera.yaw));
+		_put(out, "pitch", glm::degrees(world.camera.pitch));
+	out += '}';
+
+	_open(out, "scenery", '{');
+		_put(out, "name", world.scenery.scenery_template.name);
+		_put(out, "starts", world.scenery.start_infos.size());
+		_put(out, "viewpoints", world.camera.tower_viewpoints.size());
+	out += '}';
+
+	_open(out, "counts", '{');
+		_put(out, "aircraft", world.aircrafts.size());
+		_put(out, "ground_objects", world.ground_objs.size());
+		_put(out, "collisions", world.collisions.size());
+	out += '}';
+	return {};
+}
+
+static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
+	double count = 1, dt = SIM_DT;
+	if (auto err = _parse_num(args[0], 1, 1e6, count); !err.empty()) {
+		return err;
+	}
+	if (args.size() > 1) {
+		if (auto err = _parse_num(args[1], 0.0001, 1, dt); !err.empty()) {
+			return err;
+		}
+	}
+
+	// same as the main loop, but with the given time instead of the real one
+	world.loop_timer.delta_time = dt;
+	for (int i = 0; i < (int) count; i++) {
+		sys::events_collect(world);
+		sim_advance(world, dt);
+		if (world.headless) {
+			sys::camera_update(world);
+			mu::memory::reset_tmp();
+		} else {
+			render_frame(world);
+		}
+		sys::aircrafts_update_audio(world);
+	}
+
+	_put(out, "time", world.sim.time);
+	return {};
+}
+
+enum class Press { DOWN, UP, BOTH };
+
+static mu::Str _parse_press(mu::StrView str, Press& out) {
+	if      (str == "down")  { out = Press::DOWN; }
+	else if (str == "up")    { out = Press::UP; }
+	else if (str == "press") { out = Press::BOTH; }
+	else { return mu::str_format("expected down, up or press, not '{}'", str); }
+	return {};
+}
+
+static mu::Str _event_push(SDL_Event& event) {
+	if (SDL_PushEvent(&event) != 1) {
+		return mu::str_format("the event was lost: {}", SDL_GetError());
+	}
+	return {};
+}
+
+// shortcut: modifiers (shift, ctrl) are keys like others, SDL_GetModState() doesn't see them. Call SDL_SetModState()
+// here when the game has key combinations.
+static mu::Str _cmd_key(World& world, const Args& args, mu::Str&) {
+	Press press;
+	if (auto err = _parse_press(args[0], press); !err.empty()) {
+		return err;
+	}
+
+	mu::Str name = args[1];
+	for (int i = 2; i < args.size(); i++) { // Left Shift
+		mu::str_push(name, " {}", args[i]);
+	}
+
+	SDL_Event event {};
+	event.key.windowID = SDL_GetWindowID(world.sdl_window);
+	// by name and not from each other, that would depend on the keyboard layout of the user
+	event.key.keysym.scancode = SDL_GetScancodeFromName(name.c_str());
+	event.key.keysym.sym = SDL_GetKeyFromName(name.c_str());
+	if (event.key.keysym.scancode == SDL_SCANCODE_UNKNOWN || event.key.keysym.sym == SDLK_UNKNOWN) {
+		return mu::str_format("no key '{}', the names are the ones of SDL: A, F10, Tab, Left, Space", name);
+	}
+
+	if (press != Press::UP) {
+		event.type = SDL_KEYDOWN;
+		event.key.state = SDL_PRESSED;
+		if (auto err = _event_push(event); !err.empty()) {
+			return err;
+		}
+	}
+	if (press != Press::DOWN) {
+		event.type = SDL_KEYUP;
+		event.key.state = SDL_RELEASED;
+		return _event_push(event);
+	}
+	return {};
+}
+
+static mu::Str _cmd_mouse(World& world, const Args& args, mu::Str&) {
+	SDL_Event event {};
+
+	if (args[0] == "move") {
+		double dx, dy;
+		if (args.size() != 3) {
+			return "expected mouse move <dx> <dy>";
+		}
+		for (const auto& [str, out] : {std::pair{&args[1], &dx}, std::pair{&args[2], &dy}}) {
+			if (auto err = _parse_num(*str, -10000, 10000, *out); !err.empty()) {
+				return err;
+			}
+		}
+
+		static glm::ivec2 pos; // commands are the only thing that moves the mouse
+		pos += glm::ivec2(dx, dy);
+
+		event.type = SDL_MOUSEMOTION;
+		event.motion.windowID = SDL_GetWindowID(world.sdl_window);
+		event.motion.xrel = dx;
+		event.motion.yrel = dy;
+		event.motion.x = pos.x;
+		event.motion.y = pos.y;
+		return _event_push(event);
+	}
+
+	Press press;
+	if (auto err = _parse_press(args[0], press); !err.empty()) {
+		return err;
+	}
+	event.button.windowID = SDL_GetWindowID(world.sdl_window);
+	if      (args[1] == "left")   { event.button.button = SDL_BUTTON_LEFT; }
+	else if (args[1] == "middle") { event.button.button = SDL_BUTTON_MIDDLE; }
+	else if (args[1] == "right")  { event.button.button = SDL_BUTTON_RIGHT; }
+	else { return mu::str_format("no mouse button '{}'", args[1]); }
+
+	if (press != Press::UP) {
+		event.type = SDL_MOUSEBUTTONDOWN;
+		event.button.state = SDL_PRESSED;
+		if (auto err = _event_push(event); !err.empty()) {
+			return err;
+		}
+	}
+	if (press != Press::DOWN) {
+		event.type = SDL_MOUSEBUTTONUP;
+		event.button.state = SDL_RELEASED;
+		return _event_push(event);
+	}
+	return {};
+}
+
+static mu::Str _cmd_help(World& world, const Args& args, mu::Str& out);
+
+static const Command COMMANDS[] = {
+	{"help", "", 0, 0, "list the commands and what `set` can change", _cmd_help},
+	{"state", "", 0, 0, "everything about the world now. SI units, degrees, +y is down", _cmd_state},
+	{"step", "<n> [dt]", 1, 2, "run n frames of dt seconds each, 1/60 if not given", _cmd_step},
+	{"key", "down|up|press <name>", 2, 5, "keyboard, seen by the next step. press is down and up in one frame", _cmd_key},
+	{"mouse", "move <dx> <dy> | down|up|press left|middle|right", 2, 3, "mouse, seen by the next step", _cmd_mouse},
+	{"set", "<path> <value>...", 2, 4, "change something at once", _cmd_set},
+
+	{"list", "aircraft|scenery|starts|ground", 1, 1, "names that spawn, load-scenery, start and spawn-ground take",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			mu::Vec<mu::Str> names;
+			if      (args[0] == "aircraft") { names = _sorted_names(world.aircraft_templates); }
+			else if (args[0] == "scenery")  { names = _sorted_names(world.scenery_templates); }
+			else if (args[0] == "ground")   { names = _sorted_names(world.ground_obj_templates); }
+			else if (args[0] == "starts") {
+				for (const auto& start : world.scenery.start_infos) {
+					names.push_back(start.name);
+				}
+			} else {
+				return mu::str_format("no list '{}'", args[0]);
+			}
+
+			_open(out, "names", '[');
+			for (const auto& name : names) {
+				_put(out, "", name);
+			}
+			out += ']';
+			return {};
+		}},
+
+	{"load-scenery", "<name>", 1, 1, "replace the scenery, aircraft move to its starts",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			const auto it = world.scenery_templates.find(args[0]);
+			if (it == world.scenery_templates.end()) {
+				return mu::str_format("no scenery '{}'", args[0]);
+			}
+			world.scenery.scenery_template = it->second;
+			world.scenery.should_be_loaded = true;
+			sim_load(world);
+			return {};
+		}},
+
+	{"start", "<name>", 1, 1, "move the aircraft of the player to a start of the scenery",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			const auto* start = _find_start(world, args[0]);
+			if (start == nullptr) {
+				return mu::str_format("no start '{}'", args[0]);
+			}
+			if (world.camera.aircraft == nullptr) {
+				return "there is no player";
+			}
+			aircraft_set_start(*world.camera.aircraft, *start);
+			return {};
+		}},
+
+	{"spawn", "<aircraft> [start]", 1, 2, "add an aircraft, returns its index. Without a start it takes the one with its index, if any",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			const auto it = world.aircraft_templates.find(args[0]);
+			if (it == world.aircraft_templates.end()) {
+				return mu::str_format("no aircraft '{}'", args[0]);
+			}
+
+			const auto& starts = world.scenery.start_infos;
+			const size_t index = world.aircrafts.size();
+			const auto* start = args.size() > 1 ? _find_start(world, args[1]) : index < starts.size() ? &starts[index] : nullptr;
+			if (args.size() > 1 && start == nullptr) {
+				return mu::str_format("no start '{}'", args[1]);
+			}
+
+			auto& aircraft = aircraft_add(world, it->second);
+			if (start) {
+				aircraft_set_start(aircraft, *start);
+			}
+			sim_load(world);
+			_put(out, "index", index);
+			return {};
+		}},
+
+	{"spawn-ground", "<name> <x> <y> <z>", 4, 4, "add a ground object, returns its index",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			const auto it = world.ground_obj_templates.find(args[0]);
+			if (it == world.ground_obj_templates.end()) {
+				return mu::str_format("no ground object '{}'", args[0]);
+			}
+			glm::vec3 pos;
+			for (int i = 0; i < 3; i++) {
+				double num;
+				if (auto err = _parse_num(args[i+1], -1e6, 1e6, num); !err.empty()) {
+					return err;
+				}
+				pos[i] = num;
+			}
+			world.ground_objs.push_back(ground_obj_new(it->second, pos, {}));
+			sim_load(world);
+			_put(out, "index", world.ground_objs.size()-1);
+			return {};
+		}},
+
+	{"remove", "<index>", 1, 1, "remove an aircraft, the ones after it move down by one",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+				return err;
+			}
+			world.aircrafts[index].should_be_removed = true;
+			sim_load(world);
+			return {};
+		}},
+
+	{"player", "<index>|none", 1, 1, "choose the aircraft that keys control and the camera follows",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			if (args[0] == "none") {
+				world.camera.aircraft = nullptr;
+				return {};
+			}
+			int index;
+			if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+				return err;
+			}
+			world.camera.aircraft = &world.aircrafts[index];
+			return {};
+		}},
+
+	{"camera", "orbit|chase|cockpit|tower [i]|external [i]", 1, 2, "look at the aircraft of the player from somewhere else",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			auto& camera = world.camera;
+			const auto name = std::find(std::begin(CAMERA_MODES), std::end(CAMERA_MODES), args[0]);
+			if (name == std::end(CAMERA_MODES)) {
+				return mu::str_format("no camera '{}'", args[0]);
+			}
+			if (camera.aircraft == nullptr) {
+				return "there is no player";
+			}
+
+			const auto mode = (CameraMode) (name - std::begin(CAMERA_MODES));
+			int index = -1;
+			if (mode == CameraMode::Tower || mode == CameraMode::EXCAMERA) {
+				const auto count = mode == CameraMode::Tower ? camera.tower_viewpoints.size() : camera.aircraft->excameras.size();
+				if (auto err = _parse_index(args.size() > 1 ? args[1] : "0", count, index); !err.empty()) {
+					return err;
+				}
+			} else if (args.size() > 1) {
+				return mu::str_format("camera {} has no index", args[0]);
+			}
+
+			camera.mode = mode;
+			camera.camera_index = index;
+			return {};
+		}},
+
+	{"screenshot", "<path.png>", 1, 1, "draw the world as the last step left it, and save the picture",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			if (args[0].empty()) {
+				return "empty path";
+			}
+			world.loop_timer.delta_time = 0; // the camera must not move
+			render_frame(world); // ImGui hides new windows in their first frame
+			world.screenshot_path = args[0];
+			render_frame(world);
+			if (!world.screenshot_path.empty()) {
+				world.screenshot_path.clear();
+				return mu::str_format("failed to write '{}'", args[0]);
+			}
+			const auto size = window_drawable_size(world);
+			_put(out, "path", args[0]);
+			_put(out, "width", size.x);
+			_put(out, "height", size.y);
+			return {};
+		}},
+
+	{"quit", "", 0, 0, "leave the game, same as the end of stdin",
+		[](World& world, const Args&, mu::Str&) -> mu::Str {
+			signal_fire(world.signals.quit);
+			return {};
+		}},
+};
+
+static mu::Str _cmd_help(World&, const Args&, mu::Str& out) {
+	_open(out, "commands", '[');
+	for (const auto& command : COMMANDS) {
+		_open(out, "", '{');
+		_put(out, "name", command.name);
+		_put(out, "args", command.args);
+		_put(out, "help", command.help);
+		out += '}';
+	}
+	out += ']';
+
+	_open(out, "set", '[');
+	for (const auto& property : PROPERTIES) {
+		_open(out, "", '{');
+		_put(out, "path", property.path);
+		_put(out, "values", property.num_values);
+		_put(out, "min", property.min);
+		_put(out, "max", property.max);
+		out += '}';
+	}
+	out += ']';
+	return {};
+}
+
+///////////////////////////// loop /////////////////////////////
+
+static mu::Str _run_command(World& world, mu::StrView line, mu::Str& out) {
+	Args args;
+	if (auto err = _split_line(line, args); !err.empty()) {
+		return err;
+	}
+	if (args.empty()) {
+		return "empty command";
+	}
+
+	const mu::Str name = args[0];
+	args.erase(args.begin());
+
+	for (const auto& command : COMMANDS) {
+		if (name != command.name) {
+			continue;
+		}
+		if (args.size() < command.min_args || args.size() > command.max_args) {
+			return mu::str_format("usage: {} {}", command.name, command.args);
+		}
+		return command.run(world, args, out);
+	}
+	return mu::str_format("unknown command '{}', see `help`", name);
+}
+
+void control_loop(World& world) {
+	// Only commands change the world, not what the user does to the window.
+	// SDL_PushEvent() still works for ignored events.
+	for (const auto type : {SDL_KEYDOWN, SDL_KEYUP, SDL_TEXTINPUT, SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEWHEEL}) {
+		SDL_EventState(type, SDL_IGNORE);
+	}
+
+	// pictures of the game and not of its debugger, `set settings.debug_ui 1` brings it back
+	world.settings.debug_ui = false;
+
+	// shortcut: a visible window freezes while it waits for a command, read stdin in a thread if somebody has to
+	// watch it for long
+	std::string line;
+	while (!signal_handle(world.signals.quit) && std::getline(std::cin, line)) {
+		mu::Str reply = "{\"ok\":true";
+		mu::Str error;
+		try {
+			error = _run_command(world, line, reply);
+		} catch (const std::exception& e) {
+			error = e.what();
+		}
+
+		if (!error.empty()) {
+			reply = "{\"ok\":false";
+			_put(reply, "error", error);
+		}
+		reply += '}';
+
+		fmt::print("{}\n", reply);
+		fflush(stdout);
+	}
+}
