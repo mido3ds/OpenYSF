@@ -892,15 +892,17 @@ void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
 	}
 
 	auto rw = SDL_RWFromMem(ptex.png_data.data(), (int)ptex.png_data.size());
-	if (auto surface = IMG_Load_RW(rw, 1)) {
+	auto loaded = IMG_Load_RW(rw, 1);
+	mu_defer(SDL_FreeSurface(loaded)); // also if it's null
+	// they may have a palette, or rows with padding
+	if (auto surface = loaded ? SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0) : nullptr) {
 		mu_defer(SDL_FreeSurface(surface));
 
 		GLuint tex_id {};
-		GLenum fmt = surface->format->BytesPerPixel == 3 ? GL_RGB : GL_RGBA;
 
 		glGenTextures(1, &tex_id);
 		glBindTexture(GL_TEXTURE_2D, tex_id);
-			glTexImage2D(GL_TEXTURE_2D, 0, fmt, surface->w, surface->h, 0, fmt, GL_UNSIGNED_BYTE, surface->pixels);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, surface->w, surface->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, surface->pixels);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, ptex.filter_min);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, ptex.filter_mag);
 		glBindTexture(GL_TEXTURE_2D, 0);
