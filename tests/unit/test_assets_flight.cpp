@@ -2,6 +2,7 @@
 #include <algorithm>
 
 #include "tests/fixtures.h"
+#include "tests/log_counter.h"
 #include "tests/test.h"
 
 // Reference values of a .dat file, in SI units and degrees.
@@ -298,4 +299,79 @@ TEST_SUITE(test_assets_flight_stall) {
 		mu_test(std::abs(aoa) < 10);
 		mu_test(aircraft_airspeed(self) > ref.landing_speed);
 	});
+}
+
+// aircraft_load() ignores the ones that nothing can fly with, but these fly, helicopters too
+TEST_SUITE(test_assets_flight_reference_values_are_used) {
+	TEST_NEEDS_ASSETS();
+	struct Log : LogCounter {
+		int ignored = 0;
+		void log_warning(mu::StrView str) override {
+			ignored += str.find("reference speeds") != mu::StrView::npos;
+			LogCounter::log_warning(str);
+		}
+	} log;
+	World world {};
+	fixture_world_init(world);
+	world.aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
+	mu_test(world.aircraft_templates.size() > 50);
+	for (const auto& [_, aircraft_template] : world.aircraft_templates) {
+		world.aircrafts = {aircraft_new(aircraft_template)};
+		sim_load(world);
+		memory_reset_tmp();
+	}
+	mu_test(log.ignored == 0);
+}
+
+// CATEGORY says how many g the wings hold, and the stick alone can't ask for more
+TEST_SUITE(test_assets_flight_g_limit) {
+	TEST_NEEDS_ASSETS();
+	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
+		const float allowed = self.crash.load_max / LOAD_BREAKS;
+		float highest = 0;
+		for (const float speed : {ref.cruise_speed, ref.max_speed}) {
+			_put_in_air(self, 1000, speed);
+			self.controls.gear = {0, 0};
+			self.controls.throttle = self.engine.speed_percent = 1;
+			_advance(world, SIM_DT);
+			// from level flight, which is with the nose down when it's faster than at its cruising altitude
+			const float at_0 = aircraft_calc_lift_coeff(self, 0), at_1 = aircraft_calc_lift_coeff(self, 1);
+			const float aoa = (self.forces.weight / self.forces.dynamic - at_0) / (at_1 - at_0);
+			self.orientation = glm::angleAxis(glm::radians(aoa), glm::vec3{1, 0, 0});
+			self.controls.elevator = -1;
+			for (int i = 0; i < 50; i++) {
+				_advance(world, 0.1f);
+				highest = std::max(highest, aircraft_load_factor(self));
+			}
+		}
+		fmt::print(stderr, "g {:24} {:4.1f} of {:4.1f}\n", self.aircraft_template.short_name, highest, allowed);
+		mu_test(highest < 1.1f * allowed);
+	});
+}
+
+// Straight up with the nozzles down and nobody at the stick.
+TEST_SUITE(test_assets_flight_vertical_take_off) {
+	TEST_NEEDS_ASSETS();
+	int count = 0;
+	_for_each_aircraft([&](World& world, Aircraft& self, const Reference&) {
+		if (!self.has.nozzle || self.engine.nozzle_dirs[1].y > -0.9f) {
+			return;
+		}
+		self.controls.nozzle = {1, 1};
+		self.controls.throttle = self.engine.speed_percent = 1;
+		self.controls.wheel_brake = false;
+		_advance(world, SIM_DT);
+		if (-aircraft_thrust(self).y < 1.05f * self.forces.weight) {
+			return; // too heavy with this fuel
+		}
+		count++;
+		const float pitch = glm::degrees(std::asin(-aircraft_angles(self).front.y));
+		for (int i = 0; i < 30; i++) {
+			_advance(world, 1);
+			mu_test(std::abs(glm::degrees(std::asin(-aircraft_angles(self).front.y)) - pitch) < 3);
+		}
+		fmt::print(stderr, "vertical {:24} {:4.0f} m high after 30 s\n", self.aircraft_template.short_name, -self.translation.y);
+		mu_test(self.translation.y < -50);
+	});
+	mu_test(count > 0);
 }

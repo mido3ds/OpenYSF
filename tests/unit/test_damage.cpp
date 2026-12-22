@@ -236,7 +236,19 @@ TEST_SUITE(test_crash_overstress) {
 	World off {}, slow {}, fast {}, too_fast {};
 	mu_test(pull(off, false, 300).taken == 0);
 	mu_test(pull(slow, true, 60).taken == 0);
-	const auto damage = pull(fast, true, 300);
+	mu_test(pull(fast, true, 300).taken == 0); // no pilot pulls that much
+
+	// but something else can turn it so fast
+	const auto turned = [](World& world, bool overstress) {
+		world.settings.overstress = overstress;
+		auto& plane = world.aircrafts[0];
+		plane.velocity = {0, 0, 300};
+		plane.orientation = glm::angleAxis(glm::radians(15.0f), glm::vec3{1, 0, 0});
+		sim_advance(world, SIM_DT);
+		return plane.damage;
+	};
+	mu_test(turned(off, false).taken == 0);
+	const auto damage = turned(fast, true);
 	mu_test(damage.destroyed && damage.cause == DamageCause::OVERSTRESS);
 
 	// UTILITY: 4.4 g, and half more until it breaks

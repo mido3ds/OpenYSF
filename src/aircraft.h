@@ -20,6 +20,9 @@
 constexpr double BEACON_PERIOD = 2, BEACON_FLASH = 1; // seconds, lit in the first BEACON_FLASH of each period
 constexpr double STROBE_PERIOD = 1, STROBE_FLASH = 0.1;
 
+// 14 CFR 23.303: aircraft are built for that much more than the biggest load that is allowed
+constexpr float LOAD_BREAKS = 1.5f;
+
 // a part that takes time to follow its command, both are 0..1
 struct ControlDevice {
 	float command; // where the pilot wants it
@@ -188,6 +191,7 @@ struct Aircraft {
 		float thrust, airlift, drag, weight;
 		float side;   // to the right
 		float ground; // of all wheels, away from the ground
+		float dynamic; // pressure of the air that comes from the front, on all of the wing
 	} forces;
 
 	// in kg
@@ -226,7 +230,7 @@ struct Aircraft {
 	// see damage.cpp
 	struct {
 		float body_depth;              // m, the body may be that much lower than the wheels
-		float load_min, load_max;      // g that break it
+		float load_min, load_max;      // g that break it, LOAD_BREAKS times what the pilot may pull
 		mu::Vec<glm::vec3> points;     // vertices of collision_model, each of them once
 		float speed_max;               // m/s through the air that breaks it
 		bool was_on_ground;            // at the end of the last step, for a wreck too

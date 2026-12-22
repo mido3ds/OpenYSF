@@ -162,7 +162,7 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation)
 	const float air_density = air_density_at(base_elevation - self.translation.y);
 	const float speed = aircraft_airspeed(self);
 	const float aoa = aircraft_angle_of_attack(self);
-	const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
+	const float dynamic_force = self.forces.dynamic = 0.5f * air_density * speed * speed * self.wing_area;
 
 	self.forces.thrust = self.engine.cutoff ? 0.0f
 		: aircraft_calc_thrust(self, self.engine.speed_percent, self.controls.afterburner, speed, air_density);
@@ -256,6 +256,18 @@ static void _friction_apply(Aircraft& self, const GroundContact& contact, float 
 		+ contact.normal * glm::dot(self.velocity, contact.normal);
 }
 
+// The angles of attack {min, max} where the wings give the most g that the aircraft may have, see Aircraft::crash.
+// Pilots don't pull more, but a key pulls the stick all the way in half a second.
+static glm::vec2 _aoa_limits(const Aircraft& self) {
+	const float lift_at_0 = aircraft_calc_lift_coeff(self, 0);
+	const float force_per_degree = self.forces.dynamic * (aircraft_calc_lift_coeff(self, 1) - lift_at_0);
+	if (!(force_per_degree > 0)) {
+		return {-INFINITY, INFINITY};
+	}
+	const auto limits = glm::vec2{self.crash.load_min, self.crash.load_max} / LOAD_BREAKS;
+	return (limits * self.forces.weight - self.forces.dynamic * lift_at_0) / force_per_degree;
+}
+
 // The stick asks for an angle of attack (MXIPTAOA) and a roll speed (MXIPTROL), the rudder for a sideslip (MXIPTSSA).
 // "CPITMANE corresponds to Spring Constant K, CPITSTAB corresponds to Damper Constant B" say the files, and that
 // "to be critically damped, B=2*sqrt(K)".
@@ -267,23 +279,30 @@ static void _turn(Aircraft& self, const GroundContact& contact) {
 	const auto air_velocity = self.velocity - self.wind;
 	const float speed = glm::length(air_velocity);
 
+	// 1 -> the wings have stalled, because air comes from below or above them
+	const float aoa = aircraft_angle_of_attack(self), sideslip = glm::degrees(_sideslip(self));
+	const auto& c = self.cl_consts;
+	const float stalled = std::max(_ramp(aoa, c.aoa_crit_pos, c.aoa_crit_pos + c.flat_pos),
+		_ramp(-aoa, -c.aoa_crit_neg, -c.aoa_crit_neg + c.flat_neg));
+	// 1 -> and it stands on the thrust of its nozzles in place of them. Wings and tail must not turn the nose of a Harrier
+	// to where it climbs.
+	const auto up = self.orientation * glm::vec3{0, -1, 0};
+	const float on_thrust = stalled * clamp(glm::dot(aircraft_thrust(self), up) / self.forces.weight, 0.0f, 1.0f);
+
 	// 0 -> too slow for wings and tail to do anything. A helicopter has no input angles, it always hovers.
-	const bool has_wings = maneuver.pitch_input_max > 0;
-	const float effect = has_wings ? _ramp(speed, maneuver.speed_min, maneuver.speed_full) : 0.0f;
+	const float wings = maneuver.pitch_input_max > 0 ? 1 - on_thrust : 0;
+	const float effect = wings * _ramp(speed, maneuver.speed_min, maneuver.speed_full);
 	// Even without control the tail doesn't let the nose go further away from the air than the stick can, or than a
 	// stall, so whatever falls gets fast enough for the controls again.
-	const float tail = has_wings ? std::min(std::pow(speed / std::max(maneuver.speed_full, 1.0f), 2.0f), 1.0f) : 0.0f;
+	const float tail = wings * std::min(std::pow(speed / std::max(maneuver.speed_full, 1.0f), 2.0f), 1.0f);
 
 	const bool on_ground = contact.normal_accel > 0;
 
 	// 1 -> thrust turns the aircraft, where the air is too slow
-	const float aoa = aircraft_angle_of_attack(self), sideslip = glm::degrees(_sideslip(self));
 	float hover = 1 - effect;
 	if (maneuver.hover_speeds[1] > 0) {
 		// or after a stall, but not while it rolls
-		const auto& c = self.cl_consts;
-		hover = std::max({hover, _ramp(aoa, c.aoa_crit_pos, c.aoa_crit_pos + c.flat_pos),
-			_ramp(-aoa, -c.aoa_crit_neg, -c.aoa_crit_neg + c.flat_neg)});
+		hover = std::max(hover, stalled);
 		hover *= (on_ground ? 0 : 1) * (1 - _ramp(speed, maneuver.hover_speeds[0], maneuver.hover_speeds[1]))
 			* _ramp(self.engine.speed_percent, maneuver.hover_powers[0], maneuver.hover_powers[1]);
 	}
@@ -298,8 +317,9 @@ static void _turn(Aircraft& self, const GroundContact& contact) {
 	}
 
 	const float stick_back = clamp(-(controls.elevator + controls.trim), -1.0f, 1.0f);
-	const float aoa_target = stick_back * (stick_back > 0 ? maneuver.pitch_input_max
-		: std::min(maneuver.pitch_input_max, -self.cl_consts.aoa_crit_neg));
+	const auto aoa_limits = _aoa_limits(self);
+	const float aoa_target = clamp(stick_back * (stick_back > 0 ? maneuver.pitch_input_max
+		: std::min(maneuver.pitch_input_max, -c.aoa_crit_neg)), aoa_limits[0], aoa_limits[1]);
 	// the wing that goes down has less drag, so a roll to the right pulls the nose to the left
 	const float sideslip_target = (ADVERSE_YAW_COEFF * aileron - controls.rudder) * maneuver.yaw_input_max;
 
@@ -309,8 +329,8 @@ static void _turn(Aircraft& self, const GroundContact& contact) {
 
 	const auto omega_target = hover * glm::vec3{stick_back, controls.rudder, aileron} * maneuver.hover_omega
 		+ effect * glm::vec3{path_omega.x, path_omega.y, aileron * glm::radians(maneuver.roll_input_max)};
-	const float aoa_excess = aoa - clamp(aoa, std::min(self.cl_consts.aoa_crit_neg, -maneuver.pitch_input_max),
-		std::max(self.cl_consts.aoa_crit_pos, maneuver.pitch_input_max));
+	const float aoa_excess = aoa - clamp(aoa, std::min(c.aoa_crit_neg, -maneuver.pitch_input_max),
+		std::max(c.aoa_crit_pos, maneuver.pitch_input_max));
 	const float sideslip_excess = sideslip - clamp(sideslip, -maneuver.yaw_input_max, maneuver.yaw_input_max);
 	auto& omega = self.angular_velocity;
 	omega += DT * (contact.angular_accel + glm::vec3 {

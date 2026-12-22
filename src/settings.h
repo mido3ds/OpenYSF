@@ -20,8 +20,7 @@ struct Settings {
 	bool no_tail_strike = true;
 	bool can_land_anywhere = true;
 
-	// Aircraft break by too many g and too much speed. Off, because the manual only knows of black-outs, and keys pull
-	// the stick all the way, which is much more than any wing holds at high speed.
+	// Aircraft break by too many g and too much speed. Off, because the manual only knows of black-outs.
 	bool overstress = false;
 
 	float brake_coeff = 0.5f; // friction of a braked wheel on a dry runway

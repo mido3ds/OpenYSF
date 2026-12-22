@@ -415,25 +415,129 @@ TEST_SUITE(test_flight_stall) {
 
 // PSTMSPD1 20, PSTMSPD2 60, PSTMPWR1 0.2, PSTMPWR2 0.8, PSTMPTCH 40
 TEST_SUITE(test_flight_thrust_turns) {
-	const auto turn_rate = [](float speed, float power) { // degrees/s
+	const auto turn_rates = [](float speed, float power, float AircraftControls::* control, float position) { // degrees/s
 		World world {};
 		auto& self = _flying(world, 3000, speed);
 		self.maneuver.speed_min = 1000; // controls do nothing
 		self.maneuver.speed_full = 2000;
 		self.controls.throttle = self.engine.speed_percent = power;
-		self.controls.elevator = -1;
+		self.controls.*control = position;
 		for (int i = 0; i < 60; i++) {
 			self.velocity = {0, 0, speed};
 			self.orientation = {1, 0, 0, 0};
 			sim_advance(world, SIM_DT);
 		}
-		return glm::degrees(self.angular_velocity.x);
+		return glm::degrees(self.angular_velocity);
+	};
+	const auto turn_rate = [&](float speed, float power) {
+		return turn_rates(speed, power, &AircraftControls::elevator, -1).x;
 	};
 	mu_test(std::abs(turn_rate(10, 1) - 40) < 3);
 	mu_test(std::abs(turn_rate(10, 0.5f) - 20) < 2);
 	mu_test(std::abs(turn_rate(40, 1) - 20) < 2);
 	mu_test(std::abs(turn_rate(10, 0.1f)) < 0.1f);
 	mu_test(std::abs(turn_rate(70, 1)) < 0.1f);
+
+	// PSTMYAW_ and PSTMROLL of jet.dat, to the right
+	World world {};
+	const auto rates = glm::degrees(_parked(world).maneuver.hover_omega);
+	mu_test(rates.y > 5 && rates.z > 5);
+	mu_test(std::abs(turn_rates(10, 1, &AircraftControls::rudder, 1).y / rates.y - 1) < 0.1f);
+	mu_test(std::abs(turn_rates(10, 1, &AircraftControls::aileron, 1).z / rates.z - 1) < 0.1f);
+}
+
+// Straight up, as a Harrier with its nozzles down. The air comes from above then, and the tail must not turn it over.
+TEST_SUITE(test_flight_vertical_take_off) {
+	const auto take_off = [](World& world) -> Aircraft& {
+		auto& self = _parked(world);
+		self.engine.nozzle_dirs[1] = {0, -1, 0};
+		self.controls.nozzle = {1, 1};
+		self.engine.thrust_mili = 1.25f * aircraft_mass_total(self) * GRAVITY;
+		self.engine.thrust_abrn = 0;
+		self.maneuver.hover_omega = glm::vec3{10 * DEGREE};
+		self.maneuver.hover_speeds = self.maneuver.hover_powers = {};
+		self.controls.throttle = self.engine.speed_percent = 1;
+		return self;
+	};
+
+	World alone {}, flown {};
+	auto& a = take_off(alone);
+	const float pitch = _pitch(a);
+	for (int i = 0; i < 40; i++) {
+		sim_advance(alone, 1);
+		mu_test(std::abs(_pitch(a) - pitch) < 3);
+	}
+	mu_test(a.translation.y < -200);
+
+	// the stick still turns it, both ways
+	auto& b = take_off(flown);
+	sim_advance(flown, 20);
+	b.controls.elevator = 1;
+	sim_advance(flown, 1);
+	const float nose_down = _pitch(b);
+	mu_test(nose_down < pitch - 5 && nose_down > pitch - 11);
+	b.controls.elevator = -1;
+	sim_advance(flown, 1.5);
+	mu_test(_pitch(b) > nose_down + 7);
+
+	// nozzles to the back again, then it flies on its wings
+	b.controls.elevator = 0;
+	b.orientation = {1, 0, 0, 0};
+	b.angular_velocity = {};
+	b.velocity = {0, 0, 80};
+	b.controls.nozzle.command = 0;
+	sim_advance(flown, 10);
+	mu_test(std::abs(aircraft_angle_of_attack(b)) < 2);
+}
+
+// who has the stick at its end gets as many g as CATEGORY allows, at any speed, and what is trimmed for less stays the same
+TEST_SUITE(test_flight_g_limit) {
+	for (const auto& [elevator, speed] : {std::pair{-1.0f, 100.0f}, {-1, 200}, {-1, 330}, {0, 330}, {1, 200}, {1, 330}}) {
+		World world {};
+		auto& self = _flying(world, 1000, speed);
+		const float allowed = self.crash.load_max / LOAD_BREAKS;
+		self.controls.elevator = elevator;
+		float highest = 0, lowest = 0;
+		for (int i = 0; i < 360; i++) {
+			self.velocity = glm::normalize(self.velocity) * speed;
+			sim_advance(world, SIM_DT);
+			const float load = aircraft_load_factor(self);
+			highest = std::max(highest, i > 30 ? load : 0);
+			lowest = std::min(lowest, i > 30 ? load : 0);
+		}
+		mu_test(highest < 1.1f * allowed);
+		mu_test(lowest > -0.4f * 1.1f * allowed);
+		if (speed >= 200) {
+			mu_test(elevator >= 0 || highest > 0.9f * allowed);
+			mu_test(elevator <= 0 || lowest < -0.4f * 0.9f * allowed);
+		}
+	}
+}
+
+// the air pushes the side that it blows on
+TEST_SUITE(test_flight_side_force) {
+	for (const float side : {-20.0f, 20.0f}) {
+		World world {};
+		auto& self = _flying(world, 3000, 150);
+		self.velocity.x = side;
+		sim_advance(world, SIM_DT);
+		mu_test(aircraft_side(self).x * side < 0);
+		mu_test(std::abs(self.velocity.x) < std::abs(side));
+	}
+}
+
+// wheels hold the wings level
+TEST_SUITE(test_flight_ailerons_on_the_ground) {
+	World world {};
+	auto& self = _parked(world);
+	self.controls.wheel_brake = false;
+	self.velocity = {0, 0, 50}; // fast enough for them, but too slow to fly
+	self.controls.aileron = 1;
+	for (int i = 0; i < 60; i++) {
+		sim_advance(world, SIM_DT);
+		mu_test(aircraft_on_ground(self));
+		mu_test(std::abs((self.orientation * glm::vec3{1, 0, 0}).y) < 0.01f);
+	}
 }
 
 TEST_SUITE(test_flight_fixed_gear) {

@@ -41,7 +41,7 @@ mu::StrView damage_cause_name(DamageCause cause) {
 	mu_unreachable();
 }
 
-// Ultimate load, 1.5 of the biggest that is allowed: 14 CFR 23.303 and 23.337 for NORMAL, UTILITY and AEROBATIC.
+// Biggest load that is allowed (g): 14 CFR 23.337 for NORMAL, UTILITY and AEROBATIC.
 // shortcut: typical numbers for the others, no .dat file has any
 static float _load_max(mu::StrView category) {
 	constexpr struct { mu::StrView category; float allowed; } LOADS[] = {
@@ -50,10 +50,10 @@ static float _load_max(mu::StrView category) {
 	};
 	for (const auto& load : LOADS) {
 		if (load.category == category) {
-			return 1.5f * load.allowed;
+			return load.allowed;
 		}
 	}
-	return 1.5f * LOADS[0].allowed;
+	return LOADS[0].allowed;
 }
 
 void aircraft_load_crash(Aircraft& self) {
@@ -94,7 +94,7 @@ void aircraft_load_crash(Aircraft& self) {
 	crash.points.erase(std::unique(crash.points.begin(), crash.points.end()), crash.points.end());
 
 	// CATEGORY FIGHTER
-	crash.load_max = _load_max(datmap_get_str(self.dat, "CATEGORY"));
+	crash.load_max = LOAD_BREAKS * _load_max(datmap_get_str(self.dat, "CATEGORY"));
 	crash.load_min = -0.4f * crash.load_max; // 14 CFR 23.337
 
 	// MAXSPEED 480km/h              #MAXIMUM SPEED
