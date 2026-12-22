@@ -659,11 +659,11 @@ namespace sys {
 					ImGui::Checkbox("Render Axes", &aircraft.render_axes);
 
 					if (ImGui::TreeNodeEx("Control", ImGuiTreeNodeFlags_DefaultOpen)) {
-						ImGui::Checkbox("Burner", &aircraft.engine.burner_enabled);
-						ImGui::Checkbox("Brakes", &aircraft.braking);
+						ImGui::Checkbox("Burner", &aircraft.controls.afterburner);
+						ImGui::Checkbox("Brakes", &aircraft.controls.wheel_brake);
 
-						ImGui::SliderFloat("Landing Gear", &aircraft.landing_gear_alpha, 0, 1);
-						ImGui::SliderFloat("Throttle", &aircraft.throttle, 0.0f, 1.0f);
+						ImGui::SliderFloat("Landing Gear (1=down)", &aircraft.controls.gear.command, 0, 1);
+						ImGui::SliderFloat("Throttle", &aircraft.controls.throttle, 0.0f, 1.0f);
 						ImGui::DragFloat("Thrust Coeff", &aircraft.thrust_multiplier);
 						ImGui::SliderFloat("Friction Coeff", &aircraft.friction_coeff, 0.0f, 1.0f);
 
@@ -737,7 +737,7 @@ namespace sys {
 						ImGui::DragFloat("Load", &aircraft.mass.load, 0.05);
 
 						ImGui::BeginDisabled();
-						float eff_rate = aircraft.engine.fuel_mili + (aircraft.engine.burner_enabled ? aircraft.engine.fuel_abrn : 0);
+						float eff_rate = aircraft.engine.fuel_mili + (aircraft.controls.afterburner ? aircraft.engine.fuel_abrn : 0);
 						float burn_rate_kgs = aircraft.engine.cutoff ? 0.0f : eff_rate * aircraft.engine.speed_percent;
 						ImGui::DragFloat("Burn Rate (kg/s)", &burn_rate_kgs);
 						ImGui::EndDisabled();

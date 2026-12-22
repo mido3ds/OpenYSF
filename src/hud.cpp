@@ -27,18 +27,18 @@ namespace sys {
 			.color = {1,1,1,0.8f}
 		});
 		canvas_add(world.canvas, canvas::hud::Text {
-			.text = mu::str_tmpf("THR {:0.0f}%", aircraft.throttle * 100.0f),
+			.text = mu::str_tmpf("THR {:0.0f}%", aircraft.controls.throttle * 100.0f),
 			.p = {0.02f, 0.85f},
 			.scale = 0.5f,
 			.color = {1,1,1,0.8f}
 		});
 		canvas_add(world.canvas, canvas::hud::Text {
-			.text = mu::str_tmpf("GEAR {}", aircraft.landing_gear_alpha > 0.5f ? "UP" : "DOWN"),
+			.text = mu::str_tmpf("GEAR {}", aircraft.controls.gear.actual < 0.5f ? "UP" : "DOWN"),
 			.p = {0.02f, 0.80f},
 			.scale = 0.5f,
 			.color = {1,1,1,0.8f}
 		});
-		if (aircraft.braking) {
+		if (aircraft.controls.wheel_brake) {
 			canvas_add(world.canvas, canvas::hud::Text {
 				.text = mu::str_tmpf("BRK"),
 				.p = {0.02f, 0.75f},

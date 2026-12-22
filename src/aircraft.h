@@ -15,6 +15,36 @@
 
 constexpr double ANTI_COLL_LIGHT_PERIOD = 1;
 
+// a part that takes time to follow its command, both are 0..1
+struct ControlDevice {
+	float command; // where the pilot wants it
+	float actual;  // where it is now, what physics, animation and HUD read
+};
+
+// All that a pilot (keyboard, AI, replay, test) can do to an aircraft.
+// Pilots write everything but `actual`, only aircraft_controls_advance() writes that.
+struct AircraftControls {
+	float throttle; // 0..1, the engine follows it by engine.speed_percent
+	bool afterburner;
+	float elevator; // [-1,1], +ve -> elevator upside, both wings
+	float aileron;  // [-1,1], +ve -> right aileron is right-side, left one is the opposite direction
+	float rudder;   // [-1,1], +ve -> rudder is right-side
+	float trim;     // [-1,1], same direction as elevator, physics ignores it for now
+	bool wheel_brake = true;
+
+	// physics and animation ignore all but the gear for now
+	ControlDevice gear {1, 1};   // 1 -> down
+	ControlDevice flap;          // 1 -> fully extended
+	ControlDevice spoiler;       // 1 -> fully open, a.k.a. air brake
+	ControlDevice variable_wing; // same scale as CTLINVGW in .dat
+	ControlDevice nozzle;        // 0 -> cruise, 1 -> vertical take off
+	ControlDevice reverser;      // 1 -> reverse thrust
+	ControlDevice bomb_bay;      // 1 -> open
+};
+
+// move every device towards its command for dt seconds
+void aircraft_controls_advance(AircraftControls& self, float dt);
+
 struct Aircraft {
 	AircraftTemplate aircraft_template;
 	Model model;
@@ -42,16 +72,11 @@ struct Aircraft {
 	float wing_area; // m^2
 	float friction_coeff = 0.032f;
 	float thrust_multiplier = 500; // too lazy to calculate real thrust
-	float landing_gear_alpha = 0; // 0 -> DOWN, 1 -> UP
-	float throttle = 0;
-	bool braking = true;
 	float pitch_input_max;
 	float yaw_input_max;
 	float roll_input_max;
 
-	float elevator_perc; // [-1,1], +ve -> elevator upside, both wings
-	float rudder_perc; // [-1,1], +ve -> rudder is right-side
-	float right_aileron_perc; // [-1,1], +ve -> right aileron is right-side, left one is the opposite direction
+	AircraftControls controls;
 
 	struct {
 		LinearFuncConsts linear;
@@ -64,7 +89,6 @@ struct Aircraft {
 
 	struct {
 		float speed_percent; // 0 -> 1
-		bool burner_enabled = false;
 		bool cutoff = false;
 		float max_power, idle_power; // HP
 		float fuel_mili = 0.45f;     // kg/s at military power

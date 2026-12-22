@@ -161,8 +161,8 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.translation = start_info.position;
 	auto ang = local_euler_angles_from_attitude(start_info.attitude);
 	self.orientation = glm::quat_cast(local_euler_angles_matrix(ang, {0,0,0}));
-	self.landing_gear_alpha = start_info.landing_gear_is_out? 0.0f : 1.0f;
-	self.throttle = start_info.throttle;
+	self.controls.gear.command = self.controls.gear.actual = start_info.landing_gear_is_out? 1.0f : 0.0f;
+	self.controls.throttle = start_info.throttle;
 	self.engine.speed_percent = start_info.throttle;
 }
 

@@ -18,7 +18,7 @@ namespace sys {
 			AudioBuffer* audio;
 			if (aircraft.has_propellers) {
 				audio = &world.audio_buffers.at(mu::str_tmpf("prop{}", audio_index));
-			} else if (aircraft.engine.burner_enabled && aircraft.has_afterburner) {
+			} else if (aircraft.controls.afterburner && aircraft.has_afterburner) {
 				audio = &world.audio_buffers.at("burner");
 			} else {
 				audio = &world.audio_buffers.at(mu::str_tmpf("engine{}", audio_index));

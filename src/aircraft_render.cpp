@@ -71,7 +71,7 @@ namespace sys {
 						return false;
 					}
 
-					const bool enable_high_throttle = almost_equal(aircraft.throttle, 1.0f);
+					const bool enable_high_throttle = almost_equal(aircraft.controls.throttle, 1.0f);
 					if (mesh.animation_type == AnimationClass::AIRCRAFT_HIGH_THROTTLE && enable_high_throttle == false) {
 						return false;
 					}
@@ -80,11 +80,11 @@ namespace sys {
 					}
 
 					if (mesh.animation_type == AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT) {
-						if (aircraft.engine.burner_enabled == false) {
+						if (aircraft.controls.afterburner == false) {
 							return false;
 						}
 
-						if (aircraft.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
+						if (aircraft.controls.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
 							return false;
 						}
 					}

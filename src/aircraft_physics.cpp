@@ -48,19 +48,21 @@ namespace sys {
 				continue;
 			}
 
+			aircraft_controls_advance(aircraft.controls, world.loop_timer.delta_time);
+
 			// engine
-			aircraft.throttle = clamp(aircraft.throttle, 0.0f, 1.0f);
-			if (aircraft.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
-				aircraft.engine.burner_enabled = false;
+			aircraft.controls.throttle = clamp(aircraft.controls.throttle, 0.0f, 1.0f);
+			if (aircraft.controls.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
+				aircraft.controls.afterburner = false;
 			}
 
 			if (!aircraft.engine.cutoff) {
-				if (aircraft.engine.speed_percent < aircraft.throttle) {
+				if (aircraft.engine.speed_percent < aircraft.controls.throttle) {
 					aircraft.engine.speed_percent += world.loop_timer.delta_time / ENGINE_PROPELLERS_RESISTENCE;
-					aircraft.engine.speed_percent = clamp(aircraft.engine.speed_percent, 0.0f, aircraft.throttle);
-				} else if (aircraft.engine.speed_percent > aircraft.throttle) {
+					aircraft.engine.speed_percent = clamp(aircraft.engine.speed_percent, 0.0f, aircraft.controls.throttle);
+				} else if (aircraft.engine.speed_percent > aircraft.controls.throttle) {
 					aircraft.engine.speed_percent -= world.loop_timer.delta_time / ENGINE_PROPELLERS_RESISTENCE;
-					aircraft.engine.speed_percent = clamp(aircraft.engine.speed_percent, aircraft.throttle, 1.0f);
+					aircraft.engine.speed_percent = clamp(aircraft.engine.speed_percent, aircraft.controls.throttle, 1.0f);
 				}
 			}
 
@@ -71,7 +73,7 @@ namespace sys {
 
 			// fuel consumption: burn proportional to engine speed
 			if (aircraft.mass.fuel > 0.0f) {
-				float effective_rate = aircraft.engine.fuel_mili + (aircraft.engine.burner_enabled ? aircraft.engine.fuel_abrn : 0);
+				float effective_rate = aircraft.engine.fuel_mili + (aircraft.controls.afterburner ? aircraft.engine.fuel_abrn : 0);
 				float fuel_burn_tons = effective_rate * aircraft.engine.speed_percent
 										* (float)world.loop_timer.delta_time / 1000.0f;
 				aircraft.mass.fuel = std::max(aircraft.mass.fuel - fuel_burn_tons, 0.0f);
@@ -132,7 +134,7 @@ namespace sys {
 				aircraft.wing_area;
 
 			// elevator deflection → lift contribution (tail downforce)
-			aircraft.forces.airlift += aircraft.elevator_perc * ELEVATOR_LIFT_SCALE
+			aircraft.forces.airlift += aircraft.controls.elevator * ELEVATOR_LIFT_SCALE
 				* (float)air_density * vel_sq;
 
 			// ground proximity factor: 1 on ground (y=-1), 0 at 1m above (y=-2)
@@ -155,10 +157,10 @@ namespace sys {
 
 				// desired angular velocity from control surfaces (old kinematic formula, preserved feel)
 				glm::vec3 desired_omega{0.0f};
-				desired_omega.x = -aircraft.elevator_perc * ELEVATOR_EFFICIENCY * v_ratio;
-				desired_omega.y =  aircraft.rudder_perc * RUDDER_EFFICIENCY * v_ratio;
-				desired_omega.z =  aircraft.right_aileron_perc * ROLL_EFFICIENCY * v_ratio;
-				desired_omega.y += aircraft.right_aileron_perc * ADVERSE_YAW_COEFF * v_ratio;
+				desired_omega.x = -aircraft.controls.elevator * ELEVATOR_EFFICIENCY * v_ratio;
+				desired_omega.y =  aircraft.controls.rudder * RUDDER_EFFICIENCY * v_ratio;
+				desired_omega.z =  aircraft.controls.aileron * ROLL_EFFICIENCY * v_ratio;
+				desired_omega.y += aircraft.controls.aileron * ADVERSE_YAW_COEFF * v_ratio;
 
 				// Proportional controller: torque = I · K · (ω_desired - ω)
 				// → α = I⁻¹ · torque = K · error (inertia cancels, pure first-order response)
@@ -188,7 +190,7 @@ namespace sys {
 				if (aircraft_on_ground(aircraft)) {
 					aircraft.angular_velocity.x = 0.0f;
 					aircraft.angular_velocity.z = 0.0f;
-					float wheel_angle = aircraft.rudder_perc * MAX_WHEEL_STEER_ANGLE;
+					float wheel_angle = aircraft.controls.rudder * MAX_WHEEL_STEER_ANGLE;
 					aircraft.angular_velocity.y = +(vel * std::tan(wheel_angle)) / aircraft.wheelbase;
 				}
 
@@ -232,7 +234,7 @@ namespace sys {
 					}
 
 					// brake opposes total velocity
-					if (aircraft.braking) {
+					if (aircraft.controls.wheel_brake) {
 						// ponytail: no dt — matches thrust/everything else
 						float brake_decel = world.settings.brake_coeff * normal_force / mass * ground_factor;
 						float brake_dv = std::min(brake_decel, vel_mag);

@@ -29,7 +29,7 @@ namespace sys {
 					// ignore 3rd STA, it should always be 0 (TODO are they always 0??)
 					const AnimationState& state_up   = mesh.animation_states[0];
 					const AnimationState& state_down = mesh.animation_states[1];
-					const auto& alpha = aircraft.landing_gear_alpha;
+					const float alpha = 1 - aircraft.controls.gear.actual; // 0 -> DOWN, 1 -> UP
 
 					mesh.translation = mesh.initial_state.translation + state_down.translation * (1-alpha) +  state_up.translation * alpha;
 					mesh.rotation = glm::eulerAngles(glm::slerp(glm::quat(mesh.initial_state.rotation), glm::quat(state_up.rotation), alpha));// ???
