@@ -49,26 +49,22 @@ inline bool aabbs_intersect(const AABB& a, const AABB& b) {
 // margin of error
 constexpr double EPS = 0.001;
 
-inline bool
-inline almost_equal(const glm::vec3& a, const glm::vec3& b) {
+inline bool almost_equal(const glm::vec3& a, const glm::vec3& b) {
 	const auto c = a - b;
 	return ::fabs(c.x) < EPS && ::fabs(c.y) < EPS && ::fabs(c.z) < EPS;
 }
 
-inline bool
-inline almost_equal(const glm::vec2& a, const glm::vec2& b) {
+inline bool almost_equal(const glm::vec2& a, const glm::vec2& b) {
 	const auto c = a - b;
 	return ::fabs(c.x) < EPS && ::fabs(c.y) < EPS;
 }
 
-inline bool
-inline almost_equal(const glm::vec4& a, const glm::vec4& b) {
+inline bool almost_equal(const glm::vec4& a, const glm::vec4& b) {
 	const auto c = a - b;
 	return ::fabs(c.x) < EPS && ::fabs(c.y) < EPS && ::fabs(c.z) < EPS && ::fabs(c.w) < EPS;
 }
 
-inline bool
-inline almost_equal(const float& a, const float& b) {
+inline bool almost_equal(const float& a, const float& b) {
 	return ::fabs(a - b) < EPS;
 }
 
@@ -134,8 +130,7 @@ inline bool lines2d_intersect(const glm::vec2& p1, const glm::vec2& p2, const gl
 	return mua >= 0 && mua <= 1 && mub >= 0 && mub <= 1;
 }
 
-inline mu::Vec<uint32_t>
-inline polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, const mu::Vec<uint32_t>& orig_indices, const glm::vec3& center) {
+inline mu::Vec<uint32_t> polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, const mu::Vec<uint32_t>& orig_indices, const glm::vec3& center) {
 	// dbl_indices -> orig_indices -> vertices
 	// vertex = vertices[orig_indices[dbl_indices[i]]]
 	// indices to indices to vertices
@@ -214,8 +209,7 @@ inline polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, const mu::Vec<u
 	return out;
 }
 
-inline mu::Vec<uint32_t>
-inline polygons2d_to_triangles(const mu::Vec<glm::vec2>& vertices, mu::memory::Allocator* allocator = mu::memory::default_allocator()) {
+inline mu::Vec<uint32_t> polygons2d_to_triangles(const mu::Vec<glm::vec2>& vertices, mu::memory::Allocator* allocator = mu::memory::default_allocator()) {
 	glm::vec2 center {};
 	for (const auto& vertex : vertices) {
 		center += vertex;
@@ -306,7 +300,7 @@ inline polygons2d_to_triangles(const mu::Vec<glm::vec2>& vertices, mu::memory::A
 	return out;
 }
 
-inline template<typename T>
+template<typename T>
 inline T clamp(T x, T lower_limit, T upper_limit) {
 	if (x > upper_limit) {
 		return upper_limit;
@@ -353,8 +347,7 @@ inline void local_euler_angles_rotate(LocalEulerAngles& self, float delta_yaw, f
 	self.roll += delta_roll;
 }
 
-static LocalEulerAngles
-inline local_euler_angles_from_attitude(glm::vec3 attitude) {
+inline LocalEulerAngles local_euler_angles_from_attitude(glm::vec3 attitude) {
 	LocalEulerAngles self {};
 	local_euler_angles_rotate(self, attitude.z, attitude.y, attitude.x);
 	return self;

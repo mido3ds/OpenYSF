@@ -142,7 +142,7 @@ namespace fmt {
 
 			case AnimationClass::UNKNOWN:
 			default:
-				s = mu::str_tmpf("UNKNOWN({})", (int)c); break;
+				return fmt::format_to(ctx.out(), "AnimationClass::UNKNOWN({})", (int)c);
 			}
 			return fmt::format_to(ctx.out(), "AnimationClass::{}", s);
 		}
@@ -626,8 +626,7 @@ inline Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 	return mesh;
 }
 
-inline static void
-_str_unquote(mu::Str& s) {
+inline void _str_unquote(mu::Str& s) {
 	if (s.size() < 2) {
 		return;
 	}

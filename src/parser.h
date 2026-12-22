@@ -101,7 +101,7 @@ inline double parser_accept_unit(Parser& self) {
 	return 1;
 }
 
-inline template<typename ... Args>
+template<typename ... Args>
 inline void parser_panic(const Parser& self, mu::StrView err_msg, const Args& ... args) {
 	mu::Str summary(self.str, mu::memory::tmp());
 	if (summary.size() > 90) {
@@ -114,7 +114,7 @@ inline void parser_panic(const Parser& self, mu::StrView err_msg, const Args& ..
 	mu::panic("{}:{}: {}, parser.str='{}', parser.pos={}", file_path, self.curr_line+1, mu::str_tmpf(err_msg.data(), args...), summary, self.pos);
 }
 
-inline template<typename T>
+template<typename T>
 inline void parser_expect(Parser& self, T s) {
 	if (!parser_accept(self, s)) {
 		parser_panic(self, "failed to find '{}'", s);
@@ -214,7 +214,7 @@ inline int64_t parser_token_i64(Parser& self) {
 	return d;
 }
 
-inline template<typename Function>
+template<typename Function>
 inline mu::Str parser_token_str_with(Parser& self, Function predicate, mu::memory::Allocator* allocator = mu::memory::default_allocator()) {
 	auto a = &self.str[self.pos];
 	while (self.pos < self.str.size() && predicate(self.str[self.pos])) {

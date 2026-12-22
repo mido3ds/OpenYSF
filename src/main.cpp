@@ -198,7 +198,7 @@ namespace sys {
 			| ImGuiWindowFlags_NoNav
 			| ImGuiWindowFlags_NoMove)) {
 			for (const auto& line : world.text_overlay_list) {
-				ImGui::TextWrapped(mu::str_tmpf("> {}", line).c_str());
+				ImGui::TextWrapped("%s", mu::str_tmpf("> {}", line).c_str());
 			}
 			world.text_overlay_list = mu::Vec<mu::Str>(mu::memory::tmp());
 		}
@@ -467,7 +467,7 @@ namespace sys {
 					ImGui::EndDisabled();
 
 					ImGui::SameLine();
-					ImGui::Text(mu::Str(mu::file_get_base_name(buf.file_path), mu::memory::tmp()).c_str());
+					ImGui::TextUnformatted(mu::Str(mu::file_get_base_name(buf.file_path), mu::memory::tmp()).c_str());
 
 					ImGui::PopID();
 				}
@@ -487,14 +487,14 @@ namespace sys {
 					}
 				}
 
-				ImGui::Text(mu::str_tmpf("Total Systems: {}", world.sysmon.systems.size()).c_str());
-				ImGui::Text(mu::str_tmpf("Enabled: {}", enabled_count).c_str());
-				ImGui::Text(mu::str_tmpf("Total Latency: {}", total_latency).c_str());
-				ImGui::Text(mu::str_tmpf("Max Latest Avg: {}", max_latency).c_str());
+				ImGui::TextUnformatted(mu::str_tmpf("Total Systems: {}", world.sysmon.systems.size()).c_str());
+				ImGui::TextUnformatted(mu::str_tmpf("Enabled: {}", enabled_count).c_str());
+				ImGui::TextUnformatted(mu::str_tmpf("Total Latency: {}", total_latency).c_str());
+				ImGui::TextUnformatted(mu::str_tmpf("Max Latest Avg: {}", max_latency).c_str());
 
 				for (auto& sysinfo : world.sysmon.systems) {
 					if (ImGui::TreeNode(sysinfo.name.c_str())) {
-						ImGui::Text(mu::str_tmpf("latency (micros): last {}, avg {}, min {}, max {}",
+						ImGui::TextUnformatted(mu::str_tmpf("latency (micros): last {}, avg {}, min {}, max {}",
 							sysinfo.latency_micros, sysinfo.latency_micros_avg, sysinfo.latency_micros_min, sysinfo.latency_micros_max).c_str());
 						ImGui::Checkbox("enabled", &sysinfo.enabled);
 
@@ -620,7 +620,7 @@ namespace sys {
 			render_field_imgui(world.scenery.root_fld, true);
 
 			ImGui::Separator();
-			ImGui::Text(mu::str_tmpf("Aircrafts {}:", world.aircrafts.size()).c_str());
+			ImGui::TextUnformatted(mu::str_tmpf("Aircrafts {}:", world.aircrafts.size()).c_str());
 
 			{
 				static mu::Str aircraft_to_add = world.aircraft_templates.begin()->first;
@@ -836,7 +836,7 @@ namespace sys {
 						return true;
 					});
 
-					ImGui::BulletText(mu::str_tmpf("Meshes: (root: {}, light: {})", aircraft.model.meshes.size(), light_sources_count).c_str());
+					ImGui::BulletText("%s", mu::str_tmpf("Meshes: (root: {}, light: {})", aircraft.model.meshes.size(), light_sources_count).c_str());
 
 					std::function<void(Mesh&)> render_mesh_ui;
 					render_mesh_ui = [&aircraft, &render_mesh_ui, current_angle_max=world.settings.current_angle_max](Mesh& mesh) {
@@ -854,9 +854,9 @@ namespace sys {
 							ImGui::DragFloat3("translation", glm::value_ptr(mesh.translation));
 							MyImGui::SliderAngle3("rotation", &mesh.rotation, current_angle_max);
 
-							ImGui::Text(mu::str_tmpf("{}", mesh.animation_type).c_str());
+							ImGui::TextUnformatted(mu::str_tmpf("{}", mesh.animation_type).c_str());
 
-							ImGui::BulletText(mu::str_tmpf("Children: ({})", mesh.children.size()).c_str());
+							ImGui::BulletText("%s", mu::str_tmpf("Children: ({})", mesh.children.size()).c_str());
 							ImGui::Indent();
 							for (auto& child : mesh.children) {
 								render_mesh_ui(child);
@@ -901,7 +901,7 @@ namespace sys {
 			}
 
 			ImGui::Separator();
-			ImGui::Text(mu::str_tmpf("Ground Objs {}:", world.ground_objs.size()).c_str());
+			ImGui::TextUnformatted(mu::str_tmpf("Ground Objs {}:", world.ground_objs.size()).c_str());
 
 			{
 				static mu::Str gro_obj_to_add = world.ground_obj_templates.begin()->first;
@@ -1002,7 +1002,7 @@ namespace sys {
 						return true;
 					});
 
-					ImGui::BulletText(mu::str_tmpf("Meshes: (root: {}, light: {})", gro.model.meshes.size(), light_sources_count).c_str());
+					ImGui::BulletText("%s", mu::str_tmpf("Meshes: (root: {}, light: {})", gro.model.meshes.size(), light_sources_count).c_str());
 
 					std::function<void(Mesh&)> render_mesh_ui;
 					render_mesh_ui = [&gro, &render_mesh_ui, current_angle_max=world.settings.current_angle_max](Mesh& mesh) {
@@ -1020,9 +1020,9 @@ namespace sys {
 							ImGui::DragFloat3("translation", glm::value_ptr(mesh.translation));
 							MyImGui::SliderAngle3("rotation", &mesh.rotation, current_angle_max);
 
-							ImGui::Text(mu::str_tmpf("{}", mesh.animation_type).c_str());
+							ImGui::TextUnformatted(mu::str_tmpf("{}", mesh.animation_type).c_str());
 
-							ImGui::BulletText(mu::str_tmpf("Children: ({})", mesh.children.size()).c_str());
+							ImGui::BulletText("%s", mu::str_tmpf("Children: ({})", mesh.children.size()).c_str());
 							ImGui::Indent();
 							for (auto& child : mesh.children) {
 								render_mesh_ui(child);

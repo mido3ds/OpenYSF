@@ -129,6 +129,8 @@ inline void aircraft_load(Aircraft& self) {
 		case AnimationClass::AIRCRAFT_HIGH_THROTTLE:
 			self.has_high_throttle_mesh = true;
 			break;
+		default:
+			break;
 		}
 
 		return true;
