@@ -76,20 +76,12 @@ namespace sys {
 				}
 
 				meshes_foreach(fld->meshes, [&](Mesh& mesh) {
-					if (mesh.render_cnt_axis) {
-						canvas_add(world.canvas, canvas::Axis { glm::translate(glm::identity<glm::mat4>(), mesh.cnt) });
-					}
-
 					// apply mesh transformation
 					mesh.transformation = fld->transformation;
 					mesh.transformation = glm::translate(mesh.transformation, mesh.translation);
 					mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[2], glm::vec3{0, 0, 1});
 					mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[1], glm::vec3{1, 0, 0});
 					mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[0], glm::vec3{0, 1, 0});
-
-					if (mesh.render_pos_axis) {
-						canvas_add(world.canvas, canvas::Axis { mesh.transformation });
-					}
 
 					return true;
 				});
@@ -235,6 +227,14 @@ namespace sys {
 			meshes_foreach(fld->meshes, [&](const Mesh& mesh) {
 				if (mesh.visible == false) {
 					return false;
+				}
+
+				if (mesh.render_cnt_axis) {
+					canvas_add(world.canvas, canvas::Axis { glm::translate(glm::identity<glm::mat4>(), mesh.cnt) });
+				}
+
+				if (mesh.render_pos_axis) {
+					canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 				}
 
 				canvas_add(world.canvas, canvas::Mesh {

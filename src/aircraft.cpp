@@ -270,7 +270,6 @@ namespace sys {
 		_aircrafts_apply_user_controls(world);
 		_aircrafts_apply_physics(world);
 		_aircrafts_animate(world);
-		_aircrafts_update_audio(world);
 	}
 
 } // namespace sys

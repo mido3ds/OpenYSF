@@ -100,6 +100,9 @@ GLBuf gl_buf_new(const mu::Vec<T>& buffer) {
 	GLBuf self {
 		.len = buffer.size()
 	};
+	if (glGenVertexArrays == nullptr) {
+		return self; // OpenGL isn't loaded, the simulation runs without a window
+	}
 
 	glGenVertexArrays(1, &self.vao);
 	glBindVertexArray(self.vao);

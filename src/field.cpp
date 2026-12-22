@@ -987,6 +987,10 @@ Field field_from_fld_file(mu::StrView fld_file_abs_path) {
 }
 
 void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
+	if (glGenTextures == nullptr) {
+		return; // same as gl_buf_new
+	}
+
 	auto rw = SDL_RWFromMem(ptex.png_data.data(), (int)ptex.png_data.size());
 	if (auto surface = IMG_Load_RW(rw, 1)) {
 		mu_defer(SDL_FreeSurface(surface));

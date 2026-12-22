@@ -80,6 +80,9 @@ void gl_program_free(GLProgram& self) {
 }
 
 void gl_buf_free(GLBuf& self) {
+	if (self.vao == 0) {
+		return;
+	}
 	glDeleteBuffers(1, &self.vbo);
 	glBindVertexArray(0);
 	glDeleteVertexArrays(1, &self.vao);

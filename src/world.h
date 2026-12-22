@@ -50,11 +50,20 @@ struct ImGuiWindowLogger : public mu::ILogger {
 	}
 };
 
+// What the user wants now. Input and scripts write it, the simulation and the camera read it.
 struct Events {
-	// aircraft control
+	// happened once: stay set until the next simulation step handles them
 	bool afterburner_toggle;
 	bool brake;
 	bool landing_gear_toggle;
+	int mouse_dx, mouse_dy;
+
+	// happened once: stay set until the camera handles them
+	bool camera_cycle;
+	bool cockpit_toggle;
+	bool tower_cycle;
+
+	// aircraft control, as long as it's pressed
 	bool stick_right;
 	bool stick_left;
 	bool stick_front;
@@ -64,7 +73,7 @@ struct Events {
 	bool throttle_increase;
 	bool throttle_decrease;
 
-	// camera control
+	// camera control, as long as it's pressed
 	bool camera_tracking_up;
 	bool camera_tracking_down;
 	bool camera_tracking_right;
@@ -74,12 +83,8 @@ struct Events {
 	bool camera_flying_right;
 	bool camera_flying_left;
 	bool camera_flying_rotate_enabled;
-	bool camera_cycle;
-	bool cockpit_toggle;
-	bool tower_cycle;
 
 	bool mouse_plane_control_enabled;
-	int mouse_dx, mouse_dy;
 
 	glm::ivec2 mouse_pos;
 };
@@ -117,9 +122,8 @@ struct Signals {
 
 struct LoopTimer {
 	uint64_t _last_time_millis;
-	int64_t _millis_till_render;
 
-	// seconds since previous frame
+	// real seconds since previous frame, for camera and UI, the simulation has SIM_DT
 	double delta_time;
 
 	bool ready;
@@ -133,7 +137,20 @@ inline void time_delay_millis(uint32_t millis) {
 	SDL_Delay(millis);
 }
 
+// The simulation always moves by steps of that many seconds, so its result doesn't depend on the frame rate.
+constexpr double SIM_DT = 1.0 / 60;
+
+// two things that touch each other, always an aircraft and something else
+struct Collision {
+	int aircraft; // index in World::aircrafts
+	int other;    // index in World::aircrafts or World::ground_objs
+	bool other_is_aircraft;
+};
+
 struct World {
+	// hidden window that leaves the desktop, mouse and saved UI layout alone, set it before game_init()
+	bool headless;
+
 	SDL_Window* sdl_window;
 	SDL_GLContext sdl_gl_context;
 
@@ -142,6 +159,11 @@ struct World {
 	mu::Vec<mu::Str> text_overlay_list;
 
 	LoopTimer loop_timer;
+
+	struct {
+		double time;            // simulated seconds so far
+		double _time_remaining; // given to sim_advance() but shorter than a step, so not simulated yet
+	} sim;
 
 	// name -> templates
 	mu::Map<mu::Str, AircraftTemplate> aircraft_templates;
@@ -154,6 +176,8 @@ struct World {
 	mu::Vec<Aircraft> aircrafts;
 	mu::Vec<GroundObj> ground_objs;
 	Scenery scenery;
+
+	mu::Vec<Collision> collisions; // of the last simulation step
 
 	Camera camera;
 	PerspectiveProjection projection;
@@ -169,6 +193,20 @@ struct World {
 };
 
 #define TEXT_OVERLAY(...) world.text_overlay_list.push_back(mu::str_tmpf(__VA_ARGS__))
+
+// Open the window and load everything. The first simulation step is done, so the world can be rendered.
+void game_init(World& world);
+void game_free(World& world);
+
+// Advance the whole world by dt seconds without drawing or playing sounds.
+// Runs whole steps of SIM_DT and keeps the rest of dt for the next call. Never touches OpenGL except to load
+// models, and that is skipped without a window, see gl_buf_new().
+// World::events is the input of all the steps, and one-shot events are handled by the first step only.
+void sim_advance(World& world, double dt);
+
+// Move the camera and draw the world as it is now, it doesn't change the simulation.
+// Resets mu::memory::tmp().
+void render_frame(World& world);
 
 // Forward declarations for sys functions defined in separate .cpp files
 namespace sys {
@@ -188,6 +226,7 @@ namespace sys {
 	void imgui_logs_window(World& world);
 	void imgui_overlay_text(World& world);
 	void imgui_debug_window(World& world);
+	void hud_geoms_demo(World& world);
 
 	void projection_init(World& world);
 	void projection_update(World& world);
@@ -199,8 +238,8 @@ namespace sys {
 	void _aircrafts_apply_user_controls(World& world);
 	void _aircrafts_apply_physics(World& world);
 	void _aircrafts_animate(World& world);
-	void _aircrafts_update_audio(World& world);
 	void aircrafts_update(World& world);
+	void aircrafts_update_audio(World& world);
 	void aircrafts_prepare_render(World& world);
 
 	void hud_prepare_render(World& world);
@@ -215,7 +254,9 @@ namespace sys {
 	void scenery_free(World& world);
 	void scenery_update(World& world);
 	void scenery_prepare_render(World& world);
+
 	void models_handle_collision(World& world);
+	void collisions_prepare_render(World& world);
 
 	void canvas_init(World& world);
 	void canvas_free(World& world);

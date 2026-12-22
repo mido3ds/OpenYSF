@@ -19,6 +19,9 @@ namespace sys {
 		DEF_SYSTEM
 
 		SDL_SetMainReady();
+		if (world.headless) {
+			SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1"); // don't take the focus
+		}
 		if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) < 0) {
 			mu::panic(SDL_GetError());
 		}
@@ -27,7 +30,7 @@ namespace sys {
 			WND_TITLE,
 			SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
 			WND_INIT_WIDTH, WND_INIT_HEIGHT,
-			SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | WND_FLAGS
+			SDL_WINDOW_OPENGL | (world.headless ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN | WND_FLAGS)
 		);
 		if (!world.sdl_window) {
 			mu::panic(SDL_GetError());
@@ -43,6 +46,10 @@ namespace sys {
 		world.sdl_gl_context = SDL_GL_CreateContext(world.sdl_window);
 		if (!world.sdl_gl_context) {
 			mu::panic(SDL_GetError());
+		}
+
+		if (world.headless) {
+			SDL_GL_SetSwapInterval(0); // vsync of a hidden window can be slow
 		}
 
 		// glad: load all OpenGL function pointers

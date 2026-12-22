@@ -31,7 +31,8 @@ namespace sys {
 		}
 
 		world.imgui_ini_file_path = mu::str_format("{}/{}", mu::folder_config(mu::memory::tmp()), "open-ysf-imgui.ini");
-		ImGui::GetIO().IniFilename = world.imgui_ini_file_path.c_str();
+		// headless runs must not change where the user left the windows
+		ImGui::GetIO().IniFilename = world.headless ? nullptr : world.imgui_ini_file_path.c_str();
 	}
 
 	void imgui_free(World& world) {
@@ -989,6 +990,33 @@ namespace sys {
 			}
 		}
 		ImGui::End();
+	}
+
+	void hud_geoms_demo(World& world) {
+		DEF_SYSTEM
+
+		if (!world.settings.hud.geoms_demo) {
+			return;
+		}
+
+		auto& c = world.canvas;
+		canvas_add(c, canvas::hud::Circle{{0.5f, 0.5f}, 0.4f, {0,1,1,0.8f}});
+		canvas_add(c, canvas::hud::Circle{{0.2f, 0.2f}, 0.15f, {1,1,0,0.6f}});
+
+		canvas_add(c, canvas::hud::Line{{0.05f,0.05f}, {0.45f,0.45f}, {0,1,0,0.8f}});
+		canvas_add(c, canvas::hud::Line{{0.55f,0.05f}, {0.95f,0.45f}, {0,1,0,0.5f}});
+
+		canvas_add(c, canvas::hud::LineStrip{
+			{1,0,0,0.8f},
+			{{0.05f,0.7f}, {0.25f,0.85f}, {0.45f,0.7f}, {0.65f,0.85f}, {0.85f,0.7f}}
+		});
+
+		canvas_add(c, canvas::hud::FilledArc{{0.7f, 0.7f}, 0.2f, 0.0f, glm::pi<float>(), {0.5f,0,0.5f,0.7f}});
+		canvas_add(c, canvas::hud::FilledArc{{0.7f, 0.7f}, 0.12f, -glm::pi<float>()/2.0f, glm::pi<float>()/2.0f, {1,0.5f,0,0.7f}});
+		canvas_add(c, canvas::hud::FilledArc{{0.7f, 0.7f}, 0.06f, 0.0f, 2.0f*glm::pi<float>(), {1,1,1,0.7f}});
+
+		canvas_add(c, canvas::hud::FilledTriangle{{0.2f,0.55f}, {0.4f,0.95f}, {0.5f,0.6f}, {0,1,0,0.6f}});
+		canvas_add(c, canvas::hud::FilledTriangle{{0.55f,0.2f}, {0.65f,0.45f}, {0.9f,0.15f}, {0,0.5f,1,0.6f}});
 	}
 
 } // namespace sys

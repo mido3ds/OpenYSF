@@ -13,7 +13,7 @@ namespace sys {
 			}
 
 			// anti coll lights
-			aircraft.anti_coll_lights.time_left_secs -= world.loop_timer.delta_time;
+			aircraft.anti_coll_lights.time_left_secs -= SIM_DT;
 			if (aircraft.anti_coll_lights.time_left_secs < 0) {
 				aircraft.anti_coll_lights.time_left_secs = ANTI_COLL_LIGHT_PERIOD;
 				aircraft.anti_coll_lights.visible = ! aircraft.anti_coll_lights.visible;
@@ -43,10 +43,10 @@ namespace sys {
 				}
 
 				if (mesh.animation_type == AnimationClass::AIRCRAFT_SPINNER_PROPELLER) {
-					mesh.rotation.x += aircraft.engine.speed_percent * PROPOLLER_MAX_ANGLE_SPEED * world.loop_timer.delta_time;
+					mesh.rotation.x += aircraft.engine.speed_percent * PROPOLLER_MAX_ANGLE_SPEED * SIM_DT;
 				}
 				if (mesh.animation_type == AnimationClass::AIRCRAFT_SPINNER_PROPELLER_Z) {
-					mesh.rotation.z += aircraft.engine.speed_percent * PROPOLLER_MAX_ANGLE_SPEED * world.loop_timer.delta_time;
+					mesh.rotation.z += aircraft.engine.speed_percent * PROPOLLER_MAX_ANGLE_SPEED * SIM_DT;
 				}
 
 				// apply mesh transformation

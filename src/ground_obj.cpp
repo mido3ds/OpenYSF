@@ -88,7 +88,7 @@ namespace sys {
 			// apply model transformation
 			const auto model_transformation = local_euler_angles_matrix(gro.angles, gro.translation);
 
-			gro.translation += ((float)world.loop_timer.delta_time * gro.speed) * gro.angles.front;
+			gro.translation += ((float)SIM_DT * gro.speed) * gro.angles.front;
 
 			// transform AABB (estimate new AABB after rotation)
 			{

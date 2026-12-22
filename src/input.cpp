@@ -10,8 +10,6 @@ namespace sys {
 
 		auto& self = world.events;
 
-		self = {};
-
 		const Uint8* sdl_keyb_pressed = SDL_GetKeyboardState(nullptr);
 		self.stick_right           = sdl_keyb_pressed[SDL_SCANCODE_RIGHT];
 		self.stick_left            = sdl_keyb_pressed[SDL_SCANCODE_LEFT];
@@ -35,7 +33,9 @@ namespace sys {
 		bool space_pressed = sdl_keyb_pressed[SDL_SCANCODE_SPACE];
 		self.mouse_plane_control_enabled = !space_pressed;
 
-		if (space_pressed && SDL_GetRelativeMouseMode()) {
+		if (world.headless) {
+			// leave the mouse to the user
+		} else if (space_pressed && SDL_GetRelativeMouseMode()) {
 			SDL_SetRelativeMouseMode(SDL_FALSE);
 		} else if (!space_pressed && !SDL_GetRelativeMouseMode()) {
 			SDL_SetRelativeMouseMode(SDL_TRUE);

@@ -48,7 +48,7 @@ namespace sys {
 				continue;
 			}
 
-			aircraft_controls_advance(aircraft.controls, world.loop_timer.delta_time);
+			aircraft_controls_advance(aircraft.controls, SIM_DT);
 
 			// engine
 			aircraft.controls.throttle = clamp(aircraft.controls.throttle, 0.0f, 1.0f);
@@ -58,10 +58,10 @@ namespace sys {
 
 			if (!aircraft.engine.cutoff) {
 				if (aircraft.engine.speed_percent < aircraft.controls.throttle) {
-					aircraft.engine.speed_percent += world.loop_timer.delta_time / ENGINE_PROPELLERS_RESISTENCE;
+					aircraft.engine.speed_percent += SIM_DT / ENGINE_PROPELLERS_RESISTENCE;
 					aircraft.engine.speed_percent = clamp(aircraft.engine.speed_percent, 0.0f, aircraft.controls.throttle);
 				} else if (aircraft.engine.speed_percent > aircraft.controls.throttle) {
-					aircraft.engine.speed_percent -= world.loop_timer.delta_time / ENGINE_PROPELLERS_RESISTENCE;
+					aircraft.engine.speed_percent -= SIM_DT / ENGINE_PROPELLERS_RESISTENCE;
 					aircraft.engine.speed_percent = clamp(aircraft.engine.speed_percent, aircraft.controls.throttle, 1.0f);
 				}
 			}
@@ -75,7 +75,7 @@ namespace sys {
 			if (aircraft.mass.fuel > 0.0f) {
 				float effective_rate = aircraft.engine.fuel_mili + (aircraft.controls.afterburner ? aircraft.engine.fuel_abrn : 0);
 				float fuel_burn_tons = effective_rate * aircraft.engine.speed_percent
-										* (float)world.loop_timer.delta_time / 1000.0f;
+										* (float)SIM_DT / 1000.0f;
 				aircraft.mass.fuel = std::max(aircraft.mass.fuel - fuel_burn_tons, 0.0f);
 			}
 
@@ -87,7 +87,7 @@ namespace sys {
 
 			// decay engine speed when cutoff
 			if (aircraft.engine.cutoff && aircraft.engine.speed_percent > 0) {
-				aircraft.engine.speed_percent -= (float)world.loop_timer.delta_time / ENGINE_PROPELLERS_RESISTENCE;
+				aircraft.engine.speed_percent -= (float)SIM_DT / ENGINE_PROPELLERS_RESISTENCE;
 				aircraft.engine.speed_percent = std::max(aircraft.engine.speed_percent, 0.0f);
 			}
 
@@ -154,7 +154,7 @@ namespace sys {
 
 				float vel = glm::length(aircraft.velocity);
 				float v_ratio = glm::clamp((vel * vel) / (aircraft.max_velocity * aircraft.max_velocity), 0.0f, 1.0f);
-				float dt = (float)world.loop_timer.delta_time;
+				float dt = (float)SIM_DT;
 
 				// desired angular velocity from control surfaces (old kinematic formula, preserved feel)
 				glm::vec3 desired_omega{0.0f};
@@ -244,7 +244,7 @@ namespace sys {
 				}
 			}
 
-			aircraft.translation += (float)world.loop_timer.delta_time * aircraft.velocity;
+			aircraft.translation += (float)SIM_DT * aircraft.velocity;
 
 			// the ground may have another height at the new position
 			const float stand_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y - AIRCRAFT_STAND_HEIGHT;
@@ -252,7 +252,7 @@ namespace sys {
 			// soft push toward ground when proximity active
 			if (ground_factor > 0.0f) {
 				aircraft.translation.y += (stand_y - aircraft.translation.y)
-										* ground_factor * (float)world.loop_timer.delta_time * 5.0f;
+										* ground_factor * (float)SIM_DT * 5.0f;
 			}
 			aircraft.translation.y = std::min(aircraft.translation.y, stand_y);
 

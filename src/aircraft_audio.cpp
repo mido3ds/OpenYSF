@@ -2,7 +2,7 @@
 
 namespace sys {
 
-	void _aircrafts_update_audio(World& world) {
+	void aircrafts_update_audio(World& world) {
 		DEF_SYSTEM
 
 		for (int i = 0; i < world.aircrafts.size(); i++) {

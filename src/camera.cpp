@@ -188,6 +188,8 @@ namespace sys {
 		} else {
 			_camera_update_flying_mode(world);
 		}
+
+		world.events.camera_cycle = world.events.cockpit_toggle = world.events.tower_cycle = false;
 	}
 
 	void projection_update(World& world) {

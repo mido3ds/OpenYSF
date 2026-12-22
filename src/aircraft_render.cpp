@@ -5,6 +5,17 @@ namespace sys {
 	void aircrafts_prepare_render(World& world) {
 		DEF_SYSTEM
 
+		if (world.camera.aircraft) {
+			const auto& self = *world.camera.aircraft;
+
+			TEXT_OVERLAY("elevator = {}%", int(self.controls.elevator * 100));
+			TEXT_OVERLAY("aileron = {}%", int(self.controls.aileron * 100));
+			TEXT_OVERLAY("rudder = {}%", int(self.controls.rudder * 100));
+			TEXT_OVERLAY("fuel = {:.1f}t", self.mass.fuel);
+			float eff_burn = self.engine.fuel_mili + (self.controls.afterburner ? self.engine.fuel_abrn : 0);
+			TEXT_OVERLAY("burn = {:.2f}kg/s", (self.engine.cutoff ? 0.0f : eff_burn * self.engine.speed_percent));
+		}
+
 		for (int i = 0; i < world.aircrafts.size(); i++) {
 			Aircraft& aircraft = world.aircrafts[i];
 

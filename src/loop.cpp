@@ -1,36 +1,113 @@
 #include "world.h"
 
+// longest real time to catch up with after a slow frame, otherwise a slow simulation would never finish catching up
+constexpr double MAX_FRAME_SECS = 0.25;
+
 namespace sys {
 
 	void loop_timer_update(World& world) {
 		DEF_SYSTEM
 
 		auto& self = world.loop_timer;
-		auto& settings = world.settings;
+		const auto& settings = world.settings;
 
-		auto now_millis = time_now_millis();
-		const uint64_t delta_time_millis = now_millis - self._last_time_millis;
-		self._last_time_millis = now_millis;
+		const uint64_t now_millis = time_now_millis();
+		const uint64_t elapsed_millis = now_millis - self._last_time_millis;
+		const uint64_t min_millis = settings.should_limit_fps ? 1000 / std::max(settings.fps_limit, 1) : 1;
 
-		if (settings.should_limit_fps) {
-			int millis_diff = (1000 / settings.fps_limit) - delta_time_millis;
-			self._millis_till_render = clamp<int64_t>(self._millis_till_render - millis_diff, 0, 1000);
-			if (self._millis_till_render > 0) {
-				self.ready = false;
-				return;
-			} else {
-				self._millis_till_render = 1000 / settings.fps_limit;
-				self.delta_time = 1.0f/ settings.fps_limit;
-			}
-		} else {
-			self.delta_time = (double) delta_time_millis / 1000;
+		self.ready = elapsed_millis >= std::max<uint64_t>(min_millis, 1);
+		if (self.ready) {
+			self._last_time_millis = now_millis;
+			self.delta_time = std::min(elapsed_millis / 1000.0, MAX_FRAME_SECS);
 		}
-
-		if (self.delta_time < 0.0001f) {
-			self.delta_time = 0.0001f;
-		}
-
-		self.ready = true;
 	}
 
 } // namespace sys
+
+void game_init(World& world) {
+	sys::sdl_init(world);
+	sys::projection_init(world);
+	sys::imgui_init(world);
+	sys::canvas_init(world);
+	sys::audio_init(world);
+	sys::scenery_init(world);
+	sys::aircrafts_init(world);
+	sys::ground_objs_init(world);
+
+	sim_advance(world, SIM_DT); // loads scenery, aircrafts and ground objects
+
+	world.loop_timer._last_time_millis = time_now_millis();
+}
+
+void game_free(World& world) {
+	sys::ground_objs_free(world);
+	sys::aircrafts_free(world);
+	sys::scenery_free(world);
+	sys::audio_free(world);
+	sys::canvas_free(world);
+	sys::imgui_free(world);
+	sys::sdl_free(world);
+}
+
+static void _sim_step(World& world) {
+	sys::scenery_update(world);
+	sys::aircrafts_update(world);
+	sys::ground_objs_update(world);
+	sys::models_handle_collision(world);
+
+	auto& events = world.events;
+	events.afterburner_toggle = events.brake = events.landing_gear_toggle = false;
+	events.mouse_dx = events.mouse_dy = 0;
+
+	world.sim.time += SIM_DT;
+}
+
+void sim_advance(World& world, double dt) {
+	// sums of dt like 1.0/144 aren't exact, don't miss a step because of that
+	constexpr double EPSILON = 1e-9;
+
+	auto& remaining = world.sim._time_remaining;
+	remaining += dt;
+	while (remaining > SIM_DT - EPSILON) {
+		_sim_step(world);
+		remaining -= SIM_DT;
+	}
+}
+
+// shortcut: draws the last simulation step as is, interpolate between the last two if motion looks uneven
+// when the screen isn't at 60 Hz
+void render_frame(World& world) {
+	TEXT_OVERLAY("fps: {:.2f}", 1.0f/world.loop_timer.delta_time);
+
+	sys::projection_update(world);
+	sys::camera_update(world);
+	sys::cached_matrices_recalc(world);
+
+	sys::scenery_prepare_render(world);
+	sys::aircrafts_prepare_render(world);
+	sys::hud_prepare_render(world);
+	sys::ground_objs_prepare_render(world);
+	sys::collisions_prepare_render(world);
+	sys::hud_geoms_demo(world);
+
+	sys::canvas_rendering_begin(world);
+	sys::canvas_render_ground(world);
+	sys::canvas_render_gnd_pictures(world);
+	sys::canvas_render_zlpoints(world);
+	sys::canvas_render_meshes(world);
+	sys::canvas_render_axes(world);
+	sys::canvas_render_lines(world);
+	sys::canvas_render_text(world);
+	sys::canvas_render_hud_text(world);
+	sys::canvas_render_hud_geoms(world);
+
+	sys::imgui_rendering_begin(world);
+	sys::imgui_debug_window(world);
+	sys::imgui_logs_window(world);
+	sys::imgui_overlay_text(world);
+	sys::imgui_rendering_end(world);
+
+	sys::canvas_rendering_end(world);
+
+	mu::memory::reset_tmp();
+}

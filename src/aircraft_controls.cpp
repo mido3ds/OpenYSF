@@ -38,25 +38,25 @@ namespace sys {
 
 		if (world.events.mouse_plane_control_enabled) {
 			self.controls.elevator += -world.events.mouse_dy * MOUSE_SENSITIVITY;
-			self.controls.elevator -= glm::sign(self.controls.elevator) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+			self.controls.elevator -= glm::sign(self.controls.elevator) * CTRL_SURFACE_SPEED * SIM_DT;
 			if (std::abs(self.controls.elevator) <= 0.1f) {
 				self.controls.elevator = 0;
 			}
 			self.controls.elevator = glm::clamp(self.controls.elevator, -1.0f, 1.0f);
 
 			self.controls.aileron += world.events.mouse_dx * MOUSE_SENSITIVITY;
-			self.controls.aileron -= glm::sign(self.controls.aileron) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+			self.controls.aileron -= glm::sign(self.controls.aileron) * CTRL_SURFACE_SPEED * SIM_DT;
 			if (std::abs(self.controls.aileron) <= 0.1f) {
 				self.controls.aileron = 0;
 			}
 			self.controls.aileron = glm::clamp(self.controls.aileron, -1.0f, 1.0f);
 		} else {
 			if (world.events.stick_front) {
-				self.controls.elevator += CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+				self.controls.elevator += CTRL_SURFACE_SPEED * SIM_DT;
 			} else if (world.events.stick_back) {
-				self.controls.elevator -= CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+				self.controls.elevator -= CTRL_SURFACE_SPEED * SIM_DT;
 			} else {
-				self.controls.elevator -= glm::sign(self.controls.elevator) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+				self.controls.elevator -= glm::sign(self.controls.elevator) * CTRL_SURFACE_SPEED * SIM_DT;
 				if (std::abs(self.controls.elevator) <= 0.1f) {
 					self.controls.elevator = 0;
 				}
@@ -64,11 +64,11 @@ namespace sys {
 			self.controls.elevator = glm::clamp(self.controls.elevator, -1.0f, 1.0f);
 
 			if (world.events.stick_right) {
-				self.controls.aileron += CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+				self.controls.aileron += CTRL_SURFACE_SPEED * SIM_DT;
 			} else if (world.events.stick_left) {
-				self.controls.aileron -= CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+				self.controls.aileron -= CTRL_SURFACE_SPEED * SIM_DT;
 			} else {
-				self.controls.aileron -= glm::sign(self.controls.aileron) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+				self.controls.aileron -= glm::sign(self.controls.aileron) * CTRL_SURFACE_SPEED * SIM_DT;
 				if (std::abs(self.controls.aileron) <= 0.1f) {
 					self.controls.aileron = 0;
 				}
@@ -77,25 +77,16 @@ namespace sys {
 		}
 
 		if (world.events.rudder_right) {
-			self.controls.rudder += CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+			self.controls.rudder += CTRL_SURFACE_SPEED * SIM_DT;
 		} else if (world.events.rudder_left) {
-			self.controls.rudder -= CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+			self.controls.rudder -= CTRL_SURFACE_SPEED * SIM_DT;
 		} else {
-			self.controls.rudder -= glm::sign(self.controls.rudder) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
+			self.controls.rudder -= glm::sign(self.controls.rudder) * CTRL_SURFACE_SPEED * SIM_DT;
 			if (std::abs(self.controls.rudder) <= 0.1f) {
 				self.controls.rudder = 0;
 			}
 		}
 		self.controls.rudder = glm::clamp(self.controls.rudder, -1.0f, 1.0f);
-
-		TEXT_OVERLAY("elevator = {}%", int(self.controls.elevator * 100));
-		TEXT_OVERLAY("aileron = {}%", int(self.controls.aileron * 100));
-		TEXT_OVERLAY("rudder = {}%", int(self.controls.rudder * 100));
-		TEXT_OVERLAY("fuel = {:.1f}t", self.mass.fuel);
-		float eff_burn = self.engine.fuel_mili + (self.controls.afterburner ? self.engine.fuel_abrn : 0);
-		TEXT_OVERLAY("burn = {:.2f}kg/s", (self.engine.cutoff ? 0.0f : eff_burn * self.engine.speed_percent));
-
-
 
 		if (world.events.afterburner_toggle) {
 			self.controls.afterburner = ! self.controls.afterburner;
@@ -105,10 +96,10 @@ namespace sys {
 		}
 
 		if (world.events.throttle_increase) {
-			self.controls.throttle += THROTTLE_SPEED * world.loop_timer.delta_time;
+			self.controls.throttle += THROTTLE_SPEED * SIM_DT;
 		}
 		if (world.events.throttle_decrease) {
-			self.controls.throttle -= THROTTLE_SPEED * world.loop_timer.delta_time;
+			self.controls.throttle -= THROTTLE_SPEED * SIM_DT;
 		}
 
 		if (world.events.brake) {
