@@ -495,6 +495,7 @@ void aircraft_load(Aircraft& self) {
 	self.excameras = datmap_get_excameras(self.dat);
 
 	aircraft_load_crash(self);
+	aircraft_load_effects(self);
 
 	self.should_be_loaded = false;
 }

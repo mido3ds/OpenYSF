@@ -32,6 +32,8 @@ struct GroundObj {
 	CollisionModel deck;      // where aircraft can stand on it, has no vertices if there is no such place
 	CollisionModel obstacles; // what of collision_model is above the deck, for the aircraft on it
 	Damage damage;
+	float burning;    // seconds since it was destroyed
+	bool has_shadow;  // no NOSHADOW in .dat
 	float min_damage; // MINIDAMG of .dat, hits that aren't stronger do nothing
 
 	// when the current simulation step began, see Aircraft::step_start

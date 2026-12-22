@@ -323,6 +323,9 @@ namespace sys {
 				clouds.push_back(CloudLayer { .coverage = 0.5f, .bottom = 1000, .top = 1200 });
 			}
 			ImGui::DragFloat3("Wind (m/s to east, down, north)", glm::value_ptr(world.wind), 0.1f, -100, 100);
+			ImGui::DragFloat("Smoke Time (s)", &world.settings.rendering.smoke_secs, 1, 1, 300);
+			ImGui::SliderInt("Smoke Steps", &world.settings.rendering.smoke_steps, 1, 30);
+			ImGui::Text("%d particles, %d trail points", effects_count_particles(world), effects_count_trail_points(world));
 
 			ImGui::TreePop();
 			}
@@ -726,6 +729,7 @@ namespace sys {
 						ImGui::DragFloat("Clean", &aircraft.mass.clean, 10, 1, 1e6);
 						ImGui::DragFloat("Fuel", &aircraft.mass.fuel, 10, 0, 1e6);
 						ImGui::DragFloat("Load", &aircraft.mass.load, 10, 0, 1e6);
+						ImGui::DragFloat("Smoke Oil", &aircraft.mass.smoke_oil, 1, 0, 1e4);
 
 						ImGui::BeginDisabled();
 						float eff_rate = aircraft.engine.fuel_mili + (aircraft.controls.afterburner ? aircraft.engine.fuel_abrn : 0);

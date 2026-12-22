@@ -206,6 +206,16 @@ static void _apply_doors_and_lights(const Events& events, AircraftControls& cont
 	if (events.landing_lights_toggle) { lights.landing = !lights.landing; }
 }
 
+static void _apply_smoke(const Events& events, Aircraft& aircraft) {
+	auto& controls = aircraft.controls;
+	if (events.smoke_on)  { controls.smoke = true; }
+	if (events.smoke_off) { controls.smoke = false; }
+	if (events.smoke_selector_cycle) { // all together, then each one
+		const int count = aircraft.effects.smoke_generators.size();
+		controls.smoke_selector = count > 1 && controls.smoke_selector + 1 < count ? controls.smoke_selector + 1 : SMOKE_ALL;
+	}
+}
+
 static void _apply_turrets(const Events& events, Aircraft& aircraft) {
 	for (auto& turret : aircraft.turrets) {
 		if (!turret.by_pilot) {
@@ -251,6 +261,7 @@ namespace sys {
 		_apply_engine_controls(events, aircraft);
 		_apply_brakes_and_wings(events, aircraft);
 		_apply_doors_and_lights(events, aircraft.controls);
+		_apply_smoke(events, aircraft);
 		_apply_turrets(events, aircraft);
 	}
 

@@ -30,6 +30,9 @@ void ground_obj_load(GroundObj& self) {
 	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
 	ground_obj_load_crash(self);
+	self.burning = 0;
+	// NOSHADOW TRUE
+	self.has_shadow = !datmap_get_bool(self.dat, "NOSHADOW", false);
 
 	self.should_be_loaded = false;
 }
@@ -148,7 +151,11 @@ namespace sys {
 			}
 
 			const auto translation = glm::mix(gro.step_start.translation, gro.translation, sim_step_shown(world));
-			const auto placed = canvas_around_camera(world, local_euler_angles_matrix(gro.angles, translation));
+			// shortcut: every wreck is the object itself, burnt and crushed. No file has a model of one.
+			const auto shape = glm::scale(glm::vec3{1, gro.damage.destroyed ? 0.4f : 1, 1});
+			const float brightness = gro.damage.destroyed ? BURNT_BRIGHTNESS : 1;
+			const auto rotation = local_euler_angles_matrix(gro.angles, {});
+			const auto placed = glm::translate(translation - world.camera.position) * rotation * shape;
 			const float size = canvas_size_on_screen(world, world.mats.projection_rotation * placed, gro.initial_aabb);
 			if (size < TINY_MODEL_SIZE) {
 				continue;
@@ -156,7 +163,19 @@ namespace sys {
 
 			// the coarse one isn't placed by the simulation
 			const bool coarse = size < COARSE_MODEL_SIZE && !gro.coarse_model.meshes.empty();
-			const auto moved = glm::translate(glm::identity<glm::mat4>(), translation - gro.translation - world.camera.position);
+			const auto moved = gro.damage.destroyed
+				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
+				: glm::translate(translation - gro.translation - world.camera.position);
+
+			// shortcut: the ground around the object is flat and as high as its origin, clip it by the terrain when shadows on
+			// slopes look wrong
+			glm::mat4 to_ground;
+			const bool has_shadow = gro.has_shadow && size > SHADOW_MODEL_SIZE && world.settings.rendering.shadows
+				&& world.canvas.atmosphere.shadow_strength > 0.01f
+				&& canvas_shadow_matrix(world, translation, {0, -1, 0}, to_ground);
+			if (has_shadow) {
+				to_ground = world.mats.projection_rotation * to_ground;
+			}
 
 			meshes_foreach(coarse ? gro.coarse_model.meshes : gro.model.meshes, [&](const Mesh& mesh) {
 				if (!mesh.visible) {
@@ -171,7 +190,16 @@ namespace sys {
 					canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 				}
 
-				canvas_add_mesh(world, mesh, (coarse ? placed : moved) * mesh.transformation);
+				const auto mesh_placed = (coarse ? placed : moved) * mesh.transformation;
+				canvas_add_mesh(world, mesh, mesh_placed, CanvasMeshKind::MODEL, brightness);
+				if (has_shadow) {
+					canvas_add(world.canvas, canvas::Shadow {
+						.vao = mesh.gl_buf.vao,
+						.buf_len = mesh.num_opaque_vertices,
+						.projection_view_model = to_ground * mesh_placed,
+						.strength = std::min(world.canvas.atmosphere.shadow_strength, 1.0f),
+					});
+				}
 				return true;
 			});
 		}

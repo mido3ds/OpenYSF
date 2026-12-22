@@ -81,7 +81,7 @@ float canvas_size_on_screen(const World& world, const glm::mat4& projection_view
 	return std::max(size.x * world.projection.aspect, size.y);
 }
 
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind) {
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness) {
 	const auto projection_view_model = world.mats.projection_rotation * around_camera;
 	const glm::mat3 model_normal {around_camera}; // models only move and turn
 
@@ -93,6 +93,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 		.buf_len = mesh.num_opaque_vertices,
 		.projection_view_model = projection_view_model,
 		.model_normal = model_normal,
+		.brightness = brightness,
 	});
 
 	for (const auto& face : mesh.transparent_faces) {
@@ -102,10 +103,14 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.buf_len = face.len,
 			.projection_view_model = projection_view_model,
 			.model_normal = model_normal,
+			.brightness = brightness,
 			.distance = (projection_view_model * glm::vec4{face.center, 1}).w,
 		});
 	}
 
+	if (brightness < 1) {
+		return;
+	}
 	for (size_t zlid : mesh.zls) {
 		const Face& face = mesh.faces[zlid];
 		canvas_add(world.canvas, canvas::ZLPoint {
@@ -113,6 +118,22 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.color = face.color,
 		});
 	}
+}
+
+bool canvas_shadow_matrix(const World& world, const glm::vec3& point, const glm::vec3& normal, glm::mat4& out) {
+	const auto& to_sun = world.canvas.atmosphere.sun_dir;
+	const float slope = glm::dot(normal, to_sun);
+	if (slope < 0.1f) {
+		return false;
+	}
+
+	// v - to_sun * dot(normal, v - point) / slope
+	for (int column = 0; column < 3; column++) {
+		out[column] = glm::vec4{-to_sun * normal[column] / slope, 0};
+		out[column][column] += 1;
+	}
+	out[3] = glm::vec4{to_sun * glm::dot(normal, point - world.camera.position) / slope, 1};
+	return true;
 }
 
 canvas::Atmosphere canvas_atmosphere(const World& world) {
@@ -175,6 +196,20 @@ static void _program_use(World& world, GLProgram& program) {
 	gl_program_uniform_set(program, "view_center", world.projection.center);
 	gl_program_uniform_set(program, "fog_density", atmosphere.fog_density);
 	gl_program_uniform_set(program, "haze_color", atmosphere.haze_color);
+
+	const auto& spots = world.canvas.list_spots;
+	const int count = std::min((int) spots.size(), SPOTS_MAX);
+	glm::vec3 positions[SPOTS_MAX], directions[SPOTS_MAX];
+	const glm::mat3 to_view {world.mats.view};
+	for (int i = 0; i < count; i++) {
+		positions[i] = to_view * spots[i].position;
+		directions[i] = to_view * spots[i].direction;
+	}
+	gl_program_uniform_set(program, "spots_count", count);
+	if (count > 0) {
+		glUniform3fv(glGetUniformLocation(program.id, "spots_position"), count, glm::value_ptr(positions[0]));
+		glUniform3fv(glGetUniformLocation(program.id, "spots_direction"), count, glm::value_ptr(directions[0]));
+	}
 }
 
 // replace what is in a buffer and draw it
@@ -381,6 +416,7 @@ namespace sys {
 		auto& self = world.canvas;
 
 		self.meshes.program   = gl_program_new(MESHES_VERTEX_SHADER, MESHES_FRAGMENT_SHADER);
+		self.sprites.program  = gl_program_new(SPRITES_VERTEX_SHADER, SPRITES_FRAGMENT_SHADER);
 		self.shadows.program  = gl_program_new(SHADOWS_VERTEX_SHADER, SHADOWS_FRAGMENT_SHADER);
 		self.gnd_pics.program = gl_program_new(GND_PICS_VERTEX_SHADER, GND_PICS_FRAGMENT_SHADER);
 		self.ground.program   = gl_program_new(RAYS_VERTEX_SHADER, GROUND_FRAGMENT_SHADER);
@@ -401,6 +437,8 @@ namespace sys {
 		self.zlpoints.gl_buf = gl_buf_new_dyn<glm::vec3, glm::vec3>(1);
 		self.lines.gl_buf    = gl_buf_new_dyn<glm::vec4, glm::vec4>(1);
 		self.text.gl_buf     = gl_buf_new_dyn<glm::vec4, glm::vec4, glm::vec2>(1);
+		self.sprites.gl_buf  = gl_buf_new_dyn<glm::vec3, glm::vec4, glm::vec3, float>(1);
+		self.sprites.texture = sprites_texture_new();
 
 		// groundtile
 		auto tile_surface = _surface_load("misc/groundtile.png");
@@ -437,14 +475,14 @@ namespace sys {
 
 		_target_free(self);
 
-		for (GLuint* texture : {&self.white_texture, &self.ground.tile_texture, &self.text.texture}) {
+		for (GLuint* texture : {&self.white_texture, &self.ground.tile_texture, &self.text.texture, &self.sprites.texture}) {
 			glDeleteTextures(1, texture);
 		}
 		for (GLProgram* program : {&self.meshes.program, &self.shadows.program, &self.gnd_pics.program, &self.ground.program,
-			&self.clouds.program, &self.zlpoints.program, &self.lines.program, &self.text.program}) {
+			&self.clouds.program, &self.zlpoints.program, &self.lines.program, &self.text.program, &self.sprites.program}) {
 			gl_program_free(*program);
 		}
-		for (GLBuf* buf : {&self.ground.gl_buf, &self.zlpoints.gl_buf, &self.lines.gl_buf, &self.text.gl_buf}) {
+		for (GLBuf* buf : {&self.ground.gl_buf, &self.zlpoints.gl_buf, &self.lines.gl_buf, &self.text.gl_buf, &self.sprites.gl_buf}) {
 			gl_buf_free(*buf);
 		}
 	}
@@ -536,6 +574,8 @@ namespace sys {
 		self.meshes.list_cockpit     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_transparent = mu::Vec<canvas::TransparentFace>(&self.arena);
 		self.shadows.list            = mu::Vec<canvas::Shadow>(&self.arena);
+		self.sprites.list            = mu::Vec<canvas::Sprite>(&self.arena);
+		self.list_spots              = mu::Vec<canvas::Spot>(&self.arena);
 		self.gnd_pics.list           = mu::Vec<canvas::GndPic>(&self.arena);
 		self.hud_geoms.list_circles          = mu::Vec<canvas::hud::Circle>(&self.arena);
 		self.hud_geoms.list_lines            = mu::Vec<canvas::hud::Line>(&self.arena);
@@ -587,6 +627,7 @@ namespace sys {
 		gl_program_uniform_set(program, "ambient", atmosphere.ambient);
 		gl_program_uniform_set(program, "sunlight", atmosphere.sunlight);
 		gl_program_uniform_set(program, "gradient_enabled", false);
+		gl_program_uniform_set(program, "brightness", 1.0f);
 		glBindTexture(GL_TEXTURE_2D, world.canvas.white_texture);
 	}
 
@@ -655,6 +696,7 @@ namespace sys {
 
 		const GLint projection_view_model = glGetUniformLocation(self.program.id, "projection_view_model");
 		const GLint model_normal = glGetUniformLocation(self.program.id, "model_normal");
+		const GLint brightness = glGetUniformLocation(self.program.id, "brightness");
 
 		for (const auto& mesh : list) {
 			if (mesh.buf_len == 0) {
@@ -662,6 +704,7 @@ namespace sys {
 			}
 			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(mesh.projection_view_model));
 			glUniformMatrix3fv(model_normal, 1, GL_FALSE, glm::value_ptr(mesh.model_normal));
+			glUniform1f(brightness, mesh.brightness);
 			glBindTexture(GL_TEXTURE_2D, mesh.texture_id != 0 ? mesh.texture_id : world.canvas.white_texture);
 			glBindVertexArray(mesh.vao);
 			glDrawArrays(world.settings.rendering.primitives_type, 0, mesh.buf_len);
@@ -704,30 +747,100 @@ namespace sys {
 		_meshes_draw(world, world.canvas.meshes.list_cockpit);
 	}
 
+	static void _transparent_faces_draw(World& world, const canvas::TransparentFace* const* faces, size_t count) {
+		_meshes_program_use(world);
+		const auto id = world.canvas.meshes.program.id;
+		const GLint projection_view_model = glGetUniformLocation(id, "projection_view_model");
+		const GLint model_normal = glGetUniformLocation(id, "model_normal");
+		const GLint brightness = glGetUniformLocation(id, "brightness");
+
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		for (size_t i = 0; i < count; i++) {
+			const auto& face = *faces[i];
+			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(face.projection_view_model));
+			glUniformMatrix3fv(model_normal, 1, GL_FALSE, glm::value_ptr(face.model_normal));
+			glUniform1f(brightness, face.brightness);
+			glBindVertexArray(face.vao);
+			glDrawArrays(GL_TRIANGLES, face.first, face.buf_len);
+		}
+	}
+
+	static void _sprites_draw(World& world, size_t first_vertex, size_t count) {
+		auto& self = world.canvas.sprites;
+		const auto& atmosphere = world.canvas.atmosphere;
+		_program_use(world, self.program);
+		gl_program_uniform_set(self.program, "projection_view_model", world.mats.projection_rotation);
+		gl_program_uniform_set(self.program, "light", atmosphere.ambient + atmosphere.sunlight * 0.7f); // from all sides
+
+		glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, self.texture);
+		glBindVertexArray(self.gl_buf.vao);
+		glDrawArrays(GL_TRIANGLES, first_vertex, count);
+	}
+
 	// after all that isn't transparent, it doesn't hide what comes later
 	void canvas_render_transparent(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.canvas.meshes;
-		if (self.list_transparent.empty()) {
+		const auto& faces = world.canvas.meshes.list_transparent;
+		const auto& sprites = world.canvas.sprites.list;
+		if (faces.empty() && sprites.empty()) {
 			return;
 		}
 
-		std::stable_sort(self.list_transparent.begin(), self.list_transparent.end(), [](const auto& a, const auto& b) {
+		struct Item {
+			float distance;
+			uint32_t index; // of a face, then of a sprite
+		};
+		mu::Vec<Item> items(mu::memory::tmp());
+		items.reserve(faces.size() + sprites.size());
+		for (const auto& face : faces) {
+			items.push_back(Item { face.distance, (uint32_t) items.size() });
+		}
+		for (const auto& sprite : sprites) {
+			items.push_back(Item { sprite.distance, (uint32_t) items.size() });
+		}
+		std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
 			return a.distance > b.distance;
 		});
 
-		_meshes_program_use(world);
-		const GLint projection_view_model = glGetUniformLocation(self.program.id, "projection_view_model");
-		const GLint model_normal = glGetUniformLocation(self.program.id, "model_normal");
+		// all sprites go to the GPU at once
+		mu::Vec<canvas::Sprite::Vertex> vertices(sprites.size() * 6, mu::memory::tmp());
+		mu::Vec<const canvas::TransparentFace*> sorted_faces(mu::memory::tmp());
+		sorted_faces.reserve(faces.size());
+		auto* vertex = vertices.data();
+		for (const auto& item : items) {
+			if (item.index < faces.size()) {
+				sorted_faces.push_back(&faces[item.index]);
+			} else {
+				for (int i : {0, 1, 2, 2, 1, 3}) {
+					*vertex++ = sprites[item.index - faces.size()].vertices[i];
+				}
+			}
+		}
+		if (!vertices.empty()) {
+			glBindBuffer(GL_ARRAY_BUFFER, world.canvas.sprites.gl_buf.vbo);
+			glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(vertices[0]), vertices.data(), GL_STREAM_DRAW);
+		}
 
 		glDepthMask(GL_FALSE);
-		for (const auto& face : self.list_transparent) {
-			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(face.projection_view_model));
-			glUniformMatrix3fv(model_normal, 1, GL_FALSE, glm::value_ptr(face.model_normal));
-			glBindVertexArray(face.vao);
-			glDrawArrays(GL_TRIANGLES, face.first, face.buf_len);
+		size_t num_faces = 0, num_vertices = 0; // drawn so far
+		for (size_t i = 0; i < items.size();) {
+			const bool is_face = items[i].index < faces.size();
+			size_t count = 0; // of the same kind, one after the other
+			while (i < items.size() && (items[i].index < faces.size()) == is_face) {
+				i++;
+				count++;
+			}
+			if (is_face) {
+				_transparent_faces_draw(world, &sorted_faces[num_faces], count);
+				num_faces += count;
+			} else {
+				_sprites_draw(world, num_vertices, count * 6);
+				num_vertices += count * 6;
+			}
 		}
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		glDepthMask(GL_TRUE);
 		gl_process_errors(__func__);
 	}
@@ -929,8 +1042,9 @@ namespace sys {
 		_rays_program_use(world, self.program);
 		gl_program_uniform_set(self.program, "haze_density", atmosphere.haze_density);
 		gl_program_uniform_set(self.program, "sky_color", atmosphere.sky_color);
-		gl_program_uniform_set(self.program, "ground_color", self.last_gnd.color
-			* (world.settings.rendering.lighting ? atmosphere.ambient + atmosphere.sunlight * -atmosphere.sun_dir.y : glm::vec3{1, 1, 1}));
+		gl_program_uniform_set(self.program, "ground_color", self.last_gnd.color);
+		gl_program_uniform_set(self.program, "ground_light",
+			world.settings.rendering.lighting ? atmosphere.ambient + atmosphere.sunlight * -atmosphere.sun_dir.y : glm::vec3{1, 1, 1});
 
 		glDisable(GL_DEPTH_TEST);
 		glBindTexture(GL_TEXTURE_2D, self.tile_texture);

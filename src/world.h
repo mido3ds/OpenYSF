@@ -18,6 +18,7 @@
 #include "scenery.h"
 #include "ground_obj.h"
 #include "aircraft.h"
+#include "effects.h"
 #include "audio.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
@@ -74,6 +75,7 @@ struct Events {
 	bool doors_toggle, left_door_toggle, right_door_toggle, rear_door_toggle;
 	bool lights_toggle, nav_lights_toggle, beacon_toggle, strobe_toggle, landing_lights_toggle;
 	bool sensitivity_up, sensitivity_down, sensitivity_cycle;
+	bool smoke_on, smoke_off, smoke_selector_cycle;
 	bool turret_center;
 	int turret_mouse_dx, turret_mouse_dy;
 	bool respawn; // the player, if it's destroyed
@@ -243,6 +245,7 @@ struct World {
 	Environment environment;
 
 	mu::Vec<Collision> collisions; // of the last simulation step
+	Effects effects;
 	mu::Vec<DamageEvent> damage_events; // since the last but one sim_advance(), read them after each sim_advance()
 
 	Camera camera;
@@ -383,6 +386,9 @@ namespace sys {
 	void models_handle_collision(World& world);
 	void aircrafts_handle_crashes(World& world);
 	void collisions_prepare_render(World& world);
+
+	void effects_update(World& world);
+	void effects_prepare_render(World& world);
 
 	void canvas_init(World& world);
 	void canvas_free(World& world);

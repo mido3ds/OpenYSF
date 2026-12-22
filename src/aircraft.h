@@ -11,6 +11,7 @@
 #include "collision_model.h"
 #include "damage.h"
 #include "dat.h"
+#include "effects.h"
 #include "model.h"
 #include "propeller.h"
 #include "stp.h"
@@ -53,6 +54,9 @@ struct AircraftControls {
 	struct {
 		bool nav = true, beacon = true, strobe = true, landing = true;
 	} lights;
+
+	bool smoke;                      // to draw in the sky, as long as there is Aircraft::mass.smoke_oil
+	int smoke_selector = SMOKE_ALL;  // index in AircraftEffects::smoke_generators
 };
 
 // move every device towards its command for dt seconds
@@ -197,6 +201,7 @@ struct Aircraft {
 	// in kg
 	struct {
 		float clean, load, fuel;
+		float smoke_oil;
 	} mass;
 
 	bool should_be_loaded;
@@ -236,6 +241,8 @@ struct Aircraft {
 		bool was_on_ground;            // at the end of the last step, for a wreck too
 	} crash;
 
+	AircraftEffects effects; // only effects.cpp needs it
+
 	StartInfo start; // where aircraft_set_start() put it last, to begin again from there
 };
 
@@ -255,6 +262,9 @@ inline float aircraft_airspeed(const Aircraft& self) { return glm::length(self.v
 
 // what it takes to crash: collision model and strength. The model, the .dat and the wheels must be there already.
 void aircraft_load_crash(Aircraft& self);
+
+// what it can leave in the air, the .dat must be there already
+void aircraft_load_effects(Aircraft& self);
 
 // from the coordinates of the aircraft to the ones of the world
 glm::mat4 aircraft_transformation(const Aircraft& self);

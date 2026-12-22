@@ -1,0 +1,342 @@
+#include "tests/fixtures.h"
+#include "tests/test.h"
+
+// a plane high in the air with two smoke generators and tips of wings that leave vapor
+static Aircraft& _smoker(World& world) {
+	fixture_world_init(world);
+	world.aircrafts[0].aircraft_template.dat = fixture_path("effects/smoker.dat");
+	sim_advance(world, SIM_DT);
+	auto& self = world.aircrafts[0];
+	self.translation = {0, -2000, 0};
+	self.velocity = {0, 0, 200};
+	return self;
+}
+
+static void _step(World& world, int count) {
+	for (int i = 0; i < count; i++) {
+		sim_advance(world, SIM_DT);
+	}
+}
+
+static int _count_glowing(const World& world) {
+	int count = 0;
+	for (const auto& particle : world.effects.particles) {
+		count += particle.glow > 0 && world.sim.time < particle.born + particle.life;
+	}
+	return count;
+}
+
+TEST_SUITE(test_effects_particle_position) {
+	Particle stone { .position = {1, 2, 3}, .velocity = {10, -20, 0}, .air = {5, 0, 0}, .fall = GRAVITY };
+	mu_test(particle_position(stone, 0) == glm::vec3(1, 2, 3));
+	mu_test(almost_equal(particle_position(stone, 2), glm::vec3(21, 2 - 40 + 2 * GRAVITY, 3)));
+
+	// smoke stops in the air, which moves
+	Particle smoke { .velocity = {100, 0, 0}, .air = {0, -1, 5}, .drag = 2 };
+	mu_test(glm::distance(particle_position(smoke, 20), glm::vec3(50, -20 + 0.5f, 100 - 2.5f)) < 0.01f);
+}
+
+TEST_SUITE(test_effects_trail_is_a_chain) {
+	World world {};
+	uint32_t end = 0;
+	const TrailStyle style { .life = 2, .radius = 1, .growth = 0.5f, .steps = 4 };
+	for (int i = 0; i <= 40; i++) {
+		effects_trail(world, end, style, {0, 0, 2.0f * i}, {0, 0, 120}, {1, 1, 1, 1});
+		world.sim.time += SIM_DT;
+	}
+
+	const auto& points = world.effects.trail_points;
+	int length = 0;
+	uint32_t serial = end, next = 0;
+	while (serial != 0) {
+		const auto& point = points[serial % MAX_TRAIL_POINTS];
+		mu_test(point.serial == serial && point.next == next);
+		next = serial;
+		serial = point.previous;
+		length++;
+	}
+	mu_test(length == 40 / style.steps + 2);
+	mu_test(points[end % MAX_TRAIL_POINTS].position == glm::vec3(0, 0, 80)); // it reaches to the source
+	mu_test(almost_equal(points[end % MAX_TRAIL_POINTS].distance, 80.0f));
+
+	const uint32_t first_trail = end;
+	end = 0;
+	effects_trail(world, end, style, {50, 0, 0}, {}, {1, 1, 1, 1});
+	mu_test(points[first_trail % MAX_TRAIL_POINTS].next == 0); // no line from one to the other
+
+	mu_test(effects_count_trail_points(world) > 0);
+	world.sim.time += 3;
+	mu_test(effects_count_trail_points(world) == 0);
+}
+
+TEST_SUITE(test_effects_budget) {
+	World world {};
+	fixture_world_init(world);
+	_step(world, 1);
+	uint32_t ends[3] {};
+	const TrailStyle style { .life = 1000, .radius = 1, .steps = 1 };
+	for (int i = 0; i < MAX_TRAIL_POINTS; i++) {
+		for (auto& end : ends) {
+			effects_trail(world, end, style, {i, 0, 0}, {}, {1, 1, 1, 1});
+		}
+	}
+	mu_test(world.effects.trail_points.size() == MAX_TRAIL_POINTS);
+	mu_test(effects_count_trail_points(world) == MAX_TRAIL_POINTS);
+
+	for (int i = 0; i < 2 * MAX_PARTICLES; i++) {
+		world.damage_events.push_back(DamageEvent { .kind = DamageEventKind::HIT, .time = world.sim.time, .index = 99, .position = {0, -500, 0} });
+	}
+	_step(world, 1);
+	mu_test(world.effects.particles.size() == MAX_PARTICLES);
+	mu_test(effects_count_particles(world) == MAX_PARTICLES);
+
+	// all of them can be drawn, though most of the trails are gone
+	sys::cached_matrices_recalc(world);
+	sys::effects_prepare_render(world);
+	mu_test(world.canvas.sprites.list.size() <= MAX_PARTICLES + MAX_TRAIL_POINTS);
+
+	effects_clear(world);
+	mu_test(effects_count_particles(world) == 0 && effects_count_trail_points(world) == 0);
+	for (auto& end : ends) {
+		effects_trail(world, end, style, {}, {}, {1, 1, 1, 1}); // its end was in what is gone
+	}
+	mu_test(effects_count_trail_points(world) == 6);
+}
+
+TEST_SUITE(test_effects_events) {
+	World world {};
+	fixture_world_init(world);
+	_step(world, 2);
+	mu_test(effects_count_particles(world) == 0);
+
+	// each event is seen by one step
+	aircraft_damage(world, 0, 1, DamageCause::WEAPON, {0, -100, 0});
+	_step(world, 1);
+	const int hit = effects_count_particles(world);
+	mu_test(hit > 0);
+	_step(world, 1);
+	mu_test(effects_count_particles(world) == hit);
+
+	aircraft_damage(world, 0, 1000, DamageCause::WEAPON, world.aircrafts[0].translation);
+	_step(world, 1);
+	mu_test(effects_count_particles(world) > hit + 20);
+	mu_test(_count_glowing(world) > 10);
+
+	// the wreck burns for a while, then it is only a wreck
+	_step(world, 20 * 60);
+	mu_test(world.aircrafts[0].crash.was_on_ground);
+	mu_test(_count_glowing(world) > 0);
+	_step(world, 60 * 60);
+	mu_test(_count_glowing(world) == 0);
+	_step(world, 15 * 60);
+	mu_test(effects_count_particles(world) == 0);
+}
+
+TEST_SUITE(test_effects_sparks_end_at_the_ground) {
+	World world {};
+	fixture_world_init(world);
+	_step(world, 1);
+	aircraft_damage(world, 0, 1000, DamageCause::WEAPON, world.aircrafts[0].translation);
+	_step(world, 1);
+	int sparks = 0;
+	for (const auto& particle : world.effects.particles) {
+		if (particle.fall > 0 && particle.life > 0) {
+			sparks++;
+			mu_test(particle_position(particle, particle.life).y < 0.1f);
+		}
+	}
+	mu_test(sparks > 0);
+}
+
+TEST_SUITE(test_effects_damaged_smokes) {
+	World world {};
+	fixture_world_init(world);
+	_step(world, 1);
+	auto& plane = world.aircrafts[0];
+	aircraft_damage(world, 0, 0.1f * plane.damage.strength, DamageCause::WEAPON, {});
+	_step(world, 10);
+	mu_test(effects_count_trail_points(world) == 0);
+	aircraft_damage(world, 0, 0.5f * plane.damage.strength, DamageCause::WEAPON, {});
+	_step(world, 10);
+	mu_test(effects_count_trail_points(world) > 0);
+	aircraft_respawn(world, 0);
+	mu_test(world.aircrafts[0].effects.fire_trail == 0);
+	_step(world, 10 * 60);
+	mu_test(effects_count_trail_points(world) == 0);
+}
+
+TEST_SUITE(test_effects_ground_object) {
+	World world {};
+	fixture_world_init(world);
+	_step(world, 1);
+	auto& tank = world.ground_objs[0];
+	ground_obj_damage(world, 0, 1000, DamageCause::WEAPON, tank.translation);
+	_step(world, 30 * 60);
+	mu_test(_count_glowing(world) > 0);
+	_step(world, 45 * 60);
+	mu_test(effects_count_particles(world) == 0);
+
+	// burnt and lower than it was
+	sys::cached_matrices_recalc(world);
+	const auto top = [&] {
+		sys::ground_objs_prepare_render(world);
+		mu_test(!world.canvas.meshes.list_regular.empty());
+		const auto mesh = world.canvas.meshes.list_regular.back();
+		world.canvas.meshes.list_regular.clear();
+		return std::pair{mesh.brightness, glm::determinant(mesh.model_normal)};
+	};
+	world.camera.position = tank.translation + glm::vec3{0, -1, -10};
+	world.camera.front = {0, 0, 1};
+	world.camera.target_pos = world.camera.position + world.camera.front;
+	sys::cached_matrices_recalc(world);
+	const auto burnt = top();
+	tank.damage = {};
+	const auto whole = top();
+	mu_test(whole.first == 1 && burnt.first < 0.5f);
+	mu_test(almost_equal(whole.second, 1.0f) && burnt.second < 0.5f);
+}
+
+TEST_SUITE(test_effects_ground_object_shadow) {
+	World world {};
+	fixture_world_init(world);
+	_step(world, 1);
+	const auto count_shadows = [&] {
+		auto& tank = world.ground_objs[0];
+		world.camera.position = tank.translation + glm::vec3{0, -1, -10};
+		world.camera.front = {0, 0, 1};
+		world.camera.target_pos = world.camera.position + world.camera.front;
+		sys::cached_matrices_recalc(world);
+		world.canvas.atmosphere = canvas_atmosphere(world);
+		world.canvas.shadows.list.clear();
+		sys::ground_objs_prepare_render(world);
+		return world.canvas.shadows.list.size();
+	};
+	mu_test(count_shadows() > 0);
+	world.environment.night = true;
+	mu_test(count_shadows() == 0);
+	world.environment.night = false;
+	world.settings.rendering.shadows = false;
+	mu_test(count_shadows() == 0);
+	world.settings.rendering.shadows = true;
+
+	world.ground_objs[0].ground_obj_template.dat = fixture_path("effects/bunker.dat");
+	world.ground_objs[0].should_be_loaded = true;
+	_step(world, 1);
+	mu_test(world.ground_objs[0].damage.strength == 5);
+	mu_test(count_shadows() == 0);
+}
+
+TEST_SUITE(test_effects_smoke) {
+	World world {};
+	auto& plane = _smoker(world);
+	mu_test(plane.effects.smoke_generators.size() == 2);
+	mu_test(plane.effects.smoke_generators[0].position == glm::vec3(-3, -1, -4));
+	mu_test(plane.effects.smoke_generators[0].color == glm::vec3(1, 1, 1));
+	mu_test(almost_equal(plane.effects.smoke_generators[1].color, glm::vec3(1, 0, 0.2f)));
+	mu_test(plane.mass.smoke_oil == 2);
+	mu_test(almost_equal(aircraft_mass_total(plane), plane.mass.clean + plane.mass.fuel + plane.mass.load + 2));
+
+	_step(world, 10);
+	mu_test(effects_count_trail_points(world) == 0);
+
+	world.events.smoke_on = true;
+	_step(world, 1);
+	mu_test(plane.controls.smoke && !world.events.smoke_on);
+	mu_test(plane.effects.smoke_trails[0] != 0 && plane.effects.smoke_trails[1] != 0);
+
+	// all, the first, the second, all
+	for (int expected : {0, 1, SMOKE_ALL}) {
+		world.events.smoke_selector_cycle = true;
+		_step(world, 1);
+		mu_test(plane.controls.smoke_selector == expected);
+		mu_test((plane.effects.smoke_trails[0] != 0) == (expected != 1));
+		mu_test((plane.effects.smoke_trails[1] != 0) == (expected != 0));
+	}
+
+	world.events.smoke_off = true;
+	_step(world, 1);
+	mu_test(!plane.controls.smoke && plane.effects.smoke_trails[0] == 0);
+	mu_test(effects_count_trail_points(world) > 0); // stays in the air
+
+	plane.controls.smoke = true;
+	_step(world, 10 * 60);
+	mu_test(plane.mass.smoke_oil == 0);
+	mu_test(plane.effects.smoke_trails[0] == 0);
+}
+
+TEST_SUITE(test_effects_vapor_and_contrails) {
+	World world {};
+	auto& plane = _smoker(world);
+	mu_test(plane.effects.vapor[0] == glm::vec3(2, -0.5f, -3));
+	mu_test(plane.effects.vapor[1] == glm::vec3(6, -0.5f, -1));
+	_step(world, 1);
+	mu_test(plane.effects.vapor_trails[0] == 0 && plane.effects.vapor_trails[1] == 0);
+
+	plane.controls.variable_wing = {1, 1}; // spread
+	for (int i = 0; i < 180 && plane.effects.vapor_trails[0] == 0; i++) {
+		world.events.stick_back = true;
+		_step(world, 1);
+	}
+	mu_test(aircraft_load_factor(plane) > 3);
+	const auto& points = world.effects.trail_points;
+	const auto right = points[plane.effects.vapor_trails[0] % MAX_TRAIL_POINTS].position;
+	const auto left = points[plane.effects.vapor_trails[1] % MAX_TRAIL_POINTS].position;
+	mu_test(std::abs(glm::distance(left, right) - 12) < 0.01f);
+
+	world.events.stick_back = false;
+	mu_test(plane.effects.contrails[0] == 0);
+	plane.translation.y = -10000;
+	plane.engine.speed_percent = plane.controls.throttle = 1;
+	_step(world, 1);
+	mu_test(plane.effects.contrails[0] != 0);
+	plane.translation.y = -3000;
+	_step(world, 1);
+	mu_test(plane.effects.contrails[0] == 0);
+}
+
+TEST_SUITE(test_effects_draws_what_is_in_front) {
+	World world {};
+	world.headless = true;
+	world.projection.aspect = 1;
+	world.camera.aircraft = nullptr;
+	world.camera.position = {0, 0, 0};
+	world.camera.front = {0, 0, 1};
+	world.camera.target_pos = {0, 0, 1};
+	sys::cached_matrices_recalc(world);
+
+	uint32_t end = 0;
+	const TrailStyle style { .life = 10, .radius = 1, .growth = 1, .steps = 1 };
+	for (int i = 0; i < 4; i++) {
+		effects_trail(world, end, style, {-15 + 10 * i, 0, 50}, {}, {1, 1, 1, 0.5f});
+	}
+	world.sim.time = 1;
+	sys::effects_prepare_render(world);
+	auto& sprites = world.canvas.sprites.list;
+	mu_test(sprites.size() >= 3);
+	int joints = 0;
+	for (const auto& a : sprites) {
+		mu_test(a.distance > 40);
+		for (const auto& b : sprites) { // one ends where the next begins, so there is no gap
+			joints += &a != &b && a.vertices[2].position == b.vertices[0].position && a.vertices[3].position == b.vertices[1].position;
+		}
+	}
+	mu_test(joints >= 2);
+
+	sprites.clear();
+	world.camera.front = {0, 0, -1};
+	world.camera.target_pos = {0, 0, -1};
+	sys::cached_matrices_recalc(world);
+	sys::effects_prepare_render(world);
+	mu_test(sprites.empty());
+}
+
+TEST_SUITE(test_effects_of_original_aircraft) {
+	TEST_NEEDS_ASSETS();
+	for (const auto& [_, aircraft_template] : aircraft_templates_from_dir(assets_path("aircraft"))) {
+		Aircraft self {};
+		self.dat = datmap_from_dat_file(aircraft_template.dat);
+		aircraft_load_effects(self);
+		mu_test(!self.effects.smoke_generators.empty());
+		mu_test(self.effects.vapor[0].x != 0 && self.effects.vapor[1].x != 0);
+	}
+}

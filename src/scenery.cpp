@@ -192,6 +192,7 @@ namespace sys {
 		if (self.should_be_loaded) {
 			scenery_unload(self);
 			scenery_load(self);
+			effects_clear(world);
 			signal_fire(world.signals.scenery_loaded);
 		}
 
