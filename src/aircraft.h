@@ -171,6 +171,9 @@ constexpr float AIRCRAFT_STAND_HEIGHT = 1.0f;
 // ground_y: GroundSurface::y under the aircraft
 bool aircraft_on_ground(const Aircraft& self, float ground_y);
 
+// metres above the ground
+inline float aircraft_altitude(const Aircraft& self, float ground_y) { return ground_y - self.translation.y; }
+
 // kg
 float aircraft_mass_total(const Aircraft& self);
 

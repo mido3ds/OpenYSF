@@ -60,11 +60,9 @@ namespace sys {
 				});
 			}
 
-			if (world.camera.mode == CameraMode::Cockpit) {
-				glm::quat rot = aircraft.orientation * glm::quat(glm::radians(world.settings.rendering.cockpit_rotation_offset));
-				glm::vec3 pos = world.camera.position + world.camera.front * world.settings.rendering.cockpit_forward_offset;
-				glm::mat4 model = glm::translate(glm::mat4{1.0f}, pos)
-								* glm::mat4_cast(rot);
+			if (world.camera.mode == CameraMode::Cockpit && &aircraft == world.camera.aircraft) {
+				// cockpits have the same coordinates as COCKPITP and the rest of the aircraft
+				glm::mat4 model = glm::translate(glm::mat4{1.0f}, aircraft.translation) * glm::mat4_cast(aircraft.orientation);
 				glm::mat4 pvm = world.mats.projection_view * model;
 				glm::mat3 model_normal = glm::transpose(glm::inverse(glm::mat3(model)));
 				meshes_foreach(aircraft.cockpit_model.meshes, [&](Mesh& mesh) {

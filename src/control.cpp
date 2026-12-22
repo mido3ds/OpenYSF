@@ -323,7 +323,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "engine_speed", aircraft.engine.speed_percent);
 		_put(out, "fuel", aircraft.mass.fuel); // kg
 		_put(out, "airspeed", glm::length(aircraft.velocity));
-		_put(out, "altitude", ground_y - aircraft.translation.y);
+		_put(out, "altitude", aircraft_altitude(aircraft, ground_y));
 		_put(out, "aoa", aircraft_angle_of_attack(aircraft));
 		_put(out, "g", aircraft_load_factor(aircraft, ground_y));
 		_put(out, "on_ground", aircraft_on_ground(aircraft, ground_y));

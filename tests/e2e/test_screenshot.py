@@ -57,5 +57,25 @@ class Screenshot(unittest.TestCase):
         self.assertGreater(harness.difference(visible, cockpit), 0.02)
         self.assertGreater(harness.difference(cockpit, debug), 0.02)
 
+    def test_others_are_not_cockpits(self):
+        alone, together = self.directory / "alone.png", self.directory / "together.png"
+        with harness.fixture_game() as game:
+            game.set("settings.hud", False)
+            game.set("aircraft.0.position", 0, -1000, 0)
+            game.command("spawn", "TEST_PLANE")
+            game.set("aircraft.1.position", 0, -1000, 60)  # ahead of the player
+            game.command("camera", "cockpit")
+            game.step()
+            game.screenshot(together)
+            game.set("aircraft.1.visible", False)
+            game.screenshot(alone)
+        width, height, pixels = harness.read_png(together)
+        _, _, empty = harness.read_png(alone)
+        changed = [i for i in range(len(pixels)) if pixels[i] != empty[i]]
+        self.assertGreater(len(changed), 10, "the other aircraft isn't drawn")
+        for i in changed:  # small, in the middle, as it's far
+            self.assertLess(abs(i % width - width / 2), width / 4)
+            self.assertLess(abs(i // width - height / 2), height / 4)
+
 
 harness.main()

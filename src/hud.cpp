@@ -12,7 +12,8 @@ namespace sys {
 		const Aircraft& aircraft = *world.camera.aircraft;
 
 		float airspeed_kt = glm::length(aircraft.velocity) * 1.94384f;
-		float altitude_ft = (- aircraft.translation.y + 1.0f) * 3.28084f;
+		const float ground_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y;
+		float altitude_ft = aircraft_altitude(aircraft, ground_y) * 3.28084f;
 
 		canvas_add(world.canvas, canvas::hud::Text {
 			.text = mu::str_tmpf("SPD {:0.2f} kt", airspeed_kt),
@@ -101,7 +102,7 @@ namespace sys {
 
 		for (int i = 0; i < 36; i++) {
 			float tick_compass_rad = (i * 10.0f) / 360.0f * RADIANS_MAX;
-			float screen_angle = -RADIANS_MAX/4 + tick_compass_rad - heading_rad;
+			float screen_angle = RADIANS_MAX/4 - tick_compass_rad + heading_rad; // y is up here, and the nose is at the top
 			bool major = (i % 3 == 0);
 			float inner = major ? hdg.radius * 0.78f : hdg.radius * 0.88f;
 			glm::vec2 dir = {std::cos(screen_angle), std::sin(screen_angle)};
@@ -115,7 +116,7 @@ namespace sys {
 		const char* card_names[] = {"N", "E", "S", "W"};
 		for (int c = 0; c < 4; c++) {
 			float card_compass_rad = (c * 90.0f) / 360.0f * RADIANS_MAX;
-			float screen_angle = -RADIANS_MAX/4 + card_compass_rad - heading_rad;
+			float screen_angle = RADIANS_MAX/4 - card_compass_rad + heading_rad;
 			glm::vec2 lp = hdg.position + glm::vec2{std::cos(screen_angle), std::sin(screen_angle)} * (hdg.radius * 0.68f);
 			canvas_add(world.canvas, canvas::hud::Text{
 				.text = mu::str_tmpf("{}", card_names[c]),
