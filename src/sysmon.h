@@ -19,15 +19,25 @@ struct SysMon {
 };
 
 #ifdef DEBUG
+	// all systems that ran so far, a system has the same index in every World
+	inline mu::Vec<const char*> _sysmon_names;
+
 	// called once per system
-	inline int _sysmon_register_system(SysMon& self, mu::StrView&& system_name) {
-		self.systems.push_back(SysInfo {
-			.name = mu::Str(system_name),
-			.enabled = true,
-			.latency_micros_min = UINT64_MAX,
-			.latency_micros_max = 0,
-		});
-		return self.systems.size()-1;
+	inline int _sysmon_register_system(const char* system_name) {
+		_sysmon_names.push_back(system_name);
+		return _sysmon_names.size()-1;
+	}
+
+	inline SysInfo& _sysmon_at(SysMon& self, int index) {
+		while (self.systems.size() <= index) {
+			self.systems.push_back(SysInfo {
+				.name = _sysmon_names[self.systems.size()],
+				.enabled = true,
+				.latency_micros_min = UINT64_MAX,
+				.latency_micros_max = 0,
+			});
+		}
+		return self.systems[index];
 	}
 
 	inline void _sysinfo_update(SysInfo& self, auto start_time) {
@@ -51,10 +61,10 @@ struct SysMon {
 	#endif
 
 	#define DEF_SYSTEM																					\
-		static const auto __sysmon_index = _sysmon_register_system(world.sysmon, __FUNCTION_NAME__);	\
-		if (world.sysmon.systems[__sysmon_index].enabled == false) { return; }							\
+		static const auto __sysmon_index = _sysmon_register_system(__FUNCTION_NAME__);					\
+		if (_sysmon_at(world.sysmon, __sysmon_index).enabled == false) { return; }						\
 		const auto __sysmon_start = std::chrono::high_resolution_clock::now();							\
-		mu_defer(_sysinfo_update(world.sysmon.systems[__sysmon_index], __sysmon_start));
+		mu_defer(_sysinfo_update(_sysmon_at(world.sysmon, __sysmon_index), __sysmon_start));
 #else
-	#define DEF_SYSTEM(_) void();
+	#define DEF_SYSTEM
 #endif
