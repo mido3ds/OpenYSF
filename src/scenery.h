@@ -1,6 +1,8 @@
 #pragma once
 
-#include "assets.h"
+#include "field.h"
+#include "stp.h"
+#include "templates.h"
 
 struct Scenery {
 	SceneryTemplate scenery_template;

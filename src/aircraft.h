@@ -8,7 +8,10 @@
 
 #include "math.h"
 #include "audio.h"
-#include "assets.h"
+#include "dat.h"
+#include "model.h"
+#include "stp.h"
+#include "templates.h"
 
 constexpr double ANTI_COLL_LIGHT_PERIOD = 1;
 

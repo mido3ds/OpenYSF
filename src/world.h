@@ -8,6 +8,7 @@
 
 #include <mu/utils.h>
 
+#include "assets_dir.h"
 #include "settings.h"
 #include "camera.h"
 #include "sysmon.h"

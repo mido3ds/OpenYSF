@@ -262,3 +262,13 @@ inline Parser parser_fork(Parser& self, size_t lines) {
 
 	return other;
 }
+
+inline void _str_unquote(mu::Str& s) {
+	if (s.size() < 2) {
+		return;
+	}
+	if (s[0] == s[s.size()-1] && s[0] == '\"') {
+		s.pop_back();
+		s.erase(s.begin());
+	}
+}

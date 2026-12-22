@@ -3,7 +3,9 @@
 #include <glm/glm.hpp>
 
 #include "math.h"
-#include "assets.h"
+#include "dat.h"
+#include "model.h"
+#include "templates.h"
 
 struct GroundObj {
 	GroundObjTemplate ground_obj_template;
