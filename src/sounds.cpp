@@ -6,6 +6,7 @@
 constexpr const char* SOUNDS_BY_POWER[] = {"engine", "prop"};
 constexpr const char* SOUNDS[] = {
 	"burner", "touchdwn", "extendldg", "retractldg", "stallhorn", "gearhorn", "hit", "damage", "blast", "blast2",
+	"gun", "missile", "rocket", "bombsaway", "bang",
 };
 
 // loops of an aircraft, AudioLoop::key is made of one of them and the index of the aircraft
@@ -146,6 +147,26 @@ static void _damage_sound(World& world, const DamageEvent& event) {
 	}
 }
 
+static void _weapon_sound(World& world, const WeaponEvent& event) {
+	const auto weapon = event.weapon;
+	const bool is_missile = weapon_is_aam(weapon) || weapon == WeaponKind::AGM65;
+	if (event.kind == WeaponEventKind::EXPLODED) {
+		if (is_missile || weapon == WeaponKind::RKT) {
+			_play(world, "bang", _source_at(event.position, {}, 1, 200));
+		} else if (weapon_is_bomb(weapon)) {
+			_play(world, "blast2", _source_at(event.position, {}, 1, 400));
+		}
+		return; // rounds make World::damage_events, and nobody hears the ones that miss
+	}
+	const char* sound = weapon == WeaponKind::GUN ? "gun" : is_missile ? "missile" : weapon == WeaponKind::RKT ? "rocket"
+		: weapon_is_bomb(weapon) ? "bombsaway" : nullptr;
+	if (sound) {
+		// what left an aircraft or a gun, the projectile may be much faster already
+		const int shooter = world_find_aircraft(world, event.shooter);
+		_play(world, sound, _source_at(event.position, shooter == -1 ? glm::vec3{} : world.aircrafts[shooter].velocity, 0.6f, 100));
+	}
+}
+
 namespace sys {
 
 	void audio_init(World& world) {
@@ -218,6 +239,9 @@ namespace sys {
 
 		for (const auto& event : world.damage_events) {
 			_damage_sound(world, event);
+		}
+		for (const auto& event : world.weapon_events) {
+			_weapon_sound(world, event);
 		}
 	}
 

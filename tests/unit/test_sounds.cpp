@@ -21,6 +21,7 @@ static Aircraft& _sounds_world(World& world, int others = 0) {
 	}
 	for (const char* name : {
 		"burner", "touchdwn", "extendldg", "retractldg", "stallhorn", "gearhorn", "hit", "damage", "blast", "blast2", "wind", "motor",
+		"gun", "missile", "rocket", "bombsaway", "bang",
 	}) {
 		world.audio_buffers[name] = AudioBuffer { .samples = mu::Vec<float>(1000, 0.1f) };
 	}
@@ -44,6 +45,7 @@ static void _frame(World& world) {
 	sys::camera_update(world);
 	sys::sounds_update(world);
 	world.damage_events.clear();
+	world.weapon_events.clear();
 	world.sim.time += SIM_DT;
 }
 
@@ -246,6 +248,30 @@ TEST_SUITE(test_sounds_damage) {
 	mu_test(_count_after_frame(world, "blast") == AUDIO_SAME_MAX);
 }
 
+TEST_SUITE(test_sounds_weapons) {
+	World world {};
+	auto& plane = _sounds_world(world);
+	const auto heard = [&](WeaponEventKind kind, WeaponKind weapon) {
+		world.weapon_events.push_back(WeaponEvent { .kind = kind, .weapon = weapon, .shooter = plane.id, .position = plane.translation });
+		_frame(world);
+		mu::Str names;
+		for (const char* name : {"gun", "missile", "rocket", "bombsaway", "bang", "blast", "blast2", "hit"}) {
+			if (_count(world, name) > 0) {
+				names += name;
+			}
+		}
+		return names;
+	};
+	const auto fired = WeaponEventKind::FIRED, exploded = WeaponEventKind::EXPLODED;
+	mu_test(heard(fired, WeaponKind::GUN) == "gun" && heard(exploded, WeaponKind::GUN) == "");
+	mu_test(heard(fired, WeaponKind::AIM9) == "missile" && heard(exploded, WeaponKind::AIM120) == "bang");
+	mu_test(heard(fired, WeaponKind::AGM65) == "missile" && heard(exploded, WeaponKind::AGM65) == "bang");
+	mu_test(heard(fired, WeaponKind::RKT) == "rocket" && heard(exploded, WeaponKind::RKT) == "bang");
+	mu_test(heard(fired, WeaponKind::B500) == "bombsaway" && heard(exploded, WeaponKind::B500HD) == "blast2");
+	mu_test(heard(fired, WeaponKind::FLR) == "" && heard(fired, WeaponKind::FUEL) == "" && heard(exploded, WeaponKind::FUEL) == "");
+	mu_test(heard(fired, WeaponKind::SMOKE) == "");
+}
+
 TEST_SUITE(test_sounds_wind) {
 	World world {};
 	auto& plane = _sounds_world(world);
@@ -281,6 +307,7 @@ TEST_SUITE(test_sounds_missing) {
 	for (const auto kind : {DamageEventKind::HIT, DamageEventKind::DESTROYED, DamageEventKind::WRECK_LANDED}) {
 		world.damage_events.push_back(DamageEvent { .kind = kind });
 	}
+	world.weapon_events.push_back(WeaponEvent { .weapon = WeaponKind::GUN });
 	_frame(world);
 	plane.controls.gear.command = 1 - plane.controls.gear.command;
 	plane.forces.ground = 1000;
