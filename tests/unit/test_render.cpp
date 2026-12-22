@@ -58,6 +58,74 @@ TEST_SUITE(test_render_cockpit_of_the_player_only) {
 	world.text_overlay_list.clear();
 }
 
+// view.dat: COCKPITA is to the left and down, SCRNCNTR to the right and up
+TEST_SUITE(test_render_view_of_the_dat_file) {
+	World world {};
+	fixture_world_init(world);
+	world.headless = true;
+	auto& plane = world.aircrafts[0];
+	plane.aircraft_template.dat = fixture_path("aircraft/view.dat");
+	sim_load(world);
+	mu_test(almost_equal(plane.cockpit_pos, glm::vec3{1, -2, 3}));
+	plane.orientation = {1, 0, 0, 0};
+
+	world.camera.mode = CameraMode::Cockpit;
+	sys::camera_update(world);
+	sys::cached_matrices_recalc(world);
+	const float left = glm::radians(10.0f), down = glm::radians(20.0f);
+	const glm::vec3 direction {-std::sin(left) * std::cos(down), std::sin(down), std::cos(left) * std::cos(down)};
+	mu_test(almost_equal(world.camera.front, direction));
+	const auto clip = canvas_projection_view_model(world, glm::mat4{1}) * glm::vec4{world.camera.position + 100.0f * direction, 1};
+	mu_test(almost_equal(glm::vec2(clip) / clip.w, glm::vec2{0.1f, 0.5f}));
+}
+
+// cameras that can't come nearer make the picture bigger, each remembers how much
+TEST_SUITE(test_render_zoom) {
+	World world {};
+	fixture_world_init(world);
+	world.headless = true;
+	sim_load(world);
+	auto& camera = world.camera;
+	mu_test(!camera.tower_viewpoints.empty() && !world.aircrafts[0].excameras.empty());
+
+	const auto zoom = [&](CameraMode mode, bool Events::* event, int times) { // of the height of what is far away
+		camera.mode = mode;
+		camera.camera_index = 0;
+		for (int i = 0; i < times; i++) {
+			world.events.*event = true;
+			sys::camera_update(world);
+		}
+		sys::camera_update(world);
+		sys::cached_matrices_recalc(world);
+		return world.mats.projection[1][1] * std::tan(world.projection.fovy / 2);
+	};
+	for (const auto mode : {CameraMode::Cockpit, CameraMode::EXCAMERA, CameraMode::Tower}) {
+		mu_test(almost_equal(zoom(mode, &Events::zoom_in, 0), 1));
+		mu_test(std::abs(zoom(mode, &Events::zoom_in, 20) - std::pow(1.1f, 20.0f)) < 0.01f);
+		mu_test(almost_equal(zoom(mode, &Events::zoom_out, 20), 1));
+		mu_test(zoom(mode, &Events::zoom_in, 500) < 100);
+		mu_test(zoom(mode, &Events::zoom_out, 500) > 0.1f);
+	}
+	const float distance = camera.zoom_multiplier;
+	mu_test(almost_equal(zoom(CameraMode::Orbit, &Events::zoom_in, 5), 1));
+	mu_test(camera.zoom_multiplier < distance);
+}
+
+TEST_SUITE(test_render_camera_stays_above_the_ground) {
+	World world {};
+	fixture_world_init(world);
+	world.headless = true;
+	sim_advance(world, SIM_DT);
+	auto& camera = world.camera;
+	for (const float altitude : {1.0f, 1000.0f}) {
+		world.aircrafts[0].translation.y = -altitude;
+		camera.yaw = glm::radians(-80.0f); // from below
+		sys::camera_update(world);
+		mu_test(altitude == 1 ? camera.position.y < 0 : camera.position.y > -altitude + 5);
+		mu_test(std::isfinite(camera_calc_view(camera)[0][0]));
+	}
+}
+
 TEST_SUITE(test_render_hud) {
 	World world {};
 	fixture_world_init(world);

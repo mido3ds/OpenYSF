@@ -126,6 +126,26 @@ class DefaultKeys(Systems):
         self.press("F8")
         self.assertEqual(self.game.state()["camera"]["mode"], "orbit")
 
+    def test_wheel_zooms_every_camera(self):
+        paths = [self.directory / f"{i}.png" for i in range(3)]
+        self.game.set("settings.hud", False)
+        self.game.command("player", 0)  # has an external camera
+        self.game.step()
+        self.game.set("sim.paused", True)
+        for mode in ("cockpit", "external", "tower"):
+            with self.subTest(mode=mode):
+                self.game.command("camera", mode)
+                for path, direction in zip(paths, (None, "up", "down")):
+                    for _ in range(8 if direction else 0):
+                        self.game.command("mouse", "wheel", direction)
+                        self.game.step()
+                    self.game.step()
+                    self.game.screenshot(path)
+                    magnification = self.game.state()["camera"]["magnification"]
+                    self.assertAlmostEqual(magnification, 1.1 ** 8 if direction == "up" else 1, places=3)
+                self.assertGreater(harness.difference(paths[0], paths[1]), 0.02)
+                self.assertLess(harness.difference(paths[0], paths[2]), 0.01)
+
     def test_joystick(self):
         throttle = self.controls()["throttle"]
         self.joystick("connect")

@@ -4,6 +4,7 @@
 #include <glm/vec2.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/gtc/matrix_transform.hpp> // glm::perspective, glm::lookAt
+#include <glm/gtx/transform.hpp> // glm::translate, glm::scale of a vector
 
 #include "math.h"
 
@@ -18,17 +19,20 @@ struct PerspectiveProjection {
 	float fovy         = 45.0f / DEGREES_MAX * RADIANS_MAX;
 	float aspect       = (float) 1028 / 680;
 	glm::vec2 center   = {0, 0}; // where the camera looks to in the picture, 1 is the right and the upper edge
+	float magnification = 1;     // of what is there, as a telephoto lens does
 };
 
 inline glm::mat4 projection_calc_mat(PerspectiveProjection& self) {
-	return glm::translate(glm::vec3{self.center, 0}) * glm::perspective(self.fovy, self.aspect, self.near, self.far);
+	return glm::translate(glm::vec3{self.center, 0}) * glm::scale(glm::vec3{self.magnification, self.magnification, 1})
+		* glm::perspective(self.fovy, self.aspect, self.near, self.far);
 }
 
 struct Camera {
 	Aircraft* aircraft;
 	CameraMode mode = CameraMode::Orbit;
 	int camera_index = -1;         // EXCAMERA index or tower viewpoint index
-	float zoom_multiplier = 5;
+	float zoom_multiplier = 5;     // Orbit and Chase: distance to the aircraft, in heights of it
+	float magnifications[5] {1, 1, 1, 1, 1}; // of each CameraMode, the others can't move so they zoom by the lens
 	mu::Vec<glm::vec3> tower_viewpoints;
 
 	float movement_speed    = 1000.0f;

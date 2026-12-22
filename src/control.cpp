@@ -389,6 +389,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "position", world.camera.position);
 		_put(out, "target", world.camera.target_pos);
 		_put(out, "zoom", world.camera.zoom_multiplier);
+		_put(out, "magnification", world.camera.magnifications[(int) world.camera.mode]);
 		_put(out, "yaw", glm::degrees(world.camera.yaw));
 		_put(out, "pitch", glm::degrees(world.camera.pitch));
 	out += '}';

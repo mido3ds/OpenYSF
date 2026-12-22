@@ -1,0 +1,4 @@
+REM a made up plane, not from YSFLIGHT: a pilot who looks to the left and down, and sees that above the middle
+COCKPITP 1m 2m 3m
+COCKPITA 10deg -20deg 0deg
+SCRNCNTR 0.1 0.5

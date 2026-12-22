@@ -29,11 +29,6 @@ namespace sys {
 		auto& self = world.camera;
 		auto& events = world.events;
 
-		constexpr float ZOOM_STEP = 1.1f, ZOOM_MIN = 0.5f, ZOOM_MAX = 200;
-		if (events.zoom_in != events.zoom_out) {
-			self.zoom_multiplier = clamp(self.zoom_multiplier * (events.zoom_in ? 1 / ZOOM_STEP : ZOOM_STEP), ZOOM_MIN, ZOOM_MAX);
-		}
-
 		const float velocity = 0.40f * world.loop_timer.delta_time;
 		if (events.camera_tracking_up) {
 			self.yaw += velocity;
@@ -69,6 +64,11 @@ namespace sys {
 		model_transformation = glm::rotate(model_transformation, self.pitch, glm::vec3{0, -1, 0});
 		model_transformation = glm::rotate(model_transformation, self.yaw, glm::vec3{-1, 0, 0});
 		self.position = model_transformation * glm::vec4{0, 0, -dist_from_model, 1};
+
+		// never under the ground or the deck that the aircraft is above
+		constexpr float ABOVE_GROUND = 0.5f;
+		const auto ground = world_surface_at(world, {self.position.x, pose.translation.y, self.position.z});
+		self.position.y = std::min(self.position.y, ground.y - ABOVE_GROUND);
 
 		self.target_pos = pose.translation;
 		self.up = chase ? self.world_up : angles.up;
@@ -207,6 +207,16 @@ namespace sys {
 				cam.mode = CameraMode::Orbit;
 			}
 
+			if (world.events.zoom_in != world.events.zoom_out) {
+				constexpr float STEP = 1.1f;
+				if (cam.mode == CameraMode::Orbit || cam.mode == CameraMode::Chase) {
+					cam.zoom_multiplier = clamp(cam.zoom_multiplier * (world.events.zoom_in ? 1 / STEP : STEP), 0.5f, 200.0f);
+				} else {
+					auto& magnification = cam.magnifications[(int) cam.mode];
+					magnification = clamp(magnification * (world.events.zoom_in ? STEP : 1 / STEP), 0.5f, 50.0f);
+				}
+			}
+
 			if (cam.mode == CameraMode::Cockpit) {
 				_camera_update_cockpit_mode(world);
 			} else if (cam.mode == CameraMode::EXCAMERA) {
@@ -242,6 +252,7 @@ namespace sys {
 		auto& proj = world.projection;
 
 		proj.center = camera.aircraft && camera.mode == CameraMode::Cockpit ? camera.aircraft->screen_center : glm::vec2{0, 0};
+		proj.magnification = camera.aircraft ? camera.magnifications[(int) camera.mode] : 1;
 
 		self.view = camera_calc_view(camera);
 		self.view_inverse = glm::inverse(self.view);
