@@ -5,6 +5,7 @@
 
 constexpr glm::vec3 WHITE {1, 1, 1}, BLACK {0.05f, 0.05f, 0.05f}, GRAY {0.45f, 0.45f, 0.45f};
 constexpr glm::vec3 FLAME {1, 0.55f, 0.15f}, FLASH {1, 0.9f, 0.6f};
+constexpr glm::vec3 TRACER {1, 0.8f, 0.25f};
 constexpr glm::vec3 DUST {0.55f, 0.48f, 0.38f};
 
 constexpr TrailStyle VAPOR_TRAIL  { .life = 1.5f, .radius = 0.08f, .growth = 0.25f, .steps = 2 };
@@ -552,7 +553,7 @@ static void _projectiles_prepare_render(World& world) {
 			for (int i = 0; i < 4; i++) {
 				sprite.vertices[i] = {
 					.position = (i < 2 ? tail : center) + (i % 2 ? side : -side),
-					.color = {FLASH, i < 2 ? 0.2f : 1},
+					.color = {TRACER, i < 2 ? 0.2f : 1},
 					.uv = {i % 2, 0.5f, SPRITE_TRAIL}, .glow = 1,
 				};
 			}
