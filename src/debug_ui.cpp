@@ -308,6 +308,22 @@ namespace sys {
 			ImGui::DragFloat("Visibility (m)", &world.environment.visibility, 100, 50, 100000);
 			ImGui::Checkbox("Night", &world.environment.night);
 
+			auto& clouds = world.environment.clouds;
+			for (int i = 0; i < (int) clouds.size(); i++) {
+				ImGui::PushID(i);
+				ImGui::SliderFloat("Cloud Coverage", &clouds[i].coverage, 0, 1);
+				ImGui::DragFloatRange2("Cloud Bottom, Top (m)", &clouds[i].bottom, &clouds[i].top, 10, 0, 20000);
+				const bool remove = ImGui::Button("Remove Clouds");
+				ImGui::PopID();
+				if (remove) {
+					clouds.erase(clouds.begin() + i--);
+				}
+			}
+			if (ImGui::Button("Add Clouds")) {
+				clouds.push_back(CloudLayer { .coverage = 0.5f, .bottom = 1000, .top = 1200 });
+			}
+			ImGui::DragFloat3("Wind (m/s to east, down, north)", glm::value_ptr(world.wind), 0.1f, -100, 100);
+
 			ImGui::TreePop();
 			}
 
