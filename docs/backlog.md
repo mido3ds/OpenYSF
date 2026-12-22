@@ -63,12 +63,10 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 
 | Item | Detail |
 |---|---|
-| AABB per mesh | Currently one AABB per entire model | Split in `src/model.cpp` |
-| OBB instead of AABB | Oriented bounding boxes for tighter fit | math.h extension |
-| Collision meshes | coll.dnm files exist but unused | Load and use for ground/aircraft collision |
-| Crash detection | Hard impact → damage/fire/explosion | |
+| Destroyed ground objects | Still drawn as if nothing happened | Effects or `src/ground_obj.cpp` |
+| Ships | Arresting wires, catapults and ILS of `.acp` files | `src/damage.cpp` reads the deck only |
+| Moving decks | A ship doesn't carry the aircraft on it along | |
 | Damage model | System failures: engine, hydraulics, flight controls | |
-| Ground collision | Terrain height probing from FLD mesh | |
 
 ## 7. Audio
 

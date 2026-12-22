@@ -29,7 +29,9 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/aircraft_render.cpp`, `src/hud.cpp` | Push aircraft and HUD to the canvas |
 | `src/ground_obj.{h,cpp}` | Ground objects, all systems |
 | `src/scenery.{h,cpp}` | `Scenery`, `scenery_surface_at`, load, place and draw fields |
-| `src/collision.cpp` | AABB tests to `World::collisions`, draw boxes |
+| `src/collision.cpp` | Who touches whom to `World::collisions`, decks of ground objects, `world_segment_hit`, draw boxes |
+| `src/collision_model.{h,cpp}` | Triangles of a collision model, do two of them touch on their way, segment against one |
+| `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
 | `src/camera.{h,cpp}` | Camera modes, projection, cached matrices |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
@@ -98,6 +100,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   their new place in the next step, so step once before a `screenshot`.
 - `key` and `mouse` push SDL events that `sys::events_collect` handles as if they were real, at the next `step`.
   `key press` counts as held for one frame.
+- `damage <index> <points>` damages an aircraft, `respawn <index>` begins again with a new one at its last start. `state` has
+  `damage` of each aircraft: `taken`, `strength`, `destroyed` and `cause`.
+- `set settings.mid_air_collision`, `no_tail_strike`, `can_land_anywhere` and `overstress` are the rules of crashes,
+  `set settings.collision 0` turns all of them off.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
 
@@ -106,6 +112,13 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay). Physics, animation and HUD read `actual`.
   `aircraft_controls_advance` moves `actual`.
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal and area. Nothing else may assume a flat ground at y=0.
+  Aircraft use `world_surface_at(world, pos)`, which adds the decks of ships, bridges and islands (`CARRIER` in the `.dat`).
+- **Damage**: only `aircraft_damage` and `ground_obj_damage` change `damage`. Both add to `World::damage_events` (hit, destroyed,
+  wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
+  `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it.
+- **Weapons**: `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the way of a bullet in one step.
+- **step_start** of aircraft and ground objects is the pose when the step began, after loading. Collisions are searched on the
+  way from there, so nothing is too fast for them, and moving something by hand between two steps is never a collision.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
   `loop_timer.delta_time`, and never draw, play sounds, or push to canvas or `TEXT_OVERLAY`.
 - **Loading**: `sim_load(world)` loads and removes what is marked, without simulated time. Every step starts with it. Add aircraft
@@ -156,6 +169,7 @@ struct World {
   mu::Vec<GroundObj>                       // active ground objects
   Scenery scenery                          // current loaded scenery
   mu::Vec<Collision> collisions            // of the last simulation step
+  mu::Vec<DamageEvent> damage_events       // read them after each sim_advance
 
   Camera                                   // Tracking (orbit) or Flying (FPS)
   PerspectiveProjection                    // near=0.1, far=100000, fovy=45°
@@ -262,9 +276,11 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
     scenery_update        load, place fields, fire `scenery_loaded`
     aircrafts_load        start positions, reload, remove
     ground_objs_load      spawn from Field.gobs, reload, remove
+  collisions_begin_step   remember where everything is, in step_start
   aircrafts_update        controls, physics, animation
   ground_objs_update      move
-  models_handle_collision AABB pairs to World::collisions
+  models_handle_collision who touched whom to World::collisions, damage
+  aircrafts_handle_crashes damage by the ground
 render_frame
   projection_update, camera_update, cached_matrices_recalc
   scenery/aircrafts/hud/ground_objs/collisions _prepare_render
@@ -323,6 +339,8 @@ Don't add a factor to make something feel right: the numbers of the `.dat` files
 - `MXIPTAOA`, `MXIPTSSA`, `MXIPTROL`, `MANESPD1`, `MANESPD2`, `CPITMANE`, `CPITSTAB`, `CYAWMANE`, `CYAWSTAB`, `CROLLMAN` → turning
 - `PSTMPTCH`, `PSTMYAW_`, `PSTMROLL` → turning by thrust where the air is too slow
 - `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR`, `COCKPITP`, `EXCAMERA` → places in the aircraft
+- `STRENGTH`, `HTRADIUS`, `CATEGORY`, `RETRGEAR` → damage it survives, sphere around it, g it survives, can the gear be up
+- of ground objects: `STRENGTH`, `HTRADIUS`, `MINIDAMG` (weaker hits do nothing), `CARRIER` (`.acp`, its first line is the deck)
 
 Do NOT invent custom keys — only parse keys that exist in the actual `.dat` files.
 
@@ -439,7 +457,9 @@ OpenGL wrappers (graphics.h):
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu.
-- Aircraft stand 1 m above the ground whatever their gear is (`AIRCRAFT_STAND_HEIGHT`), and survive any landing.
+- Aircraft stand 1 m above the ground whatever their gear is (`AIRCRAFT_STAND_HEIGHT`).
+- Only the deck is read from `.acp` files, arresting wires, catapults and the ILS of ships do nothing.
+- Destroyed ground objects are still drawn, and `flight.cfg` isn't read, `Settings` has the defaults of the shipped one.
 - Helicopters have no rotor model, their thrust lifts them.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.
