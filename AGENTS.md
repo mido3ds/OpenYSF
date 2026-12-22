@@ -24,6 +24,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/aircraft.h`, `src/aircraft.cpp` | `Aircraft`, `AircraftControls`, load from templates, spawn, reload, remove |
 | `src/aircraft_controls.cpp` | User input to `AircraftControls`, travel of slow devices |
 | `src/aircraft_physics.cpp` | Engine, fuel, forces, torques, ground contact |
+| `src/propeller.{h,cpp}` | Thrust of the `REALPROP` engines |
 | `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
 | `src/aircraft_audio.cpp`, `src/audio.{h,cpp}` | Engine sounds, audio device and mixing |
 | `src/aircraft_render.cpp`, `src/hud.cpp` | Push aircraft and HUD to the canvas |
@@ -106,6 +107,11 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay). Physics, animation and HUD read `actual`.
   `aircraft_controls_advance` moves `actual`.
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal and area. Nothing else may assume a flat ground at y=0.
+- **Wheels**: the origin of an aircraft isn't at its wheels. `aircraft_park(aircraft, ground)` puts it on them, `sim_load` does it
+  for `should_be_parked`, `aircraft_on_ground(aircraft, ground_y)` tells if one touches, `forces.ground` how strong all are pressed.
+  The flight model survives any landing, whoever decides that it was a crash reads these.
+- **Wind**: `World::wind` moves the air. `velocity` is over the ground, `aircraft_airspeed()` and `aircraft_angle_of_attack()` are to
+  the air.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
   `loop_timer.delta_time`, and never draw, play sounds, or push to canvas or `TEXT_OVERLAY`.
 - **Loading**: `sim_load(world)` loads and removes what is marked, without simulated time. Every step starts with it. Add aircraft
@@ -236,12 +242,13 @@ Aircraft {                                // per-instance
   AudioBuffer* engine_sound
   AABB initial_aabb, current_aabb
   vec3 translation; quat orientation; vec3 angular_velocity
-  vec3 acceleration, velocity; float max_velocity
-  float wing_area, friction_coeff
+  vec3 acceleration, velocity, wind
+  float wing_area, half_span, friction_coeff, brake_coeff
+  landing_gear { wheels[5], loads[5], rest_height, rest_pitch, mass_center, ... }
   AircraftControls controls                // throttle, stick, trim, brake, slow devices
   cl_consts, cd_consts, maneuver           // from the REF*, C*MAN*, C*STAB and MXIPT* keys
-  Engine { speed_percent, thrust_mili, thrust_abrn, propeller_power, nozzle_dirs, fuel_mili, ... }
-  mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side }
+  Engine { speed_percent, thrust_mili, thrust_abrn, propeller_power, propellers, nozzle_dirs, fuel_mili, ... }
+  mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side, ground }
   excameras, cockpit_pos
 }
 
@@ -295,16 +302,22 @@ _user_controls → AircraftControls
 _aircrafts_apply_physics:
   → aircraft_controls_advance (gear, flaps and other slow devices)
   → _engine_advance  engine.speed_percent follows the throttle, burns fuel
-  → _forces_update
+  → _ground_contact  springs and dampers at LEFTGEAR, RIGHGEAR and WHELGEAR, over scenery_surface_at of each wheel
+  → _forces_update   all by the velocity through the air, that is velocity - wind
       density = air_density_at(altitude)            ISA
       AoA     = angle between velocity and nose, 0 if it doesn't move
-      thrust  = aircraft_calc_thrust: jet force, or propeller power * efficiency / speed; less in thin air, along the nozzle
+      thrust  = aircraft_calc_thrust: jet force, or propeller power * efficiency / speed; less in thin air, along the nozzle.
+                REALPROP: propeller_calc_thrust, blades are small wings
       airlift = Cl(AoA) * density * v^2 / 2 * wing_area, across the velocity. A stalled wing is a flat plate
-      drag    = Cd(AoA) * density * v^2 / 2 * wing_area
+      drag    = Cd(AoA) * density * v^2 / 2 * wing_area. Less near the ground, more from CRITSPED to MAXSPEED, where it's
+                what the engine can do at most
       side    = against sideslip
-  → a = F/m + g, v += a*dt, pos += v*dt
-  → _wheels_apply    ground contact by scenery_surface_at, friction, brakes, grip to the side
-  → _turn            stick gives the AoA, sideslip and roll rate to reach, a spring and a damper reach them
+  → a = F/m + g, v += a*dt
+  → _friction_apply  rolling, brakes that stop in REFLNRWY, grip to the side
+  → pos += v*dt
+  → _turn            stick gives the AoA, sideslip and roll rate to reach, a spring and a damper reach them. Wheels turn it
+                     too, around the mass center, and the nose wheel steers
+  → stands still if it hardly moves
   → AABB
 _animate: anti-coll lights, gear, propellers, mesh transformations
 ```
@@ -313,16 +326,20 @@ Don't add a factor to make something feel right: the numbers of the `.dat` files
 **DAT Keys → Aircraft Fields** (`src/aircraft.cpp`, the comments in the files describe them):
 - `WEIGHCLN`, `WEIGFUEL`, `WEIGLOAD`, `INITFUEL`, `INITLOAD` → mass
 - `THRMILIT`, `THRAFTBN`, `AFTBURNR`, `THRSTREV`, `TRSTDIR0`, `TRSTDIR1` → jet
-- `PROPELLR`, `PROPEFCY`, `PROPVMIN` → propeller
+- `PROPELLR`, `PROPEFCY`, `PROPVMIN` → propeller, or `NREALPRP` and the `REALPROP` blocks if they are complete
 - `FUELMILI`, `FUELABRN` → kg/s at full power, and more with afterburner
 - `REFVCRUS`, `REFACRUS`, `REFTCRUS` (level cruise) and `REFVLAND`, `REFAOALD`, `REFTHRLD` (level at landing speed) →
   lift and drag, `_aircraft_fit_coeffs` solves for the coefficients that make both true
-- `WINGAREA`, `CRITAOAP`, `CRITAOAM`, `MAXSPEED`
+- `WINGAREA`, `CRITAOAP`, `CRITAOAM`, `FLATCLR1`, `FLATCLR2`, `CLDECAY1`, `CLDECAY2`, `MAXCDAOA` → stall
+- `CRITSPED`, `MAXSPEED` → drag at high speed
+- `REFLNRWY`, `TIREFRIC` → brakes and rolling wheels
+- `HTRADIUS`, `VAPORPO1` → inertia, and half of the span
 - `CLBYFLAP`, `CDBYFLAP`, `CDBYGEAR`, `CDSPOILR`, `CLVARGEO`, `CDVARGEO` → what devices change
 - `CTLATVGW`, `CTLINVGW`, `VGWSPED1`, `VGWSPED2` → variable wing
 - `MXIPTAOA`, `MXIPTSSA`, `MXIPTROL`, `MANESPD1`, `MANESPD2`, `CPITMANE`, `CPITSTAB`, `CYAWMANE`, `CYAWSTAB`, `CROLLMAN` → turning
-- `PSTMPTCH`, `PSTMYAW_`, `PSTMROLL` → turning by thrust where the air is too slow
-- `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR`, `COCKPITP`, `EXCAMERA` → places in the aircraft
+- `PSTMPTCH`, `PSTMYAW_`, `PSTMROLL`, `PSTMSPD1`, `PSTMSPD2`, `PSTMPWR1`, `PSTMPWR2` → turning by thrust where the air is too slow
+- `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR`, `RETRGEAR` → wheels and how the parked aircraft stands on them
+- `COCKPITP`, `EXCAMERA` → places in the aircraft
 
 Do NOT invent custom keys — only parse keys that exist in the actual `.dat` files.
 
@@ -439,7 +456,8 @@ OpenGL wrappers (graphics.h):
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu.
-- Aircraft stand 1 m above the ground whatever their gear is (`AIRCRAFT_STAND_HEIGHT`), and survive any landing.
+- Aircraft survive any landing, and only their wheels, their middle and one point at the end without a wheel touch the ground.
+- The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
 - Helicopters have no rotor model, their thrust lifts them.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.
