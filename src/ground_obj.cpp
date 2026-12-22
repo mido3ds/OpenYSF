@@ -1,5 +1,39 @@
 #include "world.h"
 
+GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, glm::vec3 pos, glm::vec3 attitude) {
+	return GroundObj {
+		.ground_obj_template = ground_obj_template,
+		.translation = pos,
+		.angles = local_euler_angles_from_attitude(attitude),
+		.should_be_loaded = true,
+	};
+}
+
+void ground_obj_load(GroundObj& self) {
+	auto& main = self.ground_obj_template.main;
+	if (main.ends_with(".srf")) {
+		self.model = model_from_srf_file(self.ground_obj_template.main);
+	} else {
+		self.model = model_from_dnm_file(self.ground_obj_template.main);
+	}
+
+	for (auto& mesh : self.model.meshes) {
+		mesh_load_to_gpu(mesh);
+	}
+
+	self.current_aabb = self.initial_aabb = aabb_from_meshes(self.model.meshes);
+
+	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
+
+	self.should_be_loaded = false;
+}
+
+void ground_obj_unload(GroundObj& self) {
+	for (auto& mesh : self.model.meshes) {
+		mesh_unload_from_gpu(mesh);
+	}
+}
+
 namespace sys {
 
 	void ground_objs_init(World& world) {
