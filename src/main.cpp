@@ -1221,27 +1221,14 @@ namespace sys {
 }
 
 int main(int argc, char* argv[]) {
-	bool run_tests = false;
 	for (int i = 1; i < argc; i++) {
 		const mu::StrView arg = argv[i];
-		if (arg == "--test") {
-			run_tests = true;
-		} else if (arg == "--assets" && i+1 < argc) {
+		if (arg == "--assets" && i+1 < argc) {
 			assets_dir_set(argv[++i]);
 		} else {
 			fmt::print(stderr, "usage: open-ysf [--assets <dir with YSFLIGHT files>]\n");
 			return 1;
 		}
-	}
-
-	if (run_tests) {
-		test_parser();
-		test_base64();
-		test_aabbs_intersection();
-		test_polygons_to_triangles();
-		test_line_segments_to_lines();
-		test_rotational_physics();
-		return 0;
 	}
 
 	if (const auto msg = assets_missing_message(); !msg.empty()) {

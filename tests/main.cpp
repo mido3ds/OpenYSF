@@ -1,0 +1,79 @@
+#include <filesystem>
+#include <stdio.h>
+
+#include "test.h"
+
+constexpr int EXIT_SKIPPED = 77; // the same convention as automake and ctest's SKIP_RETURN_CODE
+
+struct TestSuite {
+	const char* name;
+	void (*fn)();
+};
+
+// function static, because suites register before main() in any order
+static mu::Vec<TestSuite>& _suites() {
+	static mu::Vec<TestSuite> suites;
+	return suites;
+}
+
+const char* test_skip_reason = nullptr;
+
+int test_register(const char* name, void (*fn)()) {
+	_suites().push_back(TestSuite { .name = name, .fn = fn });
+	return 0;
+}
+
+// tell ctest about each suite, runs after every build of this executable
+static int _write_ctest_file(const char* exe, const char* out_path) {
+	FILE* file = fopen(out_path, "w");
+	if (file == nullptr) {
+		fmt::print(stderr, "failed to write '{}'\n", out_path);
+		return 1;
+	}
+	mu_defer(fclose(file));
+
+	for (const auto& suite : _suites()) {
+		fmt::print(file, "add_test([==[{0}]==] [==[{1}]==] [==[{0}]==])\n", suite.name, std::filesystem::absolute(exe).generic_string());
+		fmt::print(file, "set_tests_properties([==[{}]==] PROPERTIES SKIP_RETURN_CODE {} TIMEOUT 120)\n", suite.name, EXIT_SKIPPED);
+	}
+	return 0;
+}
+
+// open-ysf-tests [filter], filter is the name of one suite or a part of the names of many
+int main(int argc, char* argv[]) {
+	if (argc == 3 && mu::StrView(argv[1]) == "--ctest") {
+		return _write_ctest_file(argv[0], argv[2]);
+	}
+
+	const mu::StrView filter = argc > 1 ? argv[1] : "";
+	bool exact = false;
+	for (const auto& suite : _suites()) {
+		exact = exact || suite.name == filter;
+	}
+
+	int passed = 0, skipped = 0;
+	for (const auto& suite : _suites()) {
+		const mu::StrView name = suite.name;
+		if (exact ? name != filter : name.find(filter) == mu::StrView::npos) {
+			continue;
+		}
+
+		test_skip_reason = nullptr;
+		suite.fn();
+		if (test_skip_reason) {
+			fmt::print(stderr, "[SKIP] {}: {}\n", name, test_skip_reason);
+			skipped++;
+		} else {
+			fmt::print(stderr, "[PASS] {}\n", name);
+			passed++;
+		}
+		mu::memory::reset_tmp();
+	}
+
+	fmt::print(stderr, "{} passed, {} skipped\n", passed, skipped);
+	if (passed + skipped == 0) {
+		fmt::print(stderr, "no suite matches '{}'\n", filter);
+		return 1;
+	}
+	return passed == 0 ? EXIT_SKIPPED : 0;
+}

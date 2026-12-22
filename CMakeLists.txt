@@ -127,26 +127,13 @@ add_library(_implot
 target_include_directories(_implot PUBLIC extern/implot-0.16)
 target_link_libraries(_implot PRIVATE _imgui)
 
-# open-ysf
-add_executable(open-ysf
-    src/main.cpp
-    src/camera.cpp
-    src/aircraft.cpp
-    src/ground_obj.cpp
-    src/scenery.cpp
-    src/canvas.cpp
-    src/parser.h
-    src/math.h
-    src/graphics.h
-    src/imgui.h
-    src/audio.h
-    src/assets.h
-    src/assets_dir.h
-    src/assets_dir.cpp
-)
+# game code, everything but main(). Globbed so that adding a file doesn't touch this one
+file(GLOB OPENYSF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
+list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
+add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES})
 
-target_link_libraries(open-ysf
-	PRIVATE
+target_link_libraries(open-ysf-lib
+	PUBLIC
 		mido3ds::mu
 		SDL2::SDL2
 		SDL2_image::SDL2_image
@@ -161,17 +148,11 @@ target_link_libraries(open-ysf
 		${CMAKE_DL_LIBS}
 )
 
-set_property(TARGET open-ysf
-	PROPERTY
-		CXX_STANDARD 20
-		CMAKE_CXX_STANDARD_REQUIRED YES
-		CMAKE_CXX_EXTENSIONS NO
-)
-
-target_compile_definitions(open-ysf
+target_compile_definitions(open-ysf-lib
 	PRIVATE
 		OPENYSF_ASSETS_DIR="${OPENYSF_ASSETS_DIR}"
 		OPENYSF_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf"
+	PUBLIC
 		$<$<PLATFORM_ID:Windows>:UNICODE;_UNICODE>
 		$<$<PLATFORM_ID:Windows>:OS_WINDOWS=1>
 		$<$<PLATFORM_ID:Linux>:OS_LINUX=1>
@@ -184,9 +165,36 @@ target_compile_definitions(open-ysf
 		$<$<CONFIG:DEBUG>:DEBUG>
 )
 
+# open-ysf
+add_executable(open-ysf src/main.cpp)
+target_link_libraries(open-ysf PRIVATE open-ysf-lib)
+
+# open-ysf-tests, run them by: ctest --test-dir build -j
+file(GLOB OPENYSF_TESTS_SOURCES CONFIGURE_DEPENDS tests/*.cpp tests/*.h tests/unit/*.cpp)
+add_executable(open-ysf-tests ${OPENYSF_TESTS_SOURCES})
+target_link_libraries(open-ysf-tests PRIVATE open-ysf-lib)
+# not src/ itself, its math.h would hide the standard one
+target_include_directories(open-ysf-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+# the executable lists its own suites, one ctest test for each
+enable_testing()
+add_custom_command(TARGET open-ysf-tests POST_BUILD
+	COMMAND open-ysf-tests --ctest ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-suites.cmake
+	BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-suites.cmake
+)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-ctest.cmake "include(\"${CMAKE_CURRENT_BINARY_DIR}/open-ysf-suites.cmake\" OPTIONAL)\n")
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-ctest.cmake)
+
+set_property(TARGET open-ysf-lib open-ysf open-ysf-tests
+	PROPERTY
+		CXX_STANDARD 20
+		CMAKE_CXX_STANDARD_REQUIRED YES
+		CMAKE_CXX_EXTENSIONS NO
+)
+
 if (${OPENYSF_PEDANTIC_BUILD})
-	target_compile_options(open-ysf
-		PRIVATE
+	target_compile_options(open-ysf-lib
+		PUBLIC
 			$<$<CXX_COMPILER_ID:MSVC>:/W4 /NODEFAULTLIB:library>
 			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types>
 	)
