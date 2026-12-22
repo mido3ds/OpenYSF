@@ -344,6 +344,7 @@ namespace sys {
 
 	void audio_init(World& world);
 	void audio_free(World& world);
+	void sounds_update(World& world); // once after each sim_advance() and after the camera has moved
 
 	void imgui_init(World& world);
 	void imgui_free(World& world);
@@ -368,7 +369,6 @@ namespace sys {
 	void aircrafts_load(World& world);
 	void aircrafts_park(World& world);
 	void aircrafts_update(World& world);
-	void aircrafts_update_audio(World& world);
 	void aircrafts_prepare_render(World& world);
 
 	void hud_prepare_render(World& world);

@@ -436,7 +436,7 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 		} else {
 			render_frame(world);
 		}
-		sys::aircrafts_update_audio(world);
+		sys::sounds_update(world);
 	}
 
 	_put(out, "time", world.sim.time);

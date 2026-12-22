@@ -23,10 +23,15 @@ TEST_SUITE(test_game_runs_and_draws) {
 	for (int i = 0; i < 60; i++) {
 		sim_advance(world, 1.0 / 30);
 		render_frame(world);
-		sys::aircrafts_update_audio(world);
+		sys::sounds_update(world);
 	}
 	mu_test(glm::length(world.aircrafts[0].velocity) > 0);
-	mu_test(world.aircrafts[0].audio_playback_id != 0);
+	mu_test(world.aircrafts[0].has_propellers);
+	bool engine_is_heard = false;
+	for (int i = 0; i < 10; i++) {
+		engine_is_heard = engine_is_heard || audio_device_is_playing(world.audio_device, world.audio_buffers.at(mu::str_format("prop{}", i)));
+	}
+	mu_test(engine_is_heard);
 
 	// drawing alone doesn't move the world
 	const auto pos = world.aircrafts[0].translation;

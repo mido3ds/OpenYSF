@@ -194,9 +194,6 @@ void ground_obj_damage(World& world, int index, float damage, DamageCause cause,
 
 void aircraft_respawn(World& world, int index) {
 	auto& self = world.aircrafts[index];
-	if (self.audio_playback_id != 0) {
-		audio_device_stop_by_id(world.audio_device, self.audio_playback_id);
-	}
 	aircraft_unload(self);
 
 	auto fresh = aircraft_new(self.aircraft_template);

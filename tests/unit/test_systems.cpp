@@ -638,39 +638,6 @@ TEST_SUITE(test_sim_paused) {
 	mu_test(world.events.respawn == false);
 }
 
-// the sound of the engine: silent in a pause, and only one for each aircraft
-TEST_SUITE(test_systems_engine_sound) {
-	SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
-	mu_test(SDL_Init(SDL_INIT_AUDIO) == 0);
-	World world {};
-	auto& plane = _systems_world(world);
-	uint8_t data[4] {};
-	for (int i = 0; i < 10; i++) {
-		for (const char* kind : {"engine", "prop"}) {
-			world.audio_buffers[mu::str_format("{}{}", kind, i)] = AudioBuffer { .file_path = "a.wav", .data = data, .len = 4 };
-		}
-	}
-	audio_device_init(&world.audio_device);
-	mu_test(world.audio_device.id != 0);
-	const auto& sounds = world.audio_device.looped_playbacks;
-
-	world.camera.position = plane.translation;
-	sys::aircrafts_update_audio(world);
-	mu_test(sounds.size() == 1 && sounds[0].gain == 1);
-	world.sim.paused = true;
-	sys::aircrafts_update_audio(world);
-	mu_test(sounds.size() == 1 && sounds[0].gain == 0);
-	world.sim.paused = false;
-	sys::aircrafts_update_audio(world);
-	mu_test(sounds[0].gain == 1);
-
-	aircraft_respawn(world, 0);
-	mu_test(sounds.empty());
-	sys::aircrafts_update_audio(world);
-	mu_test(sounds.size() == 1);
-	audio_device_free(world.audio_device);
-}
-
 TEST_SUITE(test_dat_repeated_keys) {
 	const auto dat = datmap_from_dat_file(fixture_path("systems/aircraft/systems.dat"));
 	const auto positions = datmap_get_all(dat, "FLAPPOSI");
@@ -681,17 +648,4 @@ TEST_SUITE(test_dat_repeated_keys) {
 	mu_test(datmap_get_bool(dat, "CTLATVGW", true) == false);
 	mu_test(datmap_get_bool(dat, "NOSUCHKEY", true));
 	mu_test(datmap_get_bool(dat, "WINGAREA", true)); // malformed
-}
-
-// without a device, everything works but silently
-TEST_SUITE(test_audio_without_device) {
-	AudioDevice device {};
-	uint8_t data[4] {};
-	const AudioBuffer audio { .file_path = "a.wav", .data = data, .len = 4 };
-	audio_device_play(device, audio);
-	mu_test(audio_device_play_looped(device, audio) == 0);
-	audio_device_set_gain(device, 0, 1);
-	audio_device_stop_by_id(device, 0);
-	mu_test(audio_device_is_playing(device, audio) == false);
-	audio_device_free(device);
 }

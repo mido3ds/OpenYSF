@@ -406,7 +406,7 @@ namespace sys {
 
 					ImGui::SameLine();
 					if (ImGui::Button("Loop")) {
-						audio_device_play_looped(world.audio_device, buf);
+						audio_device_play(world.audio_device, buf, {}, true);
 					}
 
 					ImGui::SameLine();
