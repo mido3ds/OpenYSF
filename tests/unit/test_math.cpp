@@ -1,4 +1,5 @@
 #include "src/math.h"
+#include "src/model.h"
 #include "tests/test.h"
 
 TEST_SUITE(test_aabbs_intersection) {
@@ -142,13 +143,11 @@ TEST_SUITE(test_rotational_physics) {
 		mu_test(almost_equal(angles.up, glm::vec3{0,-1,0}));
 	}
 
-	// Test that from_quat(from_attitude) matches from_attitude for yaw-only
-	// (yaw axis in local_euler_angles_rotate is {0,-1,0})
+	// same thing from a matrix and from its quaternion
 	{
-		glm::vec3 attitude{0.0f, 0.0f, glm::radians(30.0f)}; // yaw only
-		auto expected = local_euler_angles_from_attitude(attitude);
-		glm::quat q = glm::angleAxis(-attitude.z, glm::vec3{0,1,0}); // negate: yaw around -Y
-		auto actual = local_euler_angles_from_quat(q);
+		const auto m = transformation_matrix({1, 2, 3}, {0.5f, 0.2f, -0.3f});
+		const auto expected = local_euler_angles_from_mat(m);
+		const auto actual = local_euler_angles_from_quat(glm::quat_cast(m));
 		mu_test(almost_equal(expected.front, actual.front));
 		mu_test(almost_equal(expected.up, actual.up));
 	}
@@ -297,6 +296,51 @@ TEST_SUITE(test_rotational_physics) {
 		// With positive Y torque, front should have rotated toward -X
 		mu_test(ang.front.x < 0.0f);
 	}
+}
+
+// the signs that the shipped files need, see transformation_matrix()
+TEST_SUITE(test_transformation_matrix) {
+	constexpr float QUARTER = RADIANS_MAX / 4;
+	const glm::vec4 RIGHT {1, 0, 0, 0}, DOWN {0, 1, 0, 0}, FRONT {0, 0, 1, 0};
+
+	// runway 09 heads to the east by -90 degrees
+	mu_test(almost_equal(transformation_matrix({}, {-QUARTER, 0, 0}) * FRONT, RIGHT));
+	// nose up, right wing up
+	mu_test(almost_equal(transformation_matrix({}, {0, QUARTER, 0}) * FRONT, -DOWN));
+	mu_test(almost_equal(transformation_matrix({}, {0, 0, QUARTER}) * RIGHT, -DOWN));
+
+	// banks, then turns: this is how f14.dnm makes a left wing out of a right one
+	mu_test(almost_equal(transformation_matrix({}, {QUARTER, 0, 2*QUARTER}) * RIGHT, -FRONT));
+	mu_test(almost_equal(transformation_matrix({}, {QUARTER, 0, 2*QUARTER}) * FRONT, -RIGHT));
+
+	mu_test(almost_equal(transformation_matrix({1, 2, 3}, {QUARTER, 0, 0}) * glm::vec4(0, 0, 10, 1), glm::vec4(-9, 2, 3, 1)));
+}
+
+TEST_SUITE(test_aabb_transform) {
+	const AABB box { .min = {-1, -2, -3}, .max = {1, 2, 5} };
+
+	const auto moved = aabb_transform(box, transformation_matrix({10, 20, 30}, {}));
+	mu_test(moved.min == glm::vec3(9, 18, 27));
+	mu_test(moved.max == glm::vec3(11, 22, 35));
+
+	// 8 m long to the west now
+	const auto turned = aabb_transform(box, transformation_matrix({}, {RADIANS_MAX/4, 0, 0}));
+	mu_test(almost_equal(turned.min, glm::vec3(-5, -2, -1)));
+	mu_test(almost_equal(turned.max, glm::vec3(3, 2, 1)));
+
+	// a model without vertices is nowhere
+	const auto nothing = aabb_transform(aabb_from_meshes({}), transformation_matrix({1, 2, 3}, {1, 2, 3}));
+	mu_test(aabbs_intersect(nothing, box) == false);
+	mu_test(aabbs_intersect(box, nothing) == false);
+	mu_test(aabbs_intersect(nothing, nothing) == false);
+}
+
+TEST_SUITE(test_polygons_always_whole_triangles) {
+	const mu::Vec<glm::vec3> vertices {{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}};
+	mu_test(polygons_to_triangles(vertices, {0, 1}, {}).empty());
+	mu_test(polygons_to_triangles(vertices, {}, {}).empty());
+	mu_test(polygons_to_triangles(vertices, {0, 1, 2, 3}, {}).size() == 6);
+	mu_test(polygons_to_triangles(vertices, {0, 0, 0, 0, 0, 0, 0}, {}).size() % 3 == 0);
 }
 
 TEST_SUITE(test_line_segments_to_lines) {

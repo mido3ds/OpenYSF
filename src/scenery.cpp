@@ -72,25 +72,13 @@ namespace sys {
 					continue;
 				}
 
-				fld->transformation = glm::translate(fld->transformation, fld->translation);
-				fld->transformation = glm::rotate(fld->transformation, fld->rotation[2], glm::vec3{0, 0, 1});
-				fld->transformation = glm::rotate(fld->transformation, fld->rotation[1], glm::vec3{1, 0, 0});
-				fld->transformation = glm::rotate(fld->transformation, fld->rotation[0], glm::vec3{0, 1, 0});
+				fld->transformation *= transformation_matrix(fld->translation, fld->rotation);
 
 				for (auto& subfield : fld->subfields) {
 					subfield.transformation = fld->transformation;
 				}
 
-				meshes_foreach(fld->meshes, [&](Mesh& mesh) {
-					// apply mesh transformation
-					mesh.transformation = fld->transformation;
-					mesh.transformation = glm::translate(mesh.transformation, mesh.translation);
-					mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[2], glm::vec3{0, 0, 1});
-					mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[1], glm::vec3{1, 0, 0});
-					mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[0], glm::vec3{0, 1, 0});
-
-					return true;
-				});
+				meshes_transform(fld->meshes, fld->transformation);
 			}
 
 			// collect tower viewpoints from VIEW_POINT regions
@@ -102,7 +90,6 @@ namespace sys {
 				for (const auto& region : fld->regions) {
 					if (region.id == FieldID::TOWER) {
 						auto pos = glm::vec3(fld->transformation * region.transformation * glm::vec4{0, 0, 0, 1});
-						pos.y = -pos.y; // flip Y: file coords have +Y up, renderer has -Y up
 						world.camera.tower_viewpoints.push_back(pos);
 					}
 				}
@@ -115,15 +102,15 @@ namespace sys {
 
 		const auto all_fields = field_list_recursively(world.scenery.root_fld, mu::memory::tmp());
 
+		// endless, so the ones of subfields don't count
+		canvas_add(world.canvas, canvas::Ground {
+			.color = world.scenery.root_fld.ground_color,
+		});
+
 		for (const Field* fld : all_fields) {
 			if (fld->visible == false) {
 				continue;
 			}
-
-			// ground
-			canvas_add(world.canvas, canvas::Ground {
-				.color = fld->ground_color,
-			});
 
 			// pictures
 			for (const auto& picture : fld->pictures) {
@@ -131,11 +118,7 @@ namespace sys {
 					continue;
 				}
 
-				auto model_transformation = fld->transformation;
-				model_transformation = glm::translate(model_transformation, picture.translation);
-				model_transformation = glm::rotate(model_transformation, picture.rotation[2], glm::vec3{0, 0, 1});
-				model_transformation = glm::rotate(model_transformation, picture.rotation[1], glm::vec3{1, 0, 0});
-				model_transformation = glm::rotate(model_transformation, picture.rotation[0], glm::vec3{0, 1, 0});
+				const auto model_transformation = fld->transformation * transformation_matrix(picture.translation, picture.rotation);
 
 				auto gnd_pic = canvas::GndPic {
 					.projection_view_model = world.mats.projection_view * model_transformation,
@@ -191,11 +174,7 @@ namespace sys {
 					continue;
 				}
 
-				auto model_transformation = fld->transformation;
-				model_transformation = glm::translate(model_transformation, terr_mesh.translation);
-				model_transformation = glm::rotate(model_transformation, terr_mesh.rotation[2], glm::vec3{0, 0, 1});
-				model_transformation = glm::rotate(model_transformation, terr_mesh.rotation[1], glm::vec3{1, 0, 0});
-				model_transformation = glm::rotate(model_transformation, terr_mesh.rotation[0], glm::vec3{0, 1, 0});
+				const auto model_transformation = fld->transformation * transformation_matrix(terr_mesh.translation, terr_mesh.rotation);
 
 				if (terr_mesh.gradient.enabled) {
 					canvas_add(world.canvas, canvas::GradientMesh {

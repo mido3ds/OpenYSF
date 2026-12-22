@@ -180,6 +180,21 @@ mu::Vec<uint8_t> base64_decode(mu::StrView input, mu::memory::Allocator* allocat
 	return output;
 }
 
+// POS {x} {y} {z} {heading} {pitch} {bank}\n
+static void _parse_pos(Parser& parser, glm::vec3& translation, glm::vec3& rotation) {
+	parser_expect(parser, "POS ");
+	for (int i = 0; i < 3; i++) {
+		translation[i] = parser_token_float(parser);
+		parser_expect(parser, ' ');
+	}
+	translation.y = -translation.y; // files have +y up
+
+	for (int i = 0; i < 3; i++) {
+		rotation[i] = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
+		parser_expect(parser, i < 2 ? ' ' : '\n');
+	}
+}
+
 Field _field_from_fld_str(Parser& parser) {
 	parser_expect(parser, "FIELD\n");
 
@@ -221,11 +236,10 @@ Field _field_from_fld_str(Parser& parser) {
 			parser_expect(parser, "\n");
 
 			parser_expect(parser, "TEXMAN TEXTUREDATA ");
-			auto data_len = parser_token_u64(parser);
+			parser_token_u64(parser); // size, the end is marked anyway
 			parser_expect(parser, "\n");
 
 			mu::Str b64_str;
-			b64_str.reserve(data_len * 4 / 3 + 64);
 			while (parser_accept(parser, "TEXMAN ")) {
 				if (parser_peek(parser, "ENDTEXTURE\n")) {
 					parser_accept(parser, "ENDTEXTURE\n");
@@ -354,7 +368,7 @@ Field _field_from_fld_str(Parser& parser) {
 			if (parser_accept(parser, "CBE ")) {
 				terr_mesh.gradient.enabled = true;
 
-				terr_mesh.gradient.top_y = parser_token_float(parser);
+				terr_mesh.gradient.top_y = -parser_token_float(parser);
 				parser_expect(parser, ' ');
 				terr_mesh.gradient.bottom_y = -parser_token_float(parser);
 				parser_expect(parser, ' ');
@@ -390,6 +404,12 @@ Field _field_from_fld_str(Parser& parser) {
 					side->b = parser_token_u8(parser) / 255.0f;
 					parser_expect(parser, '\n');
 				}
+			}
+
+			// every node has a line, so more of them than characters is nonsense that would eat all the memory
+			if (num_blocks_x >= parser.str.size() || num_blocks_z >= parser.str.size()
+				|| (num_blocks_x+1) * (num_blocks_z+1) > parser.str.size()) {
+				parser_panic(parser, "NBL {} {} is too big", num_blocks_x, num_blocks_z);
 			}
 
 			// create blocks
@@ -670,20 +690,7 @@ Field _field_from_fld_str(Parser& parser) {
 				parser_panic(parser, "{}: didn't find FLD with name='{}'", parser.curr_line+1, name);
 			}
 
-			parser_expect(parser, "POS ");
-			subfield->translation.x = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			subfield->translation.y = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			subfield->translation.z = parser_token_float(parser);
-			parser_expect(parser, ' ');
-
-			subfield->rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			subfield->rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			subfield->rotation.z = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, '\n');
+			_parse_pos(parser, subfield->translation, subfield->rotation);
 
 			parser_expect(parser, "ID ");
 			subfield->id = (FieldID) parser_token_u8(parser);
@@ -705,20 +712,7 @@ Field _field_from_fld_str(Parser& parser) {
 				parser_panic(parser, "{}: didn't find TER with name='{}'", parser.curr_line+1, name);
 			}
 
-			parser_expect(parser, "POS ");
-			terr_mesh->translation.x = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			terr_mesh->translation.y = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			terr_mesh->translation.z = parser_token_float(parser);
-			parser_expect(parser, ' ');
-
-			terr_mesh->rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			terr_mesh->rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			terr_mesh->rotation.z = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, '\n');
+			_parse_pos(parser, terr_mesh->translation, terr_mesh->rotation);
 
 			parser_expect(parser, "ID ");
 			terr_mesh->id = (FieldID) parser_token_u8(parser);
@@ -748,20 +742,7 @@ Field _field_from_fld_str(Parser& parser) {
 				parser_panic(parser, "{}: didn't find TER with name='{}'", parser.curr_line+1, name);
 			}
 
-			parser_expect(parser, "POS ");
-			picture->translation.x = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			picture->translation.y = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			picture->translation.z = parser_token_float(parser);
-			parser_expect(parser, ' ');
-
-			picture->rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			picture->rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			picture->rotation.z = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, '\n');
+			_parse_pos(parser, picture->translation, picture->rotation);
 
 			parser_expect(parser, "ID ");
 			picture->id = (FieldID) parser_token_u8(parser);
@@ -785,28 +766,9 @@ Field _field_from_fld_str(Parser& parser) {
 				mu::log_warning("{}: found SUB DEADLOCKFREEAP, doesn't understand it, skip for now", parser.curr_line+1);
 			}
 
-			parser_expect(parser, "POS ");
-			glm::vec3 translation {};
-			translation.x = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			translation.y = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			translation.z = parser_token_float(parser);
-			parser_expect(parser, ' ');
-
-			glm::vec3 rotation {};
-			rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			rotation.z = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, '\n');
-
-			region.transformation = glm::identity<glm::mat4>();
-			region.transformation = glm::translate(region.transformation, translation);
-			region.transformation = glm::rotate(region.transformation, rotation[2], glm::vec3{0, 0, 1});
-			region.transformation = glm::rotate(region.transformation, rotation[1], glm::vec3{1, 0, 0});
-			region.transformation = glm::rotate(region.transformation, rotation[0], glm::vec3{0, 1, 0});
+			glm::vec3 translation, rotation;
+			_parse_pos(parser, translation, rotation);
+			region.transformation = transformation_matrix(translation, rotation);
 
 			parser_expect(parser, "ID ");
 			region.id = (FieldID) parser_token_u8(parser);
@@ -846,7 +808,7 @@ Field _field_from_fld_str(Parser& parser) {
 				glm::vec3 pt {};
 				pt.x = parser_token_float(parser);
 				parser_expect(parser, ' ');
-				pt.y = parser_token_float(parser);
+				pt.y = -parser_token_float(parser);
 				parser_expect(parser, ' ');
 				pt.z = parser_token_float(parser);
 				parser_expect(parser, '\n');
@@ -861,19 +823,7 @@ Field _field_from_fld_str(Parser& parser) {
 				parser_panic(parser, "{}: PST has no points", parser.curr_line+1);
 			}
 
-			parser_expect(parser, "POS ");
-			path.pos.x = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			path.pos.y = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			path.pos.z = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			path.rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			path.rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			path.rotation.z = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, '\n');
+			_parse_pos(parser, path.pos, path.rotation);
 
 			parser_expect(parser, "ID ");
 			path.id = (FieldID) parser_token_u8(parser);
@@ -891,20 +841,7 @@ Field _field_from_fld_str(Parser& parser) {
 		} else if (parser_accept(parser, "GOB\n")) {
 			GroundObjSpawn gob {};
 
-			parser_expect(parser, "POS ");
-			gob.pos.x = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			gob.pos.y = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			gob.pos.z = parser_token_float(parser);
-			parser_expect(parser, ' ');
-
-			gob.rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			gob.rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			gob.rotation.z = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, '\n');
+			_parse_pos(parser, gob.pos, gob.rotation);
 
 			parser_expect(parser, "ID ");
 			gob.id = (FieldID) parser_token_u8(parser);
@@ -944,20 +881,7 @@ Field _field_from_fld_str(Parser& parser) {
 				parser_panic(parser, "{}: didn't find TER with name='{}'", parser.curr_line+1, name);
 			}
 
-			parser_expect(parser, "POS ");
-			mesh->translation.x = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			mesh->translation.y = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			mesh->translation.z = parser_token_float(parser);
-			parser_expect(parser, ' ');
-
-			mesh->rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			mesh->rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, ' ');
-			mesh->rotation.z = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-			parser_expect(parser, '\n');
+			_parse_pos(parser, mesh->translation, mesh->rotation);
 			mesh->visible = true;
 
 			parser_expect(parser, "ID ");
@@ -976,9 +900,11 @@ Field _field_from_fld_str(Parser& parser) {
 }
 
 Field field_from_fld_file(mu::StrView fld_file_abs_path) {
-	auto parser = parser_from_file(fld_file_abs_path, mu::memory::tmp());
-
-	auto field = _field_from_fld_str(parser);
+	Field field {};
+	parser_try(fld_file_abs_path, [&] {
+		auto parser = parser_from_file(fld_file_abs_path, mu::memory::tmp());
+		field = _field_from_fld_str(parser);
+	});
 	if (field.name.size() == 0) {
 		field.name += mu::file_get_base_name(fld_file_abs_path);
 	}

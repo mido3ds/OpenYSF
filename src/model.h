@@ -159,7 +159,7 @@ namespace fmt {
 // See https://ysflightsim.fandom.com/wiki/STA
 struct AnimationState {
 	glm::vec3 translation;
-	glm::vec3 rotation; // roll, pitch, yaw
+	glm::vec3 rotation; // heading, pitch, bank. See transformation_matrix()
 	bool visible;
 };
 
@@ -233,12 +233,13 @@ struct Mesh {
 	mu::Vec<Mesh> children;
 	mu::Vec<AnimationState> animation_states; // STA
 	AnimationState initial_state; // POS, should be kept const after init
+	glm::mat4 animation {1.0f};   // where the STAs put it now, relative to POS
 	GLBuf gl_buf;
 
 	// physics
-	glm::mat4 transformation;
+	glm::mat4 transformation; // set by meshes_transform()
 	glm::vec3 translation;
-	glm::vec3 rotation; // roll, pitch, yaw
+	glm::vec3 rotation; // heading, pitch, bank. See transformation_matrix()
 	bool visible;
 
 	bool render_pos_axis;
@@ -254,6 +255,9 @@ void meshes_foreach(mu::Vec<Mesh>& meshes, std::function<bool(Mesh&)> f);
 
 void meshes_foreach(const mu::Vec<Mesh>& meshes, std::function<bool(const Mesh&)> f);
 
+// place the meshes and their children, parent is where the model is
+void meshes_transform(mu::Vec<Mesh>& meshes, const glm::mat4& parent);
+
 AABB aabb_from_meshes(const mu::Vec<Mesh>& meshes);
 
 // DNM See https://ysflightsim.fandom.com/wiki/DynaModel_Files
@@ -265,6 +269,10 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name);
 
 void _model_adjust_after_loading(Model& self);
 
+Model _model_from_dnm_str(Parser& parser);
+
+// empty if the file is malformed
 Model model_from_dnm_file(mu::StrView dnm_file_abs_path);
 
+// empty if the file is malformed
 Model model_from_srf_file(mu::StrView srf_file_abs_path);

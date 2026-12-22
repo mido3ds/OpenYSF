@@ -55,7 +55,7 @@ namespace sys {
 		auto& ac = *self.aircraft;
 		auto& excamera = ac.excameras[self.camera_index];
 
-		auto ang = aircraft_angles(ac);
+		auto ang = local_euler_angles_from_mat(glm::mat4_cast(ac.orientation) * transformation_matrix({}, excamera.angles));
 		self.position = ac.translation + ac.orientation * excamera.pos;
 		self.front = ang.front;
 		self.target_pos = self.position + self.front;

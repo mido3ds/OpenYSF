@@ -12,8 +12,8 @@
 
 #include <mu/utils.h>
 
-// YS angle format, degrees(0->360): YS(0x0000->0xFFFF), extracted from ys blender scripts
-constexpr float YS_MAX      = 0xFFFF;
+// YS angle format, a turn is 0x10000: crescent.fld turns its runways by 60 and 80 degrees, and writes 10922.67 and 14563.56
+constexpr float YS_MAX      = 0x10000;
 constexpr float RADIANS_MAX = 6.283185307179586f;
 constexpr float DEGREES_MAX = 360.0f;
 
@@ -45,6 +45,9 @@ struct AABB {
 inline bool aabbs_intersect(const AABB& a, const AABB& b) {
 	return glm::all(glm::greaterThanEqual(a.max, b.min)) && glm::all(glm::greaterThanEqual(b.max, a.min));
 }
+
+// The box around the given one after m moves and turns it. An empty box (min > max) stays empty and intersects nothing.
+AABB aabb_transform(const AABB& self, const glm::mat4& m);
 
 // margin of error
 constexpr double EPS = 0.001;
@@ -89,6 +92,12 @@ inline T clamp(T x, T lower_limit, T upper_limit) {
 	return x;
 }
 
+// From coordinates of a thing to the ones of what it is in: translation in metres, +y is down, rotation in radians.
+// rotation is {heading, pitch, bank} as all YSFLIGHT files have it: heading is counter-clockwise seen from above, pitch
+// is nose up, bank is right wing up, and the thing banks first, then pitches, then turns to its heading.
+// Only this order and these signs bring runways, swing-wings, main gears and wing-tip lights to where they belong.
+glm::mat4 transformation_matrix(glm::vec3 translation, glm::vec3 rotation);
+
 struct LocalEulerAngles {
 	float roll, pitch, yaw;
 	glm::vec3 up {0, -1, 0}, front {0, 0, 1};
@@ -98,16 +107,15 @@ glm::mat4 local_euler_angles_matrix(const LocalEulerAngles& self, glm::vec3 pos)
 
 void local_euler_angles_rotate(LocalEulerAngles& self, float delta_yaw, float delta_pitch, float delta_roll);
 
-inline LocalEulerAngles local_euler_angles_from_attitude(glm::vec3 attitude) {
-	LocalEulerAngles self {};
-	local_euler_angles_rotate(self, attitude.z, attitude.y, attitude.x);
-	return self;
-}
-
 inline LocalEulerAngles local_euler_angles_from_quat(const glm::quat& q) {
 	glm::vec3 front = q * glm::vec3(0.0f, 0.0f, 1.0f);
 	glm::vec3 up = -(q * glm::vec3(0.0f, 1.0f, 0.0f));
 	return LocalEulerAngles{0.0f, 0.0f, 0.0f, up, front};
+}
+
+// of a matrix that only translates and rotates
+inline LocalEulerAngles local_euler_angles_from_mat(const glm::mat4& m) {
+	return LocalEulerAngles { .up = -glm::vec3(m[1]), .front = glm::vec3(m[2]) };
 }
 
 // line segments: [0, 1, 2, 3]

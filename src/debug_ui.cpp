@@ -827,7 +827,7 @@ namespace sys {
 				}
 				ImGui::SameLine();
 				if (ImGui::Button("Add##gro_obj")) {
-					world.ground_objs.push_back(ground_obj_new(world.ground_obj_templates[gro_obj_to_add], {}, {}));
+					world.ground_objs.push_back(ground_obj_new(world.ground_obj_templates[gro_obj_to_add], transformation_matrix({}, {})));
 				}
 			}
 

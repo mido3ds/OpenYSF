@@ -1,10 +1,10 @@
 #include "world.h"
 
-GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, glm::vec3 pos, glm::vec3 attitude) {
+GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, const glm::mat4& transformation) {
 	return GroundObj {
 		.ground_obj_template = ground_obj_template,
-		.translation = pos,
-		.angles = local_euler_angles_from_attitude(attitude),
+		.translation = glm::vec3(transformation[3]),
+		.angles = local_euler_angles_from_mat(transformation),
 		.should_be_loaded = true,
 	};
 }
@@ -69,6 +69,7 @@ namespace sys {
 
 		for (int i = 0; i < world.ground_objs.size(); i++) {
 			if (world.ground_objs[i].should_be_removed) {
+				ground_obj_unload(world.ground_objs[i]);
 				world.ground_objs.erase(world.ground_objs.begin()+i);
 				i--;
 			}
@@ -85,63 +86,11 @@ namespace sys {
 				continue;
 			}
 
-			// apply model transformation
-			const auto model_transformation = local_euler_angles_matrix(gro.angles, gro.translation);
-
 			gro.translation += ((float)SIM_DT * gro.speed) * gro.angles.front;
 
-			// transform AABB (estimate new AABB after rotation)
-			{
-				// translate AABB
-				gro.current_aabb.min = gro.current_aabb.max = gro.translation;
-
-				// new rotated AABB (no translation)
-				const auto model_rotation = glm::mat3(model_transformation);
-				const auto rotated_min = model_rotation * gro.initial_aabb.min;
-				const auto rotated_max = model_rotation * gro.initial_aabb.max;
-				const AABB rotated_aabb {
-					.min = glm::min(rotated_min, rotated_max),
-					.max = glm::max(rotated_min, rotated_max),
-				};
-
-				// for all three axes
-				for (int i = 0; i < 3; i++) {
-					// form extent by summing smaller and larger terms respectively
-					for (int j = 0; j < 3; j++) {
-						const float e = model_rotation[j][i] * rotated_aabb.min[j];
-						const float f = model_rotation[j][i] * rotated_aabb.max[j];
-						if (e < f) {
-							gro.current_aabb.min[i] += e;
-							gro.current_aabb.max[i] += f;
-						} else {
-							gro.current_aabb.min[i] += f;
-							gro.current_aabb.max[i] += e;
-						}
-					}
-				}
-			}
-
-			for (auto& mesh : gro.model.meshes) {
-				mesh.transformation = model_transformation;
-			}
-
-			meshes_foreach(gro.model.meshes, [&](Mesh& mesh) {
-				if (mesh.visible == false) {
-					return false;
-				}
-
-				// apply mesh transformation
-				mesh.transformation = glm::translate(mesh.transformation, mesh.translation);
-				mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[2], glm::vec3{0, 0, 1});
-				mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[1], glm::vec3{1, 0, 0});
-				mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[0], glm::vec3{0, -1, 0});
-
-				for (auto& child : mesh.children) {
-					child.transformation = mesh.transformation;
-				}
-
-				return true;
-			});
+			const auto model_transformation = local_euler_angles_matrix(gro.angles, gro.translation);
+			gro.current_aabb = aabb_transform(gro.initial_aabb, model_transformation);
+			meshes_transform(gro.model.meshes, model_transformation);
 		}
 	}
 
@@ -153,21 +102,15 @@ namespace sys {
 				gob.should_be_removed = true;
 			}
 
-			mu::Vec<GroundObjSpawn*> gob_spawns(mu::memory::tmp());
-			auto fields = field_list_recursively(world.scenery.root_fld);
-			for (auto f : fields) {
-				for (auto& gob : f->gobs) {
-					gob_spawns.push_back(&gob);
-				}
-			}
-
-			for (auto gob_s : gob_spawns) {
-				auto tmpl_it = world.ground_obj_templates.find(gob_s->name);
-				if (tmpl_it != world.ground_obj_templates.end()) {
-					const auto& [_, gob_tmpl] = *tmpl_it;
-					world.ground_objs.push_back(ground_obj_new(gob_tmpl, gob_s->pos, gob_s->rotation));
-				} else {
-					mu::log_error("tryed to load {} but didn't find it in ground_obj_templates, ignore it", gob_s->name);
+			for (const Field* field : field_list_recursively(world.scenery.root_fld, mu::memory::tmp())) {
+				for (const auto& gob : field->gobs) {
+					auto tmpl_it = world.ground_obj_templates.find(gob.name);
+					if (tmpl_it != world.ground_obj_templates.end()) {
+						world.ground_objs.push_back(ground_obj_new(
+							tmpl_it->second, field->transformation * transformation_matrix(gob.pos, gob.rotation)));
+					} else {
+						mu::log_error("tryed to load {} but didn't find it in ground_obj_templates, ignore it", gob.name);
+					}
 				}
 			}
 		}

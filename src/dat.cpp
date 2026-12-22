@@ -1,10 +1,6 @@
 #include "dat.h"
 
-DATMap datmap_from_dat_file(mu::StrView dat_file_path) {
-	DATMap dat {};
-
-	auto parser = parser_from_file(dat_file_path, mu::memory::tmp());
-
+static void _datmap_from_dat_str(Parser& parser, DATMap& dat) {
 	while (!parser_finished(parser)) {
 		if (parser_accept(parser, '\n')) {
 		} else if (parser_accept(parser, "REM ")) {
@@ -44,7 +40,14 @@ DATMap datmap_from_dat_file(mu::StrView dat_file_path) {
 			dat.map[std::move(key)] = std::move(value);
 		}
 	}
+}
 
+DATMap datmap_from_dat_file(mu::StrView dat_file_path) {
+	DATMap dat {};
+	parser_try(dat_file_path, [&] {
+		auto parser = parser_from_file(dat_file_path, mu::memory::tmp());
+		_datmap_from_dat_str(parser, dat);
+	});
 	return dat;
 }
 
@@ -63,18 +66,19 @@ bool datmap_get_floats(const DATMap& self, const mu::Str& key, mu::Vec<float*>&&
 		return false;
 	}
 
-	auto parser = parser_from_str(it->second, mu::memory::tmp());
 	mu::Vec<float> out(mu::memory::tmp());
-	out.reserve(ptrs.size());
-	while (!parser_finished(parser) && out.size() < ptrs.size()) {
-		out.push_back(parser_token_float(parser) * parser_accept_unit(parser));
-		while (parser_accept(parser, ' ')) { }
-	}
+	parser_try(key, [&] {
+		auto parser = parser_from_str(it->second, mu::memory::tmp());
+		while (!parser_finished(parser) && out.size() < ptrs.size()) {
+			out.push_back(parser_token_float(parser) * parser_accept_unit(parser));
+			while (parser_accept(parser, ' ')) { }
+		}
+	});
 
 	if (out.size() < ptrs.size()) {
 		return false;
 	}
-	for (int i = 0; i < ptrs.size(); i++) {
+	for (size_t i = 0; i < ptrs.size(); i++) {
 		(*ptrs[i]) = out[i];
 	}
 	return true;
@@ -92,21 +96,28 @@ mu::Vec<ExternalCameraLocation> datmap_get_excameras(const DATMap& self,
 			excamera.name = mu::Str(k.substr(SUFFIX.size(), k.size()-SUFFIX.size()), allocator);
 			_str_unquote(excamera.name);
 
-			auto parser = parser_from_str(v, mu::memory::tmp());
+			const bool ok = parser_try(k, [&] {
+				auto parser = parser_from_str(v, mu::memory::tmp());
 
-			for (int i = 0; i < 3; i++) {
-				excamera.pos[i] = parser_token_float(parser) * parser_accept_unit(parser);
-				while (parser_accept(parser, ' ')) { }
+				for (int i = 0; i < 3; i++) {
+					excamera.pos[i] = parser_token_float(parser) * parser_accept_unit(parser);
+					while (parser_accept(parser, ' ')) { }
+				}
+
+				excamera.pos.y = -excamera.pos.y; // files have +y up
+
+				for (int i = 0; i < 3; i++) {
+					excamera.angles[i] = parser_token_float(parser) * parser_accept_unit(parser);
+					while (parser_accept(parser, ' ')) { }
+				}
+
+				excamera.angles = glm::radians(excamera.angles);
+
+				excamera.inside = parser_token_str(parser, mu::memory::tmp()) == "INSIDE";
+			});
+			if (ok) {
+				out.push_back(excamera);
 			}
-
-			for (int i = 0; i < 3; i++) {
-				excamera.angles[i] = parser_token_float(parser) * parser_accept_unit(parser);
-				while (parser_accept(parser, ' ')) { }
-			}
-
-			excamera.inside = parser_token_str(parser, mu::memory::tmp()) == "INSIDE";
-
-			out.push_back(excamera);
 		}
 	}
 

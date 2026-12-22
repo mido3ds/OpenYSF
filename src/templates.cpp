@@ -3,6 +3,15 @@
 #include "assets_dir.h"
 #include "parser.h"
 
+static bool _short_name_from_dat_file(mu::StrView dat_file_path, mu::Str& short_name) {
+	return parser_try(dat_file_path, [&] {
+		auto parser = parser_from_file(dat_file_path, mu::memory::tmp());
+		parser_skip_after(parser, "IDENTIFY ");
+		short_name = parser_token_str(parser);
+		_str_unquote(short_name);
+	});
+}
+
 void _aircraft_templates_from_lst_file(mu::StrView lst_file_path, mu::Map<mu::Str, AircraftTemplate>& aircraft_templates) {
 	auto parser = parser_from_file(lst_file_path);
 
@@ -28,12 +37,9 @@ void _aircraft_templates_from_lst_file(mu::StrView lst_file_path, mu::Map<mu::St
 		while (parser_accept(parser, '\n')) { }
 
 		// get short_name from dat IDENTIFY
-		auto dat_parser = parser_from_file(aircraft.dat, mu::memory::tmp());
-		parser_skip_after(dat_parser, "IDENTIFY ");
-		aircraft.short_name = parser_token_str(dat_parser);
-		_str_unquote(aircraft.short_name);
-
-		aircraft_templates[aircraft.short_name] = aircraft;
+		if (_short_name_from_dat_file(aircraft.dat, aircraft.short_name)) {
+			aircraft_templates[aircraft.short_name] = aircraft;
+		}
 	}
 }
 
@@ -44,7 +50,7 @@ mu::Map<mu::Str, AircraftTemplate> aircraft_templates_from_dir(mu::StrView dir_a
 
 	mu::Map<mu::Str, AircraftTemplate> aircraft_templates;
 	for (const auto& file : sce_lst_files) {
-		_aircraft_templates_from_lst_file(file, aircraft_templates);
+		parser_try(file, [&] { _aircraft_templates_from_lst_file(file, aircraft_templates); });
 	}
 	return aircraft_templates;
 }
@@ -98,7 +104,7 @@ mu::Map<mu::Str, SceneryTemplate> scenery_templates_from_dir(mu::StrView dir_abs
 
 	mu::Map<mu::Str, SceneryTemplate> scenery_templates;
 	for (const auto& file : sce_lst_files) {
-		_scenery_templates_from_lst_file(file, scenery_templates);
+		parser_try(file, [&] { _scenery_templates_from_lst_file(file, scenery_templates); });
 	}
 	return scenery_templates;
 }
@@ -149,11 +155,9 @@ void _ground_obj_templates_from_lst_file(mu::StrView file_abs_path, mu::Map<mu::
 			}
 
 			// get short_name from dat IDENTIFY
-			auto dat_parser = parser_from_file(tmpl.dat, mu::memory::tmp());
-			parser_skip_after(dat_parser, "IDENTIFY ");
-			tmpl.short_name = parser_token_str(dat_parser);
-
-			map[tmpl.short_name] = std::move(tmpl);
+			if (_short_name_from_dat_file(tmpl.dat, tmpl.short_name)) {
+				map[tmpl.short_name] = std::move(tmpl);
+			}
 		}
 	}
 }
@@ -165,7 +169,7 @@ mu::Map<mu::Str, GroundObjTemplate> ground_obj_templates_from_dir(mu::StrView di
 
 	mu::Map<mu::Str, GroundObjTemplate> scenery_templates;
 	for (const auto& file : sce_lst_files) {
-		_ground_obj_templates_from_lst_file(file, scenery_templates);
+		parser_try(file, [&] { _ground_obj_templates_from_lst_file(file, scenery_templates); });
 	}
 	return scenery_templates;
 }

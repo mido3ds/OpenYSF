@@ -585,7 +585,7 @@ static const Command COMMANDS[] = {
 				}
 				pos[i] = num;
 			}
-			world.ground_objs.push_back(ground_obj_new(it->second, pos, {}));
+			world.ground_objs.push_back(ground_obj_new(it->second, transformation_matrix(pos, {})));
 			sim_load(world);
 			_put(out, "index", world.ground_objs.size()-1);
 			return {};

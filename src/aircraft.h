@@ -90,6 +90,7 @@ struct Aircraft {
 	struct {
 		float speed_percent; // 0 -> 1
 		bool cutoff = false;
+		float propeller_angle; // radians
 		float max_power, idle_power; // HP
 		float fuel_mili = 0.45f;     // kg/s at military power
 		float fuel_abrn = 0.0f;      // kg/s additional with afterburner
@@ -122,7 +123,7 @@ struct Aircraft {
 
 	mu::Vec<ExternalCameraLocation> excameras;
 
-	glm::vec3 cockpit_pos = {0, 1, 1};
+	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
 };
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template);

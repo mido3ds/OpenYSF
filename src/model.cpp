@@ -73,6 +73,15 @@ void meshes_foreach(const mu::Vec<Mesh>& meshes, std::function<bool(const Mesh&)
 	}
 }
 
+void meshes_transform(mu::Vec<Mesh>& meshes, const glm::mat4& parent) {
+	for (auto& mesh : meshes) {
+		mesh.transformation = parent
+			* transformation_matrix(mesh.translation, mesh.rotation)
+			* mesh.animation;
+		meshes_transform(mesh.children, mesh.transformation);
+	}
+}
+
 AABB aabb_from_meshes(const mu::Vec<Mesh>& meshes) {
 	AABB aabb {
 		.min={+FLT_MAX, +FLT_MAX, +FLT_MAX},
@@ -103,8 +112,9 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 
 	Mesh mesh { .name = mu::Str(name) };
 
+	// The hangars, the tower and few more files of ground/ have the long names of the keywords.
 	// V {x} {y} {z}[ R]\n
-	while (parser_accept(parser, "V ")) {
+	while (parser_accept(parser, "V ") || parser_accept(parser, "VER ")) {
 		glm::vec3 v {};
 
 		v.x = parser_token_float(parser);
@@ -128,17 +138,17 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 
 	// <Face>+
 	mu::Vec<bool> faces_unshaded_light_source(mu::memory::tmp());
-	while (parser_accept(parser, "F\n")) {
+	while (parser_accept(parser, "F\n") || parser_accept(parser, "FAC\n")) {
 		Face face {};
 		bool parsed_color = false,
 			parsed_normal = false,
-			parsed_vertices = false,
 			is_light_source = false;
+		mu::Vec<uint32_t> polygon_vertices_ids(mu::memory::tmp());
 
-		while (!parser_accept(parser, "E\n")) {
-			if (parser_accept(parser, "C ")) {
+		while (!parser_accept(parser, "E\n") && !parser_accept(parser, "END\n")) {
+			if (parser_accept(parser, "C ") || parser_accept(parser, "COL ")) {
 				if (parsed_color) {
-					mu::panic("'{}': found more than one color", name);
+					parser_panic(parser, "'{}': found more than one color", name);
 				}
 				parsed_color = true;
 				face.color.a = 1.0f;
@@ -157,23 +167,16 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 						face.color.a = parser_token_u8(parser) / 255.0f;
 					}
 				} else {
-					union {
-						uint32_t as_long;
-						struct { uint8_t r, b, g, padding; } as_struct;
-					} packed_color;
-					static_assert(sizeof(packed_color) == sizeof(uint32_t));
-					packed_color.as_long = num;
-
-					face.color.r = packed_color.as_struct.r / 255.0f;
-					face.color.g = packed_color.as_struct.g / 255.0f;
-					face.color.b = packed_color.as_struct.b / 255.0f;
-					mu_assert(packed_color.as_struct.padding == 0);
+					// 5 bits each: green, red, blue. 16392 is the green of tanks and hangars, 17376 the orange of ILS antennas
+					face.color.g = ((num >> 10) & 31) / 31.0f;
+					face.color.r = ((num >> 5) & 31) / 31.0f;
+					face.color.b = (num & 31) / 31.0f;
 				}
 
 				parser_expect(parser, '\n');
-			} else if (parser_accept(parser, "N ")) {
+			} else if (parser_accept(parser, "N ") || parser_accept(parser, "NOR ")) {
 				if (parsed_normal) {
-					mu::panic("'{}': found more than one normal", name);
+					parser_panic(parser, "'{}': found more than one normal", name);
 				}
 				parsed_normal = true;
 
@@ -190,41 +193,17 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 				parser_expect(parser, ' ');
 				face.normal.z = parser_token_float(parser);
 				parser_expect(parser, '\n');
-			} else if (parser_accept(parser, 'V')) {
-				// V {x}...
-				mu::Vec<uint32_t> polygon_vertices_ids(mu::memory::tmp());
+			} else if (parser_accept(parser, "VER") || parser_accept(parser, 'V')) {
+				// V {id}...\n
+				// hanger.srf and tower.srf have a line for each id
 				while (parser_accept(parser, ' ')) {
 					auto id = parser_token_u64(parser);
 					if (id >= mesh.vertices.size()) {
-						mu::panic("'{}': id={} out of bounds={}", name, id, mesh.vertices.size());
+						parser_panic(parser, "'{}': id={} out of bounds={}", name, id, mesh.vertices.size());
 					}
 					polygon_vertices_ids.push_back((uint32_t) id);
 				}
 				parser_expect(parser, '\n');
-
-				if (parsed_vertices) {
-					mu::log_error("'{}': found more than one vertices line, ignore others", name);
-				} else {
-					parsed_vertices = true;
-
-					if (polygon_vertices_ids.size() < 3) {
-						mu::log_error("'{}': face has count of ids={}, it should be >= 3", name, polygon_vertices_ids.size());
-					}
-
-					face.vertices_ids = polygons_to_triangles(mesh.vertices, polygon_vertices_ids, face.center);
-					if (face.vertices_ids.size() % 3 != 0) {
-						mu::Vec<glm::vec3> orig_vertices(mu::memory::tmp());
-						for (auto id : polygon_vertices_ids) {
-							orig_vertices.push_back(mesh.vertices[id]);
-						}
-						mu::Vec<glm::vec3> new_vertices(mu::memory::tmp());
-						for (auto id : face.vertices_ids) {
-							new_vertices.push_back(mesh.vertices[id]);
-						}
-						mu::log_error("{}:{}: num of vertices_ids must have been divisble by 3 to be triangles, but found {}, original vertices={}, new vertices={}", name, parser.curr_line+1,
-							face.vertices_ids.size(), orig_vertices, new_vertices);
-					}
-				}
 			} else if (parser_accept(parser, "B\n")) {
 				if (is_light_source) {
 					mu::log_error("'{}': found more than 1 B for same face", name);
@@ -241,9 +220,10 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 		if (!parsed_normal) {
 			mu::log_error("'{}': face has no normal", name);
 		}
-		if (!parsed_vertices) {
-			mu::log_error("'{}': face has no vertices", name);
+		if (polygon_vertices_ids.size() < 3) {
+			mu::log_error("'{}': face has count of ids={}, it should be >= 3", name, polygon_vertices_ids.size());
 		}
+		face.vertices_ids = polygons_to_triangles(mesh.vertices, polygon_vertices_ids, face.center);
 
 		faces_unshaded_light_source.push_back(is_light_source);
 		mesh.faces.push_back(face);
@@ -259,7 +239,7 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 			while (parser_accept(parser, ' ')) {
 				auto id = parser_token_u64(parser);
 				if (id >= mesh.faces.size()) {
-					mu::panic("'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
+					parser_panic(parser, "'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
 				}
 				mesh.gfs.push_back(id);
 			}
@@ -268,7 +248,7 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 			while (parser_accept(parser, ' ')) {
 				auto id = parser_token_u64(parser);
 				if (id >= mesh.faces.size()) {
-					mu::panic("'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
+					parser_panic(parser, "'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
 				}
 				parser_expect(parser, ' ');
 				mesh.faces[id].color.a = (255 - parser_token_u8(parser)) / 255.0f;
@@ -280,7 +260,7 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 			while (parser_accept(parser, ' ')) {
 				auto id = parser_token_u64(parser);
 				if (id >= mesh.faces.size()) {
-					mu::panic("'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
+					parser_panic(parser, "'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
 				}
 				mesh.zls.push_back(id);
 			}
@@ -288,13 +268,13 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 		} else if  (parser_accept(parser, "ZZ")) { // [ZZ< {u64}>+\n]
 			zz_count++;
 			if (zz_count > 1) {
-				mu::panic("'{}': found {} > 1 ZZs", name, zz_count);
+				parser_panic(parser, "'{}': found {} > 1 ZZs", name, zz_count);
 			}
 
 			while (parser_accept(parser, ' ')) {
 				auto id = parser_token_u64(parser);
 				if (id >= mesh.faces.size()) {
-					mu::panic("'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
+					parser_panic(parser, "'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
 				}
 				mesh.zzs.push_back(id);
 			}
@@ -316,42 +296,51 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 }
 
 void _model_adjust_after_loading(Model& self) {
-	for (auto& mesh : self.meshes) {
-		mesh.transformation = glm::identity<glm::mat4>();
-	}
-
-	// for each mesh: vertex -= mesh.CNT, mesh.children.each.cnt += mesh.cnt
+	// CNT is the pivot of the mesh in the coordinates of its vertices, POS is where the pivot goes to in the parent.
+	// POS of children is in the coordinates of the parent's vertices, so its CNT comes off them as well.
 	meshes_foreach(self.meshes, [](Mesh& mesh) {
-		mesh.transformation = glm::translate(mesh.transformation, mesh.translation);
-		mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[2], glm::vec3{0, 0, 1});
-		mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[1], glm::vec3{1, 0, 0});
-		mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[0], glm::vec3{0, 1, 0});
-
 		for (auto& v : mesh.vertices) {
 			v -= mesh.cnt;
 		}
-
-		for (auto& child : mesh.children) {
-			child.cnt += mesh.cnt;
-			child.transformation = mesh.transformation;
+		for (auto& face : mesh.faces) {
+			face.center -= mesh.cnt;
 		}
-
+		for (auto& child : mesh.children) {
+			child.translation -= mesh.cnt;
+			child.initial_state.translation -= mesh.cnt;
+		}
 		return true;
 	});
+
+	meshes_transform(self.meshes, glm::identity<glm::mat4>());
 }
 
-Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
-	auto parser = parser_from_file(dnm_file_abs_path, mu::memory::tmp());
+// move the mesh out of the map, and its children with it
+static Mesh _mesh_take(mu::Map<mu::Str, Mesh>& meshes, const mu::Map<mu::Str, mu::Vec<mu::Str>>& children_names_of, const mu::Str& name) {
+	Mesh mesh = std::move(meshes.at(name));
+	meshes.erase(name);
+
+	for (const auto& child_name : children_names_of.at(name)) {
+		if (meshes.contains(child_name)) {
+			mesh.children.push_back(_mesh_take(meshes, children_names_of, child_name));
+		} else if (child_name != name) {
+			mu::log_warning("SURF {}: child {} doesn't exist, or belongs to another one", name, child_name);
+		}
+	}
+	return mesh;
+}
+
+Model _model_from_dnm_str(Parser& parser) {
 	Model model {};
 
 	parser_expect(parser, "DYNAMODEL\nDNMVER ");
 	const uint8_t dnm_version = parser_token_u8(parser);
 	if (dnm_version > 2) {
-		mu::panic("unsupported version {}", dnm_version);
+		parser_panic(parser, "unsupported version {}", dnm_version);
 	}
 	parser_expect(parser, '\n');
 
-	mu::Map<mu::Str, Mesh> meshes {};
+	mu::Map<mu::Str, Mesh> surfs; // by FIL
 	while (parser_accept(parser, "PCK ")) {
 		auto name = parser_token_str(parser, mu::memory::tmp());
 		parser_expect(parser, ' ');
@@ -361,7 +350,7 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 		const auto pck_first_lineno = parser.curr_line;
 
 		auto subparser = parser_fork(parser, pck_expected_no_lines);
-		const auto mesh = _mesh_from_srf_str(subparser, name);
+		surfs[name] = _mesh_from_srf_str(subparser, name);
 		while (parser_accept(parser, "\n")) {}
 
 		const auto current_lineno = parser.curr_line;
@@ -369,15 +358,15 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 		if (pck_found_linenos != pck_expected_no_lines) {
 			mu::log_error("'{}':{} expected {} lines in PCK, found {}", name, current_lineno, pck_expected_no_lines, pck_found_linenos);
 		}
-
-		meshes[name] = mesh;
 	}
 
-	mu::Map<mu::Str, mu::Vec<mu::Str>> mesh_name_to_children_names(mu::memory::tmp());
+	mu::Map<mu::Str, Mesh> meshes; // by name
+	mu::Map<mu::Str, mu::Vec<mu::Str>> children_names_of(mu::memory::tmp());
+	mu::Vec<mu::Str> names(mu::memory::tmp()); // in the order of the file
 	while (parser_accept(parser, "SRF ")) {
 		auto name = parser_token_str(parser);
 		if (!(name.starts_with("\"") && name.ends_with("\""))) {
-			mu::panic("name must be in \"\" found={}", name);
+			parser_panic(parser, "name must be in \"\" found={}", name);
 		}
 		_str_unquote(name);
 		parser_expect(parser, '\n');
@@ -385,12 +374,11 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 		parser_expect(parser, "FIL ");
 		auto fil = parser_token_str(parser, mu::memory::tmp());
 		parser_expect(parser, '\n');
-		auto it = meshes.find(fil);
-		if (it == meshes.end()) {
-			mu::panic("'{}': line referenced undeclared surf={}", name, fil);
+		auto it = surfs.find(fil);
+		if (it == surfs.end()) {
+			parser_panic(parser, "'{}': line referenced undeclared surf={}", name, fil);
 		}
-		auto& [_k, surf] = *it;
-
+		auto surf = it->second; // a copy, more than one SRF may use the same FIL
 		surf.name = name;
 
 		parser_expect(parser, "CLA ");
@@ -399,7 +387,6 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 
 		parser_expect(parser, "NST ");
 		auto num_stas = parser_token_u64(parser);
-		surf.animation_states.reserve(num_stas);
 		parser_expect(parser, '\n');
 
 		for (size_t i = 0; i < num_stas; i++) {
@@ -414,7 +401,7 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 			parser_expect(parser, ' ');
 
 			// aircraft/cessna172r.dnm is the only one with float rotations (all 0)
-			sta.rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
+			sta.rotation.x = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
 			parser_expect(parser, ' ');
 			sta.rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
 			parser_expect(parser, ' ');
@@ -446,7 +433,7 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 				parser_expect(parser, ' ');
 
 				// aircraft/cessna172r.dnm is the only one with float rotations (all 0)
-				surf.rotation.x = -parser_token_float(parser) / YS_MAX * RADIANS_MAX;
+				surf.rotation.x = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
 				parser_expect(parser, ' ');
 				surf.rotation.y = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
 				parser_expect(parser, ' ');
@@ -486,13 +473,12 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 
 				const auto num_children = parser_token_u64(parser);
 				parser_expect(parser, '\n');
-				children_names.reserve(num_children);
 
 				for (size_t i = 0; i < num_children; i++) {
 					parser_expect(parser, "CLD ");
 					auto child_name = parser_token_str(parser);
 					if (!(child_name.starts_with("\"") && child_name.ends_with("\""))) {
-						mu::panic("'{}': child_name must be in \"\" found={}", name, child_name);
+						parser_panic(parser, "'{}': child_name must be in \"\" found={}", name, child_name);
 					}
 					_str_unquote(child_name);
 					children_names.push_back(child_name);
@@ -502,7 +488,6 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 				break;
 			}
 		}
-		mesh_name_to_children_names[name] = children_names;
 
 		if (read_pos == false) {
 			parser_panic(parser, "failed to find POS");
@@ -518,37 +503,43 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 			parser_panic(parser, "failed to find NCH");
 		}
 
-		// reinsert with name instead of FIL
-		meshes[name] = std::move(surf);
-		if (meshes.erase(fil) == 0) {
-			parser_panic(parser, "must be able to remove {} from meshes", name, fil);
-		}
-
 		parser_expect(parser, "END\n");
+
+		if (meshes.contains(name)) {
+			mu::log_warning("'{}': found more than one SRF with the same name, ignore all but the first", name);
+			continue;
+		}
+		names.push_back(name);
+		children_names_of[name] = std::move(children_names);
+		meshes[name] = std::move(surf);
 	}
 	// aircraft/cessna172r.dnm doesn't have final END
 	if (parser_finished(parser) == false) {
 		parser_expect(parser, "END\n");
 	}
 
-	// add children to their parents
-	for (auto& [name, parent] : meshes) {
-		for (auto& child_name : mesh_name_to_children_names.at(name)) {
-			auto& child = meshes.at(child_name);
-
-			if (child.name == parent.name) {
-				mu::log_warning("SURF {} references itself", child_name);
+	// top level nodes = nodes without parents
+	mu::Set<mu::Str> has_parent(mu::memory::tmp());
+	for (const auto& name : names) {
+		for (const auto& child_name : children_names_of.at(name)) {
+			if (child_name == name) {
+				mu::log_warning("SURF {} references itself", name);
 			} else {
-				parent.children.push_back(std::move(child));
+				has_parent.insert(child_name);
 			}
-
-			meshes.erase(child_name);
 		}
 	}
-
-	// top level nodes = nodes without parents
-	for (auto& [_, mesh] : meshes) {
-		model.meshes.push_back(std::move(mesh));
+	for (const auto& name : names) {
+		if (!has_parent.contains(name)) {
+			model.meshes.push_back(_mesh_take(meshes, children_names_of, name));
+		}
+	}
+	// what remains are circles
+	for (const auto& name : names) {
+		if (meshes.contains(name)) {
+			mu::log_warning("SURF {} is a child of its own child", name);
+			model.meshes.push_back(_mesh_take(meshes, children_names_of, name));
+		}
 	}
 
 	_model_adjust_after_loading(model);
@@ -556,18 +547,23 @@ Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
 	return model;
 }
 
+Model model_from_dnm_file(mu::StrView dnm_file_abs_path) {
+	Model model {};
+	parser_try(dnm_file_abs_path, [&] {
+		auto parser = parser_from_file(dnm_file_abs_path, mu::memory::tmp());
+		model = _model_from_dnm_str(parser);
+	});
+	return model;
+}
+
 Model model_from_srf_file(mu::StrView srf_file_abs_path) {
-	auto main_srf_parser = parser_from_file(srf_file_abs_path, mu::memory::tmp());
-
-	auto i = srf_file_abs_path.find_last_of('/') + 1;
-	auto j = srf_file_abs_path.size() - 4;
-	auto name = srf_file_abs_path.substr(i, j-i);
-
-	Model model {
-		.meshes = { _mesh_from_srf_str(main_srf_parser, name) }
-	};
-
-	_model_adjust_after_loading(model);
-
+	Model model {};
+	parser_try(srf_file_abs_path, [&] {
+		auto parser = parser_from_file(srf_file_abs_path, mu::memory::tmp());
+		const mu::StrView file_name = mu::file_get_base_name(srf_file_abs_path);
+		model.meshes.push_back(_mesh_from_srf_str(parser, file_name.substr(0, file_name.rfind('.'))));
+		model.meshes[0].visible = true; // only DNM can hide meshes
+		_model_adjust_after_loading(model);
+	});
 	return model;
 }

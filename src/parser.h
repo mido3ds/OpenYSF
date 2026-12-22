@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdexcept>
+
 #include <mu/utils.h>
 
 struct Parser {
@@ -11,6 +13,7 @@ struct Parser {
 
 Parser parser_from_str(mu::StrView str, mu::memory::Allocator* allocator = mu::memory::default_allocator());
 
+// throws ParserError if there is no such file
 Parser parser_from_file(mu::StrView file_path, mu::memory::Allocator* allocator = mu::memory::default_allocator());
 
 bool parser_peek(const Parser& self, char c);
@@ -25,8 +28,14 @@ bool parser_accept(Parser& self, mu::StrView s);
 // standard units: m, g, m/s, HP, degrees
 double parser_accept_unit(Parser& self);
 
+// The input isn't what it should be. Files come from users and modders, so whoever loads one must catch it and go on
+// without the file, see parser_try().
+struct ParserError : std::runtime_error {
+	using std::runtime_error::runtime_error;
+};
+
 template<typename ... Args>
-inline void parser_panic(const Parser& self, mu::StrView err_msg, const Args& ... args) {
+[[noreturn]] inline void parser_panic(const Parser& self, mu::StrView err_msg, const Args& ... args) {
 	mu::Str summary(self.str, mu::memory::tmp());
 	if (summary.size() > 90) {
 		summary.resize(90);
@@ -35,7 +44,20 @@ inline void parser_panic(const Parser& self, mu::StrView err_msg, const Args& ..
 	mu::str_replace(summary, "\n", "\\n");
 
 	auto file_path = self.file_path.empty() ? "%memory%" : self.file_path;
-	mu::panic("{}:{}: {}, parser.str='{}', parser.pos={}", file_path, self.curr_line+1, mu::str_tmpf(err_msg.data(), args...), summary, self.pos);
+	throw ParserError(mu::str_tmpf("{}:{}: {}, parser.str='{}', parser.pos={}",
+		file_path, self.curr_line+1, mu::str_tmpf(err_msg.data(), args...), summary, self.pos).c_str());
+}
+
+// Runs f, which parses a file. If the file is malformed logs why and returns false, what f did until then stays.
+template<typename Function>
+inline bool parser_try(mu::StrView file_path, Function f) {
+	try {
+		f();
+		return true;
+	} catch (const std::exception& e) { // also std::bad_alloc and such, because of nonsense sizes
+		mu::log_error("failed to load '{}': {}", file_path, e.what());
+		return false;
+	}
 }
 
 template<typename T>
@@ -45,6 +67,7 @@ inline void parser_expect(Parser& self, T s) {
 	}
 }
 
+// to the end if there is no c
 void parser_skip_after(Parser& self, char c);
 
 void parser_skip_after(Parser& self, mu::StrView s);

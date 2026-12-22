@@ -37,7 +37,7 @@ struct TerrMesh {
 	mu::Str tex_name;
 
 	glm::vec3 translation;
-	glm::vec3 rotation; // roll, pitch, yaw
+	glm::vec3 rotation; // heading, pitch, bank. See transformation_matrix()
 	bool visible = true;
 };
 
@@ -80,7 +80,7 @@ struct Picture2D {
 	mu::Vec<Primitive2D> primitives;
 
 	glm::vec3 translation;
-	glm::vec3 rotation; // roll, pitch, yaw
+	glm::vec3 rotation; // heading, pitch, bank. See transformation_matrix()
 	bool visible = true;
 };
 
@@ -124,7 +124,7 @@ struct FieldRegion {
 
 struct GroundObjSpawn {
 	mu::Str name;
-	glm::vec3 pos, rotation;
+	glm::vec3 pos, rotation; // see transformation_matrix()
 	FieldID id;
 };
 
@@ -134,7 +134,7 @@ struct FieldGroundPath {
 	AreaKind area = AreaKind::NOAREA; // NOAREA = unspecified
 	mu::Vec<glm::vec3> points;
 	mu::Str fil;
-	glm::vec3 pos, rotation;
+	glm::vec3 pos, rotation; // see transformation_matrix()
 	FieldID id;
 	mu::Str tag;
 };
@@ -169,7 +169,7 @@ struct Field {
 	glm::mat4 transformation;
 
 	glm::vec3 translation;
-	glm::vec3 rotation; // roll, pitch, yaw
+	glm::vec3 rotation; // heading, pitch, bank. See transformation_matrix()
 	bool visible = true;
 };
 

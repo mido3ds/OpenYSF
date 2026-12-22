@@ -19,6 +19,7 @@ void aircraft_load(Aircraft& self) {
 		mesh_load_to_gpu(mesh);
 	}
 
+	self.has_propellers = self.has_afterburner = self.has_high_throttle_mesh = false;
 	meshes_foreach(self.model.meshes, [&self](Mesh& mesh) {
 		switch (mesh.animation_type) {
 		case AnimationClass::AIRCRAFT_SPINNER_PROPELLER:
@@ -137,7 +138,10 @@ void aircraft_load(Aircraft& self) {
 		}
 	}
 
+	// COCKPITP  0.0m  1.15m  3.80m  #COCKPIT POSITION
+	self.cockpit_pos = {0, 1, 1};
 	datmap_get_floats(self.dat, "COCKPITP", {&self.cockpit_pos.x, &self.cockpit_pos.y, &self.cockpit_pos.z});
+	self.cockpit_pos.y = -self.cockpit_pos.y; // files have +y up
 
 	self.excameras = datmap_get_excameras(self.dat);
 
@@ -159,12 +163,11 @@ void aircraft_unload(Aircraft& self) {
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.translation = start_info.position;
-	auto ang = local_euler_angles_from_attitude(start_info.attitude);
-	self.orientation = glm::quat_cast(local_euler_angles_matrix(ang, {0,0,0}));
+	self.orientation = glm::quat_cast(transformation_matrix({}, start_info.attitude));
 	self.controls.gear.command = self.controls.gear.actual = start_info.landing_gear_is_out? 1.0f : 0.0f;
 	self.controls.throttle = start_info.throttle;
 	self.engine.speed_percent = start_info.throttle;
-	self.velocity = ang.front * start_info.speed;
+	self.velocity = aircraft_angles(self).front * start_info.speed;
 	self.angular_velocity = {};
 }
 

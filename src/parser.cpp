@@ -1,5 +1,8 @@
 #include "parser.h"
 
+#include <cmath>
+#include <filesystem>
+
 Parser parser_from_str(mu::StrView str, mu::memory::Allocator* allocator) {
 	mu::Str str_clone(str, allocator);
 	mu::str_replace(str_clone, "\r\n", "\n");
@@ -7,7 +10,13 @@ Parser parser_from_str(mu::StrView str, mu::memory::Allocator* allocator) {
 }
 
 Parser parser_from_file(mu::StrView file_path, mu::memory::Allocator* allocator) {
-	auto str = mu::file_content_str(file_path.data(), mu::memory::tmp());
+	const mu::Str path(file_path, mu::memory::tmp());
+	std::error_code err;
+	if (!std::filesystem::is_regular_file(path.c_str(), err)) {
+		throw ParserError(mu::str_tmpf("no file '{}'", path).c_str());
+	}
+
+	auto str = mu::file_content_str(path.c_str(), mu::memory::tmp());
 	mu::str_replace(str, "\r\n", "\n");
 	return Parser {
 		.str = str,
@@ -102,6 +111,7 @@ void parser_skip_after(Parser& self, char c) {
 			return;
 		}
 	}
+	self.pos = self.str.size();
 }
 
 void parser_skip_after(Parser& self, mu::StrView s) {
@@ -129,6 +139,9 @@ float parser_token_float(Parser& self) {
 	const float d = strtod(&self.str[self.pos], &pos);
 	if (&self.str[self.pos] == pos) {
 		parser_panic(self, "failed to parse float");
+	}
+	if (!std::isfinite(d)) {
+		parser_panic(self, "float is too big or not a number");
 	}
 
 	const size_t float_str_len = pos - (&self.str[self.pos]);
@@ -194,7 +207,6 @@ mu::Str parser_token_any(Parser& self, std::initializer_list<mu::Str>&& args) {
 		}
 	}
 	parser_panic(self, "unexpected token");
-	return "";
 }
 
 bool parser_finished(Parser& self) {
@@ -216,7 +228,7 @@ Parser parser_fork(Parser& self, size_t lines) {
 		parser_panic(self, "failed to fork parser, can't find {} lines in str", lines);
 	}
 
-	other.str.resize(i+1);
+	other.str.resize(i);
 	self.pos = i;
 	self.curr_line += lines;
 

@@ -135,7 +135,12 @@ mu::Vec<uint32_t> polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, cons
 	if (indices.size() != 3) {
 		mu::log_error("failed to tesselate");
 	}
-	std::copy(indices.begin(), indices.end(), std::back_inserter(out));
+	// a fan of what is left, whole triangles even if it isn't one: what comes next in the buffer needs that
+	for (size_t i = 2; i < indices.size(); i++) {
+		out.push_back(indices[0]);
+		out.push_back(indices[i-1]);
+		out.push_back(indices[i]);
+	}
 	return out;
 }
 
@@ -226,8 +231,37 @@ mu::Vec<uint32_t> polygons2d_to_triangles(const mu::Vec<glm::vec2>& vertices, mu
 	if (indices.size() != 3) {
 		mu::log_error("failed to tesselate");
 	}
-	std::copy(indices.begin(), indices.end(), std::back_inserter(out));
+	// a fan of what is left, whole triangles even if it isn't one: what comes next in the buffer needs that
+	for (size_t i = 2; i < indices.size(); i++) {
+		out.push_back(indices[0]);
+		out.push_back(indices[i-1]);
+		out.push_back(indices[i]);
+	}
 	return out;
+}
+
+AABB aabb_transform(const AABB& self, const glm::mat4& m) {
+	if (glm::any(glm::greaterThan(self.min, self.max))) {
+		return self;
+	}
+
+	// each axis of the box adds to the extents of the new box on its own
+	AABB out { .min = glm::vec3(m[3]), .max = glm::vec3(m[3]) };
+	for (int axis = 0; axis < 3; axis++) {
+		const auto a = glm::vec3(m[axis]) * self.min[axis];
+		const auto b = glm::vec3(m[axis]) * self.max[axis];
+		out.min += glm::min(a, b);
+		out.max += glm::max(a, b);
+	}
+	return out;
+}
+
+glm::mat4 transformation_matrix(glm::vec3 translation, glm::vec3 rotation) {
+	auto m = glm::translate(glm::identity<glm::mat4>(), translation);
+	m = glm::rotate(m, -rotation[0], glm::vec3{0, 1, 0});
+	m = glm::rotate(m, rotation[1], glm::vec3{1, 0, 0});
+	m = glm::rotate(m, -rotation[2], glm::vec3{0, 0, 1});
+	return m;
 }
 
 glm::mat4 local_euler_angles_matrix(const LocalEulerAngles& self, glm::vec3 pos) {

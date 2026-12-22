@@ -25,7 +25,8 @@ struct GroundObj {
 	bool should_be_removed;
 };
 
-GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, glm::vec3 pos, glm::vec3 attitude);
+// transformation: translation and rotation only, see transformation_matrix()
+GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, const glm::mat4& transformation);
 
 void ground_obj_load(GroundObj& self);
 
