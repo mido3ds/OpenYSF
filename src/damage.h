@@ -1,7 +1,14 @@
 #pragma once
 
+#include <cstdint>
+
 #include <glm/vec3.hpp>
 #include <mu/utils.h>
+
+// Every aircraft, ground object and projectile has its own as long as the program runs, 0 is nobody.
+// Indices in World::aircrafts and World::ground_objs change when something is removed, these don't.
+using ObjectId = uint32_t;
+ObjectId object_id_next();
 
 enum class DamageCause {
 	NONE,
@@ -41,4 +48,5 @@ struct DamageEvent {
 	int index;                    // in World::aircrafts or World::ground_objs at that time, it may be removed since
 	glm::vec3 position, velocity; // where it was hit, and how fast it was then
 	float damage;
+	ObjectId attacker;            // who shot at it, or 0. The one with DESTROYED gets the kill.
 };

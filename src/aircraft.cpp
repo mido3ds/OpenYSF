@@ -4,6 +4,7 @@
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template) {
 	return Aircraft {
+		.id = object_id_next(),
 		.aircraft_template = aircraft_template,
 		.should_be_loaded = true,
 		.should_be_parked = true,

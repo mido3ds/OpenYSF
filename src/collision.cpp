@@ -122,7 +122,7 @@ GroundSurface world_surface_at(const World& world, const glm::vec3& pos) {
 	return surface;
 }
 
-bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit) {
+bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit, int ignored_ground_obj) {
 	bool found = false;
 	const auto test = [&](const auto& target, bool is_aircraft, int index) {
 		if (!_can_touch(target)
@@ -152,7 +152,9 @@ bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec
 		}
 	}
 	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
-		test(world.ground_objs[i], false, i);
+		if (i != ignored_ground_obj) {
+			test(world.ground_objs[i], false, i);
+		}
 	}
 	return found;
 }
