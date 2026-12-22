@@ -542,6 +542,10 @@ namespace sys {
 			glViewport(0, 0, w, h);
 		}
 
+		// Everything is drawn from both sides. Cockpits are seen from inside, and other models
+		// (ground/vasi.dnm), runway paint and propellers would vanish from one side too.
+		glDisable(GL_CULL_FACE);
+
 		glEnable(GL_DEPTH_TEST);
 		glClearDepth(1);
 		glm::vec3 clear_color = world.scenery.root_fld.sky_color;
@@ -672,14 +676,12 @@ namespace sys {
 			gl_program_uniform_set(world.canvas.meshes.program, "gradient_enabled", false);
 		}
 
-		glDisable(GL_CULL_FACE);
 		for (const auto& cockpit : world.canvas.meshes.list_cockpit) {
 			gl_program_uniform_set(world.canvas.meshes.program, "projection_view_model", cockpit.projection_view_model);
 			gl_program_uniform_set(world.canvas.meshes.program, "model_normal", cockpit.model_normal);
 			glBindVertexArray(cockpit.vao);
 			glDrawArrays(world.settings.rendering.primitives_type, 0, cockpit.buf_len);
 		}
-		glEnable(GL_CULL_FACE);
 	}
 
 	void canvas_render_axes(World& world) {
@@ -861,7 +863,6 @@ namespace sys {
 		gl_program_uniform_set(self.program, "projection_view",
 			glm::ortho(0.0f, float(wnd_width), 0.0f, float(wnd_height)));
 
-		glDisable(GL_CULL_FACE);
 		glBindVertexArray(self.gl_buf.vao);
 		glBindBuffer(GL_ARRAY_BUFFER, self.gl_buf.vbo);
 
@@ -949,7 +950,6 @@ namespace sys {
 			glBufferSubData(GL_ARRAY_BUFFER, 0, 3 * sizeof(Stride), verts);
 			glDrawArrays(GL_TRIANGLES, 0, 3);
 		}
-		glEnable(GL_CULL_FACE);
 	}
 
 	void canvas_render_lines(World& world) {

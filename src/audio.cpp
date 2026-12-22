@@ -219,6 +219,12 @@ namespace sys {
 		}
 
 		audio_device_free(world.audio_device);
+#ifdef OS_MACOS
+		// audio_device_free leaves it open, but only one can be open, and tests start many games in one process
+		if (world.headless) {
+			SDL_CloseAudioDevice(world.audio_device.id);
+		}
+#endif
 	}
 
 } // namespace sys

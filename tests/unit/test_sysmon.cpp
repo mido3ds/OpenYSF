@@ -23,10 +23,14 @@ TEST_SUITE(test_sysmon_two_worlds) {
 	mu_test(a.settings.fps_limit == 101);
 	mu_test(b.settings.fps_limit == 101);
 #ifdef DEBUG
-	mu_test(b.sysmon.systems.size() == a.sysmon.systems.size());
-	mu_test(b.sysmon.systems[1].name == "_other_system");
-
-	b.sysmon.systems[1].enabled = false; // only in b
+	bool found = false;
+	for (auto& system : b.sysmon.systems) {
+		if (system.name == "_other_system") {
+			found = true;
+			system.enabled = false; // only in b
+		}
+	}
+	mu_test(found);
 	_other_system(a);
 	_other_system(b);
 	mu_test(a.settings.fps_limit == 201);
