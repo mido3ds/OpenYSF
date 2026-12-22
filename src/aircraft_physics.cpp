@@ -157,8 +157,9 @@ static void _engine_advance(Aircraft& self) {
 	self.engine.speed_percent += clamp(target - self.engine.speed_percent, -MAX_STEP, MAX_STEP);
 }
 
-static void _forces_update(Aircraft& self, float ground_y) {
-	const float air_density = air_density_at(-self.translation.y);
+// base_elevation: metres from the sea up to y=0
+static void _forces_update(Aircraft& self, float ground_y, float base_elevation) {
+	const float air_density = air_density_at(base_elevation - self.translation.y);
 	const float speed = aircraft_airspeed(self);
 	const float aoa = aircraft_angle_of_attack(self);
 	const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
@@ -358,7 +359,7 @@ namespace sys {
 			_engine_advance(aircraft);
 
 			const auto contact = _ground_contact(aircraft, world);
-			_forces_update(aircraft, world_surface_at(world, aircraft.translation).y);
+			_forces_update(aircraft, world_surface_at(world, aircraft.translation).y, world.scenery.root_fld.base_elevation);
 			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
 
 			aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft)

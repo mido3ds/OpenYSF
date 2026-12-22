@@ -13,6 +13,7 @@ constexpr float SINK_FATAL    = 10;
 
 // m/s, 20 kt, "too fast" away from runways says the manual. Whatever slides slower than that on its belly survives.
 constexpr float GROUND_SPEED_HARMLESS = 10.3f;
+constexpr float SPEED_STANDING = 1;
 
 // parts of a landing gear that is folded more than that don't carry the aircraft
 constexpr float GEAR_CARRIES = 0.5f;
@@ -272,9 +273,16 @@ static void _aircraft_destroy(World& world, int index, DamageCause cause, const 
 static void _handle_ground(World& world, int index) {
 	auto& self = world.aircrafts[index];
 	auto& crash = self.crash;
-	const auto surface = world_surface_at(world, self.translation);
 	const bool was_on_ground = crash.was_on_ground;
 	const float speed = glm::length(self.step_start.velocity);
+
+	// nothing below breaks it that slow, and the ground under each point of many parked aircraft costs milliseconds
+	if (speed <= SPEED_STANDING) {
+		crash.was_on_ground = aircraft_on_ground(self);
+		return;
+	}
+
+	const auto surface = world_surface_at(world, self.translation);
 	const float sink = -glm::dot(self.step_start.velocity, surface.normal);
 
 	// shortcut: too high above the ground right under it to touch anything, wrong next to a cliff steeper than 84 degrees
@@ -308,7 +316,7 @@ static void _handle_ground(World& world, int index) {
 		aircraft_damage(world, index, part * self.damage.strength, DamageCause::HARD_LANDING, body.pos);
 	}
 
-	if (on_ground && !world.settings.can_land_anywhere && speed > 1
+	if (on_ground && !world.settings.can_land_anywhere
 		&& surface.area != AreaKind::LAND && surface.region == FieldID::NONE) {
 		_aircraft_destroy(world, index, DamageCause::NO_LANDING, body.pos);
 	}

@@ -16,7 +16,9 @@ class Crash(unittest.TestCase):
                 with self.subTest(aircraft=name):
                     index = game.command("spawn", name)["index"]
                     game.command("player", "none")
-                    game.set(f"aircraft.{index}.position", 0, -1, index * 200)
+                    game.step(1)  # stands on its wheels
+                    height = game.state()["aircraft"][index]["altitude"]
+                    game.set(f"aircraft.{index}.position", 0, -height, index * 200)
                     game.set(f"aircraft.{index}.wheel_brake", False)
                     game.set(f"aircraft.{index}.throttle", 1)
                     game.step(600)
@@ -30,8 +32,14 @@ class Crash(unittest.TestCase):
                 for start in game.names("starts"):
                     with self.subTest(scenery=scenery, start=start):
                         game.command("start", start)
-                        game.step(30)
+                        game.step(1)
+                        before = game.state()["aircraft"][0]
+                        game.step(29)
                         self.assertWhole(game)
+                        if before["on_ground"]:  # or a deck
+                            after = game.state()["aircraft"][0]
+                            self.assertTrue(after["on_ground"])
+                            self.assertAlmostEqual(before["position"][1], after["position"][1], delta=0.05)
 
     @unittest.skipIf(harness.shard([0]) == [], "another shard does it")
     def test_carrier_deck(self):

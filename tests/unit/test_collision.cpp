@@ -261,6 +261,31 @@ TEST_SUITE(test_collision_deck_surface) {
 	mu_test(world_surface_at(world, {1140, -25, 29}).y == 0);
 }
 
+// starts of a scenery are loaded together with its ships
+TEST_SUITE(test_collision_deck_parking) {
+	World world {};
+	_init_empty(world);
+	_add_plane(world, {1140, -20.7f, 5}, {}, 90);
+	world.aircrafts[0].should_be_parked = true;
+	_add_ship(world, {1000, 0, 0}, 90);
+
+	const auto& plane = world.aircrafts[0];
+	mu_test(almost_equal(plane.translation, {1140, -21, 5}));
+	mu_test(aircraft_on_ground(plane));
+	const auto start = plane.translation;
+	world.aircrafts[0].controls.wheel_brake = true;
+	sim_advance(world, 5);
+	mu_test(glm::distance(plane.translation, start) < 0.01f);
+	mu_test(plane.velocity == glm::vec3{});
+	mu_test(plane.damage.taken == 0);
+
+	// beside it there is only the sea
+	world.aircrafts[0].translation.z = 40;
+	sim_advance(world, 5);
+	mu_test(plane.translation.y > -3);
+	mu_test(plane.damage.destroyed);
+}
+
 TEST_SUITE(test_collision_deck_landing) {
 	const auto land = [](World& world, glm::vec3 position, glm::vec3 velocity, float gear) {
 		_init_empty(world);

@@ -251,6 +251,38 @@ TEST_SUITE(test_crash_overstress) {
 	plane.crash.speed_max = 170 / 0.9f;
 	sys::aircrafts_handle_crashes(too_fast);
 	mu_test(plane.damage.destroyed);
+
+	// it's the air that breaks it, not the ground that goes by
+	World tail_wind {}, head_wind {};
+	const auto fly = [](World& world, float wind) {
+		world.settings.overstress = true;
+		world.wind = {0, 0, wind};
+		auto& plane = _plane(world);
+		plane.translation.y = -5000;
+		plane.velocity = {0, 0, 200};
+		plane.crash.speed_max = 210;
+		sim_advance(world, SIM_DT);
+		return plane.damage.destroyed;
+	};
+	mu_test(fly(tail_wind, 30) == false);
+	mu_test(fly(head_wind, -30));
+
+	// wheels carry a firm landing, not the wings
+	World landing {};
+	landing.settings.overstress = true;
+	mu_test(_land(landing, {0, 4.5f, 60}).taken == 0);
+	mu_test(aircraft_load_factor(landing.aircrafts[0]) > landing.aircrafts[0].crash.load_max);
+}
+
+TEST_SUITE(test_damage_events_in_a_pause) {
+	World world {};
+	_plane(world);
+	world.sim.paused = true;
+	aircraft_damage(world, 0, 5, DamageCause::WEAPON, {});
+	sim_advance(world, SIM_DT);
+	mu_test(world.damage_events.size() == 1);
+	sim_advance(world, SIM_DT);
+	mu_test(world.damage_events.empty());
 }
 
 TEST_SUITE(test_wreck_falls_and_stays) {

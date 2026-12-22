@@ -345,13 +345,13 @@ TEST_SUITE(test_canvas_draws_between_steps) {
 	const float between = render()[3].z;
 	mu_test(_is_near(world.camera.target_pos.z, 0.25f * translation.z, 0.001f));
 
-	// pictures of scripts have what `state` says
-	for (bool World::*exact : {&World::headless, &World::controlled}) {
-		world.*exact = true;
+	// pictures of scripts have what `state` says, and in a pause somebody may move it
+	for (bool* exact : {&world.headless, &world.controlled, &world.sim.paused}) {
+		*exact = true;
 		mu_test(sim_step_shown(world) == 1);
 		const float at_step = render()[3].z;
 		mu_test(_is_near(at_step - between, 0.75f * translation.z, 0.01f));
-		world.*exact = false;
+		*exact = false;
 	}
 
 	// and drawing changed nothing
