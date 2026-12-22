@@ -4,6 +4,7 @@
 
 #include "math.h"
 #include "dat.h"
+#include "field.h"
 #include "model.h"
 #include "templates.h"
 
@@ -21,6 +22,8 @@ struct GroundObj {
 	bool visible = true;
 	float speed;
 	float wheel_distance; // metres that the wheels rolled so far
+
+	GroundObjSpawn spawn; // team, tag and path that the scenery gives it, all empty if it came by other means
 
 	bool should_be_loaded;
 	bool should_be_removed;

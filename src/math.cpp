@@ -69,12 +69,12 @@ mu::Vec<uint32_t> polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, cons
 	for (size_t i = 0; i < orig_indices.size(); i++) {
 		dbl_indices.push_back(i);
 	}
-	mu::Vec<double> dist_from_center(mu::memory::tmp());
-	for (const auto& v : vertices) {
-		dist_from_center.push_back(glm::distance(center, v));
+	mu::Vec<double> dist_from_center(mu::memory::tmp()); // only of this polygon, a mesh has thousands of other vertices
+	for (const auto index : orig_indices) {
+		dist_from_center.push_back(glm::distance(center, vertices[index]));
 	}
 	std::sort(dbl_indices.begin(), dbl_indices.end(), [&](size_t a, size_t b) {
-		return dist_from_center[orig_indices[a]] > dist_from_center[orig_indices[b]];
+		return dist_from_center[a] > dist_from_center[b];
 	});
 
 	mu::Vec<uint32_t> out{};
@@ -144,98 +144,76 @@ mu::Vec<uint32_t> polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, cons
 	return out;
 }
 
+// https://en.wikipedia.org/wiki/Polygon_triangulation#Ear_clipping_method
+//
+// Holes are the other way around and connected by an edge that goes there and back, so vertices may repeat.
+// If all triangles turn the way that the polygon does then they cover it exactly, whatever ears were chosen. So a bad
+// ear can only appear if there is no good one.
+// shortcut: a polygon that crosses itself is filled roughly, split it where it does when somebody sees that
 mu::Vec<uint32_t> polygons2d_to_triangles(const mu::Vec<glm::vec2>& vertices, mu::memory::Allocator* allocator) {
-	glm::vec2 center {};
-	for (const auto& vertex : vertices) {
-		center += vertex;
-	}
-	center /= vertices.size();
+	// positive if a, b, c turn from x to y
+	const auto turn = [&](uint32_t a, uint32_t b, uint32_t c) {
+		const auto ab = glm::dvec2(vertices[b]) - glm::dvec2(vertices[a]);
+		const auto ac = glm::dvec2(vertices[c]) - glm::dvec2(vertices[a]);
+		return ab.x * ac.y - ab.y * ac.x;
+	};
 
-	mu::Vec<uint32_t> orig_indices(mu::memory::tmp());
-	orig_indices.reserve(vertices.size());
-	for (int i = 0; i < (int) vertices.size(); i++) {
-		orig_indices.push_back(i);
+	mu::Vec<uint32_t> ring(mu::memory::tmp());
+	double area = 0;
+	for (uint32_t i = 0; i < vertices.size(); i++) {
+		ring.push_back(i);
+		area += i == 0 ? 0 : turn(0, i-1, i);
 	}
-
-	// dbl_indices -> orig_indices -> vertices
-	// vertex = vertices[orig_indices[dbl_indices[i]]]
-	// indices to indices to vertices
-	// sort dbl_indices from farthest from center to nearst
-	mu::Vec<size_t> dbl_indices(mu::memory::tmp());
-	for (size_t i = 0; i < orig_indices.size(); i++) {
-		dbl_indices.push_back(i);
+	if (area < 0) {
+		std::reverse(ring.begin(), ring.end());
 	}
-	mu::Vec<double> dist_from_center(mu::memory::tmp());
-	for (const auto& v : vertices) {
-		dist_from_center.push_back(glm::distance(center, v));
-	}
-	std::sort(dbl_indices.begin(), dbl_indices.end(), [&](size_t a, size_t b) {
-		return dist_from_center[orig_indices[a]] > dist_from_center[orig_indices[b]];
-	});
 
 	mu::Vec<uint32_t> out(allocator);
-	auto indices = orig_indices;
+	const auto is_repeated = [&](uint32_t v) {
+		return std::count_if(ring.begin(), ring.end(), [&](uint32_t p) { return vertices[p] == vertices[v]; }) > 1;
+	};
 
-	// limit no of iterations to avoid inf loop
-	size_t k = indices.size() + 1;
-	while (k > 0 && indices.size() > 3) {
-		k--;
-
-		for (size_t j = 0; j < dbl_indices.size(); j++) {
-			auto i = dbl_indices[j];
-
-			// indices
-			const uint32_t iv0 = indices[mod(i-1, indices.size())];
-			const uint32_t iv2 = indices[mod(i+1, indices.size())];
-
-			bool is_ear = true;
-
-			// segment: (v0, v2) must not intersect with any other edge in polygon
-			// for edge in edges:
-			//   if not share_vertex(segment, edge):
-			//     if intersects(segment, edge): return false
-			for (size_t j = 0; j < indices.size(); j++) {
-				// edge
-				const uint32_t jv0 = indices[j];
-				const uint32_t jv1 = indices[mod(j+1, indices.size())];
-
-				// don't test the edge if it shares a vertex with it
-				if ((jv0 != iv0 && jv0 != iv2) && (jv1 != iv0 && jv1 != iv2)) {
-					if (lines2d_intersect(vertices[jv0], vertices[jv1], vertices[iv0], vertices[iv2])) {
-						is_ear = false;
-						break;
-					}
+	size_t start = 0; // where the last ear was, to not make a fan of slivers around the first vertex
+	while (ring.size() >= 3) {
+		const size_t size = ring.size();
+		size_t ear = size, repeated_ear = size, any_corner = size;
+		bool is_flat = false;
+		for (size_t j = 0; j < size && ear == size; j++) {
+			const size_t i = (start + j) % size;
+			const uint32_t a = ring[(i + size - 1) % size], b = ring[i], c = ring[(i + 1) % size];
+			const double corner = turn(a, b, c);
+			if (corner == 0) {
+				ear = i;
+				is_flat = true;
+			} else if (corner > 0) {
+				any_corner = i;
+				// others on its edges count too, the polygon may go on from there through the triangle
+				const bool has_others = std::any_of(ring.begin(), ring.end(), [&](uint32_t p) {
+					return turn(a, b, p) >= 0 && turn(b, c, p) >= 0 && turn(c, a, p) >= 0
+						&& vertices[p] != vertices[a] && vertices[p] != vertices[b] && vertices[p] != vertices[c];
+				});
+				if (!has_others && is_repeated(b)) {
+					repeated_ear = i; // could be between two shapes that touch in this vertex, others go first
+				} else if (!has_others) {
+					ear = i;
 				}
-			}
-
-			if (is_ear) {
-				out.push_back(indices[mod(i-1, indices.size())]);
-				out.push_back(indices[i]);
-				out.push_back(indices[mod(i+1, indices.size())]);
-
-				indices.erase(indices.begin()+i);
-				dbl_indices.erase(dbl_indices.begin()+j);
-
-				for (auto& id : dbl_indices) {
-					if (id > i) {
-						id--;
-					}
-				}
-
-				// exit the loop so that we check again the first vertex of the loop, maybe it became now a convex one
-				break;
 			}
 		}
-	}
 
-	if (indices.size() != 3) {
-		mu::log_error("failed to tesselate");
-	}
-	// a fan of what is left, whole triangles even if it isn't one: what comes next in the buffer needs that
-	for (size_t i = 2; i < indices.size(); i++) {
-		out.push_back(indices[0]);
-		out.push_back(indices[i-1]);
-		out.push_back(indices[i]);
+		if (ear == size) {
+			ear = repeated_ear != size ? repeated_ear : any_corner;
+		}
+		if (ear == size) {
+			std::reverse(ring.begin(), ring.end()); // what is left turns the other way, all the corners are positive now
+			continue;
+		}
+		if (!is_flat) {
+			out.push_back(ring[(ear + size - 1) % size]);
+			out.push_back(ring[ear]);
+			out.push_back(ring[(ear + 1) % size]);
+		}
+		ring.erase(ring.begin() + ear);
+		start = ear;
 	}
 	return out;
 }

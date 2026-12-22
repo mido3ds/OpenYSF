@@ -85,6 +85,7 @@ bool lines2d_intersect(const glm::vec2& p1, const glm::vec2& p2, const glm::vec2
 
 mu::Vec<uint32_t> polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, const mu::Vec<uint32_t>& orig_indices, const glm::vec3& center);
 
+// indices of vertices, 3 for each triangle. Empty if the polygon has no area.
 mu::Vec<uint32_t> polygons2d_to_triangles(const mu::Vec<glm::vec2>& vertices, mu::memory::Allocator* allocator = mu::memory::default_allocator());
 
 template<typename T>

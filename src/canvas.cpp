@@ -94,7 +94,7 @@ namespace sys {
 
 					vec4 base_color;
 					if (gradient_enabled) {
-						float alpha = (vs_vertex_y - gradient_bottom_y) / (gradient_top_y - gradient_bottom_y);
+						float alpha = clamp((vs_vertex_y - gradient_bottom_y) / (gradient_top_y - gradient_bottom_y), 0.0, 1.0);
 						base_color = vec4(mix(gradient_bottom_color, gradient_top_color, alpha), 1.0f);
 					} else {
 						base_color = vs_color;
@@ -146,12 +146,20 @@ namespace sys {
 				uniform mat4 projection_view_model;
 
 				out float vs_vertex_id;
+				out float vs_gradient;
 				out float vs_depth;
 				out vec2 vs_uv;
+
+				// each quad is 6 vertices, every second one of the strip has the second color
+				const float gradients[6] = float[] (
+					0, 1, 1,
+					0, 0, 1
+				);
 
 				void main() {
 					gl_Position = projection_view_model * vec4(attr_position.x, 0.0, attr_position.y, 1.0);
 					vs_vertex_id = gl_VertexID % 6;
+					vs_gradient = gradients[gl_VertexID % 6];
 					vs_depth = gl_Position.w;
 					vs_uv = attr_uv;
 				}
@@ -162,6 +170,7 @@ namespace sys {
 				#version 330 core
 
 				in float vs_vertex_id;
+				in float vs_gradient;
 				in float vs_depth;
 				in vec2 vs_uv;
 
@@ -178,22 +187,17 @@ namespace sys {
 
 				out vec4 out_fragcolor;
 
-				const int color_indices[6] = int[] (
-					0, 1, 1,
-					0, 0, 1
-				);
-
 				const vec2 default_tex_coords[3] = vec2[] (
 					vec2(0, 0), vec2(1, 0), vec2(1, 1)
 				);
 
 				void main() {
-					int color_index = 0;
+					vec3 color = primitive_color[0];
 					if (gradient_enabled) {
-						color_index = color_indices[int(vs_vertex_id)];
+						color = mix(color, primitive_color[1], vs_gradient);
 					}
 					vec2 tc = tex_enabled ? vs_uv : default_tex_coords[int(vs_vertex_id) % 3];
-					vec4 base = texture(groundtile, tc).r * vec4(primitive_color[color_index], 1.0);
+					vec4 base = texture(groundtile, tc).r * vec4(color, 1.0);
 					if (tex_enabled) {
 						base *= texture(terrain_tex, vs_uv);
 					}
@@ -1080,8 +1084,19 @@ namespace sys {
 		gl_program_uniform_set(self.gnd_pics.program, "fog_color",
 			world.settings.rendering.fog_color);
 
+		// one unit for each, otherwise shapes after one with a texture have it too
+		glBindTexture(GL_TEXTURE_2D, self.ground.tile_texture);
+		gl_program_uniform_set(self.gnd_pics.program, "groundtile", 0);
+		gl_program_uniform_set(self.gnd_pics.program, "terrain_tex", 1);
+
+		glDepthFunc(GL_ALWAYS); // pictures and their shapes cover each other in the order of the file, whatever the depth is
 		for (const auto& gnd_pic : self.gnd_pics.list) {
 			gl_program_uniform_set(self.gnd_pics.program, "projection_view_model", gnd_pic.projection_view_model);
+			if (gnd_pic.is_elevated) {
+				glEnable(GL_DEPTH_TEST); // without the test it doesn't write depth either
+			} else {
+				glDisable(GL_DEPTH_TEST);
+			}
 
 			for (const auto& primitives : gnd_pic.list_primitives) {
 				gl_program_uniform_set(self.gnd_pics.program, "primitive_color[0]", primitives.color);
@@ -1093,9 +1108,9 @@ namespace sys {
 
 				gl_program_uniform_set(self.gnd_pics.program, "tex_enabled", primitives.tex_enabled);
 				if (primitives.tex_enabled) {
-					glActiveTexture(GL_TEXTURE0);
+					glActiveTexture(GL_TEXTURE1);
 					glBindTexture(GL_TEXTURE_2D, primitives.texture_id);
-					gl_program_uniform_set(self.gnd_pics.program, "terrain_tex", 0);
+					glActiveTexture(GL_TEXTURE0);
 				}
 
 				glBindVertexArray(primitives.vao);
@@ -1103,6 +1118,7 @@ namespace sys {
 			}
 		}
 
+		glDepthFunc(GL_LESS);
 		glEnable(GL_DEPTH_TEST);
 	}
 

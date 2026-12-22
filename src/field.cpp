@@ -1,10 +1,45 @@
 #include "field.h"
 
-#include <limits>
-
 #include <SDL_image.h>
 
 #include "parser.h"
+
+// corners of one of the two triangles of a block, in the coordinates of the mesh
+static mu::Arr<glm::vec3, 3> _terr_mesh_triangle(const TerrMesh& self, size_t x, size_t z, int face) {
+	constexpr size_t CORNERS[2][2][3][2] = { // [orientation][face], x and z from the corner of the block
+		{{{0,0}, {1,1}, {0,1}}, {{0,0}, {1,0}, {1,1}}}, // RIGHT
+		{{{1,0}, {1,1}, {0,1}}, {{1,0}, {0,1}, {0,0}}}, // LEFT
+	};
+
+	mu::Arr<glm::vec3, 3> out;
+	for (int i = 0; i < 3; i++) {
+		const auto [dx, dz] = CORNERS[self.blocks[z][x].orientation][face][i];
+		out[i] = {(x+dx) * self.scale.x, -self.nodes_height[z+dz][x+dx], (z+dz) * self.scale.y};
+	}
+	return out;
+}
+
+bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal) {
+	const auto pos = point / self.scale; // in blocks
+	if (self.blocks.empty() || !(pos.x >= 0 && pos.y >= 0 && pos.x <= self.blocks[0].size() && pos.y <= self.blocks.size())) {
+		return false;
+	}
+	const size_t x = std::min((size_t) pos.x, self.blocks[0].size()-1);
+	const size_t z = std::min((size_t) pos.y, self.blocks.size()-1);
+	const auto in_block = pos - glm::vec2(x, z);
+
+	const auto& block = self.blocks[z][x];
+	const bool is_first = block.orientation == Block::RIGHT ? in_block.y >= in_block.x : in_block.x + in_block.y >= 1;
+	const int face = is_first ? 0 : 1;
+	if (block.faces_color[face].a == 0) {
+		return false; // a hole
+	}
+
+	const auto [a, b, c] = _terr_mesh_triangle(self, x, z, face);
+	normal = glm::normalize(glm::cross(b - a, c - a));
+	y = a.y - (normal.x * (point.x - a.x) + normal.z * (point.y - a.z)) / normal.y;
+	return true;
+}
 
 void terr_mesh_load_to_gpu(TerrMesh& self) {
 	struct Stride {
@@ -15,103 +50,57 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 	};
 	mu::Vec<Stride> buffer(mu::memory::tmp());
 
-	// main triangles
+	// the picture is as big as the whole mesh, also if some of it is hidden
+	const glm::vec2 size {
+		self.blocks.empty() ? 1 : self.blocks[0].size() * self.scale.x,
+		self.blocks.empty() ? 1 : self.blocks.size() * self.scale.y,
+	};
+	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color) {
+		const auto normal = normalize_or_zero(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
+		for (const auto& vertex : triangle) {
+			buffer.push_back(Stride {
+				.vertex = vertex,
+				.color = color,
+				.normal = normal,
+				.uv = glm::vec2{vertex.x, vertex.z} / size,
+			});
+		}
+	};
+
 	for (size_t z = 0; z < self.blocks.size(); z++) {
 		for (size_t x = 0; x < self.blocks[z].size(); x++) {
-			if (self.blocks[z][x].orientation == Block::RIGHT) {
-				// face 1
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z][x], z},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z+1][x+1], z+1},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z+1][x], z+1},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-
-				// face 2
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z][x], z},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z][x+1], z},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z+1][x+1], z+1},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-			} else {
-				// face 1
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z][x+1], z},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z+1][x+1], z+1},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z+1][x], z+1},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-
-				// face 2
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z][x+1], z},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z+1][x], z+1},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z][x], z},
-					.color=self.blocks[z][x].faces_color[1],
-				});
+			for (int face = 0; face < 2; face++) {
+				const auto& color = self.blocks[z][x].faces_color[face];
+				if (color.a != 0) {
+					push_triangle(_terr_mesh_triangle(self, x, z, face), color);
+				}
 			}
 		}
 	}
 
-	// scale
-	for (auto& stride : buffer) {
-		stride.vertex.x *= self.scale.x;
-		stride.vertex.z *= self.scale.y;
-	}
-
-	// compute face normals and XZ-projected UVs from the scaled geometry
-	float min_x = std::numeric_limits<float>::max(), max_x = std::numeric_limits<float>::lowest();
-	float min_z = std::numeric_limits<float>::max(), max_z = std::numeric_limits<float>::lowest();
-	for (const auto& s : buffer) {
-		min_x = std::min(min_x, s.vertex.x);
-		max_x = std::max(max_x, s.vertex.x);
-		min_z = std::min(min_z, s.vertex.z);
-		max_z = std::max(max_z, s.vertex.z);
-	}
-	float range_x = max_x - min_x;
-	float range_z = max_z - min_z;
-
-	for (size_t i = 0; i < buffer.size(); i += 3) {
-		glm::vec3 v0 = buffer[i+0].vertex;
-		glm::vec3 v1 = buffer[i+1].vertex;
-		glm::vec3 v2 = buffer[i+2].vertex;
-		glm::vec3 normal = glm::normalize(glm::cross(v1 - v0, v2 - v0));
-		buffer[i+0].normal = normal;
-		buffer[i+1].normal = normal;
-		buffer[i+2].normal = normal;
-
-		for (int j = 0; j < 3; j++) {
-			auto& s = buffer[i+j];
-			s.uv = glm::vec2(
-				range_x > 0 ? (s.vertex.x - min_x) / range_x : 0.0f,
-				range_z > 0 ? (s.vertex.z - min_z) / range_z : 0.0f
-			);
+	// Walls from the edges down to y=0. Whoever stands outside sees the nodes from right to left,
+	// that makes the normals point to the outside.
+	const auto push_side = [&](const glm::vec4& color, size_t nodes_count, auto&& node_at) {
+		for (size_t i = 0; color.a != 0 && i+1 < nodes_count; i++) {
+			const glm::vec3 a = node_at(i), b = node_at(i+1);
+			const glm::vec3 a_foot {a.x, 0, a.z}, b_foot {b.x, 0, b.z};
+			if (a != a_foot) {
+				push_triangle({a, b, a_foot}, color);
+			}
+			if (b != b_foot) {
+				push_triangle({a_foot, b, b_foot}, color);
+			}
 		}
+	};
+	const auto node = [&](size_t x, size_t z) {
+		return glm::vec3{x * self.scale.x, -self.nodes_height[z][x], z * self.scale.y};
+	};
+	if (!self.blocks.empty()) {
+		const size_t last_z = self.blocks.size(), last_x = self.blocks[0].size();
+		push_side(self.bottom_side_color, last_x+1, [&](size_t i) { return node(last_x-i, 0); });
+		push_side(self.top_side_color,    last_x+1, [&](size_t i) { return node(i, last_z); });
+		push_side(self.left_side_color,   last_z+1, [&](size_t i) { return node(0, i); });
+		push_side(self.right_side_color,  last_z+1, [&](size_t i) { return node(last_x, last_z-i); });
 	}
 
 	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2>(buffer);
@@ -180,723 +169,708 @@ mu::Vec<uint8_t> base64_decode(mu::StrView input, mu::memory::Allocator* allocat
 	return output;
 }
 
-// POS {x} {y} {z} {heading} {pitch} {bank}\n
-static void _parse_pos(Parser& parser, glm::vec3& translation, glm::vec3& rotation) {
-	parser_expect(parser, "POS ");
-	for (int i = 0; i < 3; i++) {
-		translation[i] = parser_token_float(parser);
-		parser_expect(parser, ' ');
-	}
-	translation.y = -translation.y; // files have +y up
+///////////////////////////// lines /////////////////////////////
 
-	for (int i = 0; i < 3; i++) {
-		rotation[i] = parser_token_float(parser) / YS_MAX * RADIANS_MAX;
-		parser_expect(parser, i < 2 ? ' ' : '\n');
+static void _parse_spaces(Parser& parser) {
+	while (parser_accept(parser, ' ')) {}
+}
+
+static void _parse_line_end(Parser& parser) {
+	_parse_spaces(parser);
+	if (!parser_finished(parser)) {
+		parser_expect(parser, '\n');
 	}
+}
+
+// the rest of a line, which is the numbers separated by spaces
+static void _parse_floats(Parser& parser, std::initializer_list<float*> numbers) {
+	for (float* number : numbers) {
+		_parse_spaces(parser);
+		*number = parser_token_float(parser);
+	}
+	_parse_line_end(parser);
+}
+
+// converted to the units of the simulation, see parser_accept_unit()
+static float _parse_quantity(Parser& parser) {
+	const float number = parser_token_float(parser);
+	return number * (float) parser_accept_unit(parser);
+}
+
+static glm::vec3 _parse_color(Parser& parser) {
+	glm::vec3 color;
+	for (int i = 0; i < 3; i++) {
+		_parse_spaces(parser);
+		color[i] = parser_token_u8(parser) / 255.0f;
+	}
+	return color;
+}
+
+// the rest of a line, maybe in quotes
+static mu::Str _parse_name(Parser& parser) {
+	auto name = parser_token_str_with(parser, [](char c) { return c != '\n'; });
+	while (name.ends_with(' ')) {
+		name.pop_back();
+	}
+	_str_unquote(name);
+	_parse_line_end(parser);
+	return name;
+}
+
+static bool _parse_bool(Parser& parser) {
+	const bool is_true = parser_accept(parser, "TRUE");
+	if (!is_true) {
+		parser_expect(parser, "FALSE");
+	}
+	_parse_line_end(parser);
+	return is_true;
+}
+
+static AreaKind _parse_area(Parser& parser) {
+	const auto name = _parse_name(parser);
+	if (name == "LAND")   { return AreaKind::LAND; }
+	if (name == "WATER")  { return AreaKind::WATER; }
+	if (name == "NOAREA") { return AreaKind::NOAREA; }
+	parser_panic(parser, "unrecognized area '{}'", name);
+}
+
+// {x} {y} {z} {heading} {pitch} {bank}
+static void _parse_pos(Parser& parser, glm::vec3& translation, glm::vec3& rotation) {
+	_parse_floats(parser, {&translation.x, &translation.y, &translation.z, &rotation.x, &rotation.y, &rotation.z});
+	translation.y = -translation.y; // files have +y up
+	rotation *= RADIANS_MAX / YS_MAX;
+}
+
+static void _warn(const Parser& parser, mu::StrView msg) {
+	mu::log_warning("{}:{}: {}", parser.file_path.empty() ? "%memory%" : parser.file_path, parser.curr_line+1, msg);
+}
+
+// Logs only the first one of many in a row. next_line: where the last unknown line ended
+static void _skip_unknown_line(Parser& parser, size_t& next_line) {
+	if (parser.curr_line != next_line) {
+		_warn(parser, mu::str_tmpf("skip unknown '{}'", parser_token_str(parser, mu::memory::tmp())));
+	}
+	parser_skip_after(parser, '\n');
+	next_line = parser.curr_line;
+}
+
+///////////////////////////// what is in PCK /////////////////////////////
+
+// from after TerrMesh to before END
+static TerrMesh _terr_mesh_from_lines(Parser& parser, const mu::Str& name) {
+	TerrMesh self { .name = name };
+	uint64_t num_blocks_x = 0, num_blocks_z = 0;
+	size_t unknown_line = SIZE_MAX;
+
+	while (!parser_peek(parser, "BLO ") && !parser_finished(parser)) {
+		if (parser_accept(parser, "SPEC ")) {
+			self.specular = _parse_bool(parser);
+		} else if (parser_accept(parser, "TEX MAIN ")) {
+			self.tex_name = _parse_name(parser);
+		} else if (parser_accept(parser, "NBL ")) {
+			num_blocks_x = parser_token_u64(parser);
+			_parse_spaces(parser);
+			num_blocks_z = parser_token_u64(parser);
+			_parse_line_end(parser);
+		} else if (parser_accept(parser, "TMS ")) {
+			_parse_floats(parser, {&self.scale.x, &self.scale.y});
+		} else if (parser_accept(parser, "CBE ")) {
+			// {low y} {high y} {low color} {high color}
+			auto& gradient = self.gradient;
+			gradient.bottom_y = -parser_token_float(parser);
+			_parse_spaces(parser);
+			gradient.top_y = -parser_token_float(parser);
+			gradient.bottom_color = _parse_color(parser);
+			gradient.top_color = _parse_color(parser);
+			_parse_line_end(parser);
+			gradient.enabled = gradient.bottom_y != gradient.top_y;
+		} else if (parser_accept(parser, "BOT ")) {
+			self.bottom_side_color = {_parse_color(parser), 1};
+			_parse_line_end(parser);
+		} else if (parser_accept(parser, "RIG ")) {
+			self.right_side_color = {_parse_color(parser), 1};
+			_parse_line_end(parser);
+		} else if (parser_accept(parser, "TOP ")) {
+			self.top_side_color = {_parse_color(parser), 1};
+			_parse_line_end(parser);
+		} else if (parser_accept(parser, "LEF ")) {
+			self.left_side_color = {_parse_color(parser), 1};
+			_parse_line_end(parser);
+		} else {
+			_skip_unknown_line(parser, unknown_line);
+		}
+	}
+
+	// every node has a line, so more of them than characters is nonsense that would eat all the memory
+	if (num_blocks_x == 0 || num_blocks_z == 0 || num_blocks_x >= parser.str.size() || num_blocks_z >= parser.str.size()
+		|| (num_blocks_x+1) * (num_blocks_z+1) > parser.str.size()) {
+		parser_panic(parser, "NBL {} {} is too small or too big", num_blocks_x, num_blocks_z);
+	}
+	if (!(self.scale.x > 0 && self.scale.y > 0)) {
+		parser_panic(parser, "TMS {} {} isn't positive", self.scale.x, self.scale.y);
+	}
+
+	self.blocks.resize(num_blocks_z);
+	for (auto& row : self.blocks) {
+		row.resize(num_blocks_x);
+	}
+	self.nodes_height.resize(num_blocks_z+1);
+	for (auto& row : self.nodes_height) {
+		row.resize(num_blocks_x+1);
+	}
+
+	// BLO {height}[ {L or R} {is face 0 visible} {color} {is face 1 visible} {color}]
+	for (size_t z = 0; z <= num_blocks_z; z++) {
+		for (size_t x = 0; x <= num_blocks_x; x++) {
+			parser_expect(parser, "BLO ");
+			self.nodes_height[z][x] = parser_token_float(parser);
+
+			// the last nodes of a row and of a column have no block, some of them say something about it anyway
+			if (z == num_blocks_z || x == num_blocks_x) {
+				parser_skip_after(parser, '\n');
+				continue;
+			}
+			// others may have none, that is a hole
+			if (parser_accept(parser, '\n')) {
+				continue;
+			}
+
+			auto& block = self.blocks[z][x];
+			_parse_spaces(parser);
+			if (parser_accept(parser, "L ")) {
+				block.orientation = Block::LEFT;
+			} else {
+				parser_expect(parser, "R ");
+				block.orientation = Block::RIGHT;
+			}
+			for (auto& color : block.faces_color) {
+				_parse_spaces(parser);
+				const bool hidden = parser_accept(parser, "0 ") || parser_accept(parser, "OFF ");
+				if (!hidden) {
+					parser_skip_after(parser, ' '); // 1 or ON
+				}
+				color = {_parse_color(parser), hidden ? 0 : 1};
+			}
+			_parse_line_end(parser);
+		}
+	}
+	if (!parser_finished(parser)) {
+		_skip_unknown_line(parser, unknown_line);
+	}
+
+	return self;
+}
+
+// from after the kind to before ENDO
+static Primitive2D _primitive2d_from_lines(Parser& parser, Primitive2D::Kind kind) {
+	using Kind = Primitive2D::Kind;
+
+	Primitive2D self { .kind = kind };
+	mu::Vec<glm::vec2> vertices(mu::memory::tmp());
+	mu::Vec<glm::vec2> tex_coords(mu::memory::tmp());
+	size_t unknown_line = SIZE_MAX;
+
+	while (!parser_finished(parser)) {
+		if (parser_accept(parser, "VER ")) {
+			auto& vertex = vertices.emplace_back();
+			_parse_floats(parser, {&vertex.x, &vertex.y});
+		} else if (parser_accept(parser, "TXC ")) {
+			auto& tex_coord = tex_coords.emplace_back();
+			_parse_floats(parser, {&tex_coord.x, &tex_coord.y});
+		} else if (parser_accept(parser, "TXL ")) {
+			self.tex_name = _parse_name(parser);
+		} else if (parser_accept(parser, "COL ")) {
+			self.color = _parse_color(parser);
+			_parse_line_end(parser);
+		} else if (parser_accept(parser, "CL2 ")) {
+			self.gradient_color2 = _parse_color(parser);
+			_parse_line_end(parser);
+		} else if (parser_accept(parser, "DST ")) {
+			_parse_floats(parser, {&self.max_distance});
+		} else if (parser_accept(parser, "SPEC ")) {
+			self.specular = _parse_bool(parser);
+		} else {
+			_skip_unknown_line(parser, unknown_line);
+		}
+	}
+
+	size_t count = vertices.size();
+	switch (kind) {
+	case Kind::LINES:                 count -= count % 2; break;
+	case Kind::TRIANGLES:             count -= count % 3; break;
+	case Kind::QUADRILATERAL:         count -= count % 4; break;
+	case Kind::QUAD_STRIPS:
+	case Kind::GRADATION_QUAD_STRIPS: count -= count % 2; break;
+	default: break;
+	}
+	if (count == 0) {
+		parser_panic(parser, "a shape without enough vertices");
+	}
+	if (count != vertices.size()) {
+		_warn(parser, mu::str_tmpf("ignore the last {} vertices, they are too few", vertices.size() - count));
+		vertices.resize(count);
+	}
+	tex_coords.resize(count);
+
+	glm::vec2 min = vertices[0], max = vertices[0];
+	for (const auto& vertex : vertices) {
+		min = glm::min(min, vertex);
+		max = glm::max(max, vertex);
+	}
+	self.center = (min + max) * 0.5f;
+	self.radius = glm::distance(min, max) * 0.5f;
+
+	mu::Vec<uint32_t> indices(mu::memory::tmp());
+	switch (kind) {
+	case Kind::QUADRILATERAL:
+		for (uint32_t i = 0; i < count; i += 4) {
+			for (const uint32_t corner : {0, 3, 2, 0, 2, 1}) {
+				indices.push_back(i + corner);
+			}
+		}
+		break;
+	case Kind::GRADATION_QUAD_STRIPS: // same as QUAD_STRIPS, the shader knows by this order which color a vertex has
+	case Kind::QUAD_STRIPS:
+		for (uint32_t i = 0; i + 3 < count; i += 2) {
+			for (const uint32_t corner : {0, 1, 3, 0, 2, 3}) {
+				indices.push_back(i + corner);
+			}
+		}
+		break;
+	case Kind::POLYGON:
+		indices = polygons2d_to_triangles(vertices, mu::memory::tmp());
+		break;
+	default:
+		for (uint32_t i = 0; i < count; i++) {
+			indices.push_back(i);
+		}
+		break;
+	}
+	for (const auto index : indices) {
+		self.vertices.push_back(vertices[index]);
+		self.tex_coords.push_back(tex_coords[index]);
+	}
+
+	return self;
+}
+
+// from after Pict2 to before ENDPICT
+static Picture2D _picture2d_from_lines(Parser& parser, const mu::Str& name) {
+	constexpr std::pair<mu::StrView, Primitive2D::Kind> KINDS[] = {
+		{"PST", Primitive2D::Kind::POINTS},
+		{"LSQ", Primitive2D::Kind::LINES},
+		{"PLL", Primitive2D::Kind::LINE_SEGMENTS},
+		{"TRI", Primitive2D::Kind::TRIANGLES},
+		{"QST", Primitive2D::Kind::QUAD_STRIPS},
+		{"GQS", Primitive2D::Kind::GRADATION_QUAD_STRIPS},
+		{"QDR", Primitive2D::Kind::QUADRILATERAL},
+		{"PLG", Primitive2D::Kind::POLYGON},
+		{"APL", Primitive2D::Kind::APPROACH_LIGHTS},
+	};
+
+	Picture2D self { .name = name };
+	while (!parser_finished(parser)) {
+		const auto kind_name = _parse_name(parser);
+		if (kind_name.empty()) {
+			continue;
+		}
+
+		auto lines = parser_fork_until(parser, "ENDO");
+		const auto kind = std::find_if(std::begin(KINDS), std::end(KINDS), [&](const auto& k) { return k.first == kind_name; });
+		if (kind == std::end(KINDS)) {
+			_warn(lines, mu::str_tmpf("skip unknown shape '{}'", kind_name));
+			continue;
+		}
+		parser_try(name, [&] { self.primitives.push_back(_primitive2d_from_lines(lines, kind->second)); });
+	}
+	return self;
+}
+
+///////////////////////////// what is before PCK /////////////////////////////
+
+// from after TEXMAN TEXTURE to before TEXMAN ENDTEXTURE
+static Field::PendingTexture _texture_from_lines(Parser& parser) {
+	Field::PendingTexture self { .name = _parse_name(parser), .filter_min = GL_LINEAR, .filter_mag = GL_LINEAR };
+
+	mu::Str base64;
+	size_t unknown_line = SIZE_MAX;
+	while (!parser_finished(parser)) {
+		if (parser_accept(parser, "TEXMAN TEXTUREFORMAT ") || parser_accept(parser, "TEXMAN TEXTUREFILE ")
+			|| parser_accept(parser, "TEXMAN TEXTUREDATA ")) {
+			// The data says itself what format it has and where it ends. The file is where the author had it.
+			parser_skip_after(parser, '\n');
+		} else if (parser_accept(parser, "TEXMAN TEXTUREFILTER ")) {
+			const auto filter = _parse_name(parser);
+			if (filter == "NEAREST") {
+				self.filter_min = self.filter_mag = GL_NEAREST;
+			} else if (filter != "LINEAR") {
+				_warn(parser, mu::str_tmpf("unknown texture filter '{}'", filter));
+			}
+		} else if (parser_accept(parser, "TEXMAN RANDOMNOISE ")) {
+			_parse_floats(parser, {&self.random_noise});
+		} else if (parser_accept(parser, "TEXMAN ")) {
+			base64 += _parse_name(parser);
+		} else {
+			_skip_unknown_line(parser, unknown_line);
+		}
+	}
+
+	self.png_data = base64_decode(base64);
+	if (self.png_data.empty()) {
+		parser_panic(parser, "texture '{}' has no data", self.name);
+	}
+	return self;
+}
+
+// {kind} {key}:{value} {key}:{value}...
+static AirRoute::Point _air_route_point_from_line(Parser& parser) {
+	using Kind = AirRoute::Point::Kind;
+
+	AirRoute::Point self {};
+	if      (parser_accept(parser, "AIRPORT ")) { self.kind = Kind::AIRPORT; }
+	else if (parser_accept(parser, "CARRIER ")) { self.kind = Kind::CARRIER; }
+	else if (parser_accept(parser, "FIX "))     { self.kind = Kind::FIX; }
+	else if (parser_accept(parser, "VOR "))     { self.kind = Kind::VOR; }
+	else if (parser_accept(parser, "NDB "))     { self.kind = Kind::NDB; }
+	else { parser_panic(parser, "unknown point of an air route"); }
+
+	while (!parser_finished(parser) && !parser_accept(parser, '\n')) {
+		if (parser_accept(parser, ' ')) {
+		} else if (parser_accept(parser, "ILS:")) {
+			self.ils.push_back(parser_token_str(parser));
+		} else if (parser_accept(parser, "APPROACH:")) {
+			self.approach_distance = _parse_quantity(parser);
+		} else if (parser_accept(parser, "DEPTALT:")) {
+			self.departure_altitude = _parse_quantity(parser);
+		} else if (parser_accept(parser, "LABEL:")) {
+			self.label = parser_token_str(parser);
+		} else if (parser_accept(parser, "ALT:")) {
+			self.altitude = _parse_quantity(parser);
+		} else {
+			_warn(parser, mu::str_tmpf("skip unknown '{}'", parser_token_str(parser, mu::memory::tmp())));
+		}
+	}
+	return self;
+}
+
+// from after AIRROUTE to before ENDAIRROUTE
+static AirRoute _air_route_from_lines(Parser& parser) {
+	AirRoute self {};
+	while (!parser_finished(parser)) {
+		if (parser_accept(parser, "LABEL ")) {
+			self.name = _parse_name(parser);
+		} else {
+			self.points.push_back(_air_route_point_from_line(parser));
+		}
+	}
+	return self;
+}
+
+///////////////////////////// what is after PCK /////////////////////////////
+
+// what the things between a line with their kind and END have in common
+struct _Item {
+	mu::Str fil, tag;
+	glm::vec3 translation, rotation;
+	FieldID id;
+};
+
+// parse_line(parser) returns false if it doesn't know the line either
+template<typename Function>
+static _Item _parse_item(Parser& parser, Function parse_line) {
+	auto lines = parser_fork_until(parser, "END");
+	_Item self {};
+	size_t unknown_line = SIZE_MAX;
+	while (!parser_finished(lines)) {
+		if (parser_accept(lines, "POS ")) {
+			_parse_pos(lines, self.translation, self.rotation);
+		} else if (parser_accept(lines, "ID ")) {
+			self.id = (FieldID) parser_token_u8(lines);
+			_parse_line_end(lines);
+		} else if (parser_accept(lines, "TAG ")) {
+			self.tag = _parse_name(lines);
+		} else if (parser_accept(lines, "FIL ")) {
+			self.fil = _parse_name(lines);
+		} else if (!parse_line(lines)) {
+			_skip_unknown_line(lines, unknown_line);
+		}
+	}
+	return self;
+}
+
+// copies the thing that the item wants from what PCK had, more than one item may want the same
+template<typename T>
+static T& _place(Parser& parser, const mu::Vec<T>& from, mu::Vec<T>& to) {
+	const auto item = _parse_item(parser, [](Parser&) { return false; });
+	const auto it = std::find_if(from.begin(), from.end(), [&](const T& thing) { return thing.name == item.fil; });
+	if (it == from.end()) {
+		parser_panic(parser, "no PCK for '{}'", item.fil);
+	}
+	auto& placed = to.emplace_back(*it);
+	placed.translation = item.translation;
+	placed.rotation = item.rotation;
+	placed.id = item.id;
+	if constexpr (std::is_same_v<T, TerrMesh>) {
+		placed.tag = item.tag;
+	}
+	return placed;
+}
+
+template<typename T>
+static void _warn_if_not_placed(const Parser& parser, const mu::Vec<T>& from, const mu::Vec<T>& to) {
+	for (const auto& thing : from) {
+		if (std::none_of(to.begin(), to.end(), [&](const T& placed) { return placed.name == thing.name; })) {
+			_warn(parser, mu::str_tmpf("nothing places '{}', leave it out", thing.name));
+		}
+	}
+}
+
+static bool _parse_gob_or_aob_line(Parser& parser, mu::Str& name, int& iff, uint64_t& flags) {
+	if (parser_accept(parser, "NAM ")) {
+		name = _parse_name(parser);
+	} else if (parser_accept(parser, "IFF ")) {
+		iff = parser_token_u8(parser);
+		_parse_line_end(parser);
+	} else if (parser_accept(parser, "FLG ")) {
+		flags = parser_token_u64(parser);
+		_parse_line_end(parser);
+	} else {
+		return false;
+	}
+	return true;
+}
+
+static GroundObjSpawn _parse_gob(Parser& parser) {
+	GroundObjSpawn self {};
+	auto item = _parse_item(parser, [&](Parser& lines) {
+		if (parser_accept(lines, "MPN ")) {
+			self.path_tag = _parse_name(lines);
+		} else if (parser_accept(lines, "MPS\n")) {
+			self.mps = true;
+		} else if (parser_accept(lines, "PMT\n")) {
+			self.is_primary_target = true;
+		} else {
+			return _parse_gob_or_aob_line(lines, self.name, self.iff, self.flags);
+		}
+		return true;
+	});
+	self.pos = item.translation;
+	self.rotation = item.rotation;
+	self.id = item.id;
+	self.tag = std::move(item.tag);
+	return self;
+}
+
+static AircraftSpawn _parse_aob(Parser& parser) {
+	AircraftSpawn self { .landing_gear_is_out = true };
+	auto item = _parse_item(parser, [&](Parser& lines) {
+		if (parser_accept(lines, "FUEL ")) {
+			self.fuel = _parse_quantity(lines);
+			_parse_line_end(lines);
+		} else if (parser_accept(lines, "SPEED ")) {
+			self.speed = _parse_quantity(lines);
+			_parse_line_end(lines);
+		} else if (parser_accept(lines, "LOWFUEL ")) {
+			_parse_floats(lines, {&self.low_fuel});
+		} else if (parser_accept(lines, "ACTION FLYAIRROUTE ")) {
+			self.action = "FLYAIRROUTE";
+			self.air_route = _parse_name(lines);
+		} else if (parser_accept(lines, "ACTION CIRCLE\n")) {
+			self.action = "CIRCLE";
+		} else if (parser_accept(lines, "CMD CTLLDGEA ")) {
+			self.landing_gear_is_out = _parse_bool(lines);
+		} else {
+			return _parse_gob_or_aob_line(lines, self.name, self.iff, self.flags);
+		}
+		return true;
+	});
+	self.pos = item.translation;
+	self.rotation = item.rotation;
+	self.id = item.id;
+	self.tag = std::move(item.tag);
+	return self;
+}
+
+static FieldRegion _parse_rgn(Parser& parser) {
+	FieldRegion self {};
+	auto item = _parse_item(parser, [&](Parser& lines) {
+		if (parser_accept(lines, "ARE ")) {
+			_parse_floats(lines, {&self.min.x, &self.min.y, &self.max.x, &self.max.y});
+		} else if (parser_accept(lines, "SUB DEADLOCKFREEAP\n")) {
+			self.deadlock_free_airport = true;
+		} else {
+			return false;
+		}
+		return true;
+	});
+	self.transformation = transformation_matrix(item.translation, item.rotation);
+	self.id = item.id;
+	self.tag = std::move(item.tag);
+	return self;
+}
+
+static FieldGroundPath _parse_pst(Parser& parser) {
+	FieldGroundPath self {};
+	auto item = _parse_item(parser, [&](Parser& lines) {
+		if (parser_accept(lines, "PNT ")) {
+			auto& point = self.points.emplace_back();
+			_parse_floats(lines, {&point.x, &point.y, &point.z});
+			point.y = -point.y; // files have +y up
+		} else if (parser_accept(lines, "ISLOOP ")) {
+			self.is_loop = _parse_bool(lines);
+		} else if (parser_accept(lines, "AREA ")) {
+			self.area = _parse_area(lines);
+		} else {
+			return false;
+		}
+		return true;
+	});
+	if (self.points.empty()) {
+		parser_panic(parser, "PST has no points");
+	}
+	self.pos = item.translation;
+	self.rotation = item.rotation;
+	self.fil = std::move(item.fil);
+	self.id = item.id;
+	self.tag = std::move(item.tag);
+	return self;
+}
+
+///////////////////////////// field /////////////////////////////
+
+static Field _field_from_lines(Parser& parser, int depth);
+
+// what PCK had, items place them
+struct _Packed {
+	mu::Vec<Field> subfields;
+	mu::Vec<TerrMesh> terr_meshes;
+	mu::Vec<Picture2D> pictures;
+	mu::Vec<Mesh> meshes;
+};
+
+// PCK "{name}" {number of lines}, and the lines
+static void _parse_pck(Parser& parser, _Packed& packed, int depth) {
+	mu::Str name;
+	if (parser_accept(parser, '"')) {
+		name = parser_token_str_with(parser, [](char c) { return c != '"' && c != '\n'; });
+		parser_expect(parser, '"');
+	} else {
+		name = parser_token_str(parser);
+	}
+	_parse_spaces(parser);
+	const auto lines_count = parser_token_u64(parser);
+	_parse_line_end(parser);
+
+	// The number is one too high in half of the original files, better look for the end where there is one.
+	if (parser_accept(parser, "TerrMesh\n")) {
+		auto lines = parser_fork_until(parser, "END");
+		parser_try(name, [&] { packed.terr_meshes.push_back(_terr_mesh_from_lines(lines, name)); });
+	} else if (parser_accept(parser, "Pict2\n")) {
+		auto lines = parser_fork_until(parser, "ENDPICT");
+		parser_try(name, [&] { packed.pictures.push_back(_picture2d_from_lines(lines, name)); });
+	} else if (parser_peek(parser, "FIELD\n")) {
+		auto lines = parser_fork(parser, lines_count);
+		parser_try(name, [&] {
+			constexpr int MAX_DEPTH = 32; // the originals have 3
+			if (depth == MAX_DEPTH) {
+				parser_panic(lines, "too many fields in fields");
+			}
+			parser_expect(lines, "FIELD\n");
+			auto subfield = _field_from_lines(lines, depth+1);
+			subfield.name = name;
+			packed.subfields.push_back(std::move(subfield));
+		});
+	} else if (parser_peek(parser, "Surf\n") || parser_peek(parser, "SURF\n")) {
+		auto lines = parser_fork(parser, lines_count);
+		parser_try(name, [&] { packed.meshes.push_back(_mesh_from_srf_str(lines, name)); });
+	} else {
+		auto lines = parser_fork(parser, lines_count);
+		_warn(lines, mu::str_tmpf("skip unknown kind of PCK '{}'", parser_token_str(lines, mu::memory::tmp())));
+	}
+}
+
+static void _parse_statement(Parser& parser, Field& field, _Packed& packed, int depth, size_t& unknown_line) {
+	if (parser_accept(parser, "GND ")) {
+		field.ground_color = _parse_color(parser);
+		_parse_line_end(parser);
+	} else if (parser_accept(parser, "SKY ")) {
+		field.sky_color = _parse_color(parser);
+		_parse_line_end(parser);
+	} else if (parser_accept(parser, "GNDSPECULAR ")) {
+		field.ground_specular = _parse_bool(parser);
+	} else if (parser_accept(parser, "DEFAREA ")) {
+		field.default_area = _parse_area(parser);
+	} else if (parser_accept(parser, "BASEELV ")) {
+		field.base_elevation = _parse_quantity(parser);
+		_parse_line_end(parser);
+	} else if (parser_accept(parser, "MAGVAR ")) {
+		field.magnetic_variation = glm::radians(_parse_quantity(parser));
+		_parse_line_end(parser);
+	} else if (parser_accept(parser, "CANRESUME ")) {
+		field.can_resume = _parse_bool(parser);
+	} else if (parser_accept(parser, "FLDVERSION ")) {
+		field.version = parser_token_u64(parser);
+		_parse_line_end(parser);
+	} else if (parser_accept(parser, "FLDNAME ")) {
+		field.title = _parse_name(parser);
+	} else if (parser_accept(parser, "TEXMAN TEXTURE ")) {
+		auto lines = parser_fork_until(parser, "TEXMAN ENDTEXTURE");
+		field.pending_textures.push_back(_texture_from_lines(lines));
+	} else if (parser_accept(parser, "AIRROUTE\n")) {
+		auto lines = parser_fork_until(parser, "ENDAIRROUTE");
+		field.air_routes.push_back(_air_route_from_lines(lines));
+
+	} else if (parser_accept(parser, "PCK ")) {
+		_parse_pck(parser, packed, depth);
+
+	} else if (parser_accept(parser, "FLD\n")) {
+		_place(parser, packed.subfields, field.subfields);
+	} else if (parser_accept(parser, "TER\n")) {
+		_place(parser, packed.terr_meshes, field.terr_meshes);
+	} else if (parser_accept(parser, "PC2\n") || parser_accept(parser, "PLT\n")) {
+		_place(parser, packed.pictures, field.pictures);
+	} else if (parser_accept(parser, "SRF\n")) {
+		_place(parser, packed.meshes, field.meshes).visible = true;
+	} else if (parser_accept(parser, "RGN\n")) {
+		field.regions.push_back(_parse_rgn(parser));
+	} else if (parser_accept(parser, "PST\n")) {
+		field.ground_paths.push_back(_parse_pst(parser));
+	} else if (parser_accept(parser, "GOB\n")) {
+		field.gobs.push_back(_parse_gob(parser));
+	} else if (parser_accept(parser, "AOB\n")) {
+		field.aircraft_spawns.push_back(_parse_aob(parser));
+
+	} else if (parser_accept(parser, '\n') == false) {
+		_skip_unknown_line(parser, unknown_line);
+	}
+}
+
+// from after FIELD to the end
+static Field _field_from_lines(Parser& parser, int depth) {
+	Field field {};
+	_Packed packed {};
+	size_t unknown_line = SIZE_MAX;
+
+	while (!parser_finished(parser)) {
+		const size_t start = parser.pos;
+		if (!parser_try(parser.file_path, [&] { _parse_statement(parser, field, packed, depth, unknown_line); })) {
+			if (parser.pos == start || parser.str[parser.pos-1] != '\n') {
+				parser_skip_after(parser, '\n'); // go on after the line that is wrong
+			}
+			unknown_line = parser.curr_line;
+		}
+	}
+
+	_warn_if_not_placed(parser, packed.subfields, field.subfields);
+	_warn_if_not_placed(parser, packed.terr_meshes, field.terr_meshes);
+	_warn_if_not_placed(parser, packed.pictures, field.pictures);
+	_warn_if_not_placed(parser, packed.meshes, field.meshes);
+	return field;
 }
 
 Field _field_from_fld_str(Parser& parser) {
 	parser_expect(parser, "FIELD\n");
-
-	Field field {};
-
-	while (true) {
-		if (parser_accept(parser, "FLDVERSION ")) {
-			// TODO
-			mu::log_warning("{}: found FLDVERSION, doesn't support it, skip for now", parser.curr_line+1);
-			parser_skip_after(parser, '\n');
-		} else if (parser_accept(parser, "FLDNAME ")) {
-			mu::log_warning("{}: found FLDNAME, doesn't support it, skip for now", parser.curr_line+1);
-			parser_skip_after(parser, '\n');
-		} else if (parser_accept(parser, "TEXMAN")) {
-			parser_expect(parser, " TEXTURE \"");
-			auto tex_name = parser_token_str_with(parser, [](char c){ return c != '"'; });
-			parser_expect(parser, "\"\n");
-
-			mu::Str tex_format, tex_file;
-			GLenum filter_min = GL_LINEAR, filter_mag = GL_LINEAR;
-
-			parser_expect(parser, "TEXMAN TEXTUREFORMAT ");
-			tex_format = parser_token_str(parser);
-			parser_expect(parser, "\n");
-
-			if (parser_peek(parser, "TEXMAN TEXTUREFILE ")) {
-				parser_accept(parser, "TEXMAN TEXTUREFILE \"");
-				tex_file = parser_token_str_with(parser, [](char c){ return c != '"'; });
-				parser_expect(parser, "\"\n");
-			}
-
-			parser_expect(parser, "TEXMAN TEXTUREFILTER ");
-			if (parser_accept(parser, "NEAREST")) {
-				filter_min = GL_NEAREST;
-				filter_mag = GL_NEAREST;
-			} else {
-				parser_expect(parser, "LINEAR");
-			}
-			parser_expect(parser, "\n");
-
-			parser_expect(parser, "TEXMAN TEXTUREDATA ");
-			parser_token_u64(parser); // size, the end is marked anyway
-			parser_expect(parser, "\n");
-
-			mu::Str b64_str;
-			while (parser_accept(parser, "TEXMAN ")) {
-				if (parser_peek(parser, "ENDTEXTURE\n")) {
-					parser_accept(parser, "ENDTEXTURE\n");
-					break;
-				}
-				auto line = parser_token_str_with(parser, [](char c){ return c != '\n'; });
-				b64_str += line;
-				parser_accept(parser, "\n");
-			}
-
-			auto png_data = base64_decode(b64_str);
-			if (!png_data.empty()) {
-				field.pending_textures.push_back(Field::PendingTexture {
-					.name = std::move(tex_name),
-					.png_data = std::move(png_data),
-					.filter_min = filter_min,
-					.filter_mag = filter_mag,
-				});
-			} else {
-				mu::log_warning("{}: empty base64 data for texture '{}'", parser.curr_line+1, tex_name);
-			}
-		} else {
-			break;
-		}
-	}
-
-	parser_expect(parser, "GND ");
-	field.ground_color.r = parser_token_u8(parser) / 255.0f;
-	parser_expect(parser, ' ');
-	field.ground_color.g = parser_token_u8(parser) / 255.0f;
-	parser_expect(parser, ' ');
-	field.ground_color.b = parser_token_u8(parser) / 255.0f;
-	parser_expect(parser, '\n');
-
-	parser_expect(parser, "SKY ");
-	field.sky_color.r = parser_token_u8(parser) / 255.0f;
-	parser_expect(parser, ' ');
-	field.sky_color.g = parser_token_u8(parser) / 255.0f;
-	parser_expect(parser, ' ');
-	field.sky_color.b = parser_token_u8(parser) / 255.0f;
-	parser_expect(parser, '\n');
-
-	if (parser_accept(parser, "GNDSPECULAR ")) {
-		field.ground_specular = parser_token_any(parser, {"TRUE", "FALSE"}) == "TRUE";
-		parser_expect(parser, '\n');
-	}
-
-	field.default_area = AreaKind::NOAREA;
-	if (parser_accept(parser, "DEFAREA ")) {
-		const auto default_area_str = parser_token_str(parser, mu::memory::tmp());
-		parser_expect(parser, '\n');
-		if (default_area_str == "NOAREA") {
-			field.default_area = AreaKind::NOAREA;
-		} else if (default_area_str == "LAND") {
-			field.default_area = AreaKind::LAND;
-		} else if (default_area_str == "WATER") {
-			field.default_area = AreaKind::WATER;
-		} else {
-			parser_panic(parser, "unrecognized area '{}'", default_area_str);
-		}
-	}
-
-	if (parser_accept(parser, "BASEELV ")) {
-		// TODO
-		mu::log_warning("{}: found BASEELV, doesn't understand it, skip for now", parser.curr_line+1);
-		parser_skip_after(parser, '\n');
-	}
-
-	if (parser_accept(parser, "MAGVAR ")) {
-		// TODO
-		mu::log_warning("{}: found MAGVAR, doesn't understand it, skip for now", parser.curr_line+1);
-		parser_skip_after(parser, '\n');
-	}
-
-	if (parser_accept(parser, "CANRESUME TRUE\n") || parser_accept(parser, "CANRESUME FALSE\n")) {
-		// TODO
-		mu::log_warning("{}: found CANRESUME, doesn't understand it, skip for now", parser.curr_line+1);
-	}
-
-	while (parser_accept(parser, "AIRROUTE\n")) {
-		// TODO
-		mu::log_warning("{}: found AIRROUTE, doesn't understand it, skip for now", parser.curr_line+1);
-		parser_skip_after(parser, "ENDAIRROUTE\n");
-	}
-
-	while (parser_accept(parser, "PCK ")) {
-		auto name = parser_token_str(parser);
-		_str_unquote(name);
-		parser_expect(parser, ' ');
-
-		const auto total_lines_count = parser_token_u64(parser);
-		parser_expect(parser, '\n');
-
-		const size_t first_line_no = parser.curr_line+1;
-		if (parser_peek(parser, "FIELD\n")) {
-			auto subparser = parser_fork(parser, total_lines_count);
-			auto subfield = _field_from_fld_str(subparser);
-			subfield.name = name;
-
-			field.subfields.push_back(subfield);
-		} else if (parser_accept(parser, "TerrMesh\n")) {
-			TerrMesh terr_mesh { .name=name };
-
-			if (parser_accept(parser, "SPEC TRUE\n") || parser_accept(parser, "SPEC FALSE\n")) {
-				// TODO
-				mu::log_warning("{}: found SPEC, doesn't understand it, skip for now", parser.curr_line+1);
-			}
-
-			if (parser_accept(parser, "TEX MAIN \"")) {
-				terr_mesh.tex_name = parser_token_str_with(parser, [](char c){ return c != '"'; });
-				parser_expect(parser, "\"\n");
-			}
-
-			parser_expect(parser, "NBL ");
-			const auto num_blocks_x = parser_token_u64(parser);
-			parser_expect(parser, ' ');
-			const auto num_blocks_z = parser_token_u64(parser);
-			parser_expect(parser, '\n');
-
-			parser_expect(parser, "TMS ");
-			terr_mesh.scale.x = parser_token_float(parser);
-			parser_expect(parser, ' ');
-			terr_mesh.scale.y = parser_token_float(parser);
-			parser_expect(parser, '\n');
-
-			if (parser_accept(parser, "CBE ")) {
-				terr_mesh.gradient.enabled = true;
-
-				terr_mesh.gradient.top_y = -parser_token_float(parser);
-				parser_expect(parser, ' ');
-				terr_mesh.gradient.bottom_y = -parser_token_float(parser);
-				parser_expect(parser, ' ');
-
-				terr_mesh.gradient.top_color.r = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, ' ');
-				terr_mesh.gradient.top_color.g = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, ' ');
-				terr_mesh.gradient.top_color.b = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, ' ');
-
-				terr_mesh.gradient.bottom_color.r = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, ' ');
-				terr_mesh.gradient.bottom_color.g = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, ' ');
-				terr_mesh.gradient.bottom_color.b = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, '\n');
-			}
-
-			// NOTE: assumed order in file
-			for (auto [side_str, side] : {
-				std::pair{"BOT ", &terr_mesh.bottom_side_color},
-				std::pair{"RIG ", &terr_mesh.right_side_color},
-				std::pair{"TOP ", &terr_mesh.top_side_color},
-				std::pair{"LEF ", &terr_mesh.left_side_color},
-			}) {
-				if (parser_accept(parser, side_str)) {
-					side->a = 1;
-					side->r = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-					side->g = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-					side->b = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, '\n');
-				}
-			}
-
-			// every node has a line, so more of them than characters is nonsense that would eat all the memory
-			if (num_blocks_x >= parser.str.size() || num_blocks_z >= parser.str.size()
-				|| (num_blocks_x+1) * (num_blocks_z+1) > parser.str.size()) {
-				parser_panic(parser, "NBL {} {} is too big", num_blocks_x, num_blocks_z);
-			}
-
-			// create blocks
-			terr_mesh.blocks.resize(num_blocks_z);
-			for (auto& row : terr_mesh.blocks) {
-				row.resize(num_blocks_x);
-			}
-
-			// create nodes
-			terr_mesh.nodes_height.resize(num_blocks_z+1);
-			for (auto& row : terr_mesh.nodes_height) {
-				row.resize(num_blocks_x+1);
-			}
-
-			// parse blocks and nodes
-			for (size_t z = 0; z < terr_mesh.nodes_height.size(); z++) {
-				for (size_t x = 0; x < terr_mesh.nodes_height[z].size(); x++) {
-					parser_expect(parser, "BLO ");
-					terr_mesh.nodes_height[z][x] = parser_token_float(parser);
-
-					// don't read rest of block if node is on edge/wedge
-					if (z == terr_mesh.nodes_height.size()-1 || x == terr_mesh.nodes_height[z].size()-1) {
-						parser_skip_after(parser, '\n');
-						continue;
-					}
-
-					// from here the node has a block
-					if (parser_accept(parser, '\n')) {
-						continue;
-					} else if (parser_accept(parser, " R ")) {
-						terr_mesh.blocks[z][x].orientation = Block::RIGHT;
-					} else if (parser_accept(parser, " L ")) {
-						terr_mesh.blocks[z][x].orientation = Block::LEFT;
-					} else {
-						parser_panic(parser, "expected either a new line or L or R");
-					}
-
-					// face 0
-					if (parser_accept(parser, "OFF ") || parser_accept(parser, "0 ")) {
-						terr_mesh.blocks[z][x].faces_color[0].a = 0;
-					} else if (parser_accept(parser, "ON ") || parser_accept(parser, "1 ")) {
-						terr_mesh.blocks[z][x].faces_color[0].a = 1;
-					} else {
-						parser_skip_after(parser, ' ');
-						terr_mesh.blocks[z][x].faces_color[0].a = 1;
-					}
-
-					terr_mesh.blocks[z][x].faces_color[0].r = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-					terr_mesh.blocks[z][x].faces_color[0].g = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-					terr_mesh.blocks[z][x].faces_color[0].b = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-
-					// face 1
-					if (parser_accept(parser, "OFF ") || parser_accept(parser, "0 ")) {
-						terr_mesh.blocks[z][x].faces_color[1].a = 0;
-					} else if (parser_accept(parser, "ON ") || parser_accept(parser, "1 ")) {
-						terr_mesh.blocks[z][x].faces_color[1].a = 1;
-					} else {
-						parser_skip_after(parser, ' ');
-						terr_mesh.blocks[z][x].faces_color[1].a = 1;
-					}
-
-					terr_mesh.blocks[z][x].faces_color[1].r = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-					terr_mesh.blocks[z][x].faces_color[1].g = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-					terr_mesh.blocks[z][x].faces_color[1].b = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, '\n');
-				}
-			}
-
-			parser_expect(parser, "END\n");
-
-			field.terr_meshes.push_back(terr_mesh);
-		} else if (parser_accept(parser, "Pict2\n")) {
-			Picture2D picture { .name=name };
-
-			while (parser_accept(parser, "ENDPICT\n") == false) {
-				Primitive2D primitive {};
-
-				auto kind_str = parser_token_str(parser, mu::memory::tmp());
-				parser_expect(parser, '\n');
-
-				if (kind_str == "LSQ") {
-					primitive.kind = Primitive2D::Kind::LINES;
-				} else if (kind_str == "PLG") {
-					primitive.kind = Primitive2D::Kind::POLYGON;
-				} else if (kind_str == "PLL") {
-					primitive.kind = Primitive2D::Kind::LINE_SEGMENTS;
-				} else if (kind_str == "PST") {
-					primitive.kind = Primitive2D::Kind::POINTS;
-				} else if (kind_str == "QDR") {
-					primitive.kind = Primitive2D::Kind::QUADRILATERAL;
-				} else if (kind_str == "GQS") {
-					primitive.kind = Primitive2D::Kind::GRADATION_QUAD_STRIPS;
-				} else if (kind_str == "QST") {
-					primitive.kind = Primitive2D::Kind::QUAD_STRIPS;
-				} else if (kind_str == "TRI") {
-					primitive.kind = Primitive2D::Kind::TRIANGLES;
-				} else {
-					mu::log_warning("{}: invalid pict2 kind={}, skip for now", parser.curr_line+1, kind_str);
-					parser_skip_after(parser, "ENDO\n");
-					continue;
-				}
-
-				if (parser_accept(parser, "DST ")) {
-					// TODO
-					mu::log_warning("{}: found DST, doesn't understand it, skip for now", parser.curr_line+1);
-					parser_skip_after(parser, '\n');
-				}
-
-				parser_expect(parser, "COL ");
-				primitive.color.r = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, ' ');
-				primitive.color.g = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, ' ');
-				primitive.color.b = parser_token_u8(parser) / 255.0f;
-				parser_expect(parser, '\n');
-
-				if (primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS) {
-					parser_expect(parser, "CL2 ");
-					primitive.gradient_color2.r = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-					primitive.gradient_color2.g = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, ' ');
-					primitive.gradient_color2.b = parser_token_u8(parser) / 255.0f;
-					parser_expect(parser, '\n');
-				}
-
-				mu::Vec<glm::vec2> tmp_verts;
-				mu::Vec<glm::vec2> tmp_tex_coords;
-				while (parser_accept(parser, "ENDO\n") == false) {
-					if (parser_accept(parser, "TXL \"")) {
-						primitive.tex_name = parser_token_str_with(parser, [](char c){ return c != '"'; });
-						parser_expect(parser, "\"\n");
-
-						while (parser_accept(parser, "TXC ")) {
-							glm::vec2 uv {};
-							uv.x = parser_token_float(parser);
-							parser_expect(parser, ' ');
-							uv.y = parser_token_float(parser);
-							parser_expect(parser, '\n');
-
-							tmp_tex_coords.push_back(uv);
-						}
-					} else if (parser_accept(parser, "SPEC TRUE\n") || parser_accept(parser, "SPEC FALSE\n")) {
-						// TODO
-						mu::log_warning("{}: found SPEC, doesn't understand it, skip for now", parser.curr_line+1);
-					} else {
-						glm::vec2 vertex {};
-						parser_expect(parser, "VER ");
-						vertex.x = parser_token_float(parser);
-						parser_expect(parser, ' ');
-						vertex.y = parser_token_float(parser);
-						parser_expect(parser, '\n');
-
-						tmp_verts.push_back(vertex);
-					}
-				}
-
-				if (tmp_verts.size() == 0) {
-					parser_panic(parser, "{}: no vertices", parser.curr_line+1);
-				} else if (primitive.kind == Primitive2D::Kind::TRIANGLES && tmp_verts.size() % 3 != 0) {
-					parser_panic(parser, "{}: kind is triangle but num of vertices ({}) isn't divisible by 3", parser.curr_line+1, tmp_verts.size());
-				} else if (primitive.kind == Primitive2D::Kind::LINES && tmp_verts.size() % 2 != 0) {
-					mu::log_error("{}: kind is line but num of vertices ({}) isn't divisible by 2, ignoring last vertex", parser.curr_line+1, tmp_verts.size());
-					tmp_verts.pop_back();
-					if (tmp_tex_coords.size() > tmp_verts.size()) {
-						tmp_tex_coords.pop_back();
-					}
-				} else if (primitive.kind == Primitive2D::Kind::LINE_SEGMENTS && tmp_verts.size() == 1) {
-					parser_panic(parser, "{}: kind is line but has one point", parser.curr_line+1);
-				} else if (primitive.kind == Primitive2D::Kind::QUADRILATERAL && tmp_verts.size() % 4 != 0) {
-					parser_panic(parser, "{}: kind is quadrilateral but num of vertices ({}) isn't divisible by 4", parser.curr_line+1, tmp_verts.size());
-				} else if (primitive.kind == Primitive2D::Kind::QUAD_STRIPS && (tmp_verts.size() >= 4 && tmp_verts.size() % 2 == 0) == false) {
-					parser_panic(parser, "{}: kind is quad_strip but num of vertices ({}) isn't in (4,6,8,10,...)", parser.curr_line+1, tmp_verts.size());
-				}
-
-				// fill default tex_coords if none provided
-				if (tmp_tex_coords.empty()) {
-					tmp_tex_coords.resize(tmp_verts.size(), glm::vec2(0, 0));
-				}
-
-				// build final vertices (and tex_coords)
-				auto push_vert = [&](size_t i) {
-					primitive.vertices.push_back(tmp_verts[i]);
-					if (i < tmp_tex_coords.size()) {
-						primitive.tex_coords.push_back(tmp_tex_coords[i]);
-					} else {
-						primitive.tex_coords.push_back(glm::vec2(0, 0));
-					}
-				};
-
-				switch (primitive.kind) {
-				case Primitive2D::Kind::QUADRILATERAL:
-				{
-					for (int i = 0; i < (int)tmp_verts.size() - 3; i += 4) {
-						push_vert(i);
-						push_vert(i+3);
-						push_vert(i+2);
-
-						push_vert(i);
-						push_vert(i+2);
-						push_vert(i+1);
-					}
-					break;
-				}
-				case Primitive2D::Kind::GRADATION_QUAD_STRIPS: // same as QUAD_STRIPS but with extra color
-				case Primitive2D::Kind::QUAD_STRIPS:
-				{
-					for (int i = 0; i < (int)tmp_verts.size() - 2; i += 2) {
-						push_vert(i);
-						push_vert(i+1);
-						push_vert(i+3);
-
-						push_vert(i);
-						push_vert(i+2);
-						push_vert(i+3);
-					}
-					break;
-				}
-				case Primitive2D::Kind::POLYGON:
-				{
-					auto indices = polygons2d_to_triangles(tmp_verts, mu::memory::tmp());
-					for (auto& index : indices) {
-						push_vert(index);
-					}
-					break;
-				}
-				default:
-					for (size_t i = 0; i < tmp_verts.size(); i++) {
-						push_vert(i);
-					}
-					break;
-				}
-
-				picture.primitives.push_back(primitive);
-			}
-
-			field.pictures.push_back(picture);
-		} else if (parser_peek(parser, "Surf\n")) {
-			auto subparser = parser_fork(parser, total_lines_count);
-			auto mesh = _mesh_from_srf_str(subparser, name);
-			field.meshes.push_back(mesh);
-		} else {
-			parser_panic(parser, "{}: invalid type '{}'", parser.curr_line+1, parser_token_str(parser, mu::memory::tmp()));
-		}
-
-		const size_t last_line_no = parser.curr_line+1;
-		const size_t curr_lines_count = last_line_no - first_line_no;
-		if (curr_lines_count != total_lines_count) {
-			mu::log_error("{}: expected {} lines, found {}", last_line_no, total_lines_count, curr_lines_count);
-		}
-
-		parser_expect(parser, "\n\n");
-
-		// aomori.fld contains more than 2 empty lines
-		while (parser_accept(parser, '\n')) {}
-	}
-
-	while (parser_finished(parser) == false) {
-		if (parser_accept(parser, "FLD\n")) {
-			parser_expect(parser, "FIL ");
-			auto name = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(name);
-			parser_expect(parser, '\n');
-
-			Field* subfield = nullptr;
-			for (auto& sf : field.subfields) {
-				if (sf.name == name) {
-					subfield = &sf;
-					break;
-				}
-			}
-			if (subfield == nullptr) {
-				parser_panic(parser, "{}: didn't find FLD with name='{}'", parser.curr_line+1, name);
-			}
-
-			_parse_pos(parser, subfield->translation, subfield->rotation);
-
-			parser_expect(parser, "ID ");
-			subfield->id = (FieldID) parser_token_u8(parser);
-			parser_expect(parser, "\nEND\n");
-		} else if (parser_accept(parser, "TER\n")) {
-			parser_expect(parser, "FIL ");
-			auto name = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(name);
-			parser_expect(parser, '\n');
-
-			TerrMesh* terr_mesh = nullptr;
-			for (auto& terr : field.terr_meshes) {
-				if (terr.name == name) {
-					terr_mesh = &terr;
-					break;
-				}
-			}
-			if (terr_mesh == nullptr) {
-				parser_panic(parser, "{}: didn't find TER with name='{}'", parser.curr_line+1, name);
-			}
-
-			_parse_pos(parser, terr_mesh->translation, terr_mesh->rotation);
-
-			parser_expect(parser, "ID ");
-			terr_mesh->id = (FieldID) parser_token_u8(parser);
-			parser_expect(parser, '\n');
-
-			if (parser_accept(parser, "TAG ")) {
-				terr_mesh->tag = parser_token_str(parser);
-				_str_unquote(terr_mesh->tag);
-				parser_expect(parser, '\n');
-			}
-
-			parser_expect(parser, "END\n");
-		} else if (parser_accept(parser, "PC2\n") || parser_accept(parser, "PLT\n")) {
-			parser_expect(parser, "FIL ");
-			auto name = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(name);
-			parser_expect(parser, '\n');
-
-			Picture2D* picture = nullptr;
-			for (auto& pict : field.pictures) {
-				if (pict.name == name) {
-					picture = &pict;
-					break;
-				}
-			}
-			if (picture == nullptr) {
-				parser_panic(parser, "{}: didn't find TER with name='{}'", parser.curr_line+1, name);
-			}
-
-			_parse_pos(parser, picture->translation, picture->rotation);
-
-			parser_expect(parser, "ID ");
-			picture->id = (FieldID) parser_token_u8(parser);
-			parser_expect(parser, "\nEND\n");
-		} else if (parser_accept(parser, "RGN\n")) {
-			FieldRegion region {};
-
-			parser_expect(parser, "ARE ");
-			while (parser_accept(parser, ' ')) {}
-			region.min.x = parser_token_float(parser);
-			while (parser_accept(parser, ' ')) {}
-			region.min.y = parser_token_float(parser);
-			while (parser_accept(parser, ' ')) {}
-			region.max.x = parser_token_float(parser);
-			while (parser_accept(parser, ' ')) {}
-			region.max.y = parser_token_float(parser);
-			parser_expect(parser, '\n');
-
-			if (parser_accept(parser, "SUB DEADLOCKFREEAP\n")) {
-				// TODO
-				mu::log_warning("{}: found SUB DEADLOCKFREEAP, doesn't understand it, skip for now", parser.curr_line+1);
-			}
-
-			glm::vec3 translation, rotation;
-			_parse_pos(parser, translation, rotation);
-			region.transformation = transformation_matrix(translation, rotation);
-
-			parser_expect(parser, "ID ");
-			region.id = (FieldID) parser_token_u8(parser);
-			parser_expect(parser, '\n');
-
-			if (parser_accept(parser, "TAG ")) {
-				region.tag = parser_token_str(parser);
-				_str_unquote(region.tag);
-				parser_expect(parser, '\n');
-			}
-
-			parser_expect(parser, "END\n");
-
-			field.regions.push_back(region);
-		} else if (parser_accept(parser, "PST\n")) {
-			FieldGroundPath path {};
-
-			parser_expect(parser, "ISLOOP ");
-			path.is_loop = parser_token_any(parser, {"TRUE", "FALSE"}) == "TRUE";
-			parser_expect(parser, '\n');
-
-			if (parser_accept(parser, "AREA ")) {
-				const auto area_str = parser_token_str(parser, mu::memory::tmp());
-				parser_expect(parser, '\n');
-				if (area_str == "LAND") {
-					path.area = AreaKind::LAND;
-				} else if (area_str == "WATER") {
-					path.area = AreaKind::WATER;
-				} else {
-					parser_panic(parser, "{}: unrecognized area '{}' in PST", parser.curr_line+1, area_str);
-				}
-			}
-
-			mu::Vec<glm::vec3> tmp_pts(mu::memory::tmp());
-			while (parser_accept(parser, "FIL ") == false) {
-				parser_expect(parser, "PNT ");
-				glm::vec3 pt {};
-				pt.x = parser_token_float(parser);
-				parser_expect(parser, ' ');
-				pt.y = -parser_token_float(parser);
-				parser_expect(parser, ' ');
-				pt.z = parser_token_float(parser);
-				parser_expect(parser, '\n');
-				tmp_pts.push_back(pt);
-			}
-
-			path.fil = parser_token_str(parser);
-			parser_expect(parser, '\n');
-			path.points = std::move(tmp_pts);
-
-			if (path.points.size() == 0) {
-				parser_panic(parser, "{}: PST has no points", parser.curr_line+1);
-			}
-
-			_parse_pos(parser, path.pos, path.rotation);
-
-			parser_expect(parser, "ID ");
-			path.id = (FieldID) parser_token_u8(parser);
-			parser_expect(parser, '\n');
-
-			if (parser_accept(parser, "TAG ")) {
-				path.tag = parser_token_str(parser);
-				_str_unquote(path.tag);
-				parser_expect(parser, '\n');
-			}
-
-			parser_expect(parser, "END\n");
-
-			field.ground_paths.push_back(std::move(path));
-		} else if (parser_accept(parser, "GOB\n")) {
-			GroundObjSpawn gob {};
-
-			_parse_pos(parser, gob.pos, gob.rotation);
-
-			parser_expect(parser, "ID ");
-			gob.id = (FieldID) parser_token_u8(parser);
-			parser_expect(parser, '\n');
-
-			if (parser_accept(parser, "TAG")) {
-				// TODO don't understand yet TAG, skip it
-				parser_skip_after(parser, '\n');
-
-			}
-
-			parser_expect(parser, "NAM ");
-			gob.name = parser_token_str(parser);
-
-			// TODO don't understand yet IFF and FLG, skip them
-			parser_skip_after(parser, "END\n");
-
-			field.gobs.push_back(std::move(gob));
-		} else if (parser_accept(parser, "AOB\n")) {
-			// TODO
-			mu::log_warning("{}: found AOB, doesn't understand it, skip for now", parser.curr_line+1);
-			parser_skip_after(parser, "END\n");
-		} else if (parser_accept(parser, "SRF\n")) {
-			parser_expect(parser, "FIL ");
-			auto name = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(name);
-			parser_expect(parser, '\n');
-
-			Mesh* mesh = nullptr;
-			for (auto& m : field.meshes) {
-				if (m.name == name) {
-					mesh = &m;
-					break;
-				}
-			}
-			if (mesh == nullptr) {
-				parser_panic(parser, "{}: didn't find TER with name='{}'", parser.curr_line+1, name);
-			}
-
-			_parse_pos(parser, mesh->translation, mesh->rotation);
-			mesh->visible = true;
-
-			parser_expect(parser, "ID ");
-			mesh->id = (FieldID) parser_token_u8(parser);
-			parser_expect(parser, '\n');
-
-			parser_expect(parser, "END\n");
-		} else if (parser_accept(parser, '\n')) {
-			// aomori.fld adds extra spaces
-		} else {
-			parser_panic(parser, "{}: found invalid type = '{}'", parser.curr_line+1, parser_token_str(parser, mu::memory::tmp()));
-		}
-	}
-
-	return field;
+	return _field_from_lines(parser, 0);
 }
 
 Field field_from_fld_file(mu::StrView fld_file_abs_path) {
@@ -918,15 +892,17 @@ void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
 	}
 
 	auto rw = SDL_RWFromMem(ptex.png_data.data(), (int)ptex.png_data.size());
-	if (auto surface = IMG_Load_RW(rw, 1)) {
+	auto loaded = IMG_Load_RW(rw, 1);
+	mu_defer(SDL_FreeSurface(loaded)); // also if it's null
+	// they may have a palette, or rows with padding
+	if (auto surface = loaded ? SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0) : nullptr) {
 		mu_defer(SDL_FreeSurface(surface));
 
 		GLuint tex_id {};
-		GLenum fmt = surface->format->BytesPerPixel == 3 ? GL_RGB : GL_RGBA;
 
 		glGenTextures(1, &tex_id);
 		glBindTexture(GL_TEXTURE_2D, tex_id);
-			glTexImage2D(GL_TEXTURE_2D, 0, fmt, surface->w, surface->h, 0, fmt, GL_UNSIGNED_BYTE, surface->pixels);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, surface->w, surface->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, surface->pixels);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, ptex.filter_min);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, ptex.filter_mag);
 		glBindTexture(GL_TEXTURE_2D, 0);

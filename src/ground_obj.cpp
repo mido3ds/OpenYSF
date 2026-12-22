@@ -108,6 +108,7 @@ namespace sys {
 					if (tmpl_it != world.ground_obj_templates.end()) {
 						world.ground_objs.push_back(ground_obj_new(
 							tmpl_it->second, field->transformation * transformation_matrix(gob.pos, gob.rotation)));
+						world.ground_objs.back().spawn = gob;
 					} else {
 						mu::log_error("tryed to load {} but didn't find it in ground_obj_templates, ignore it", gob.name);
 					}

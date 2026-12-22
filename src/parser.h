@@ -95,6 +95,10 @@ mu::Str parser_token_any(Parser& self, std::initializer_list<mu::Str>&& args);
 
 bool parser_finished(Parser& self);
 
+// a parser of the next lines only, self goes on after them
 Parser parser_fork(Parser& self, size_t lines);
+
+// same, for the lines before the next one that is last_line, self goes on after that one
+Parser parser_fork_until(Parser& self, mu::StrView last_line);
 
 void _str_unquote(mu::Str& s);
