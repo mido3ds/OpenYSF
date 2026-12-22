@@ -114,5 +114,6 @@ constexpr float TINY_MODEL_SIZE = 0.0007f;
 // shadows fade with the altitude of the aircraft and are gone at this one, in metres
 constexpr float SHADOW_ALTITUDE_MAX = 600.0f;
 
-// mouse plane control sensitivity (pixels → control surface percentage)
-constexpr float MOUSE_SENSITIVITY = 0.05f;
+// Of the whole travel of the stick to one side, for each pixel that the mouse moves. The manual says that the place of the
+// cursor is the place of the stick, and from the middle of a window to its edge there are about that many pixels.
+constexpr float MOUSE_SENSITIVITY = 1 / 300.0f;

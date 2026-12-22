@@ -242,6 +242,20 @@ TEST_SUITE(test_systems_stick) {
 	sim_advance(world, SIM_DT);
 	mu_test(controls.aileron == 0);
 
+	// a key that was released, all the way and not further
+	events.stick_right = true;
+	sim_advance(world, 0.2);
+	events.stick_right = false;
+	float previous = controls.aileron;
+	mu_test(previous > 0.2f);
+	for (int i = 0; i < 30; i++) {
+		sim_advance(world, SIM_DT);
+		mu_test(controls.aileron < previous || controls.aileron == 0);
+		mu_test(controls.aileron >= 0);
+		previous = controls.aileron;
+	}
+	mu_test(controls.aileron == 0);
+
 	for (const float expected : {1.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
 		events.sensitivity_cycle = true;
 		sim_advance(world, SIM_DT);
@@ -252,6 +266,51 @@ TEST_SUITE(test_systems_stick) {
 		sim_advance(world, SIM_DT);
 	}
 	mu_test(world.input.stick_sensitivity == STICK_SENSITIVITY_STEP);
+}
+
+// the stick is where the mouse is, as slow as it moves, and stays there
+TEST_SUITE(test_systems_mouse_is_the_stick) {
+	World world {};
+	auto& plane = _systems_world(world);
+	auto& events = world.events;
+	const auto& controls = plane.controls;
+	const auto move = [&](int dx, int dy) {
+		events.mouse_dx = dx;
+		events.mouse_dy = dy;
+		sim_advance(world, SIM_DT);
+	};
+
+	for (int i = 1; i <= 120; i++) {
+		move(0, 1); // pulls
+		mu_test(almost_equal(controls.elevator, -i * MOUSE_SENSITIVITY));
+	}
+	const float pulled = controls.elevator;
+	mu_test(pulled < -0.2f && pulled > -0.8f);
+	mu_test(controls.aileron == 0);
+	sim_advance(world, 10);
+	mu_test(controls.elevator == pulled);
+	move(-30, 0);
+	mu_test(controls.elevator == pulled && almost_equal(controls.aileron, -30 * MOUSE_SENSITIVITY));
+	move(0, -10000);
+	mu_test(controls.elevator == 1);
+	move(0, 1); // what is further than the end doesn't count
+	mu_test(controls.elevator < 1);
+
+	// a key has it from then on, but only what it moves
+	const float aileron = controls.aileron;
+	events.stick_back = true;
+	sim_advance(world, 0.1);
+	events.stick_back = false;
+	sim_advance(world, 2);
+	mu_test(controls.elevator == 0);
+	mu_test(controls.aileron == aileron);
+
+	// and so does a joystick, until it's gone
+	events.aileron_axis = 0.5f;
+	sim_advance(world, SIM_DT);
+	events.aileron_axis = {};
+	sim_advance(world, 2);
+	mu_test(controls.aileron == 0);
 }
 
 TEST_SUITE(test_systems_turrets) {

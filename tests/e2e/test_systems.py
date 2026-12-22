@@ -190,6 +190,24 @@ class DefaultKeys(Systems):
         self.game.step(2)
 
 
+class HatWithoutKeys(Systems):
+    def test_hat_that_is_released(self):
+        # nothing but the hat turns the head
+        (self.directory / "assets/config").mkdir()
+        (self.directory / "assets/config/ctlassign.cfg").write_text("KEY G LANDINGGEAR\nHATSW TRUE\n")
+        self.game.close()
+        self.game = harness.fixture_game(assets=self.directory / "assets")
+        self.addCleanup(self.game.close)
+        self.game.command("camera", "cockpit")
+        self.joystick("connect")
+        for hat, east in ((1, 1), (0, 0), (-1, -1), (0, 0)):
+            self.joystick("hat", hat, 0)
+            self.game.step(2)
+            camera = self.game.state()["camera"]
+            self.assertAlmostEqual(camera["target"][0] - camera["position"][0], east, places=2)
+        self.joystick("disconnect")
+
+
 class KeysOfTheUser(Systems):
     """config/ctlassign.cfg of tests/fixtures/systems"""
     config = True

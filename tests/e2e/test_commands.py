@@ -124,18 +124,22 @@ class Commands(unittest.TestCase):
         self.assertAlmostEqual(trim(), self.plane()["controls"]["elevator"], places=3)
 
     def test_mouse_is_the_stick(self):
-        self.game.command("mouse", "move", 15, 0)
-        self.game.step()
+        for _ in range(60):  # slowly
+            self.game.command("mouse", "move", 1, 0)
+            self.game.step()
         controls = self.plane()["controls"]
-        self.assertGreater(controls["aileron"], 0.5)
+        self.assertAlmostEqual(controls["aileron"], 0.2, places=2)
         self.assertEqual(controls["elevator"], 0)
 
+        # it is where the mouse is, as long as nobody moves it
+        self.game.step(120)
+        self.assertEqual(self.plane()["controls"]["aileron"], controls["aileron"])
+
         # the key left of 1 lends it to the debug windows
-        self.game.step(60)
         self.game.key("down", "`")
         self.game.command("mouse", "move", 15, 0)
         self.game.step()
-        self.assertEqual(self.plane()["controls"]["aileron"], 0)
+        self.assertEqual(self.plane()["controls"]["aileron"], controls["aileron"])
         self.game.key("up", "`")
         for button in ("left", "middle", "right"):
             self.game.command("mouse", "press", button)

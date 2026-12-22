@@ -68,6 +68,7 @@ struct Input {
 	ControlAssignment assignment;
 	Joystick joysticks[INPUT_JOYSTICKS];
 	float stick_sensitivity = 1; // how far the aircraft's stick goes when the user's goes to its end
+	bool elevator_by_mouse, aileron_by_mouse; // the mouse moved it last, so it stays where it is
 	bool quit_armed; // Escape was the last key, once more quits
 };
 

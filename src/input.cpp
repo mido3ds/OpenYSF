@@ -47,6 +47,8 @@ static bool _key_is_assigned(const Input& self, SDL_Keycode key) {
 
 // a level is set as long as any of its buttons is pressed
 static void _levels_update(World& world) {
+	auto& events = world.events;
+	events.look_forward = events.look_back = events.look_left = events.look_right = false; // hats set them without any button
 	auto& buttons = world.input.assignment.buttons;
 	for (const auto& button : buttons) {
 		if (button.function->event && button.function->kind == ButtonFunction::LEVEL) {

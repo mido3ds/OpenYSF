@@ -85,5 +85,5 @@ TEST_SUITE(test_sim_one_shot_events_handled_once) {
 	mu_test(world.events.mouse_dx == 0);
 	mu_test(controls.gear.command == 0);
 	mu_test(controls.gear.actual < 1 && controls.gear.actual > 0);
-	mu_test(controls.aileron > 0 && controls.aileron < 10 * MOUSE_SENSITIVITY);
+	mu_test(controls.aileron == 10 * MOUSE_SENSITIVITY);
 }
