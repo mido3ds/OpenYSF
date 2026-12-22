@@ -19,7 +19,7 @@ namespace sys {
 	void _aircrafts_animate(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			Aircraft& aircraft = world.aircrafts[i];
 
 			if (!aircraft.visible) {

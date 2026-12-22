@@ -18,7 +18,7 @@ namespace sys {
 			bool visible, is_aircraft;
 		};
 		mu::Vec<Entity> e;
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			auto& a = world.aircrafts[i];
 			e.push_back(Entity {
 				.aabb = &a.current_aabb,
@@ -27,7 +27,7 @@ namespace sys {
 				.is_aircraft = true,
 			});
 		}
-		for (int i = 0; i < world.ground_objs.size(); i++) {
+		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			auto& g = world.ground_objs[i];
 			e.push_back(Entity {
 				.aabb = &g.current_aabb,
@@ -86,13 +86,13 @@ namespace sys {
 				.color = collided ? RED : BLU,
 			});
 		};
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			const auto& a = world.aircrafts[i];
 			if (a.visible && a.render_aabb) {
 				add_box(a.current_aabb, i, true);
 			}
 		}
-		for (int i = 0; i < world.ground_objs.size(); i++) {
+		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			const auto& g = world.ground_objs[i];
 			if (g.visible && g.render_aabb) {
 				add_box(g.current_aabb, i, false);

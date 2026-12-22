@@ -122,7 +122,7 @@ namespace sys {
 				ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2 {0, 0});
 				ImGuiListClipper clipper(world.imgui_window_logger.logs.size());
 				while (clipper.Step()) {
-					for (size_t i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+					for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 						if (world.imgui_window_logger.wrapped) {
 							ImGui::TextWrapped("%s", world.imgui_window_logger.logs[i].c_str());
 						} else {
@@ -235,7 +235,7 @@ namespace sys {
 						world.camera.aircraft = nullptr;
 					}
 					for (size_t j = 0; j < world.aircrafts.size(); j++) {
-						if (ImGui::Selectable(mu::str_tmpf("Model[{}]", j).c_str(), j == tracked_model_index)) {
+						if (ImGui::Selectable(mu::str_tmpf("Model[{}]", j).c_str(), (int) j == tracked_model_index)) {
 							world.camera.aircraft = &world.aircrafts[j];
 						}
 					}
@@ -575,7 +575,7 @@ namespace sys {
 				}
 			}
 
-			for (int i = 0; i < world.aircrafts.size(); i++) {
+			for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 				Aircraft& aircraft = world.aircrafts[i];
 
 				if (ImGui::TreeNode(mu::str_tmpf("[{}] {}", i, aircraft.aircraft_template.short_name).c_str())) {
@@ -653,16 +653,16 @@ namespace sys {
 								ImPlot::SetupAxes("AoA", "C", ImPlotAxisFlags_AutoFit);
 
 								mu::Arr<glm::vec2, 1001> p;
-								for (int i = 0; i < p.size(); i++) {
+								for (int i = 0; i < (int) p.size(); i++) {
 									p[i].x = -180 + (i / float(p.size())) * 360;
 								}
 
-								for (int i = 0; i < p.size(); i++) {
+								for (int i = 0; i < (int) p.size(); i++) {
 									p[i].y = aircraft_calc_drag_coeff(aircraft, p[i].x);
 								}
 								ImPlot::PlotLine("Cd", &p[0].x, &p[0].y, p.size(), 0, 0, sizeof(glm::vec2));
 
-								for (int i = 0; i < p.size(); i++) {
+								for (int i = 0; i < (int) p.size(); i++) {
 									p[i].y = aircraft_calc_lift_coeff(aircraft, p[i].x);
 								}
 								ImPlot::PlotLine("Cl", &p[0].x, &p[0].y, p.size(), 0, 0, sizeof(glm::vec2));
@@ -813,7 +813,7 @@ namespace sys {
 				}
 			}
 
-			for (int i = 0; i < world.ground_objs.size(); i++) {
+			for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 				auto& gro = world.ground_objs[i];
 
 				if (ImGui::TreeNode(mu::str_tmpf("[{}] {}", i, gro.ground_obj_template.short_name).c_str())) {

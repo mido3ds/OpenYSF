@@ -153,7 +153,7 @@ mu::Vec<uint32_t> polygons2d_to_triangles(const mu::Vec<glm::vec2>& vertices, mu
 
 	mu::Vec<uint32_t> orig_indices(mu::memory::tmp());
 	orig_indices.reserve(vertices.size());
-	for (int i = 0; i < vertices.size(); i++) {
+	for (int i = 0; i < (int) vertices.size(); i++) {
 		orig_indices.push_back(i);
 	}
 
@@ -307,7 +307,7 @@ mu::Vec<glm::vec2> line_segments_to_lines(const mu::Vec<glm::vec2>& line_segment
 	lines.reserve(2 + (line_segments.size() - 2)*2);
 
 	lines.push_back(line_segments.front());
-	for (int i = 1; i < line_segments.size()-1; i++) {
+	for (int i = 1; i < (int) line_segments.size()-1; i++) {
 		lines.push_back(line_segments[i]);
 		lines.push_back(line_segments[i]);
 	}

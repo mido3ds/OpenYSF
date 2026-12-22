@@ -785,7 +785,7 @@ namespace sys {
 			txt_rndr.p = {};
 
 			for (char c : txt_rndr.text) {
-				if (c >= world.canvas.text.glyphs.size()) {
+				if ((size_t) c >= world.canvas.text.glyphs.size()) {
 					c = '?';
 				}
 				const canvas::Glyph& glyph = world.canvas.text.glyphs[c];
@@ -840,7 +840,7 @@ namespace sys {
 			txt_rndr.p.y *= wnd_height;
 
 			for (char c : txt_rndr.text) {
-				if (c >= world.canvas.text.glyphs.size()) {
+				if ((size_t) c >= world.canvas.text.glyphs.size()) {
 					c = '?';
 				}
 				const canvas::Glyph& glyph = world.canvas.text.glyphs[c];
@@ -1024,7 +1024,7 @@ namespace sys {
 		glLineWidth(self.line_width);
 		#endif
 
-		for (int i = 0; i < strides.size(); i += self.gl_buf.len) {
+		for (int i = 0; i < (int) strides.size(); i += self.gl_buf.len) {
 			const size_t count = std::min(self.gl_buf.len, strides.size()-i);
 			glBufferSubData(GL_ARRAY_BUFFER, 0, count * sizeof(Stride), strides.data()+i);
 			glDrawArrays(GL_LINES, 0, count);

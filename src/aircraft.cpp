@@ -251,7 +251,7 @@ Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template) 
 }
 
 int player_index(const World& world) {
-	for (int i = 0; i < world.aircrafts.size(); i++) {
+	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 		if (world.camera.aircraft == &world.aircrafts[i]) {
 			return i;
 		}
@@ -264,7 +264,7 @@ namespace sys {
 	void _aircrafts_reload(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			if (world.aircrafts[i].should_be_loaded) {
 				aircraft_unload(world.aircrafts[i]);
 				aircraft_load(world.aircrafts[i]);
@@ -276,7 +276,7 @@ namespace sys {
 	void _aircrafts_remove(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			if (world.aircrafts[i].should_be_removed) {
 				if (world.aircrafts[i].audio_playback_id != 0) {
 					audio_device_stop_by_id(world.audio_device, world.aircrafts[i].audio_playback_id);
@@ -329,8 +329,8 @@ namespace sys {
 		DEF_SYSTEM
 
 		if (signal_handle(world.signals.scenery_loaded)) {
-			for (int i = 0; i < world.aircrafts.size(); i++) {
-				if (i < world.scenery.start_infos.size()) {
+			for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+				if (i < (int) world.scenery.start_infos.size()) {
 					aircraft_set_start(world.aircrafts[i], world.scenery.start_infos[i]);
 				} else {
 					mu::log_warning("'{}' has no start position for aircraft {}, leave it where it is", world.scenery.scenery_template.name, i);

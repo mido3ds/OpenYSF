@@ -5,7 +5,7 @@ namespace sys {
 	void aircrafts_update_audio(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			Aircraft& aircraft = world.aircrafts[i];
 
 			if (!aircraft.visible) {
@@ -44,7 +44,7 @@ namespace sys {
 
 		// distance-based audio gain
 		constexpr float MAX_AUDIBLE_DIST = 5000.0f;
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			Aircraft& aircraft = world.aircrafts[i];
 			if (aircraft.audio_playback_id == 0) continue;
 			float dist = glm::distance(world.camera.position, aircraft.translation);

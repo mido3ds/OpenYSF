@@ -29,7 +29,7 @@ struct SysMon {
 	}
 
 	inline SysInfo& _sysmon_at(SysMon& self, int index) {
-		while (self.systems.size() <= index) {
+		while ((int) self.systems.size() <= index) {
 			self.systems.push_back(SysInfo {
 				.name = _sysmon_names[self.systems.size()],
 				.enabled = true,

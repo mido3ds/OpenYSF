@@ -67,7 +67,7 @@ namespace sys {
 	void _ground_objs_autoremove(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.ground_objs.size(); i++) {
+		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			if (world.ground_objs[i].should_be_removed) {
 				ground_obj_unload(world.ground_objs[i]);
 				world.ground_objs.erase(world.ground_objs.begin()+i);
@@ -79,7 +79,7 @@ namespace sys {
 	void _ground_objs_apply_physics(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.ground_objs.size(); i++) {
+		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			GroundObj& gro = world.ground_objs[i];
 
 			if (!gro.visible) {
@@ -128,7 +128,7 @@ namespace sys {
 	void ground_objs_prepare_render(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.ground_objs.size(); i++) {
+		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			GroundObj& gro = world.ground_objs[i];
 
 			if (!gro.visible) {

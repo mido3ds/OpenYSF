@@ -112,7 +112,7 @@ GLBuf gl_buf_new(const mu::Vec<T>& buffer) {
 
 		size_t offset = 0;
 		bool normalize = false;
-		for (int i = 0; i < attributes_size; i++) {
+		for (int i = 0; i < (int) attributes_size; i++) {
 			glEnableVertexAttribArray(i);
 			glVertexAttribPointer(
 				i,
@@ -135,7 +135,7 @@ GLBuf gl_buf_new_dyn(size_t len) {
 	constexpr GLVertexAttrib attributes[attributes_size] = { _gl_vertex_attrib<AttribType>()... };
 
 	size_t stride_size = 0;
-	for (int i = 0; i < attributes_size; i++) {
+	for (int i = 0; i < (int) attributes_size; i++) {
 		stride_size += attributes[i].size;
 	}
 
@@ -151,7 +151,7 @@ GLBuf gl_buf_new_dyn(size_t len) {
 
 		size_t offset = 0;
 		bool normalize = false;
-		for (int i = 0; i < attributes_size; i++) {
+		for (int i = 0; i < (int) attributes_size; i++) {
 			glEnableVertexAttribArray(i);
 			glVertexAttribPointer(
 				i,

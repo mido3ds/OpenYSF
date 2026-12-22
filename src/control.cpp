@@ -257,7 +257,7 @@ static mu::Str _cmd_set(World& world, const Args& args, mu::Str&) {
 		if (path != property.path) {
 			continue;
 		}
-		if (args.size()-1 != property.num_values) {
+		if ((int) args.size()-1 != property.num_values) {
 			return mu::str_format("'{}' takes {} value(s)", args[0], property.num_values);
 		}
 		float values[3];
@@ -412,7 +412,7 @@ static mu::Str _cmd_key(World& world, const Args& args, mu::Str&) {
 	}
 
 	mu::Str name = args[1];
-	for (int i = 2; i < args.size(); i++) { // Left Shift
+	for (int i = 2; i < (int) args.size(); i++) { // Left Shift
 		mu::str_push(name, " {}", args[i]);
 	}
 
@@ -723,7 +723,7 @@ static mu::Str _run_command(World& world, mu::StrView line, mu::Str& out) {
 		if (name != command.name) {
 			continue;
 		}
-		if (args.size() < command.min_args || args.size() > command.max_args) {
+		if ((int) args.size() < command.min_args || (int) args.size() > command.max_args) {
 			return mu::str_format("usage: {} {}", command.name, command.args);
 		}
 		return command.run(world, args, out);
