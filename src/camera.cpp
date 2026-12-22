@@ -1,5 +1,220 @@
 #include "world.h"
 
+// m, of all cameras above the ground
+constexpr float ABOVE_GROUND = 0.5f;
+constexpr float EYE_ABOVE_GROUND = 0.1f; // of the pilot, a small aircraft that lies on its back is low
+
+constexpr float OBSERVER_TURN_SPEED = RADIANS_MAX / 6; // radians/s, with the stick at its end
+constexpr float OBSERVER_SPEED_MIN = 20, OBSERVER_ACCELERATION = 100; // m/s and m/s^2, as long as the trigger is pressed
+
+///////////////////////////// what is seen /////////////////////////////
+
+// index of the aircraft that is chosen by F9, or of the player
+static int _target_index(const World& world, const Camera& self) {
+	return self.view_target >= 0 && self.view_target < (int) world.aircrafts.size() ? self.view_target : player_index(world);
+}
+
+const Aircraft* camera_viewed_aircraft(const World& world, const Camera& self) {
+	switch (self.mode) {
+	case CameraMode::Orbit: case CameraMode::FixedAngle: case CameraMode::Tower: case CameraMode::ILS:
+		if (const int index = _target_index(world, self); index != -1) {
+			return &world.aircrafts[index];
+		}
+		return nullptr;
+	default:
+		return self.aircraft;
+	}
+}
+
+const glm::vec3* camera_eye_in_cockpit(const Camera& self) {
+	if (self.aircraft == nullptr) {
+		return nullptr;
+	}
+	if (self.mode == CameraMode::Cockpit) {
+		return &self.aircraft->cockpit_pos;
+	}
+	const auto& excameras = self.aircraft->excameras;
+	const bool is_inside = self.mode == CameraMode::EXCAMERA && self.camera_index < (int) excameras.size() && excameras[self.camera_index].inside;
+	return is_inside ? &excameras[self.camera_index].pos : nullptr;
+}
+
+bool camera_shows_hud(const Camera& self) {
+	switch (self.mode) {
+	case CameraMode::Cockpit: case CameraMode::Chase:
+		return true;
+	case CameraMode::Orbit: case CameraMode::FixedAngle:
+		return self.view_target == -1;
+	case CameraMode::EXCAMERA:
+		return self.aircraft && self.camera_index < (int) self.aircraft->excameras.size() && self.aircraft->excameras[self.camera_index].has_hud;
+	default:
+		return false;
+	}
+}
+
+float camera_magnification(const Camera& self) {
+	return std::pow(1.1f, (float) self.zoom_steps[(int) self.mode]) * (camera_eye_in_cockpit(self) ? self.aircraft->initial_zoom : 1);
+}
+
+static bool _is_ils(const GroundObj& self) {
+	return self.ground_obj_template.short_name == "ILS"; // IDENTIFY of ground/ils.dat
+}
+
+int camera_ils_count(const World& world) {
+	return std::count_if(world.ground_objs.begin(), world.ground_objs.end(), _is_ils);
+}
+
+void camera_aircraft_removed(World& world, int index) {
+	auto& target = world.camera.view_target;
+	target = target == index ? -1 : target > index ? target - 1 : target;
+}
+
+///////////////////////////// keys /////////////////////////////
+
+static void _mode_set(Camera& self, CameraMode mode, int index = -1) {
+	self.mode = mode;
+	self.camera_index = index;
+}
+
+static float _heading(const glm::vec3& front) {
+	return std::atan2(front.x, front.z);
+}
+
+// where a bomb would fall if it was dropped now, false if there is none
+// shortcut: always false, ask the loadout of the weapons lane when it's there
+static bool _bomb_impact(const World&, const Aircraft&, glm::vec3&) {
+	return false;
+}
+
+static void _cockpit_cycle(const World& world, Camera& self) {
+	glm::vec3 impact;
+	const int next = self.mode == CameraMode::EXCAMERA ? self.camera_index + 1 : 0;
+	if (self.mode == CameraMode::Cockpit || self.mode == CameraMode::EXCAMERA) {
+		if (next < (int) self.aircraft->excameras.size()) {
+			return _mode_set(self, CameraMode::EXCAMERA, next);
+		}
+		if (_bomb_impact(world, *self.aircraft, impact)) {
+			return _mode_set(self, CameraMode::BombingAim);
+		}
+	}
+	_mode_set(self, CameraMode::Cockpit);
+}
+
+// the camera stays where it is, what changes is if it turns with the aircraft
+static void _outside_angle_toggle(const World& world, Camera& self) {
+	const auto* aircraft = camera_viewed_aircraft(world, self);
+	const float heading = _heading(aircraft_angles(aircraft ? *aircraft : *self.aircraft).front);
+	if (self.mode == CameraMode::Orbit) {
+		self.pitch -= heading;
+		_mode_set(self, CameraMode::FixedAngle);
+	} else {
+		self.pitch += self.mode == CameraMode::FixedAngle ? heading : 0;
+		_mode_set(self, CameraMode::Orbit);
+	}
+}
+
+// the next aircraft that isn't a wreck
+static void _view_target_cycle(const World& world, Camera& self, int step, bool player_too) {
+	const int count = world.aircrafts.size(), player = player_index(world);
+	int index = _target_index(world, self);
+	for (int i = 0; i < count; i++) {
+		index = mod(index + step, count);
+		const auto& aircraft = world.aircrafts[index];
+		if (index == player ? player_too : aircraft.visible && !aircraft.damage.destroyed) {
+			self.view_target = index == player ? -1 : index;
+			return;
+		}
+	}
+}
+
+static void _computer_cycle(const World& world, Camera& self, int step) {
+	const int player = player_index(world);
+	if (self.mode == CameraMode::Computer || _target_index(world, self) == player) {
+		_view_target_cycle(world, self, step, false);
+	}
+	if (_target_index(world, self) != player) { // there is another one
+		_mode_set(self, CameraMode::Computer);
+	}
+}
+
+// All the towers and then all the ILS from `first` on, and then around the aircraft.
+static void _tower_cycle(const World& world, Camera& self, int step, int first) {
+	const int towers = self.tower_viewpoints.size(), count = towers + camera_ils_count(world);
+	if (first >= count) {
+		return; // there is none
+	}
+	int place = step == 1 ? first : count - 1;
+	if (self.mode == CameraMode::Tower && first == 0) {
+		place = self.camera_index + step;
+	} else if (self.mode == CameraMode::ILS) {
+		place = towers + self.camera_index + step;
+	}
+	if (place < first || place >= count) {
+		_mode_set(self, CameraMode::Orbit);
+	} else if (place < towers) {
+		_mode_set(self, CameraMode::Tower, place);
+	} else {
+		_mode_set(self, CameraMode::ILS, place - towers);
+	}
+}
+
+static void _apply_keys(const World& world, Camera& self, const Events& events) {
+	const int step = events.cycle_backward ? -1 : 1;
+	if (events.cockpit_cycle) {
+		_cockpit_cycle(world, self);
+	}
+	if (events.outside_cycle) {
+		_mode_set(self, self.mode == CameraMode::Chase ? CameraMode::FixedPoint
+			: self.mode == CameraMode::FixedPoint ? CameraMode::VariablePoint : CameraMode::Chase);
+	}
+	if (events.outside_angle_toggle) {
+		_outside_angle_toggle(world, self);
+	}
+	if (events.outside_relative) {
+		_mode_set(self, CameraMode::Orbit);
+	}
+	if (events.computer_cycle) {
+		_computer_cycle(world, self, step);
+	}
+	if (events.tower_cycle) {
+		_tower_cycle(world, self, step, 0);
+	}
+	if (events.ils_cycle) {
+		_tower_cycle(world, self, step, self.tower_viewpoints.size());
+	}
+	if (events.view_target_cycle) {
+		_view_target_cycle(world, self, step, self.mode != CameraMode::Computer);
+	}
+	if (events.observer_view) {
+		_mode_set(self, CameraMode::Observer);
+	}
+	if (events.zoom_in != events.zoom_out) {
+		if (self.mode == CameraMode::Orbit || self.mode == CameraMode::Chase || self.mode == CameraMode::FixedAngle) {
+			constexpr float STEP = 1.1f;
+			self.zoom_multiplier = clamp(self.zoom_multiplier * (events.zoom_in ? 1 / STEP : STEP), 0.5f, 200.0f);
+		} else {
+			auto& steps = self.zoom_steps[(int) self.mode];
+			steps = clamp(steps + (events.zoom_in ? 1 : -1), -7, 41); // about 1/2 to 50 times
+		}
+	}
+}
+
+// another aircraft or scenery may have fewer places to look from
+static void _leave_missing_place(const World& world, Camera& self) {
+	const int index = self.camera_index;
+	const auto missing = [&](size_t count) { return index < 0 || index >= (int) count; };
+	glm::vec3 impact;
+	if ((self.mode == CameraMode::EXCAMERA && missing(self.aircraft->excameras.size()))
+		|| (self.mode == CameraMode::Tower && missing(self.tower_viewpoints.size()))
+		|| (self.mode == CameraMode::ILS && missing(camera_ils_count(world)))
+		|| (self.mode == CameraMode::Computer && _target_index(world, self) == player_index(world))) {
+		_mode_set(self, CameraMode::Orbit);
+	} else if (self.mode == CameraMode::BombingAim && !_bomb_impact(world, *self.aircraft, impact)) {
+		_mode_set(self, CameraMode::Cockpit);
+	}
+}
+
+///////////////////////////// places /////////////////////////////
+
 // Where the pilot looks, {heading, pitch} as in transformation_matrix(). Two directions at once are the one between them.
 static glm::vec3 _pilot_head_rotation(const Events& events) {
 	const glm::vec3 direction { // right, up, front
@@ -15,6 +230,199 @@ static glm::vec3 _pilot_head_rotation(const Events& events) {
 	return rotation;
 }
 
+// pos: in the aircraft
+static void _place_in_aircraft(const World& world, Camera& self, const Events& events, const glm::vec3& pos, const glm::vec3& angles) {
+	const auto pose = aircraft_pose_shown(world, *self.aircraft);
+	const auto ang = local_euler_angles_from_mat(glm::mat4_cast(pose.orientation) * transformation_matrix({}, angles)
+		* transformation_matrix({}, _pilot_head_rotation(events)));
+	self.position = pose.translation + pose.orientation * pos;
+	self.target_pos = self.position + ang.front;
+	self.up = ang.up;
+	self.velocity = self.aircraft->velocity;
+}
+
+static void _place_around(const World& world, Camera& self, const Events& events, const Aircraft& aircraft) {
+	const float velocity = 0.40f * world.loop_timer.delta_time;
+	self.yaw   += (events.camera_tracking_up - events.camera_tracking_down) * velocity;
+	self.pitch += (events.camera_tracking_right - events.camera_tracking_left) * velocity;
+	if (self.enable_rotating_around) {
+		self.pitch += (7 * world.loop_timer.delta_time) / DEGREES_MAX * RADIANS_MAX;
+	}
+
+	constexpr float CAMERA_ANGLES_MAX = 89.0f / DEGREES_MAX * RADIANS_MAX;
+	self.yaw = clamp(self.yaw, -CAMERA_ANGLES_MAX, CAMERA_ANGLES_MAX);
+
+	// calc camera distance based on how large model is
+	const float distance = self.zoom_multiplier * (aircraft.initial_aabb.max.y - aircraft.initial_aabb.min.y);
+
+	const auto pose = aircraft_pose_shown(world, aircraft);
+	const auto angles = local_euler_angles_from_quat(pose.orientation);
+	const bool turns_with_aircraft = self.mode == CameraMode::Orbit;
+	auto transformation = turns_with_aircraft ? local_euler_angles_matrix(angles, pose.translation)
+		: transformation_matrix(pose.translation, {self.mode == CameraMode::Chase ? -_heading(angles.front) : 0, 0, 0});
+	transformation = glm::rotate(transformation, self.pitch, glm::vec3{0, -1, 0});
+	transformation = glm::rotate(transformation, self.yaw, glm::vec3{-1, 0, 0});
+	self.position = transformation * glm::vec4{0, 0, -distance, 1};
+	self.target_pos = pose.translation;
+	self.up = turns_with_aircraft ? angles.up : self.world_up;
+	self.velocity = aircraft.velocity;
+}
+
+static float _radius(const Aircraft& self) {
+	return std::max(glm::length(self.initial_aabb.max - self.initial_aabb.min) / 2, 1.0f);
+}
+
+// the aircraft flies by, and at VariablePoint it does again and again
+static void _place_at_fixed_point(const World& world, Camera& self, bool is_new) {
+	constexpr float SECONDS_AHEAD = 4, MIN_AHEAD = 60; // m
+	const auto& aircraft = *self.aircraft;
+	const auto pose = aircraft_pose_shown(world, aircraft);
+	const float ahead = std::max(glm::length(aircraft.velocity) * SECONDS_AHEAD, MIN_AHEAD);
+
+	const auto way = pose.translation - self._fixed_point;
+	const bool has_passed = glm::length(way) > 1.5f * ahead && glm::dot(way, aircraft.velocity) >= 0;
+	if (is_new || (self.mode == CameraMode::VariablePoint && has_passed)) {
+		const auto front = pose.orientation * glm::vec3{0, 0, 1};
+		const auto direction = glm::length(aircraft.velocity) > 1 ? glm::normalize(aircraft.velocity) : front;
+		const glm::vec3 to_the_right {direction.z, 0, -direction.x};
+		self._fixed_point = pose.translation + direction * ahead + to_the_right * 3.0f * _radius(aircraft);
+
+		constexpr float EYE_HEIGHT = 2; // of somebody who stands there
+		const auto ground = world_surface_at(world, self._fixed_point);
+		self._fixed_point.y = std::min(self._fixed_point.y, ground.y - EYE_HEIGHT);
+	}
+	self.position = self._fixed_point;
+	self.target_pos = pose.translation;
+}
+
+// behind and above the other aircraft, so that both are in the picture
+static void _place_at_computer(const World& world, Camera& self) {
+	const auto& computer = world.aircrafts[_target_index(world, self)];
+	const auto pose = aircraft_pose_shown(world, computer);
+	const float distance = 3 * _radius(computer);
+	self.target_pos = aircraft_pose_shown(world, *self.aircraft).translation;
+	self.position = pose.translation - normalize_or_zero(self.target_pos - pose.translation) * distance + self.world_up * 0.3f * distance;
+	self.velocity = computer.velocity;
+}
+
+static void _place_at_ils(const World& world, Camera& self, const Aircraft& aircraft) {
+	constexpr float ABOVE = 1; // m, the antenna
+	int index = self.camera_index;
+	const auto ils = std::find_if(world.ground_objs.begin(), world.ground_objs.end(), [&](const auto& obj) { return _is_ils(obj) && index-- == 0; });
+	const float height = std::max(-ils->initial_aabb.min.y, 0.0f); // the box of an empty model isn't finite
+	self.position = ils->translation + self.world_up * (height + ABOVE);
+	self.target_pos = aircraft_pose_shown(world, aircraft).translation;
+}
+
+// the stick turns it, the trigger moves it to the front and the button that chooses weapons back
+static void _place_observer(const World& world, Camera& self, const Events& events) {
+	const float dt = world.loop_timer.delta_time;
+	const glm::vec2 stick { // right, back
+		events.aileron_axis.value_or(events.stick_right - events.stick_left),
+		events.elevator_axis.value_or(events.stick_back - events.stick_front),
+	};
+	const auto turn = stick * OBSERVER_TURN_SPEED * dt + glm::vec2{events.observer_mouse_dx, events.observer_mouse_dy} * self.mouse_sensitivity / 1000.0f;
+
+	constexpr float PITCH_MAX = 89.0f / DEGREES_MAX * RADIANS_MAX;
+	const float heading = _heading(self.front) + turn.x;
+	const float pitch = clamp(std::asin(clamp(-self.front.y, -1.0f, 1.0f)) + turn.y, -PITCH_MAX, PITCH_MAX);
+	self.front = {std::sin(heading) * std::cos(pitch), -std::sin(pitch), std::cos(heading) * std::cos(pitch)};
+
+	const int direction = events.observer_forward - events.observer_back;
+	self._observer_speed = direction == 0 ? OBSERVER_SPEED_MIN : std::min(self._observer_speed + OBSERVER_ACCELERATION * dt, self.movement_speed);
+	self.velocity = self.front * (direction * self._observer_speed);
+	self.position += self.velocity * dt;
+	self.target_pos = self.position + self.front;
+}
+
+// without a player
+static void _place_flying(const World& world, Camera& self, const Events& events) {
+	// move with keyboard
+	const float velocity = self.movement_speed * world.loop_timer.delta_time;
+	if (events.camera_flying_up) {
+		self.position += self.front * velocity;
+	}
+	if (events.camera_flying_down) {
+		self.position -= self.front * velocity;
+	}
+	if (events.camera_flying_right) {
+		self.position += self.right * velocity;
+	}
+	if (events.camera_flying_left) {
+		self.position -= self.right * velocity;
+	}
+
+	// roate with mouse
+	if (events.camera_flying_rotate_enabled) {
+		self.yaw   += (events.mouse_pos.x - self.last_mouse_pos.x) * self.mouse_sensitivity / 1000;
+		self.pitch -= (events.mouse_pos.y - self.last_mouse_pos.y) * self.mouse_sensitivity / 1000;
+
+		// make sure that when pitch is out of bounds, screen doesn't get flipped
+		constexpr float CAMERA_PITCH_MAX = 89.0f / DEGREES_MAX * RADIANS_MAX;
+		self.pitch = clamp(self.pitch, -CAMERA_PITCH_MAX, CAMERA_PITCH_MAX);
+	}
+	self.last_mouse_pos = events.mouse_pos;
+
+	// update front, right and up Vectors using the updated Euler angles
+	self.front = glm::normalize(glm::vec3 {
+		glm::cos(self.yaw) * glm::cos(self.pitch),
+		glm::sin(self.pitch),
+		glm::sin(self.yaw) * glm::cos(self.pitch),
+	});
+
+	// normalize the vectors, because their length gets closer to 0 the more you look up or down which results in slower movement.
+	self.right = glm::normalize(glm::cross(self.front, self.world_up));
+	self.up    = glm::normalize(glm::cross(self.right, self.front));
+
+	self.target_pos = self.position + self.front;
+}
+
+// is_new: the camera was somewhere else in the last frame
+static void _place(const World& world, Camera& self, const Events& events, bool is_new) {
+	self.up = self.world_up;
+	self.velocity = {};
+	float height = NAN; // y of what must not be below a deck
+	const auto* aircraft = camera_viewed_aircraft(world, self);
+	if (self.aircraft == nullptr) {
+		_place_flying(world, self, events);
+	} else if (self.mode == CameraMode::Cockpit) {
+		_place_in_aircraft(world, self, events, self.aircraft->cockpit_pos, self.aircraft->cockpit_angles);
+	} else if (self.mode == CameraMode::EXCAMERA) {
+		const auto& excamera = self.aircraft->excameras[self.camera_index];
+		_place_in_aircraft(world, self, events, excamera.pos, excamera.angles);
+	} else if (self.mode == CameraMode::Tower) {
+		self.position = self.tower_viewpoints[self.camera_index];
+		self.target_pos = aircraft_pose_shown(world, *aircraft).translation;
+	} else if (self.mode == CameraMode::ILS) {
+		_place_at_ils(world, self, *aircraft);
+	} else if (self.mode == CameraMode::FixedPoint || self.mode == CameraMode::VariablePoint) {
+		_place_at_fixed_point(world, self, is_new);
+	} else if (self.mode == CameraMode::Computer) {
+		_place_at_computer(world, self);
+	} else if (self.mode == CameraMode::Observer) {
+		_place_observer(world, self, events);
+	} else {
+		_place_around(world, self, events, *aircraft);
+		height = self.target_pos.y;
+	}
+
+	// never under the ground, or the deck that the aircraft is above
+	const auto ground = world_surface_at(world, {self.position.x, std::isnan(height) ? self.position.y : height, self.position.z});
+	const float moved = std::min(self.position.y, ground.y - (camera_eye_in_cockpit(self) ? EYE_ABOVE_GROUND : ABOVE_GROUND)) - self.position.y;
+	self.position.y += moved;
+	if (self.aircraft == nullptr || self.mode == CameraMode::Cockpit || self.mode == CameraMode::EXCAMERA || self.mode == CameraMode::Observer) {
+		self.target_pos.y += moved; // it's a direction
+	}
+	self.front = normalize_or_zero(self.target_pos - self.position);
+	if (self.front == glm::vec3{0, 0, 0}) {
+		self.front = {0, 0, 1};
+		self.target_pos = self.position + self.front;
+	}
+	if (std::abs(glm::dot(self.front, self.up)) > 0.9999f) { // straight up or down
+		self.up = {0, 0, 1};
+	}
+}
+
 namespace sys {
 
 	void projection_init(World& world) {
@@ -23,212 +431,16 @@ namespace sys {
 		signal_listen(world.signals.wnd_configs_changed);
 	}
 
-	void _camera_update_model_tracking_mode(World& world) {
-		DEF_SYSTEM
-
-		auto& self = world.camera;
-		auto& events = world.events;
-
-		const float velocity = 0.40f * world.loop_timer.delta_time;
-		if (events.camera_tracking_up) {
-			self.yaw += velocity;
-		}
-		if (events.camera_tracking_down) {
-			self.yaw -= velocity;
-		}
-		if (events.camera_tracking_right) {
-			self.pitch += velocity;
-		}
-		if (events.camera_tracking_left) {
-			self.pitch -= velocity;
-		}
-
-		if (self.enable_rotating_around) {
-			self.pitch += (7 * world.loop_timer.delta_time) / DEGREES_MAX * RADIANS_MAX;
-		}
-
-		constexpr float CAMERA_ANGLES_MAX = 89.0f / DEGREES_MAX * RADIANS_MAX;
-		self.yaw = clamp(self.yaw, -CAMERA_ANGLES_MAX, CAMERA_ANGLES_MAX);
-
-		// calc camera distance based on how large model is
-		auto dy = self.aircraft->initial_aabb.max.y - self.aircraft->initial_aabb.min.y;
-		auto dist_from_model = self.zoom_multiplier * dy;
-
-		// chase stays level behind the aircraft, orbit turns with it
-		const auto pose = aircraft_pose_shown(world, *self.aircraft);
-		const auto angles = local_euler_angles_from_quat(pose.orientation);
-		const bool chase = self.mode == CameraMode::Chase;
-		auto model_transformation = chase
-			? transformation_matrix(pose.translation, {-std::atan2(angles.front.x, angles.front.z), 0, 0})
-			: local_euler_angles_matrix(angles, pose.translation);
-		model_transformation = glm::rotate(model_transformation, self.pitch, glm::vec3{0, -1, 0});
-		model_transformation = glm::rotate(model_transformation, self.yaw, glm::vec3{-1, 0, 0});
-		self.position = model_transformation * glm::vec4{0, 0, -dist_from_model, 1};
-
-		// never under the ground or the deck that the aircraft is above
-		constexpr float ABOVE_GROUND = 0.5f;
-		const auto ground = world_surface_at(world, {self.position.x, pose.translation.y, self.position.z});
-		self.position.y = std::min(self.position.y, ground.y - ABOVE_GROUND);
-
-		self.target_pos = pose.translation;
-		self.up = chase ? self.world_up : angles.up;
-	}
-
-	void _camera_update_excamera_mode(World& world) {
-		DEF_SYSTEM
-
-		auto& self = world.camera;
-		auto& ac = *self.aircraft;
-		auto& excamera = ac.excameras[self.camera_index];
-		const auto pose = aircraft_pose_shown(world, ac);
-
-		auto ang = local_euler_angles_from_mat(glm::mat4_cast(pose.orientation) * transformation_matrix({}, excamera.angles));
-		self.position = pose.translation + pose.orientation * excamera.pos;
-		self.front = ang.front;
-		self.target_pos = self.position + self.front;
-		self.up = ang.up;
-	}
-
-	void _camera_update_cockpit_mode(World& world) {
-		DEF_SYSTEM
-
-		auto& ac = *world.camera.aircraft;
-		const auto pose = aircraft_pose_shown(world, ac);
-		auto ang = local_euler_angles_from_mat(glm::mat4_cast(pose.orientation) * transformation_matrix({}, ac.cockpit_angles)
-			* transformation_matrix({}, _pilot_head_rotation(world.events)));
-
-		world.camera.position = pose.translation + pose.orientation * ac.cockpit_pos;
-		world.camera.front = ang.front;
-		world.camera.target_pos = world.camera.position + world.camera.front;
-		world.camera.up = ang.up;
-	}
-
-	void _camera_update_tower_mode(World& world) {
-		DEF_SYSTEM
-
-		auto& self = world.camera;
-		const auto pose = aircraft_pose_shown(world, *self.aircraft);
-		auto& pos = self.tower_viewpoints[self.camera_index];
-
-		self.position = pos;
-		self.front = glm::normalize(pose.translation - pos);
-		self.target_pos = pose.translation;
-		self.up = self.world_up;
-	}
-
-	void _camera_update_flying_mode(World& world) {
-		DEF_SYSTEM
-
-		auto& self = world.camera;
-		auto& events = world.events;
-
-		// move with keyboard
-		const float velocity = self.movement_speed * world.loop_timer.delta_time;
-		if (events.camera_flying_up) {
-			self.position += self.front * velocity;
-		}
-		if (events.camera_flying_down) {
-			self.position -= self.front * velocity;
-		}
-		if (events.camera_flying_right) {
-			self.position += self.right * velocity;
-		}
-		if (events.camera_flying_left) {
-			self.position -= self.right * velocity;
-		}
-
-		// roate with mouse
-		if (events.camera_flying_rotate_enabled) {
-			self.yaw   += (events.mouse_pos.x - self.last_mouse_pos.x) * self.mouse_sensitivity / 1000;
-			self.pitch -= (events.mouse_pos.y - self.last_mouse_pos.y) * self.mouse_sensitivity / 1000;
-
-			// make sure that when pitch is out of bounds, screen doesn't get flipped
-			constexpr float CAMERA_PITCH_MAX = 89.0f / DEGREES_MAX * RADIANS_MAX;
-			self.pitch = clamp(self.pitch, -CAMERA_PITCH_MAX, CAMERA_PITCH_MAX);
-		}
-		self.last_mouse_pos = events.mouse_pos;
-
-		// update front, right and up Vectors using the updated Euler angles
-		self.front = glm::normalize(glm::vec3 {
-			glm::cos(self.yaw) * glm::cos(self.pitch),
-			glm::sin(self.pitch),
-			glm::sin(self.yaw) * glm::cos(self.pitch),
-		});
-
-		// normalize the vectors, because their length gets closer to 0 the more you look up or down which results in slower movement.
-		self.right = glm::normalize(glm::cross(self.front, self.world_up));
-		self.up    = glm::normalize(glm::cross(self.right, self.front));
-
-		self.target_pos = self.position + self.front;
-	}
-
 	void camera_update(World& world) {
 		DEF_SYSTEM
 
-		if (world.events.cockpit_cycle && world.camera.aircraft) {
-			auto& cam = world.camera;
-			const int excameras = cam.aircraft->excameras.size();
-			cam.camera_index = cam.mode == CameraMode::EXCAMERA ? cam.camera_index + 1 : 0;
-			if (cam.mode != CameraMode::Orbit && cam.mode != CameraMode::Chase && cam.mode != CameraMode::Tower && cam.camera_index < excameras) {
-				cam.mode = CameraMode::EXCAMERA;
-			} else {
-				cam.mode = CameraMode::Cockpit;
-				cam.camera_index = -1;
-			}
+		auto& self = world.camera;
+		if (self.aircraft) {
+			_apply_keys(world, self, world.events);
+			_leave_missing_place(world, self);
 		}
-
-		if (world.events.outside_cycle && world.camera.aircraft) {
-			world.camera.mode = world.camera.mode == CameraMode::Orbit ? CameraMode::Chase : CameraMode::Orbit;
-			world.camera.camera_index = -1;
-		}
-
-		if (world.events.tower_cycle && world.camera.aircraft && !world.camera.tower_viewpoints.empty()) {
-			auto& cam = world.camera;
-			const int step = world.events.cycle_backward ? -1 : 1, last = cam.tower_viewpoints.size() - 1;
-			if (cam.mode == CameraMode::Tower) {
-				cam.camera_index += step;
-				if (cam.camera_index < 0 || cam.camera_index > last) {
-					cam.camera_index = -1;
-					cam.mode = CameraMode::Orbit;
-				}
-			} else {
-				cam.camera_index = step == 1 ? 0 : last;
-				cam.mode = CameraMode::Tower;
-			}
-		}
-
-		if (world.camera.aircraft) {
-			auto& cam = world.camera;
-
-			// another aircraft or scenery may have fewer places to look from
-			const int places = cam.mode == CameraMode::EXCAMERA ? cam.aircraft->excameras.size() : cam.tower_viewpoints.size();
-			if ((cam.mode == CameraMode::EXCAMERA || cam.mode == CameraMode::Tower) && cam.camera_index >= places) {
-				cam.camera_index = -1;
-				cam.mode = CameraMode::Orbit;
-			}
-
-			if (world.events.zoom_in != world.events.zoom_out) {
-				constexpr float STEP = 1.1f;
-				if (cam.mode == CameraMode::Orbit || cam.mode == CameraMode::Chase) {
-					cam.zoom_multiplier = clamp(cam.zoom_multiplier * (world.events.zoom_in ? 1 / STEP : STEP), 0.5f, 200.0f);
-				} else {
-					auto& magnification = cam.magnifications[(int) cam.mode];
-					magnification = clamp(magnification * (world.events.zoom_in ? STEP : 1 / STEP), 0.5f, 50.0f);
-				}
-			}
-
-			if (cam.mode == CameraMode::Cockpit) {
-				_camera_update_cockpit_mode(world);
-			} else if (cam.mode == CameraMode::EXCAMERA) {
-				_camera_update_excamera_mode(world);
-			} else if (cam.mode == CameraMode::Tower) {
-				_camera_update_tower_mode(world);
-			} else {
-				_camera_update_model_tracking_mode(world);
-			}
-		} else {
-			_camera_update_flying_mode(world);
-		}
+		_place(world, self, world.events, self.mode != self._placed_mode);
+		self._placed_mode = self.mode;
 
 		events_clear_once_camera(world.events);
 	}
@@ -252,7 +464,7 @@ namespace sys {
 		auto& proj = world.projection;
 
 		proj.center = camera.aircraft && camera.mode == CameraMode::Cockpit ? camera.aircraft->screen_center : glm::vec2{0, 0};
-		proj.magnification = camera.aircraft ? camera.magnifications[(int) camera.mode] : 1;
+		proj.magnification = camera.aircraft ? camera_magnification(camera) : 1;
 
 		self.view = camera_calc_view(camera);
 		self.view_inverse = glm::inverse(self.view);

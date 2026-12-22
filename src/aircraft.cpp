@@ -492,6 +492,11 @@ void aircraft_load(Aircraft& self) {
 	datmap_get_floats(self.dat, "SCRNCNTR", {&self.screen_center.x, &self.screen_center.y});
 	self.screen_center = glm::clamp(self.screen_center, -1.0f, 1.0f);
 
+	// INITZOOM 1.7, only cessna172r.dat has it
+	self.initial_zoom = 1;
+	datmap_get_floats(self.dat, "INITZOOM", {&self.initial_zoom});
+	self.initial_zoom = glm::clamp(self.initial_zoom, 0.1f, 10.0f);
+
 	self.excameras = datmap_get_excameras(self.dat);
 
 	aircraft_load_crash(self);
@@ -595,6 +600,7 @@ namespace sys {
 				}
 
 				const int tracked_model_index = player_index(world);
+				camera_aircraft_removed(world, i);
 
 				aircraft_unload(world.aircrafts[i]);
 				world.aircrafts.erase(world.aircrafts.begin()+i);

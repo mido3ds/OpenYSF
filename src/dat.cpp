@@ -28,8 +28,13 @@ static void _datmap_from_dat_str(Parser& parser, DATMap& dat) {
 			// val = "0.4m  1.22m  9.00m 0deg 0deg 0deg INSIDE"
 			if (key == "EXCAMERA") {
 				parser_expect(parser, ' ');
-				auto camera_name = parser_token_str(parser, mu::memory::tmp());
-				key = mu::str_format("EXCAMERA {}", camera_name);
+				if (parser_accept(parser, '"')) { // names may have spaces
+					const auto camera_name = parser_token_str_with(parser, [](char c) { return c != '"' && c != '\n'; }, mu::memory::tmp());
+					parser_accept(parser, '"');
+					key = mu::str_format("EXCAMERA \"{}\"", camera_name);
+				} else {
+					key = mu::str_format("EXCAMERA {}", parser_token_str(parser, mu::memory::tmp()));
+				}
 			}
 
 			auto value = parser_token_str_with(parser, [](char c){ return c != '#' && c != '\n'; });
@@ -112,7 +117,7 @@ mu::Vec<ExternalCameraLocation> datmap_get_excameras(const DATMap& self,
 	constexpr mu::StrView SUFFIX = "EXCAMERA ";
 	mu::Vec<ExternalCameraLocation> out(allocator);
 
-	for (const auto& [k, v] : self.map) {
+	for (const auto& [k, v] : self.lines) {
 		if (k.starts_with(SUFFIX)) {
 			ExternalCameraLocation excamera {  };
 
@@ -136,7 +141,10 @@ mu::Vec<ExternalCameraLocation> datmap_get_excameras(const DATMap& self,
 
 				excamera.angles = glm::radians(excamera.angles);
 
-				excamera.inside = parser_token_str(parser, mu::memory::tmp()) == "INSIDE";
+				const auto place = parser_token_str(parser, mu::memory::tmp());
+				excamera.inside = place == "INSIDE";
+				while (parser_accept(parser, ' ')) { }
+				excamera.has_hud = place != "CABIN" && !parser_accept(parser, "NOHUD");
 			});
 			if (ok) {
 				out.push_back(excamera);

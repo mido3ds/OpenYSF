@@ -86,9 +86,15 @@ struct Events {
 
 	// happened once: stay set until the camera handles them
 	bool cockpit_cycle; // cockpit, then the external cameras of the aircraft
-	bool outside_cycle; // orbit, then chase
-	bool tower_cycle;
+	bool outside_cycle; // chase, fixed point, variable point
+	bool outside_angle_toggle; // orbit, or the same from a fixed angle
+	bool outside_relative;     // orbit
+	bool computer_cycle;       // from another aircraft to the player
+	bool tower_cycle, ils_cycle;
+	bool view_target_cycle;    // the aircraft that is seen
+	bool observer_view;
 	bool zoom_in, zoom_out;
+	int observer_mouse_dx, observer_mouse_dy;
 
 	// aircraft control, as long as it's pressed
 	bool stick_right;
@@ -106,7 +112,7 @@ struct Events {
 	// where the joystick is now, -1..1, empty if none has that function. +ve is to the right or back
 	std::optional<float> aileron_axis, elevator_axis, rudder_axis, turret_heading_axis, turret_pitch_axis;
 
-	bool cycle_backward; // Shift: tower_cycle goes to the previous one
+	bool cycle_backward; // Shift: views and aircraft to look at go to the previous one
 
 	// where the pilot looks, more than one at once is between them, as long as it's pressed
 	bool look_forward, look_back, look_left, look_right, look_up, look_down;
@@ -122,6 +128,7 @@ struct Events {
 	bool camera_flying_right;
 	bool camera_flying_left;
 	bool camera_flying_rotate_enabled;
+	bool observer_forward, observer_back; // trigger, and what chooses weapons otherwise
 
 	glm::ivec2 mouse_pos;
 

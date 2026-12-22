@@ -38,7 +38,8 @@ bool dat_parse_floats(mu::StrView value, mu::StrView context, mu::Vec<float*>&& 
 struct ExternalCameraLocation {
 	mu::Str name;
 	glm::vec3 pos, angles; // in the aircraft, see transformation_matrix()
-	bool inside;
+	bool inside;  // INSIDE: in the cockpit. The others see the aircraft, CABIN from the inside and OUTSIDE from the outside
+	bool has_hud; // no NOHUD and no CABIN
 };
 
 mu::Vec<ExternalCameraLocation> datmap_get_excameras(const DATMap& self,

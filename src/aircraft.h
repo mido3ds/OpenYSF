@@ -216,6 +216,7 @@ struct Aircraft {
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
 	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}
 	glm::vec2 screen_center; // where that is in the picture, see PerspectiveProjection::center
+	float initial_zoom = 1; // magnification of the views from the cockpit
 
 	CollisionModel collision_model;
 	Damage damage;

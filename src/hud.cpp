@@ -6,7 +6,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		if (world.camera.aircraft == nullptr || !world.camera.aircraft->visible
-			|| !world.settings.hud.enabled || world.camera.mode == CameraMode::Tower) {
+			|| !world.settings.hud.enabled || !camera_shows_hud(world.camera)) {
 			return;
 		}
 		const Aircraft& aircraft = *world.camera.aircraft;

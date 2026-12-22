@@ -247,7 +247,7 @@ namespace sys {
 			return;
 		}
 		auto& aircraft = *world.camera.aircraft;
-		_apply_stick(events, world.input, aircraft.controls);
+		_apply_stick(world.camera.mode == CameraMode::Observer ? Events{} : events, world.input, aircraft.controls); // it turns the camera then
 		_apply_engine_controls(events, aircraft);
 		_apply_brakes_and_wings(events, aircraft);
 		_apply_doors_and_lights(events, aircraft.controls);
