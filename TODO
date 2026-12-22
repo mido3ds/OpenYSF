@@ -1,7 +1,6 @@
 - ground objects:
 	- heathrow: totally broken ground objects rotations
 	- heathrow: STATION has incorrect AABB (always intersects with everything)
-- mac: fix change line width
 - render terrain texture
 
 - what to do with StartInfo::speed if it's always calculated/overwritten?
@@ -10,8 +9,6 @@
 - cessna172r has a hidden beacon
 - f1(?) has one beacon on right but not on left
 - concorde.dnm loading is slow
-- concorde.dnm has flickering triangles
-- render ZL: create texture image instead of rwlight.png (similar to https://ysflightsim.fandom.com/wiki/SRF_Files)
 - which ground to render if multiple fields?
 - Scenery
 	- small.fld bugs:
@@ -29,7 +26,6 @@
 		- what is AOB?
 		- read AIRROUTE
 		- failed to tesselate
-	- what is DST in heathrow.fld pictures ?
 - what's PAX in dnmver 2?
 - what are GE and ZE in hurricane.dnm?
 - what are GL in cessna172r.dnm?
