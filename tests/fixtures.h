@@ -14,21 +14,21 @@ inline void fixture_world_init(World& world) {
 
 	world.ground_obj_templates["TEST_TANK"] = GroundObjTemplate {
 		.short_name = "TEST_TANK",
-		.dat = fixture_path("tank.dat"),
-		.main = fixture_path("tetra.srf"),
+		.dat = fixture_path("ground/tank.dat"),
+		.main = fixture_path("aircraft/tetra.srf"),
 	};
 
 	auto& scenery_template = world.scenery_templates["TEST_FIELD"];
 	scenery_template.name = "TEST_FIELD";
-	scenery_template.fld = fixture_path("field.fld");
-	scenery_template.stp = fixture_path("starts.stp");
+	scenery_template.fld = fixture_path("scenery/field.fld");
+	scenery_template.stp = fixture_path("scenery/starts.stp");
 	world.scenery = scenery_new(scenery_template);
 
 	auto& aircraft_template = world.aircraft_templates["TEST_PLANE"];
 	aircraft_template.short_name = "TEST_PLANE";
-	aircraft_template.dat = fixture_path("plane.dat");
-	aircraft_template.dnm = fixture_path("plane.dnm");
-	aircraft_template.cockpit = fixture_path("tetra.srf");
+	aircraft_template.dat = fixture_path("aircraft/plane.dat");
+	aircraft_template.dnm = fixture_path("aircraft/plane.dnm");
+	aircraft_template.cockpit = fixture_path("aircraft/tetra.srf");
 	world.aircrafts.push_back(aircraft_new(aircraft_template));
 	world.camera.aircraft = &world.aircrafts[0];
 }
