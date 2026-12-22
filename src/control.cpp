@@ -571,6 +571,22 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
+	{"surface", "<x> <z>", 2, 2, "height, normal and kind of the ground at a place of the world",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			double pos[2];
+			for (int i = 0; i < 2; i++) {
+				if (auto err = _parse_num(args[i], -1e6, 1e6, pos[i]); !err.empty()) {
+					return err;
+				}
+			}
+			const auto ground = scenery_surface_at(world.scenery, pos[0], pos[1]);
+			_put(out, "y", ground.y);
+			_put(out, "normal", ground.normal);
+			_put(out, "area", ground.area == AreaKind::LAND ? "land" : ground.area == AreaKind::WATER ? "water" : "none");
+			_put(out, "region", ground.region == FieldID::RUNWAY ? "runway" : ground.region == FieldID::TAXIWAY ? "taxiway" : "none");
+			return {};
+		}},
+
 	{"spawn-ground", "<name> <x> <y> <z>", 4, 4, "add a ground object, returns its index",
 		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
 			const auto it = world.ground_obj_templates.find(args[0]);

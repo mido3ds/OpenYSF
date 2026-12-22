@@ -8,6 +8,7 @@ Scenery scenery_new(const SceneryTemplate& scenery_template) {
 }
 
 void scenery_load(Scenery& self) {
+	self.ground = {}; // points into the old fields
 	self.root_fld = field_from_fld_file(self.scenery_template.fld);
 	field_load_to_gpu(self.root_fld);
 
@@ -19,14 +20,99 @@ void scenery_unload(Scenery& self) {
 	field_unload_from_gpu(self.root_fld);
 }
 
-GroundSurface scenery_surface_at(const Scenery& self, float, float) {
-	// shortcut: flat ground at y=0 of the default area everywhere, read terr_meshes, pictures
-	// and regions of the fields when terrain has to be solid
-	return GroundSurface {
+static bool _box_has(glm::vec2 min, glm::vec2 max, glm::vec2 point) {
+	return point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y;
+}
+
+// https://en.wikipedia.org/wiki/Even-odd_rule
+static bool _polygon_has(const mu::Vec<glm::vec2>& polygon, glm::vec2 point) {
+	bool inside = false;
+	for (size_t i = 0; i < polygon.size(); i++) {
+		const auto a = polygon[i], b = polygon[i == 0 ? polygon.size()-1 : i-1];
+		if ((a.y > point.y) != (b.y > point.y) && point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y)) {
+			inside = !inside;
+		}
+	}
+	return inside;
+}
+
+static void _ground_add(SceneryGround& self, const Field& field) {
+	for (const auto& mesh : field.terr_meshes) {
+		if (mesh.visible) {
+			const auto m = field.transformation * transformation_matrix(mesh.translation, mesh.rotation);
+			self.terrains.push_back(SceneryGround::Terrain { .mesh = &mesh, .transformation = m, .inverse = glm::inverse(m) });
+		}
+	}
+
+	for (const auto& region : field.regions) {
+		if (region.id == FieldID::RUNWAY || region.id == FieldID::TAXIWAY) {
+			self.regions.push_back(SceneryGround::Region {
+				.id = region.id,
+				.min = glm::min(region.min, region.max),
+				.max = glm::max(region.min, region.max),
+				.inverse = glm::inverse(field.transformation * region.transformation),
+			});
+		}
+	}
+
+	for (const auto& path : field.ground_paths) {
+		if (path.area == AreaKind::NOAREA || !path.is_loop) {
+			continue;
+		}
+		const auto m = field.transformation * transformation_matrix(path.pos, path.rotation);
+		SceneryGround::Area area { .kind = path.area, .min = glm::vec2{INFINITY}, .max = glm::vec2{-INFINITY} };
+		for (const auto& point : path.points) {
+			const auto p = m * glm::vec4(point, 1);
+			area.polygon.push_back({p.x, p.z});
+			area.min = glm::min(area.min, area.polygon.back());
+			area.max = glm::max(area.max, area.polygon.back());
+		}
+		self.areas.push_back(std::move(area));
+	}
+}
+
+GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
+	GroundSurface out {
 		.y = 0,
 		.normal = {0, -1, 0},
 		.area = self.root_fld.default_area,
+		.region = FieldID::NONE,
 	};
+
+	// lakes come after the land that they are in
+	for (const auto& area : self.ground.areas) {
+		if (_box_has(area.min, area.max, {x, z}) && _polygon_has(area.polygon, {x, z})) {
+			out.area = area.kind;
+		}
+	}
+
+	// slapstick.fld has runways that float on water
+	for (const auto& region : self.ground.regions) {
+		const auto p = region.inverse * glm::vec4{x, 0, z, 1};
+		if (out.region != FieldID::RUNWAY && _box_has(region.min, region.max, {p.x, p.z})) {
+			out.region = region.id;
+			out.area = AreaKind::LAND;
+		}
+	}
+
+	// the highest one, they may overlap
+	// shortcut: a terrain that has a pitch or a bank is solid as if it was level, intersect its triangles with
+	// the vertical line when a field has one, no original does
+	for (const auto& terrain : self.ground.terrains) {
+		const auto p = terrain.inverse * glm::vec4{x, 0, z, 1};
+		float y;
+		glm::vec3 normal;
+		if (terr_mesh_surface_at(*terrain.mesh, {p.x, p.z}, y, normal)) {
+			y += terrain.transformation[3].y;
+			if (y <= out.y) {
+				out.y = y;
+				out.normal = glm::mat3(terrain.transformation) * normal;
+				out.area = AreaKind::LAND;
+			}
+		}
+	}
+
+	return out;
 }
 
 namespace sys {
@@ -68,10 +154,6 @@ namespace sys {
 			// transform fields
 			self.root_fld.transformation = glm::identity<glm::mat4>();
 			for (Field* fld : all_fields) {
-				if (fld->visible == false) {
-					continue;
-				}
-
 				fld->transformation *= transformation_matrix(fld->translation, fld->rotation);
 
 				for (auto& subfield : fld->subfields) {
@@ -81,12 +163,14 @@ namespace sys {
 				meshes_transform(fld->meshes, fld->transformation);
 			}
 
-			// collect tower viewpoints from VIEW_POINT regions
+			// collect tower viewpoints from VIEW_POINT regions, and what is solid
 			world.camera.tower_viewpoints.clear();
+			self.ground = {};
 			for (const Field* fld : all_fields) {
 				if (fld->visible == false) {
 					continue;
 				}
+				_ground_add(self.ground, *fld);
 				for (const auto& region : fld->regions) {
 					if (region.id == FieldID::TOWER) {
 						auto pos = glm::vec3(fld->transformation * region.transformation * glm::vec4{0, 0, 0, 1});

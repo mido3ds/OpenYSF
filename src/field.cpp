@@ -1,10 +1,45 @@
 #include "field.h"
 
-#include <limits>
-
 #include <SDL_image.h>
 
 #include "parser.h"
+
+// corners of one of the two triangles of a block, in the coordinates of the mesh
+static mu::Arr<glm::vec3, 3> _terr_mesh_triangle(const TerrMesh& self, size_t x, size_t z, int face) {
+	constexpr size_t CORNERS[2][2][3][2] = { // [orientation][face], x and z from the corner of the block
+		{{{0,0}, {1,1}, {0,1}}, {{0,0}, {1,0}, {1,1}}}, // RIGHT
+		{{{1,0}, {1,1}, {0,1}}, {{1,0}, {0,1}, {0,0}}}, // LEFT
+	};
+
+	mu::Arr<glm::vec3, 3> out;
+	for (int i = 0; i < 3; i++) {
+		const auto [dx, dz] = CORNERS[self.blocks[z][x].orientation][face][i];
+		out[i] = {(x+dx) * self.scale.x, -self.nodes_height[z+dz][x+dx], (z+dz) * self.scale.y};
+	}
+	return out;
+}
+
+bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal) {
+	const auto pos = point / self.scale; // in blocks
+	if (self.blocks.empty() || !(pos.x >= 0 && pos.y >= 0 && pos.x <= self.blocks[0].size() && pos.y <= self.blocks.size())) {
+		return false;
+	}
+	const size_t x = std::min((size_t) pos.x, self.blocks[0].size()-1);
+	const size_t z = std::min((size_t) pos.y, self.blocks.size()-1);
+	const auto in_block = pos - glm::vec2(x, z);
+
+	const auto& block = self.blocks[z][x];
+	const bool is_first = block.orientation == Block::RIGHT ? in_block.y >= in_block.x : in_block.x + in_block.y >= 1;
+	const int face = is_first ? 0 : 1;
+	if (block.faces_color[face].a == 0) {
+		return false; // a hole
+	}
+
+	const auto [a, b, c] = _terr_mesh_triangle(self, x, z, face);
+	normal = glm::normalize(glm::cross(b - a, c - a));
+	y = a.y - (normal.x * (point.x - a.x) + normal.z * (point.y - a.z)) / normal.y;
+	return true;
+}
 
 void terr_mesh_load_to_gpu(TerrMesh& self) {
 	struct Stride {
@@ -15,103 +50,57 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 	};
 	mu::Vec<Stride> buffer(mu::memory::tmp());
 
-	// main triangles
+	// the picture is as big as the whole mesh, also if some of it is hidden
+	const glm::vec2 size {
+		self.blocks.empty() ? 1 : self.blocks[0].size() * self.scale.x,
+		self.blocks.empty() ? 1 : self.blocks.size() * self.scale.y,
+	};
+	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color) {
+		const auto normal = normalize_or_zero(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
+		for (const auto& vertex : triangle) {
+			buffer.push_back(Stride {
+				.vertex = vertex,
+				.color = color,
+				.normal = normal,
+				.uv = glm::vec2{vertex.x, vertex.z} / size,
+			});
+		}
+	};
+
 	for (size_t z = 0; z < self.blocks.size(); z++) {
 		for (size_t x = 0; x < self.blocks[z].size(); x++) {
-			if (self.blocks[z][x].orientation == Block::RIGHT) {
-				// face 1
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z][x], z},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z+1][x+1], z+1},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z+1][x], z+1},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-
-				// face 2
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z][x], z},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z][x+1], z},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z+1][x+1], z+1},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-			} else {
-				// face 1
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z][x+1], z},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z+1][x+1], z+1},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z+1][x], z+1},
-					.color=self.blocks[z][x].faces_color[0],
-				});
-
-				// face 2
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x+1, -self.nodes_height[z][x+1], z},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z+1][x], z+1},
-					.color=self.blocks[z][x].faces_color[1],
-				});
-				buffer.push_back(Stride {
-					.vertex=glm::vec3{x, -self.nodes_height[z][x], z},
-					.color=self.blocks[z][x].faces_color[1],
-				});
+			for (int face = 0; face < 2; face++) {
+				const auto& color = self.blocks[z][x].faces_color[face];
+				if (color.a != 0) {
+					push_triangle(_terr_mesh_triangle(self, x, z, face), color);
+				}
 			}
 		}
 	}
 
-	// scale
-	for (auto& stride : buffer) {
-		stride.vertex.x *= self.scale.x;
-		stride.vertex.z *= self.scale.y;
-	}
-
-	// compute face normals and XZ-projected UVs from the scaled geometry
-	float min_x = std::numeric_limits<float>::max(), max_x = std::numeric_limits<float>::lowest();
-	float min_z = std::numeric_limits<float>::max(), max_z = std::numeric_limits<float>::lowest();
-	for (const auto& s : buffer) {
-		min_x = std::min(min_x, s.vertex.x);
-		max_x = std::max(max_x, s.vertex.x);
-		min_z = std::min(min_z, s.vertex.z);
-		max_z = std::max(max_z, s.vertex.z);
-	}
-	float range_x = max_x - min_x;
-	float range_z = max_z - min_z;
-
-	for (size_t i = 0; i < buffer.size(); i += 3) {
-		glm::vec3 v0 = buffer[i+0].vertex;
-		glm::vec3 v1 = buffer[i+1].vertex;
-		glm::vec3 v2 = buffer[i+2].vertex;
-		glm::vec3 normal = glm::normalize(glm::cross(v1 - v0, v2 - v0));
-		buffer[i+0].normal = normal;
-		buffer[i+1].normal = normal;
-		buffer[i+2].normal = normal;
-
-		for (int j = 0; j < 3; j++) {
-			auto& s = buffer[i+j];
-			s.uv = glm::vec2(
-				range_x > 0 ? (s.vertex.x - min_x) / range_x : 0.0f,
-				range_z > 0 ? (s.vertex.z - min_z) / range_z : 0.0f
-			);
+	// Walls from the edges down to y=0. Whoever stands outside sees the nodes from right to left,
+	// that makes the normals point to the outside.
+	const auto push_side = [&](const glm::vec4& color, size_t nodes_count, auto&& node_at) {
+		for (size_t i = 0; color.a != 0 && i+1 < nodes_count; i++) {
+			const glm::vec3 a = node_at(i), b = node_at(i+1);
+			const glm::vec3 a_foot {a.x, 0, a.z}, b_foot {b.x, 0, b.z};
+			if (a != a_foot) {
+				push_triangle({a, b, a_foot}, color);
+			}
+			if (b != b_foot) {
+				push_triangle({a_foot, b, b_foot}, color);
+			}
 		}
+	};
+	const auto node = [&](size_t x, size_t z) {
+		return glm::vec3{x * self.scale.x, -self.nodes_height[z][x], z * self.scale.y};
+	};
+	if (!self.blocks.empty()) {
+		const size_t last_z = self.blocks.size(), last_x = self.blocks[0].size();
+		push_side(self.bottom_side_color, last_x+1, [&](size_t i) { return node(last_x-i, 0); });
+		push_side(self.top_side_color,    last_x+1, [&](size_t i) { return node(i, last_z); });
+		push_side(self.left_side_color,   last_z+1, [&](size_t i) { return node(0, i); });
+		push_side(self.right_side_color,  last_z+1, [&](size_t i) { return node(last_x, last_z-i); });
 	}
 
 	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2>(buffer);

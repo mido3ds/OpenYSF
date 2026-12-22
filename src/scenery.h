@@ -4,10 +4,36 @@
 #include "stp.h"
 #include "templates.h"
 
+// What scenery_surface_at() reads: everything solid of all the fields, placed in the world.
+struct SceneryGround {
+	struct Terrain {
+		const TerrMesh* mesh;
+		glm::mat4 transformation, inverse;
+	};
+	mu::Vec<Terrain> terrains;
+
+	// runways and taxiways
+	struct Region {
+		FieldID id;
+		glm::vec2 min, max; // (X,Z) in the coordinates of the region
+		glm::mat4 inverse;
+	};
+	mu::Vec<Region> regions;
+
+	// closed paths with an area: coasts and lakes
+	struct Area {
+		AreaKind kind;
+		mu::Vec<glm::vec2> polygon; // (X,Z)
+		glm::vec2 min, max;
+	};
+	mu::Vec<Area> areas;
+};
+
 struct Scenery {
 	SceneryTemplate scenery_template;
 	Field root_fld;
 	mu::Vec<StartInfo> start_infos;
+	SceneryGround ground;
 
 	bool should_be_loaded;
 };
@@ -22,9 +48,11 @@ void scenery_unload(Scenery& self);
 struct GroundSurface {
 	float y;          // world height, +y is down, so hills are negative
 	glm::vec3 normal; // unit length, points away from the ground
-	AreaKind area;    // water or land
+	AreaKind area;    // water or land, NOAREA if the scenery doesn't say, which is dry too
+	FieldID region;   // RUNWAY, TAXIWAY or NONE
 };
 
 // Ground at world x,z. The only place that knows the shape of the ground:
 // wheels, collisions, cameras and AI must ask it instead of assuming y=0.
+// Costs a few microseconds, and never fails: y is 0 where there is no terrain.
 GroundSurface scenery_surface_at(const Scenery& self, float x, float z);

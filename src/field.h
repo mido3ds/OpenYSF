@@ -41,6 +41,10 @@ struct TerrMesh {
 	bool visible = true;
 };
 
+// Height and normal of the mesh at point (x,z), all in the coordinates of the mesh.
+// False if there is nothing: outside of the mesh, or in a face that is hidden.
+bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal);
+
 void terr_mesh_load_to_gpu(TerrMesh& self);
 
 void terr_mesh_unload_from_gpu(TerrMesh& self);
