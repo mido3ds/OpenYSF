@@ -10,6 +10,7 @@
 #include "audio.h"
 #include "dat.h"
 #include "model.h"
+#include "propeller.h"
 #include "stp.h"
 #include "templates.h"
 
@@ -59,29 +60,51 @@ struct Aircraft {
 	glm::vec3 translation;
 	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
 	glm::vec3 angular_velocity{0.0f}; // radians/s around right, down and front, +ve -> nose up, nose right, right wing down
-	float wheelbase = 5.0f;                       // nose→main gear Z-distance, computed from DAT
 	bool visible = true;
 
-	glm::vec3 acceleration, velocity;
-	float max_velocity;
+	glm::vec3 acceleration, velocity; // of the mass center, over the ground
+	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, same as World::wind
 
 	float wing_area; // m^2
-	float friction_coeff = 0.032f;
+	float half_span; // m, 0 if unknown
+	float friction_coeff;            // of rolling wheels
+	float brake_coeff;               // additional friction of braked wheels while they roll, 0 if unknown
 	bool auto_variable_wing;         // wings go from extended to swept between these speeds (m/s)
 	glm::vec2 variable_wing_speeds;
 
 	AircraftControls controls;
+
+	// Springs with dampers. All positions are in the aircraft.
+	struct {
+		// Left, right, and nose or tail. The bottom of each as the parked aircraft stands on it.
+		// The last two aren't wheels: the end of the aircraft that has none, for when it falls down, and the middle of the
+		// aircraft, for when it lies on its back.
+		glm::vec3 wheels[5];
+		float loads[5];        // part of the weight that each carries then, or could carry
+		float rest_height;     // m, of the aircraft above the ground then
+		float rest_pitch;      // radians, +ve -> nose up
+		float wheelbase;       // m, between the main wheels and the other one
+		glm::vec3 mass_center; // the aircraft turns around it
+		float pitch_inertia, roll_inertia; // m^2, for each kg of the aircraft
+		bool fixed;            // can't go up
+	} landing_gear;
 
 	// See aircraft_calc_lift_coeff() and aircraft_calc_drag_coeff(). by_*: how much of the whole such a part adds.
 	struct {
 		float zero;                       // at no angle of attack
 		float slope;                      // for each degree
 		float aoa_crit_neg, aoa_crit_pos; // degrees, the wing stalls outside
+		float flat_neg, flat_pos;         // for so many degrees after that lift stays the same
+		float decay_neg, decay_pos;       // and then it's gone after so many more
 		float by_flap, by_variable_wing;
 	} cl_consts;
 	struct {
 		float zero;    // at no angle of attack
 		float induced; // for each squared degree
+		float aoa_max; // degrees, drag doesn't grow after it
+		// Between these speeds (m/s) drag grows from what `zero` makes to what the engine can overcome at most.
+		// wave_max is `zero` at the second one and faster. Both speeds are 0 if there is nothing to add.
+		float wave_speed_from, wave_speed_to, wave_max;
 		float by_flap, by_gear, by_spoiler, by_variable_wing;
 	} cd_consts;
 
@@ -95,6 +118,9 @@ struct Aircraft {
 		float yaw_spring, yaw_damper;
 		float roll_damper;
 		glm::vec3 hover_omega;       // radians/s like angular_velocity, what thrust does where the air is too slow
+		glm::vec2 hover_speeds;      // m/s, thrust turns the aircraft fully below the first, and not above the second.
+		                             // 0 -> it does what is missing from speed_min and speed_full
+		glm::vec2 hover_powers;      // of engine.speed_percent, not below the first, fully above the second
 	} maneuver;
 
 	struct {
@@ -102,7 +128,8 @@ struct Aircraft {
 		bool cutoff = false;
 		float propeller_angle; // radians
 
-		// at the sea, either propeller_power or the two others
+		// at the sea, propellers if there are any, then propeller_power, then the two others
+		mu::Vec<Propeller> propellers;
 		float thrust_mili;          // newtons
 		float thrust_abrn;          // newtons with afterburner, 0 if it has none
 		float propeller_power;      // watts
@@ -117,7 +144,8 @@ struct Aircraft {
 	// in newtons
 	struct {
 		float thrust, airlift, drag, weight;
-		float side; // to the right
+		float side;   // to the right
+		float ground; // of all wheels, away from the ground
 	} forces;
 
 	// in kg
@@ -131,6 +159,7 @@ struct Aircraft {
 	} anti_coll_lights;
 
 	bool should_be_loaded;
+	bool should_be_parked; // put it on its wheels if it's near the ground, the next sim_load() does
 	bool should_be_removed;
 
 	bool render_axes;
@@ -145,30 +174,37 @@ struct Aircraft {
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
 };
 
+struct GroundSurface; // scenery.h
+
 Aircraft aircraft_new(AircraftTemplate aircraft_template);
 
 void aircraft_load(Aircraft& self);
 
 LocalEulerAngles aircraft_angles(const Aircraft& self);
 
+// m/s through the air, which may move
+inline float aircraft_airspeed(const Aircraft& self) { return glm::length(self.velocity - self.wind); }
+
 // degrees between the nose and where the air comes from, +ve -> air comes from below, 0 if it stands still
 float aircraft_angle_of_attack(const Aircraft& self);
 
-float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack);
+// altitude: m above the ground, wings that are near to it have less drag
+float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude);
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack);
 
-// newtons, throttle: 0..1 of what the engine can do
+// newtons, throttle: 0..1 of what the engine can do. Negative if a slow propeller holds the aircraft back
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density);
 
 void aircraft_unload(Aircraft& self);
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info);
 
-// shortcut: every aircraft stands this high (m) above the ground, use WHELGEAR and friends of .dat when wheels are simulated
-constexpr float AIRCRAFT_STAND_HEIGHT = 1.0f;
+// stand on the wheels, with the same heading. ground: what is under the aircraft
+void aircraft_park(Aircraft& self, const GroundSurface& ground);
 
 // ground_y: GroundSurface::y under the aircraft
+// at least one wheel touches it, or the belly if the wheels are up
 bool aircraft_on_ground(const Aircraft& self, float ground_y);
 
 // metres above the ground
@@ -177,7 +213,7 @@ inline float aircraft_altitude(const Aircraft& self, float ground_y) { return gr
 // kg
 float aircraft_mass_total(const Aircraft& self);
 
-// what the pilot feels, in g: lift over weight in the air, and at least 1 on the wheels
+// what the pilot feels, in g: lift and what the wheels carry over weight, and at least 1 on the wheels
 float aircraft_load_factor(const Aircraft& self, float ground_y);
 
 // world vectors of Aircraft::forces

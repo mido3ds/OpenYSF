@@ -30,6 +30,11 @@ static float _ground_y(const World& world, const Aircraft& plane) {
 	return scenery_surface_at(world.scenery, plane.translation.x, plane.translation.z).y;
 }
 
+// slower than sound and far from the ground
+static float _drag_coeff(const Aircraft& plane, float angle_of_attack) {
+	return aircraft_calc_drag_coeff(plane, angle_of_attack, 0, 1000);
+}
+
 TEST_SUITE(test_physics_parked) {
 	World world {};
 	auto& plane = _parked(world);
@@ -169,29 +174,29 @@ TEST_SUITE(test_physics_coefficients) {
 	const float weight = aircraft_mass_total(plane) * GRAVITY;
 	const float cruise = 0.5f * air_density_at(5000) * std::pow(700 / 3.6f, 2.0f) * plane.wing_area;
 	mu_test(std::abs(aircraft_calc_lift_coeff(plane, 0) * cruise / weight - 1) < 0.01f);
-	mu_test(std::abs(aircraft_calc_drag_coeff(plane, 0) * cruise
+	mu_test(std::abs(_drag_coeff(plane, 0) * cruise
 		/ aircraft_calc_thrust(plane, 0.8f, false, 700 / 3.6f, air_density_at(5000)) - 1) < 0.01f);
 
 	plane.controls.flap = plane.controls.gear = {1, 1};
 	const float landing = 0.5f * air_density_at(0) * 60 * 60 * plane.wing_area;
 	mu_test(std::abs(aircraft_calc_lift_coeff(plane, 10) * landing / weight - 1) < 0.01f);
-	mu_test(std::abs(aircraft_calc_drag_coeff(plane, 10) * landing / (0.4f * plane.engine.thrust_mili) - 1) < 0.01f);
+	mu_test(std::abs(_drag_coeff(plane, 10) * landing / (0.4f * plane.engine.thrust_mili) - 1) < 0.01f);
 
 	// stalls
 	mu_test(aircraft_calc_lift_coeff(plane, 20) > aircraft_calc_lift_coeff(plane, 10));
 	mu_test(aircraft_calc_lift_coeff(plane, 35) < aircraft_calc_lift_coeff(plane, 20));
 	mu_test(std::abs(aircraft_calc_lift_coeff(plane, -90)) < 0.01f);
-	mu_test(aircraft_calc_drag_coeff(plane, 90) > aircraft_calc_drag_coeff(plane, 20));
+	mu_test(_drag_coeff(plane, 90) > _drag_coeff(plane, 20));
 
 	// each part does something
-	const float lift = aircraft_calc_lift_coeff(plane, 5), drag = aircraft_calc_drag_coeff(plane, 5);
+	const float lift = aircraft_calc_lift_coeff(plane, 5), drag = _drag_coeff(plane, 5);
 	plane.controls.flap = {0, 0};
 	mu_test(aircraft_calc_lift_coeff(plane, 5) < lift);
-	mu_test(aircraft_calc_drag_coeff(plane, 5) < drag);
+	mu_test(_drag_coeff(plane, 5) < drag);
 	plane.controls.gear = {0, 0};
-	const float clean_drag = aircraft_calc_drag_coeff(plane, 5);
+	const float clean_drag = _drag_coeff(plane, 5);
 	plane.controls.spoiler = {1, 1};
-	mu_test(aircraft_calc_drag_coeff(plane, 5) > 2 * clean_drag);
+	mu_test(_drag_coeff(plane, 5) > 2 * clean_drag);
 }
 
 TEST_SUITE(test_physics_thrust) {
@@ -258,10 +263,16 @@ TEST_SUITE(test_physics_stick_asks_for_angle_of_attack) {
 	sim_advance(world, 4);
 	mu_test(std::abs(aircraft_angle_of_attack(plane) - 18 * 0.25f) < 0.5f);
 
-	plane.translation = {0, -5000, 0};
-	plane.orientation = {1, 0, 0, 0};
-	plane.angular_velocity = {0, 0, 0};
-	plane.velocity = {0, 0, 5};
-	sim_advance(world, 1);
-	mu_test(almost_equal(aircraft_angles(plane).front, glm::vec3(0, 0, 1)));
+	// it only falls, the same with and without the stick
+	glm::vec3 fronts[2];
+	for (int i = 0; i < 2; i++) {
+		plane.controls.elevator = -0.25f * i;
+		plane.translation = {0, -5000, 0};
+		plane.orientation = {1, 0, 0, 0};
+		plane.angular_velocity = {0, 0, 0};
+		plane.velocity = {0, 0, 5};
+		sim_advance(world, 1);
+		fronts[i] = aircraft_angles(plane).front;
+	}
+	mu_test(almost_equal(fronts[0], fronts[1]));
 }

@@ -190,6 +190,7 @@ struct World {
 	mu::Vec<Aircraft> aircrafts;
 	mu::Vec<GroundObj> ground_objs;
 	Scenery scenery;
+	glm::vec3 wind; // m/s, where the air goes to, the same everywhere
 
 	mu::Vec<Collision> collisions; // of the last simulation step
 

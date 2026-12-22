@@ -658,7 +658,7 @@ namespace sys {
 								}
 
 								for (int i = 0; i < (int) p.size(); i++) {
-									p[i].y = aircraft_calc_drag_coeff(aircraft, p[i].x);
+									p[i].y = aircraft_calc_drag_coeff(aircraft, p[i].x, aircraft_airspeed(aircraft), 1e6f);
 								}
 								ImPlot::PlotLine("Cd", &p[0].x, &p[0].y, p.size(), 0, 0, sizeof(glm::vec2));
 
@@ -701,6 +701,7 @@ namespace sys {
 							ImGui::DragFloat("Airlift", &aircraft.forces.airlift);
 							ImGui::DragFloat("Side", &aircraft.forces.side);
 							ImGui::DragFloat("Weight", &aircraft.forces.weight);
+							ImGui::DragFloat("Ground", &aircraft.forces.ground);
 						ImGui::EndDisabled();
 
 						ImGui::Text("Fuel Consumption (kg/s)");

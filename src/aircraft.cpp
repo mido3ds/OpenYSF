@@ -4,6 +4,7 @@ Aircraft aircraft_new(AircraftTemplate aircraft_template) {
 	return Aircraft {
 		.aircraft_template = aircraft_template,
 		.should_be_loaded = true,
+		.should_be_parked = true,
 	};
 }
 
@@ -46,6 +47,7 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 			// throttle, model the rotor when helicopters are compared to YSFLIGHT
 			cl.zero = cl.slope = cd.induced = 0;
 			if (has_cruise) {
+				self.engine.propellers.clear();
 				self.engine.propeller_power = 0;
 				self.engine.thrust_mili = weight / cruise_throttle;
 			}
@@ -58,6 +60,117 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 			/ dynamic_force / (1 + cd.by_flap + cd.by_gear + cd.by_variable_wing);
 		cl.slope = std::max((landing_cl - cl.zero) / landing_aoa, 0.0f);
 		cd.induced = std::max((landing_cd - cd.zero) / (landing_aoa * landing_aoa), 0.0f);
+	}
+
+	// CRITSPED 400km/h              #CRITICAL SPEED
+	// MAXSPEED 480km/h              #MAXIMUM SPEED
+	// Where the engine at full power would be able to go faster than MAXSPEED, or not reach it, waves of shocked air
+	// make the difference. They start at CRITSPED, or after the cruise if the engine is too weak to get there.
+	cd.wave_speed_from = cd.wave_speed_to = 0;
+	float speed_crit = 0, speed_max = 0;
+	datmap_get_floats(self.dat, "CRITSPED", {&speed_crit});
+	if (has_cruise && datmap_get_floats(self.dat, "MAXSPEED", {&speed_max}) && speed_max > 0) {
+		const float to = std::max(speed_max, cruise_speed * 1.02f); // F-117A cruises at its maximum, but not at full power
+		const float dynamic_force = 0.5f * air_density_at(cruise_altitude) * to * to * self.wing_area;
+		const float max_cd = aircraft_calc_thrust(self, 1, self.engine.thrust_abrn > 0, to, air_density_at(cruise_altitude))
+			/ dynamic_force;
+		const auto reaches = [&](float speed) { return speed < to && cd.zero * speed * speed < max_cd * to * to; };
+		const float from = speed_crit > cruise_speed && reaches(speed_crit) ? speed_crit : cruise_speed;
+		// shortcut: the engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for their MAXSPEED, so they
+		// never get there
+		if (reaches(from)) {
+			cd.wave_speed_from = from;
+			cd.wave_speed_to = to;
+			cd.wave_max = max_cd;
+		}
+	}
+}
+
+// Where the wheels are, and how an aircraft stands on them.
+static void _aircraft_load_gear(Aircraft& self) {
+	auto& gear = self.landing_gear;
+
+	// LEFTGEAR -4.5m -1.90m -0.82m  #LEFT LANDING GEAR POSITION
+	// RIGHGEAR  4.5m -1.90m -0.82m  #RIGHT LANDING GEAR POSITION
+	// WHELGEAR  0.0m -1.87m  8.67m  #WHEEL POSITION
+	auto& [left, right, third, end, middle] = gear.wheels;
+	bool ok = true;
+	for (const auto& [key, wheel] : {std::pair{"LEFTGEAR", &left}, {"RIGHGEAR", &right}, {"WHELGEAR", &third}}) {
+		ok = datmap_get_floats(self.dat, key, {&wheel->x, &wheel->y, &wheel->z}) && ok;
+		wheel->y = -wheel->y; // files have +y up
+	}
+	const float wheels_distance = std::abs(third.z - (left.z + right.z) / 2);
+	const float size = std::max({glm::length(left), glm::length(right), glm::length(third)});
+	if (!ok || right.x - left.x < 0.2f || wheels_distance < 0.2f || size > 100
+		|| std::abs(third.y - (left.y + right.y) / 2) > wheels_distance) {
+		mu::log_warning("'{}' has no wheels that it could stand on, use others", self.aircraft_template.dat);
+		left  = {-2, 1, -1};
+		right = { 2, 1, -1};
+		third = { 0, 1,  4};
+	}
+	const auto main = (left + right) / 2.0f;
+	gear.wheelbase = std::abs(third.z - main.z);
+
+	// All wheels touch the ground. A long nose wheel or a short tail wheel lifts the nose.
+	gear.rest_pitch = std::atan((third.y - main.y) / (third.z - main.z));
+	const float sin = std::sin(gear.rest_pitch), cos = std::cos(gear.rest_pitch);
+	gear.rest_height = main.y * cos - main.z * sin;
+	const auto ahead = [&](const glm::vec3& pos) { return pos.z * cos + pos.y * sin; }; // along the ground
+
+	// shortcut: the end without a wheel touches the ground by a guessed angle, use the collision model when it matters.
+	// An aircraft with a nose wheel has to be able to land by REFAOALD, one with a tail wheel rolls level.
+	float landing_aoa = 0;
+	datmap_get_floats(self.dat, "REFAOALD", {&landing_aoa});
+	const bool has_nose_wheel = third.z > main.z;
+	const float end_angle = has_nose_wheel ? glm::radians(clamp(landing_aoa, 10.0f, 20.0f) + 3)
+		: gear.rest_pitch + glm::radians(10.0f);
+	const float to_end = has_nose_wheel ? -gear.wheelbase : gear.wheelbase;
+	end = main + glm::vec3{0, to_end * std::tan(gear.rest_pitch + (has_nose_wheel ? end_angle : -end_angle)), to_end};
+
+	// If the mass center was in {0,0,0} A300 would fall on its tail, and F-16 would be too heavy on its nose to take off.
+	// The third wheel usually carries 8% to 15% (Raymer, Aircraft Design), so move the mass center to where it does, and
+	// so far to the front that the aircraft doesn't fall on its tail when it lands.
+	float third_load = clamp((0 - ahead(main)) / (ahead(third) - ahead(main)), 0.08f, 0.15f);
+	if (has_nose_wheel) {
+		third_load = std::max(third_load, std::min(gear.rest_height * std::tan(end_angle) / gear.wheelbase, 0.3f));
+	}
+	gear.mass_center = {0, 0, glm::mix(ahead(main), ahead(third), third_load) / cos};
+	const float right_load = (-third_load * third.x - (1 - third_load) * left.x) / (right.x - left.x);
+	gear.loads[0] = clamp(1 - third_load - right_load, 0.0f, 1.0f);
+	gear.loads[1] = clamp(right_load, 0.0f, 1.0f);
+	gear.loads[2] = gear.loads[3] = third_load;
+	middle = gear.mass_center;
+	gear.loads[4] = 1;
+
+	// Usual radii of gyration are 0.38 of half of the length, and 0.25 of half of the span (Raymer, Aircraft Design).
+	// Not less than what lets the suspension swing at the same speed in all directions, that is stable by SIM_DT.
+	// HTRADIUS 16.0m                #OUTSIDE SPHERE RADIUS
+	float radius = 2 * gear.wheelbase; // about what the files have
+	datmap_get_floats(self.dat, "HTRADIUS", {&radius});
+	gear.pitch_inertia = std::pow(0.38f * radius, 2.0f);
+	gear.roll_inertia = std::pow(0.25f * radius, 2.0f);
+	float pitch_min = 0, roll_min = 0;
+	for (int i = 0; i < 4; i++) {
+		pitch_min += gear.loads[i] * std::pow(gear.wheels[i].z - gear.mass_center.z, 2.0f);
+		roll_min += gear.loads[i] * std::pow(gear.wheels[i].x, 2.0f);
+	}
+	gear.pitch_inertia = std::max(gear.pitch_inertia, pitch_min);
+	gear.roll_inertia = std::max(gear.roll_inertia, roll_min);
+
+	// RETRGEAR TRUE                 #HAS RETRACTABLE LANDING GEAR?
+	gear.fixed = datmap_get_str(self.dat, "RETRGEAR") == "FALSE";
+
+	// TIREFRIC 0.09                 #TIRE FRICTION COEFFICIENT
+	self.friction_coeff = 0.032f;
+	datmap_get_floats(self.dat, "TIREFRIC", {&self.friction_coeff});
+
+	// REFLNRWY 1500m                #RUNWAY REQUIRED TO STOP
+	// Brakes that stop from the landing speed in that distance, without the help of anything else: v^2 = 2*a*s
+	float runway = 0, landing_speed = 0;
+	self.brake_coeff = 0;
+	if (datmap_get_floats(self.dat, "REFLNRWY", {&runway}) && datmap_get_floats(self.dat, "REFVLAND", {&landing_speed})
+		&& runway > 1 && landing_speed > 0) {
+		self.brake_coeff = landing_speed * landing_speed / (2 * runway * GRAVITY);
 	}
 }
 
@@ -123,6 +236,7 @@ void aircraft_load(Aircraft& self) {
 	self.engine.propeller_power = get("PROPELLR", 0) * get("PROPEFCY", 1);
 	// PROPVMIN 20m/s                #Minimum speed that T=P/V becomes valid
 	self.engine.propeller_min_speed = std::max(get("PROPVMIN", 60), 1.0f);
+	self.engine.propellers = propellers_from_dat(self.dat);
 	// THRSTREV 0.2                  #EFFICIENCY OF THRUST REVERSER
 	self.engine.reverser_efficiency = get("THRSTREV", 0);
 	// TRSTDIR0 0.0m 0.0m 1.0m       #Thrust vector 0
@@ -138,16 +252,29 @@ void aircraft_load(Aircraft& self) {
 	// FUELABRN  6.5kg                # FUEL CONSUMPTION additional with afterburner
 	self.engine.fuel_abrn = get("FUELABRN", 0);
 
-	// MAXSPEED 480km/h              #MAXIMUM SPEED
-	self.max_velocity = get("MAXSPEED", 133);
-
 	// WINGAREA 91m^2                #WING AREA
 	self.wing_area = std::max(get("WINGAREA", 91), 0.1f);
+	// VAPORPO1 15.9m  0.43m -1.72m  #VAPOR POSITION (Wings Spread)
+	// It comes from the tips of the wings, except in CESSNA172R.
+	glm::vec3 vapor {};
+	datmap_get_floats(self.dat, "VAPORPO1", {&vapor.x, &vapor.y, &vapor.z});
+	self.half_span = std::abs(vapor.x) > 0.5f * std::sqrt(self.wing_area) ? std::abs(vapor.x) : get("HTRADIUS", 0);
 
 	// CRITAOAP  20deg               #CRITICAL AOA POSITIVE
 	self.cl_consts.aoa_crit_pos = get("CRITAOAP", 20);
 	// CRITAOAM -15deg               #CRITICAL AOA NEGATIVE
 	self.cl_consts.aoa_crit_neg = get("CRITAOAM", -15);
+	// MAXCDAOA 40deg                #AOA at which Cd becomes the largest
+	// FLATCLR1 3deg                 #Cl stays the same this angle beyond critical AOA (plus side)
+	// FLATCLR2 3deg                 #Cl stays the same this angle beyond critical AOA (minus side)
+	// CLDECAY1 15deg                #After flat Cl range, Cl decays to zero in this range of angle (plus side)
+	// CLDECAY2 10deg                #After flat Cl range, Cl decays to zero in this range of angle (minus side)
+	// Only F-22A has them, the others get the same.
+	self.cd_consts.aoa_max = get("MAXCDAOA", 40);
+	self.cl_consts.flat_pos = get("FLATCLR1", 3);
+	self.cl_consts.flat_neg = get("FLATCLR2", 3);
+	self.cl_consts.decay_pos = get("CLDECAY1", 15);
+	self.cl_consts.decay_neg = get("CLDECAY2", 10);
 	// CLVARGEO 0.0                  #EFFECT OF VARIABLE GEOMETRY WING FOR Cl
 	self.cl_consts.by_variable_wing = get("CLVARGEO", 0);
 	// CDVARGEO 0.0                  #EFFECT OF VARIABLE GEOMETRY WING FOR Cd
@@ -159,7 +286,8 @@ void aircraft_load(Aircraft& self) {
 	// CDBYGEAR 0.5                  #EFFECT OF GEAR FOR Cd
 	self.cd_consts.by_gear = get("CDBYGEAR", 0);
 	// CDSPOILR 2.0                  #EFFECT OF SPOILER FOR Cd
-	self.cd_consts.by_spoiler = get("CDSPOILR", 0);
+	// HASSPOIL FALSE                #HAS SPOILER?
+	self.cd_consts.by_spoiler = datmap_get_str(self.dat, "HASSPOIL") == "FALSE" ? 0 : get("CDSPOILR", 0);
 	_aircraft_fit_coeffs(self, self.mass.clean + fuel_max);
 
 	// CTLINVGW 1.0                  #CONTROL VARIABLE GEOMETRY WING
@@ -196,17 +324,14 @@ void aircraft_load(Aircraft& self) {
 	// PSTMROLL 80deg                #Post-Stall Maneuver VRoll
 	self.maneuver.hover_omega = glm::radians(glm::vec3{get("PSTMPTCH", 0), get("PSTMYAW_", 0), get("PSTMROLL", 0)});
 
-	// wheelbase from DAT gear positions (Z-distance: nose→main gear midpoint)
-	{
-		glm::vec3 nose{0}, left{0}, right{0};
-		bool has_nose  = datmap_get_floats(self.dat, "WHELGEAR",  {&nose.x, &nose.y, &nose.z});
-		bool has_left  = datmap_get_floats(self.dat, "LEFTGEAR",  {&left.x, &left.y, &left.z});
-		bool has_right = datmap_get_floats(self.dat, "RIGHGEAR",  {&right.x, &right.y, &right.z});
-		if (has_nose && has_left && has_right) {
-			float main_z = (left.z + right.z) * 0.5f;
-			self.wheelbase = std::abs(nose.z - main_z);
-		}
-	}
+	// PSTMSPD1 100kt                #MAXIMUM SPEED POST-STALL ATTITUDE CONTROL IS FULLY EFFECTIVE
+	// PSTMSPD2 180kt                #SPEED AT WHICH POST-STALL ATTITUDE CONTROL IS INEFFECTIVE
+	self.maneuver.hover_speeds = {get("PSTMSPD1", 0), get("PSTMSPD2", 0)};
+	// PSTMPWR1 0.2                  #MINIMUM REQUIRED POWER SETTING FOR DIRECT ATTITUDE CONTROL
+	// PSTMPWR2 0.8                  #POWER SETTING AT WHICH DIRECT ATTITUDE CONTROL IS FULLY EFFECTIVE
+	self.maneuver.hover_powers = {get("PSTMPWR1", 0), get("PSTMPWR2", 0)};
+
+	_aircraft_load_gear(self);
 
 	// COCKPITP  0.0m  1.15m  3.80m  #COCKPIT POSITION
 	self.cockpit_pos = {0, 1, 1};
@@ -239,6 +364,19 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.engine.speed_percent = start_info.throttle;
 	self.velocity = aircraft_angles(self).front * start_info.speed;
 	self.angular_velocity = {};
+	self.should_be_parked = start_info.landing_gear_is_out && start_info.speed == 0;
+}
+
+void aircraft_park(Aircraft& self, const GroundSurface& ground) {
+	const auto front = aircraft_angles(self).front;
+	const auto level_front = normalize_or_zero(front - ground.normal * glm::dot(front, ground.normal));
+	if (level_front == glm::vec3{0, 0, 0}) {
+		return; // stands on its nose
+	}
+	const auto level = local_euler_angles_matrix(LocalEulerAngles { .up = ground.normal, .front = level_front }, {});
+	self.orientation = glm::normalize(glm::quat_cast(level) * glm::angleAxis(self.landing_gear.rest_pitch, glm::vec3{1, 0, 0}));
+	self.translation.y = ground.y + self.landing_gear.rest_height / ground.normal.y; // normal.y is negative
+	self.velocity = self.angular_velocity = {};
 }
 
 Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template) {
@@ -340,6 +478,18 @@ namespace sys {
 
 		_aircrafts_reload(world);
 		_aircrafts_remove(world);
+
+		// files put starts somewhere near the ground, whatever the size of the aircraft
+		constexpr float NEAR = 1;
+		for (auto& aircraft : world.aircrafts) {
+			if (aircraft.should_be_parked) {
+				aircraft.should_be_parked = false;
+				const auto ground = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z);
+				if (aircraft_altitude(aircraft, ground.y) < aircraft.landing_gear.rest_height + NEAR) {
+					aircraft_park(aircraft, ground);
+				}
+			}
+		}
 	}
 
 	void aircrafts_update(World& world) {

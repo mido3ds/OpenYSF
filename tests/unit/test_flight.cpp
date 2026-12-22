@@ -1,0 +1,544 @@
+// The flight model against what can be calculated by hand, and what wheels do.
+#include "tests/fixtures.h"
+#include "tests/test.h"
+
+constexpr float DEGREE = RADIANS_MAX / 360;
+
+// dat: file in tests/fixtures/aircraft. It's parked and nobody holds the stick, so it stays where a test puts it
+static Aircraft& _parked(World& world, const char* dat = "jet.dat") {
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr;
+	world.aircrafts[0].aircraft_template.dat = fixture_path(mu::str_format("aircraft/{}", dat));
+	sim_advance(world, SIM_DT);
+	return world.aircrafts[0];
+}
+
+// flies level to the front, without wheels and engine
+static Aircraft& _flying(World& world, float altitude, float speed, const char* dat = "jet.dat") {
+	auto& self = _parked(world, dat);
+	self.translation = {0, -altitude, 0};
+	self.orientation = {1, 0, 0, 0};
+	self.velocity = {0, 0, speed};
+	self.controls.gear = {0, 0};
+	return self;
+}
+
+static void _remove_air_forces(Aircraft& self) {
+	self.cl_consts.zero = self.cl_consts.slope = 0;
+	self.cd_consts.zero = self.cd_consts.induced = 0;
+	self.cd_consts.wave_speed_from = self.cd_consts.wave_speed_to = 0;
+}
+
+static float _energy(const Aircraft& self) { // J for each kg
+	return glm::length2(self.velocity) / 2 - GRAVITY * self.translation.y;
+}
+
+static float _pitch(const Aircraft& self) { // degrees, +ve -> nose up
+	return glm::degrees(std::asin(clamp(-(self.orientation * glm::vec3{0, 0, 1}).y, -1.0f, 1.0f)));
+}
+
+// y of the lowest wheel, the ground is at 0
+static float _lowest_wheel(const Aircraft& self) {
+	float lowest = -1e6;
+	for (int i = 0; i < 3; i++) {
+		lowest = std::max(lowest, self.translation.y + (self.orientation * self.landing_gear.wheels[i]).y);
+	}
+	return lowest;
+}
+
+TEST_SUITE(test_flight_free_fall) {
+	World world {};
+	auto& self = _flying(world, 5000, 0);
+	_remove_air_forces(self);
+	sim_advance(world, 10);
+	mu_test(std::abs(self.velocity.y / (GRAVITY * 10) - 1) < 0.001f);
+	mu_test(std::abs((self.translation.y + 5000) / (GRAVITY * 100 / 2) - 1) < 0.003f);
+	mu_test(std::abs(self.velocity.x) + std::abs(self.velocity.z) < 0.001f);
+}
+
+// falls as fast as drag is the weight
+TEST_SUITE(test_flight_terminal_speed) {
+	for (const float start_speed : {0.0f, 200.0f}) {
+		World world {};
+		auto& self = _flying(world, 6000, 0);
+		_remove_air_forces(self);
+		self.cd_consts.zero = 0.5f;
+		self.velocity = {0, start_speed, 0};
+		sim_advance(world, 40);
+		const float expected = std::sqrt(2 * aircraft_mass_total(self) * GRAVITY
+			/ (air_density_at(-self.translation.y) * 0.5f * self.wing_area));
+		// a bit faster, because air gets denser on the way down
+		mu_test(self.velocity.y > expected && self.velocity.y < 1.04f * expected);
+	}
+}
+
+TEST_SUITE(test_flight_energy) {
+	for (const bool has_drag : {false, true}) {
+		World world {};
+		auto& self = _flying(world, 5000, 200);
+		if (has_drag == false) {
+			self.cd_consts.zero = self.cd_consts.induced = 0;
+			self.cd_consts.wave_speed_from = self.cd_consts.wave_speed_to = 0;
+		}
+
+		// lift only changes the direction, so speed becomes height and the other way around
+		const float start = _energy(self);
+		float previous = start, highest = 0, lowest = 1e6;
+		for (int i = 0; i < 200; i++) {
+			self.controls.elevator = 0.4f * std::sin(i * 0.05f) - 0.1f;
+			sim_advance(world, 0.1);
+			const float energy = _energy(self);
+			if (has_drag) {
+				mu_test(energy < previous);
+			} else {
+				mu_test(std::abs(energy / start - 1) < 0.005f);
+			}
+			previous = energy;
+			highest = std::max(highest, -self.translation.y);
+			lowest = std::min(lowest, -self.translation.y);
+		}
+		mu_test(highest - lowest > 100);
+	}
+}
+
+TEST_SUITE(test_flight_same_at_30_60_and_240_hz) {
+	const auto take_off = [](World& world, int fps) -> Aircraft& {
+		auto& self = _parked(world);
+		self.controls.wheel_brake = false;
+		self.controls.throttle = 1;
+		self.controls.trim = -0.5f;
+		for (int i = 0; i < 30 * fps; i++) {
+			sim_advance(world, 1.0 / fps);
+		}
+		return self;
+	};
+	World fps30 {}, fps60 {}, fps240 {};
+	const auto& a = take_off(fps30, 30);
+	mu_test(a.translation.y < -10);
+	for (const auto* other : {&take_off(fps60, 60), &take_off(fps240, 240)}) {
+		// one step may be missing or too much, by rounding
+		mu_test(glm::distance(a.translation, other->translation) < 1.1f * glm::length(a.velocity) * SIM_DT);
+		mu_test(glm::distance(a.velocity, other->velocity) < 0.2f);
+	}
+}
+
+TEST_SUITE(test_flight_parked) {
+	for (const char* dat : {"jet.dat", "tail_wheel.dat", "plane.dat", "light.dat"}) {
+		World world {};
+		auto& self = _parked(world, dat);
+		for (int i = 0; i < 3; i++) {
+			mu_test(std::abs((self.orientation * self.landing_gear.wheels[i]).y + self.translation.y) < 0.001f);
+		}
+		mu_test(self.current_aabb.min != self.current_aabb.max);
+
+		self.controls.wheel_brake = false;
+		self.controls.elevator = -1;
+		self.controls.rudder = 1;
+		const auto start = self.translation;
+		const auto orientation = self.orientation;
+		sim_advance(world, 10);
+		mu_test(self.velocity == glm::vec3{});
+		mu_test(self.angular_velocity == glm::vec3{});
+		mu_test(glm::distance(self.translation, start) < 0.001f);
+		mu_test(std::abs(glm::dot(self.orientation, orientation)) > 0.99999f);
+		mu_test(self.should_be_parked == false);
+	}
+
+	World jet {}, tail_wheel {};
+	mu_test(std::abs(_pitch(_parked(jet)) - glm::degrees(std::atan(-0.2f / 6))) < 0.01f); // short nose wheel
+	mu_test(std::abs(_pitch(_parked(tail_wheel, "tail_wheel.dat")) - glm::degrees(std::atan(1 / 5.5f))) < 0.01f);
+}
+
+TEST_SUITE(test_flight_touch_down) {
+	for (const char* dat : {"jet.dat", "tail_wheel.dat"}) {
+		for (const float sink : {0.5f, 2.0f, 20.0f}) {
+			World world {};
+			auto& self = _flying(world, 0, 0, dat);
+			self.controls.gear = {1, 1};
+			self.orientation = glm::angleAxis(self.landing_gear.rest_pitch, glm::vec3{1, 0, 0});
+			self.translation.y = -self.landing_gear.rest_height - 0.2f;
+			self.velocity = {0, sink, 0};
+
+			float deepest = -10, bounce = 0;
+			for (int i = 0; i < 600; i++) {
+				sim_advance(world, SIM_DT);
+				deepest = std::max(deepest, _lowest_wheel(self));
+				bounce = std::max(bounce, deepest > 0 ? -_lowest_wheel(self) : 0);
+			}
+			mu_test(deepest > 0);
+			mu_test(deepest < 0.5f + sink * SIM_DT); // TRAVEL of the suspension, and what a step moves
+			mu_test(sink > 2 || bounce < 0.1f);
+			mu_test(bounce < 1);
+			mu_test(self.velocity == glm::vec3{});
+			mu_test(std::abs(_lowest_wheel(self)) < 0.01f);
+		}
+	}
+}
+
+// falls on its wheels, whatever way it starts
+TEST_SUITE(test_flight_falls_on_wheels) {
+	for (const char* dat : {"jet.dat", "tail_wheel.dat"}) {
+		for (const float pitch : {-20.0f, 30.0f}) {
+			for (const float bank : {-20.0f, 0.0f, 20.0f}) {
+				World world {};
+				auto& self = _flying(world, 3, 0, dat);
+				self.controls.gear = {1, 1};
+				self.orientation = glm::angleAxis(pitch * DEGREE, glm::vec3{1, 0, 0}) * glm::angleAxis(bank * DEGREE, glm::vec3{0, 0, 1});
+				sim_advance(world, 30);
+				mu_test(self.velocity == glm::vec3{});
+				mu_test(std::abs(_pitch(self) - glm::degrees(self.landing_gear.rest_pitch)) < 1);
+				mu_test(std::abs(_lowest_wheel(self)) < 0.02f);
+			}
+		}
+	}
+}
+
+// it breaks, but that's for others to decide, here it only has to stay above the ground
+TEST_SUITE(test_flight_crash) {
+	for (const glm::vec3 degrees : {glm::vec3{0, 0, 180}, {0, -80, 0}, {30, -30, 90}, {0, 80, 0}, {0, -20, 150}}) {
+		World world {};
+		auto& self = _flying(world, 100, 0);
+		self.orientation = glm::quat_cast(transformation_matrix({}, degrees * DEGREE));
+		self.velocity = {0, 60, 100};
+		for (int i = 0; i < 90; i++) {
+			sim_advance(world, 1);
+			mu_test(self.translation.y < 0.5f);
+		}
+		mu_test(self.velocity == glm::vec3{});
+	}
+}
+
+TEST_SUITE(test_flight_belly_landing) {
+	World wheels {}, belly {};
+	const auto slide = [](World& world, float gear) -> Aircraft& {
+		auto& self = _parked(world);
+		self.controls.gear = {gear, gear};
+		self.controls.wheel_brake = false;
+		self.velocity = {0, 0, 50};
+		sim_advance(world, 40);
+		return self;
+	};
+	const auto& a = slide(wheels, 1);
+	const auto& b = slide(belly, 0);
+	mu_test(a.velocity.z > 5); // still rolls
+	mu_test(b.velocity == glm::vec3{});
+	mu_test(b.translation.z > 100 && b.translation.z < a.translation.z / 2);
+	mu_test(b.translation.y > a.translation.y + 0.5f && b.translation.y < 0);
+}
+
+TEST_SUITE(test_flight_brakes) {
+	World braked {}, rolling {};
+	const auto land = [](World& world, bool brake) -> Aircraft& {
+		auto& self = _parked(world);
+		self.velocity = {0, 0, 60}; // REFVLAND
+		self.controls.wheel_brake = brake;
+		sim_advance(world, 60);
+		return self;
+	};
+	const auto& a = land(braked, true);
+	mu_test(a.velocity == glm::vec3{});
+	mu_test(a.translation.z > 400 && a.translation.z < 800); // REFLNRWY
+	mu_test(land(rolling, false).translation.z > 1.3f * a.translation.z);
+}
+
+TEST_SUITE(test_flight_nose_wheel_steers) {
+	World world {};
+	auto& self = _parked(world);
+	self.controls.wheel_brake = false;
+	self.controls.throttle = 0.12f; // a bit more than what rolling needs
+	self.velocity = {0, 0, 5};
+	self.controls.rudder = 0.5f;
+	sim_advance(world, 1);
+
+	const float speed = glm::length(self.velocity);
+	mu_test(speed > 3);
+	const float turn_rate = speed * std::tan(0.5f * MAX_WHEEL_STEER_ANGLE) / 6; // 6 m between the wheels
+	mu_test(std::abs(self.angular_velocity.y / turn_rate - 1) < 0.05f);
+	const auto front = aircraft_angles(self).front;
+	mu_test(front.x > 0.1f);
+	mu_test(glm::dot(normalize_or_zero(self.velocity), front) > 0.99f); // rolls to where it looks, doesn't drift
+	mu_test(std::abs(self.orientation.z) < 0.01f); // stays level
+
+	// a standing aircraft doesn't turn
+	self.velocity = {};
+	self.controls.throttle = self.engine.speed_percent = 0;
+	sim_advance(world, 1);
+	const auto orientation = self.orientation;
+	sim_advance(world, 5);
+	mu_test(self.orientation == orientation);
+}
+
+// pulls from the beginning, the nose comes up when the air is fast enough
+TEST_SUITE(test_flight_take_off_by_trim) {
+	for (const char* dat : {"jet.dat", "tail_wheel.dat"}) {
+		World world {};
+		auto& self = _parked(world, dat);
+		self.controls.wheel_brake = false;
+		self.controls.throttle = 1;
+		self.controls.trim = -0.5f;
+		const float landing_speed = dat[0] == 'j' ? 60 : 30;
+
+		sim_advance(world, 2);
+		mu_test(std::abs(_pitch(self) - glm::degrees(self.landing_gear.rest_pitch)) < 0.5f);
+		int seconds = 0;
+		for (; seconds < 60 && _lowest_wheel(self) > -10; seconds++) {
+			sim_advance(world, 1);
+		}
+		mu_test(seconds < 60);
+		mu_test(aircraft_airspeed(self) > 0.7f * landing_speed && aircraft_airspeed(self) < 1.8f * landing_speed);
+		mu_test(self.translation.z > 50 && self.translation.z < 1500);
+		mu_test(std::abs(self.translation.x) < 0.1f);
+	}
+}
+
+TEST_SUITE(test_flight_wind) {
+	// who flies in the wind only notices that the ground moves
+	const glm::vec3 wind {7, 0, -12};
+	World calm {}, windy {};
+	windy.wind = wind;
+	const auto fly = [](World& world, const glm::vec3& wind) -> Aircraft& {
+		auto& self = _flying(world, 3000, 150);
+		self.velocity += wind;
+		self.controls.throttle = 0.8f;
+		self.controls.elevator = -0.2f;
+		self.controls.aileron = 0.1f;
+		sim_advance(world, 10);
+		return self;
+	};
+	const auto& a = fly(calm, {});
+	const auto& b = fly(windy, wind);
+	mu_test(glm::distance(a.velocity + wind, b.velocity) < 0.05f);
+	mu_test(glm::distance(a.translation + wind * 10.0f, b.translation) < 0.5f);
+	mu_test(std::abs(aircraft_airspeed(a) - aircraft_airspeed(b)) < 0.05f);
+	mu_test(std::abs(aircraft_angle_of_attack(a) - aircraft_angle_of_attack(b)) < 0.05f);
+
+	// brakes hold a parked one, and its speedometer shows the wind
+	World parked {};
+	parked.wind = {0, 0, -10};
+	auto& c = _parked(parked);
+	const auto start = c.translation;
+	sim_advance(parked, 10);
+	mu_test(c.velocity == glm::vec3{});
+	mu_test(glm::distance(c.translation, start) < 0.001f);
+	mu_test(std::abs(aircraft_airspeed(c) - 10) < 0.001f);
+
+	// head wind makes the way to take off shorter
+	const auto distance = [](float wind) {
+		World world {};
+		world.wind = {0, 0, wind};
+		auto& self = _parked(world);
+		self.controls.wheel_brake = false;
+		self.controls.throttle = 1;
+		self.controls.trim = -0.5f;
+		for (int i = 0; i < 600 && _lowest_wheel(self) > -1; i++) {
+			sim_advance(world, 0.1);
+		}
+		return self.translation.z;
+	};
+	mu_test(distance(-15) < 0.8f * distance(0));
+	mu_test(distance(5) > distance(0));
+}
+
+TEST_SUITE(test_flight_ground_effect) {
+	World world {};
+	auto& self = _flying(world, 100, 60);
+	mu_test(self.half_span == 5); // VAPORPO1
+	const auto drag_at = [&](float altitude) { return aircraft_calc_drag_coeff(self, 10, 60, altitude); };
+	const float zero = aircraft_calc_drag_coeff(self, 0, 60, 100);
+	const float high = drag_at(1000) - zero;
+
+	// half of the span above the ground -> (16h/b)^2/(1+(16h/b)^2) = 64/65
+	mu_test(std::abs((drag_at(5) - zero) / high - 64 / 65.0f) < 0.001f);
+	// b/16 above the ground -> 1/2
+	mu_test(std::abs((drag_at(10 / 16.0f) - zero) / high - 0.5f) < 0.001f);
+	mu_test(aircraft_calc_drag_coeff(self, 0, 60, 0) == zero);
+}
+
+// drag is all that the engine can do at MAXSPEED, and nothing else changes below CRITSPED
+TEST_SUITE(test_flight_max_speed) {
+	World world {};
+	auto& self = _flying(world, 5000, 200);
+	const auto drag_at = [&](float speed) {
+		return aircraft_calc_drag_coeff(self, 0, speed, 5000) * 0.5f * air_density_at(5000) * speed * speed * self.wing_area;
+	};
+	const float critical = 850 / 3.6f, max = 1200 / 3.6f;
+	mu_test(std::abs(drag_at(critical) / drag_at(100) - std::pow(critical / 100, 2.0f)) < 0.01f);
+	mu_test(std::abs(drag_at(max) / aircraft_calc_thrust(self, 1, true, max, air_density_at(5000)) - 1) < 0.01f);
+	for (float speed = 100; speed < 600; speed += 1) {
+		mu_test(drag_at(speed + 1) > drag_at(speed));
+	}
+
+	self.controls.throttle = self.engine.speed_percent = 1;
+	self.controls.afterburner = true;
+	for (int i = 0; i < 3000; i++) {
+		// weightless, so it doesn't need a pilot
+		self.velocity = {0, 0, glm::length(self.velocity)};
+		self.orientation = {1, 0, 0, 0};
+		self.translation.y = -5000;
+		self.mass.fuel = 1000;
+		sim_advance(world, 0.1);
+	}
+	mu_test(std::abs(glm::length(self.velocity) / max - 1) < 0.02f);
+}
+
+TEST_SUITE(test_flight_stall) {
+	World world {};
+	auto& self = _flying(world, 3000, 100);
+	const auto lift = [&](float aoa) { return aircraft_calc_lift_coeff(self, aoa); };
+
+	// CRITAOAP 20, FLATCLR1 5, CLDECAY1 10
+	mu_test(lift(20) > lift(19));
+	mu_test(almost_equal(lift(25), lift(20)));
+	mu_test(almost_equal(lift(30), lift(20) / 2));
+	mu_test(lift(35) == 0 && lift(90) == 0);
+	// CRITAOAM -15, FLATCLR2 2, CLDECAY2 8
+	mu_test(lift(-15) < lift(-14));
+	mu_test(almost_equal(lift(-17), lift(-15)));
+	mu_test(almost_equal(lift(-21), lift(-15) / 2));
+	mu_test(lift(-25) == 0);
+	// MAXCDAOA 45
+	const auto drag = [&](float aoa) { return aircraft_calc_drag_coeff(self, aoa, 100, 3000); };
+	mu_test(drag(45) > drag(40));
+	mu_test(drag(45) == drag(80));
+
+	// falls flat, but the tail turns the nose to the wind, and then it flies again
+	self.velocity = {0, 30, 1};
+	mu_test(aircraft_angle_of_attack(self) > 80);
+	sim_advance(world, 20);
+	mu_test(std::abs(aircraft_angle_of_attack(self)) < 20);
+	mu_test(aircraft_airspeed(self) > 60);
+}
+
+// PSTMSPD1 20, PSTMSPD2 60, PSTMPWR1 0.2, PSTMPWR2 0.8, PSTMPTCH 40
+TEST_SUITE(test_flight_thrust_turns) {
+	const auto turn_rate = [](float speed, float power) { // degrees/s
+		World world {};
+		auto& self = _flying(world, 3000, speed);
+		self.maneuver.speed_min = 1000; // controls do nothing
+		self.maneuver.speed_full = 2000;
+		self.controls.throttle = self.engine.speed_percent = power;
+		self.controls.elevator = -1;
+		for (int i = 0; i < 60; i++) {
+			self.velocity = {0, 0, speed};
+			self.orientation = {1, 0, 0, 0};
+			sim_advance(world, SIM_DT);
+		}
+		return glm::degrees(self.angular_velocity.x);
+	};
+	mu_test(std::abs(turn_rate(10, 1) - 40) < 3);
+	mu_test(std::abs(turn_rate(10, 0.5f) - 20) < 2);
+	mu_test(std::abs(turn_rate(40, 1) - 20) < 2);
+	mu_test(std::abs(turn_rate(10, 0.1f)) < 0.1f);
+	mu_test(std::abs(turn_rate(70, 1)) < 0.1f);
+}
+
+TEST_SUITE(test_flight_fixed_gear) {
+	World jet {}, fixed {};
+	auto& a = _parked(jet);
+	auto& b = _parked(fixed, "tail_wheel.dat");
+	a.controls.gear.command = b.controls.gear.command = 0;
+	sim_advance(jet, 1);
+	sim_advance(fixed, 1);
+	mu_test(a.controls.gear.actual < 1);
+	mu_test(b.controls.gear.actual == 1);
+}
+
+// INITSPED, CTLTHROT and CTLLDGEA of .stp
+TEST_SUITE(test_flight_start) {
+	World world {};
+	auto& self = _parked(world);
+	aircraft_set_start(self, StartInfo {
+		.position = {100, -1000, 200}, .attitude = {90 * DEGREE, 0, 0}, .speed = 150, .throttle = 0.7f, .landing_gear_is_out = false,
+	});
+	sim_advance(world, SIM_DT);
+	mu_test(std::abs(glm::length(self.velocity) - 150) < 0.5f);
+	mu_test(glm::dot(normalize_or_zero(self.velocity), aircraft_angles(self).front) > 0.999f);
+	mu_test(almost_equal(self.controls.throttle, 0.7f) && almost_equal(self.engine.speed_percent, 0.7f));
+	mu_test(self.controls.gear.actual == 0);
+	mu_test(std::abs(self.translation.y + 1000) < 1);
+
+	// a field says 1 m above the ground, whatever the size of the aircraft
+	aircraft_set_start(self, StartInfo { .position = {0, -1, 0}, .attitude = {90 * DEGREE, 0, 0} });
+	sim_advance(world, SIM_DT);
+	mu_test(self.velocity == glm::vec3{});
+	mu_test(self.controls.throttle == 0 && self.engine.speed_percent == 0);
+	mu_test(self.controls.gear.actual == 1);
+	mu_test(std::abs(self.translation.y + self.landing_gear.rest_height) < 0.001f);
+	mu_test(std::abs(aircraft_angles(self).front.x) > 0.99f);
+
+	// but nobody pulls down who starts in the air, even if it doesn't move
+	aircraft_set_start(self, StartInfo { .position = {0, -50, 0} });
+	sim_advance(world, SIM_DT);
+	mu_test(std::abs(self.translation.y + 50) < 0.1f);
+}
+
+TEST_SUITE(test_flight_propeller) {
+	World world {};
+	const auto& self = _parked(world, "tail_wheel.dat");
+	mu_test(self.engine.propellers.size() == 1);
+	const auto& propeller = self.engine.propellers[0];
+	const float sea = air_density_at(0);
+	const float power = 400 * 745.7f, disk = 3.1416f * 1.15f * 1.15f;
+
+	// the best that a disk of air can do with that power: P = T * (T/(2*density*disk))^0.5
+	const float ideal = std::pow(power * std::sqrt(2 * sea * disk), 2 / 3.0f);
+	const float standing = propeller_calc_thrust(propeller, 1, 0, sea);
+	mu_test(standing > 0.4f * ideal && standing < ideal);
+
+	float previous = standing;
+	for (float speed = 5; speed <= 120; speed += 5) {
+		const float thrust = propeller_calc_thrust(propeller, 1, speed, sea);
+		mu_test(thrust < previous);
+		mu_test(thrust * speed < power);
+		previous = thrust;
+	}
+	mu_test(propeller_calc_thrust(propeller, 1, 60, sea) * 60 > 0.6f * power);
+
+	previous = -1e6;
+	for (float throttle = 0; throttle <= 1; throttle += 0.1f) {
+		const float thrust = propeller_calc_thrust(propeller, throttle, 30, sea);
+		mu_test(thrust > previous);
+		previous = thrust;
+	}
+	mu_test(propeller_calc_thrust(propeller, 0, 80, sea) < 0); // the air has to turn it
+	mu_test(propeller_calc_thrust(propeller, 1, 30, air_density_at(5000)) < propeller_calc_thrust(propeller, 1, 30, sea));
+	mu_test(aircraft_calc_thrust(self, 1, false, 30, sea) == propeller_calc_thrust(propeller, 1, 30, sea));
+}
+
+TEST_SUITE(test_flight_malformed_gear) {
+	World world {};
+	auto& self = _parked(world, "broken_gear.dat");
+	mu_test(self.landing_gear.rest_height > 0.5f && self.landing_gear.rest_height < 3);
+	mu_test(self.friction_coeff > 0);
+	sim_advance(world, 5);
+	mu_test(self.velocity == glm::vec3{});
+
+	self.controls.wheel_brake = false;
+	self.controls.throttle = 1;
+	self.controls.elevator = -1;
+	for (int i = 0; i < 60; i++) {
+		sim_advance(world, 1);
+		mu_test(std::isfinite(glm::length(self.translation) + glm::length(self.velocity) + self.orientation.w));
+	}
+}
+
+// falls back to PROPELLR
+TEST_SUITE(test_flight_malformed_propeller) {
+	World world {};
+	const auto dat = _parked(world, "tail_wheel.dat").dat;
+	mu_test(propellers_from_dat(dat).size() == 1);
+
+	const auto with = [&](const char* key, const char* value) {
+		auto changed = dat;
+		changed.map[key] = value;
+		return propellers_from_dat(changed).size();
+	};
+	mu_test(with("NREALPRP", "0") == 0);
+	mu_test(with("NREALPRP", "-1") == 0);
+	mu_test(with("NREALPRP", "1000000000") == 0);
+	mu_test(with("NREALPRP", "many") == 0);
+	mu_test(with("REALPROP 0 CL", "0deg 0.2") == 0);
+	mu_test(with("REALPROP 0 CL", "5deg 0.2 5deg 1.0") == 0);
+	mu_test(with("REALPROP 0 LIFTCENTER", "0m") == 0);
+	mu_test(with("REALPROP 0 MAXPOWER", "") == 0);
+}

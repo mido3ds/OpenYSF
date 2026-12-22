@@ -11,7 +11,7 @@ namespace sys {
 		}
 		const Aircraft& aircraft = *world.camera.aircraft;
 
-		float airspeed_kt = glm::length(aircraft.velocity) * 1.94384f;
+		float airspeed_kt = aircraft_airspeed(aircraft) * 1.94384f;
 		const float ground_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y;
 		float altitude_ft = aircraft_altitude(aircraft, ground_y) * 3.28084f;
 

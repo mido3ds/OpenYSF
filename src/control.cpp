@@ -224,6 +224,8 @@ static const Property PROPERTIES[] = {
 	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0])}, // kg
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
 
+	{"wind",                      3, -100, 100,  WORLD_SETTER((world.wind = {v[0], v[1], v[2]}))}, // m/s, where the air goes to
+
 	{"camera.zoom",               1,  0.1, 1000, WORLD_SETTER(world.camera.zoom_multiplier = v[0])},
 	{"camera.yaw",                1, -89, 89,    WORLD_SETTER(world.camera.yaw = glm::radians(v[0]))},   // up and down
 	{"camera.pitch",              1, -360, 360,  WORLD_SETTER(world.camera.pitch = glm::radians(v[0]))}, // around
@@ -280,6 +282,7 @@ constexpr const char* CAMERA_MODES[] = {"orbit", "chase", "tower", "external", "
 
 static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "time", world.sim.time);
+	_put(out, "wind", world.wind);
 
 	const int player = player_index(world);
 	if (player == -1) {
@@ -322,7 +325,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		out += '}';
 		_put(out, "engine_speed", aircraft.engine.speed_percent);
 		_put(out, "fuel", aircraft.mass.fuel); // kg
-		_put(out, "airspeed", glm::length(aircraft.velocity));
+		_put(out, "airspeed", aircraft_airspeed(aircraft));
 		_put(out, "altitude", aircraft_altitude(aircraft, ground_y));
 		_put(out, "aoa", aircraft_angle_of_attack(aircraft));
 		_put(out, "g", aircraft_load_factor(aircraft, ground_y));
