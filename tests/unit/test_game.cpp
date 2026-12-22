@@ -19,8 +19,7 @@ TEST_SUITE(test_game_runs_and_draws) {
 	mu_test(world.aircrafts[0].model.meshes.size() > 0);
 	mu_test(world.scenery.start_infos.size() > 0);
 
-	world.events.throttle_increase = true;
-	world.events.brake = true;
+	world.events.throttle_increase = true; // CTLBRAKE of the file starts it without brakes
 	for (int i = 0; i < 60; i++) {
 		sim_advance(world, 1.0 / 30);
 		render_frame(world);

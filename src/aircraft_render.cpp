@@ -80,24 +80,6 @@ namespace sys {
 						return false;
 					}
 
-					const bool enable_high_throttle = almost_equal(aircraft.controls.throttle, 1.0f);
-					if (mesh.animation_type == AnimationClass::AIRCRAFT_HIGH_THROTTLE && enable_high_throttle == false) {
-						return false;
-					}
-					if (mesh.animation_type == AnimationClass::AIRCRAFT_LOW_THROTTLE && enable_high_throttle && aircraft.has_high_throttle_mesh) {
-						return false;
-					}
-
-					if (mesh.animation_type == AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT) {
-						if (aircraft.controls.afterburner == false) {
-							return false;
-						}
-
-						if (aircraft.controls.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
-							return false;
-						}
-					}
-
 					if (mesh.render_cnt_axis) {
 						canvas_add(world.canvas, canvas::Axis { mesh.transformation * glm::translate(mesh.cnt) });
 					}
@@ -114,14 +96,12 @@ namespace sys {
 					});
 
 					// ZL
-					if (mesh.animation_type != AnimationClass::AIRCRAFT_ANTI_COLLISION_LIGHTS || aircraft.anti_coll_lights.visible) {
-						for (size_t zlid : mesh.zls) {
-							const Face& face = mesh.faces[zlid];
-							canvas_add(world.canvas, canvas::ZLPoint {
-								.center = mesh.transformation * glm::vec4{face.center.x, face.center.y, face.center.z, 1.0f},
-								.color = face.color
-							});
-						}
+					for (size_t zlid : mesh.zls) {
+						const Face& face = mesh.faces[zlid];
+						canvas_add(world.canvas, canvas::ZLPoint {
+							.center = mesh.transformation * glm::vec4{face.center.x, face.center.y, face.center.z, 1.0f},
+							.color = face.color
+						});
 					}
 
 					return true;

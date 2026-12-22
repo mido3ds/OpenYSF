@@ -83,11 +83,13 @@ constexpr float AFTERBURNER_THROTTLE_THRESHOLD = 0.80f;
 constexpr float THROTTLE_SPEED = 1.0f;
 
 constexpr float TRIM_SPEED = 0.2f; // of its whole travel to one side in a second
-constexpr float FLAP_STEP = 0.25f; // of its whole travel by a key press
 
 constexpr float ENGINE_PROPELLERS_RESISTENCE = 5.0f; // seconds that an engine takes from idle to full power
 
 constexpr float CTRL_SURFACE_SPEED = 1.9f; // stick and pedals by keys, of their whole travel in a second
+constexpr float STICK_SENSITIVITY_STEP = 0.25f; // of the whole travel by a key press
+constexpr float TURRET_KEY_SPEED = 1.0f; // radians/s
+constexpr float TURRET_MOUSE_SENSITIVITY = 0.003f; // pixels -> radians
 constexpr float ADVERSE_YAW_COEFF  = 0.2f; // sideslip by a full aileron, of MXIPTSSA
 
 // ground handling

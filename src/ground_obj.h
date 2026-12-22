@@ -20,6 +20,7 @@ struct GroundObj {
 	LocalEulerAngles angles;
 	bool visible = true;
 	float speed;
+	float wheel_distance; // metres that the wheels rolled so far
 
 	bool should_be_loaded;
 	bool should_be_removed;

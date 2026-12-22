@@ -221,12 +221,22 @@ static const Property PROPERTIES[] = {
 	{"aircraft.nozzle",           1,  0, 1, AIRCRAFT_SETTER((self.controls.nozzle = {v[0], v[0]}))},
 	{"aircraft.reverser",         1,  0, 1, AIRCRAFT_SETTER((self.controls.reverser = {v[0], v[0]}))},
 	{"aircraft.bomb_bay",         1,  0, 1, AIRCRAFT_SETTER((self.controls.bomb_bay = {v[0], v[0]}))},
+	{"aircraft.left_door",        1,  0, 1, AIRCRAFT_SETTER((self.controls.left_door = {v[0], v[0]}))},
+	{"aircraft.right_door",       1,  0, 1, AIRCRAFT_SETTER((self.controls.right_door = {v[0], v[0]}))},
+	{"aircraft.rear_door",        1,  0, 1, AIRCRAFT_SETTER((self.controls.rear_door = {v[0], v[0]}))},
+	{"aircraft.nav_lights",       1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.nav = v[0] != 0)},
+	{"aircraft.beacon",           1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.beacon = v[0] != 0)},
+	{"aircraft.strobe",           1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.strobe = v[0] != 0)},
+	{"aircraft.landing_lights",   1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.landing = v[0] != 0)},
 	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0])}, // kg
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
 
 	{"camera.zoom",               1,  0.1, 1000, WORLD_SETTER(world.camera.zoom_multiplier = v[0])},
 	{"camera.yaw",                1, -89, 89,    WORLD_SETTER(world.camera.yaw = glm::radians(v[0]))},   // up and down
 	{"camera.pitch",              1, -360, 360,  WORLD_SETTER(world.camera.pitch = glm::radians(v[0]))}, // around
+
+	{"input.stick_sensitivity",   1,  STICK_SENSITIVITY_STEP, 1, WORLD_SETTER(world.input.stick_sensitivity = v[0])},
+	{"sim.paused",                1,  0, 1, WORLD_SETTER(world.sim.paused = v[0] != 0)},
 
 	{"settings.debug_ui",         1,  0, 1, WORLD_SETTER(world.settings.debug_ui = v[0] != 0)},
 	{"settings.hud",              1,  0, 1, WORLD_SETTER(world.settings.hud.enabled = v[0] != 0)},
@@ -280,6 +290,8 @@ constexpr const char* CAMERA_MODES[] = {"orbit", "chase", "tower", "external", "
 
 static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "time", world.sim.time);
+	_put(out, "paused", world.sim.paused);
+	_put(out, "stick_sensitivity", world.input.stick_sensitivity);
 
 	const int player = player_index(world);
 	if (player == -1) {
@@ -319,7 +331,26 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "nozzle", controls.nozzle);
 			_put(out, "reverser", controls.reverser);
 			_put(out, "bomb_bay", controls.bomb_bay);
+			_put(out, "left_door", controls.left_door);
+			_put(out, "right_door", controls.right_door);
+			_put(out, "rear_door", controls.rear_door);
+			_put(out, "arrester", controls.arrester);
+			_open(out, "lights", '{');
+				_put(out, "nav", controls.lights.nav);
+				_put(out, "beacon", controls.lights.beacon);
+				_put(out, "strobe", controls.lights.strobe);
+				_put(out, "landing", controls.lights.landing);
+			out += '}';
 		out += '}';
+		_open(out, "turrets", '['); // degrees, heading is +ve to the left as in the files
+		for (const auto& turret : aircraft.turrets) {
+			_open(out, "", '{');
+			_put(out, "by_pilot", turret.by_pilot);
+			_put(out, "heading", glm::degrees(turret.actual.x));
+			_put(out, "pitch", glm::degrees(turret.actual.y));
+			out += '}';
+		}
+		out += ']';
 		_put(out, "engine_speed", aircraft.engine.speed_percent);
 		_put(out, "fuel", aircraft.mass.fuel); // kg
 		_put(out, "airspeed", glm::length(aircraft.velocity));
@@ -466,6 +497,16 @@ static mu::Str _cmd_mouse(World& world, const Args& args, mu::Str&) {
 		return _event_push(event);
 	}
 
+	if (args[0] == "wheel") {
+		if (args.size() != 2 || (args[1] != "up" && args[1] != "down")) {
+			return "expected mouse wheel up|down";
+		}
+		event.type = SDL_MOUSEWHEEL;
+		event.wheel.windowID = SDL_GetWindowID(world.sdl_window);
+		event.wheel.y = args[1] == "up" ? 1 : -1;
+		return _event_push(event);
+	}
+
 	Press press;
 	if (auto err = _parse_press(args[0], press); !err.empty()) {
 		return err;
@@ -491,6 +532,88 @@ static mu::Str _cmd_mouse(World& world, const Args& args, mu::Str&) {
 	return {};
 }
 
+// A joystick that SDL can't tell from a real one. Only one, and it's the only one that the game sees when it's controlled.
+// Everything arrives with the next step, like keys do.
+static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
+	constexpr int AXES = 6, BUTTONS = 16;
+	static int device_index = -1;
+	static SDL_Joystick* joystick;
+
+	if (args[0] == "connect") {
+		const bool is_controller = args.size() == 2 && args[1] == "controller";
+		if (joystick) {
+			return "it's already connected";
+		}
+		if (args.size() > 2 || (args.size() == 2 && !is_controller)) {
+			return "expected joystick connect [controller]";
+		}
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // a hidden window never has the focus
+		if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) < 0) {
+			return mu::str_format("no joysticks: {}", SDL_GetError());
+		}
+		device_index = is_controller
+			? SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0)
+			: SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_FLIGHT_STICK, AXES, BUTTONS, 1);
+		joystick = device_index < 0 ? nullptr : SDL_JoystickOpen(device_index);
+		return joystick ? "" : mu::str_format("can't connect: {}", SDL_GetError());
+	}
+
+	if (joystick == nullptr) {
+		return "it isn't connected";
+	}
+	if (args[0] == "disconnect" && args.size() == 1) {
+		SDL_JoystickClose(joystick);
+		joystick = nullptr;
+		SDL_JoystickDetachVirtual(device_index); // the game still has it open until it sees that
+		return {};
+	}
+
+	if (args.size() != 3) {
+		return "expected joystick axis <n> <value>, or joystick hat <x> <y>, or joystick button <n> down|up|press";
+	}
+	int index;
+	if (args[0] == "axis") {
+		double value;
+		if (auto err = _parse_index(args[1], SDL_JoystickNumAxes(joystick), index); !err.empty()) {
+			return err;
+		}
+		if (auto err = _parse_num(args[2], -1, 1, value); !err.empty()) {
+			return err;
+		}
+		SDL_JoystickSetVirtualAxis(joystick, index, std::round(value * 32767));
+	} else if (args[0] == "hat") {
+		double x, y;
+		for (const auto& [str, out] : {std::pair{&args[1], &x}, std::pair{&args[2], &y}}) {
+			if (auto err = _parse_num(*str, -1, 1, *out); !err.empty()) {
+				return err;
+			}
+		}
+		if (SDL_JoystickNumHats(joystick) == 0) {
+			return "it has no hat";
+		}
+		SDL_JoystickSetVirtualHat(joystick, 0, (x > 0 ? SDL_HAT_RIGHT : x < 0 ? SDL_HAT_LEFT : 0) | (y > 0 ? SDL_HAT_UP : y < 0 ? SDL_HAT_DOWN : 0));
+	} else if (args[0] == "button") {
+		Press press;
+		if (auto err = _parse_index(args[1], SDL_JoystickNumButtons(joystick), index); !err.empty()) {
+			return err;
+		}
+		if (auto err = _parse_press(args[2], press); !err.empty()) {
+			return err;
+		}
+		if (press != Press::UP) {
+			SDL_JoystickSetVirtualButton(joystick, index, SDL_PRESSED);
+			SDL_JoystickUpdate(); // queue it, otherwise a press is over before SDL looks
+		}
+		if (press != Press::DOWN) {
+			SDL_JoystickSetVirtualButton(joystick, index, SDL_RELEASED);
+		}
+	} else {
+		return mu::str_format("the joystick can't '{}'", args[0]);
+	}
+	SDL_JoystickUpdate();
+	return {};
+}
+
 static mu::Str _cmd_help(World& world, const Args& args, mu::Str& out);
 
 static const Command COMMANDS[] = {
@@ -498,7 +621,9 @@ static const Command COMMANDS[] = {
 	{"state", "", 0, 0, "everything about the world now. SI units, degrees, +y is down", _cmd_state},
 	{"step", "<n> [dt]", 1, 2, "run n frames of dt seconds each, 1/60 if not given", _cmd_step},
 	{"key", "down|up|press <name>", 2, 5, "keyboard, seen by the next step. press is down and up in one frame", _cmd_key},
-	{"mouse", "move <dx> <dy> | down|up|press left|middle|right", 2, 3, "mouse, seen by the next step", _cmd_mouse},
+	{"mouse", "move <dx> <dy> | down|up|press left|middle|right | wheel up|down", 2, 3, "mouse, seen by the next step", _cmd_mouse},
+	{"joystick", "connect [controller] | disconnect | axis <n> <value> | button <n> down|up|press | hat <x> <y>", 1, 3,
+		"a virtual joystick or game controller, seen by the next step", _cmd_joystick},
 	{"set", "<path> <value>...", 2, 4, "change something at once", _cmd_set},
 
 	{"list", "aircraft|scenery|starts|ground", 1, 1, "names that spawn, load-scenery, start and spawn-ground take",

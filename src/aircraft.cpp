@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "world.h"
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template) {
@@ -61,6 +63,129 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 	}
 }
 
+// NMTURRET 1                    #NUMBER OF TURRETS
+// TURRETPO 0 0m -0.7m 2.8m 0deg 0deg 0deg  #TURRET POSITION, same as POS of its mesh
+// TURRETPT 0 -40deg 0deg 0deg   #TURRET PITCH MIN MAX NEUTRAL
+// TURRETHD 0 -80deg 80deg 0deg  #TURRET HEADING MIN MAX NEUTRAL
+// TURRETNM 0 GUN                #MESH THAT TURNS, or two of them: TURRETNH for heading and TURRETNP for pitch
+// TURRETCT 0 PILOT              #WHO CONTROLS IT, PILOT or GUNNER
+static mu::Vec<Turret> _turrets_from_dat(const DATMap& dat) {
+	mu::Vec<Turret> self;
+
+	float count = 0;
+	datmap_get_floats(dat, "NMTURRET", {&count});
+	constexpr int MAX = 64;
+	if (count >= 0 && count <= MAX) {
+		self.resize((size_t) count);
+	} else {
+		mu::log_warning("ignore {} turrets", count);
+	}
+
+	for (const auto& line : dat.lines) {
+		if (!line.key.starts_with("TURRET")) {
+			continue;
+		}
+		char* rest;
+		const long index = strtol(line.value.c_str(), &rest, 10);
+		while (*rest == ' ') {
+			rest++;
+		}
+		if (rest == line.value.c_str() || index < 0 || index >= (long) self.size()) {
+			mu::log_warning("no turret for '{} {}', ignore it", line.key, line.value);
+			continue;
+		}
+
+		auto& turret = self[index];
+		if (line.key == "TURRETHD" || line.key == "TURRETPT") {
+			const int axis = line.key == "TURRETHD" ? 0 : 1;
+			glm::vec3 degrees {};
+			if (dat_parse_floats(rest, line.key, {&degrees[0], &degrees[1], &degrees[2]}) && degrees[0] <= degrees[1]) {
+				turret.min[axis] = glm::radians(degrees[0]);
+				turret.max[axis] = glm::radians(degrees[1]);
+				turret.neutral[axis] = turret.command[axis] = turret.actual[axis] = glm::radians(clamp(degrees[2], degrees[0], degrees[1]));
+			} else {
+				mu::log_warning("ignore '{} {}'", line.key, line.value);
+			}
+		} else if (line.key == "TURRETNM") {
+			turret.heading_mesh = turret.pitch_mesh = rest;
+		} else if (line.key == "TURRETNH") {
+			turret.heading_mesh = rest;
+		} else if (line.key == "TURRETNP") {
+			turret.pitch_mesh = rest;
+		} else if (line.key == "TURRETCT") {
+			turret.by_pilot = mu::StrView(rest) == "PILOT";
+		}
+	}
+	return self;
+}
+
+// what the aircraft has, and how its controls are before the pilot touches them
+static void _aircraft_load_controls(Aircraft& self) {
+	const auto& dat = self.dat;
+	auto& controls = self.controls;
+	const auto get = [&dat](const char* key, float fallback) {
+		datmap_get_floats(dat, key, {&fallback});
+		return clamp(fallback, 0.0f, 1.0f);
+	};
+	const auto set_device = [](ControlDevice& device, float value) { device = {value, value}; };
+
+	// RETRGEAR TRUE                 #RETRACTABLE GEAR
+	self.has.retractable_gear = datmap_get_bool(dat, "RETRGEAR", true);
+	// HASSPOIL TRUE                 #HAS SPOILER
+	self.has.spoiler = datmap_get_bool(dat, "HASSPOIL", true);
+	// VARGEOMW FALSE                #HAS VARIABLE GEOMETRY WING, few files without it move wings by CTLATVGW
+	self.has.variable_wing = datmap_get_bool(dat, "VARGEOMW", false);
+	// TRSTVCTR TRUE                 #THRUST VECTORING
+	// VRGMNOSE TRUE                 #VARIABLE GEOMETRY NOSE, the same keys move it
+	self.has.nozzle = datmap_get_bool(dat, "TRSTVCTR", false) || datmap_get_bool(dat, "VRGMNOSE", false);
+	// THRSTREV 0.2                  #EFFICIENCY OF THRUST REVERSER
+	self.has.reverser = dat.map.contains("THRSTREV");
+	// BOMINBAY TRUE                 #BOMBS ARE IN A BAY
+	self.has.bomb_bay = datmap_get_bool(dat, "BOMINBAY", false);
+
+	// CTLLDGEA TRUE                 #LANDING GEAR IS OUT
+	// CTLTHROT 0.0                  #THROTTLE
+	if (!self.has_start) {
+		if (dat.map.contains("CTLLDGEA")) {
+			set_device(controls.gear, datmap_get_bool(dat, "CTLLDGEA", true));
+		}
+		if (dat.map.contains("CTLTHROT")) {
+			controls.throttle = self.engine.speed_percent = get("CTLTHROT", 0);
+		}
+	}
+	if (!self.has.retractable_gear) {
+		set_device(controls.gear, 1);
+	}
+	// CTLABRNR FALSE                #AFTERBURNER
+	controls.afterburner = datmap_get_bool(dat, "CTLABRNR", controls.afterburner);
+	// CTLBRAKE FALSE                #BRAKE
+	controls.wheel_brake = datmap_get_bool(dat, "CTLBRAKE", controls.wheel_brake);
+	// CTLSPOIL 0.0                  #SPOILER
+	set_device(controls.spoiler, get("CTLSPOIL", controls.spoiler.command));
+	// CTLIFLAP 0.0                  #FLAPS
+	set_device(controls.flap, get("CTLIFLAP", controls.flap.command));
+	// CTLINVGW 1.0                  #VARIABLE GEOMETRY WING
+	set_device(controls.variable_wing, get("CTLINVGW", 0));
+	// CTLATVGW TRUE                 #AUTO VARIABLE GEOMETRY WING
+	self.auto_variable_wing = datmap_get_bool(dat, "CTLATVGW", false);
+
+	// FLAPPOSI 0.4                  #FLAP POSITION 2
+	// shortcut: guessed steps for the files without it, all but one, change when compared to YSFLIGHT
+	self.flap_positions.clear();
+	for (const auto& value : datmap_get_all(dat, "FLAPPOSI")) {
+		float position;
+		if (dat_parse_floats(value, "FLAPPOSI", {&position})) {
+			self.flap_positions.push_back(clamp(position, 0.0f, 1.0f));
+		}
+	}
+	if (self.flap_positions.empty()) {
+		self.flap_positions = {0, 0.25f, 0.5f, 0.75f, 1};
+	}
+	std::sort(self.flap_positions.begin(), self.flap_positions.end());
+
+	self.turrets = _turrets_from_dat(dat);
+}
+
 void aircraft_load(Aircraft& self) {
 	self.model = model_from_dnm_file(self.aircraft_template.dnm);
 
@@ -73,7 +198,7 @@ void aircraft_load(Aircraft& self) {
 		mesh_load_to_gpu(mesh);
 	}
 
-	self.has_propellers = self.has_afterburner = self.has_high_throttle_mesh = false;
+	self.has_propellers = self.has_afterburner = self.has_low_throttle_mesh = self.has_high_throttle_mesh = false;
 	meshes_foreach(self.model.meshes, [&self](Mesh& mesh) {
 		switch (mesh.animation_type) {
 		case AnimationClass::AIRCRAFT_SPINNER_PROPELLER:
@@ -85,6 +210,9 @@ void aircraft_load(Aircraft& self) {
 			break;
 		case AnimationClass::AIRCRAFT_HIGH_THROTTLE:
 			self.has_high_throttle_mesh = true;
+			break;
+		case AnimationClass::AIRCRAFT_LOW_THROTTLE:
+			self.has_low_throttle_mesh = true;
 			break;
 		default:
 			break;
@@ -117,7 +245,7 @@ void aircraft_load(Aircraft& self) {
 	self.engine.thrust_mili = get("THRMILIT", 5000) * GRAVITY;
 	// AFTBURNR TRUE                 #HAVE AFTERBURNER?
 	// THRAFTBN  12.0t               #THRUST WITH AFTERBURNER
-	self.engine.thrust_abrn = datmap_get_str(self.dat, "AFTBURNR") == "TRUE" ? get("THRAFTBN", 0) * GRAVITY : 0;
+	self.engine.thrust_abrn = datmap_get_bool(self.dat, "AFTBURNR", false) ? get("THRAFTBN", 0) * GRAVITY : 0;
 	// PROPELLR 6120HP               #PROPELLER ENGINE
 	// PROPEFCY 0.65
 	self.engine.propeller_power = get("PROPELLR", 0) * get("PROPEFCY", 1);
@@ -162,10 +290,7 @@ void aircraft_load(Aircraft& self) {
 	self.cd_consts.by_spoiler = get("CDSPOILR", 0);
 	_aircraft_fit_coeffs(self, self.mass.clean + fuel_max);
 
-	// CTLINVGW 1.0                  #CONTROL VARIABLE GEOMETRY WING
-	self.controls.variable_wing.command = self.controls.variable_wing.actual = get("CTLINVGW", 0);
-	// CTLATVGW TRUE                 #CONTROL AUTO VARIABLE GEOMETRY WING
-	self.auto_variable_wing = datmap_get_str(self.dat, "CTLATVGW") == "TRUE";
+	_aircraft_load_controls(self);
 	// VGWSPED1 40kt
 	// VGWSPED2 150kt
 	// shortcut: guessed speeds, only 4 files have them, change when compared to YSFLIGHT
@@ -234,8 +359,10 @@ void aircraft_unload(Aircraft& self) {
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.translation = start_info.position;
 	self.orientation = glm::quat_cast(transformation_matrix({}, start_info.attitude));
-	self.controls.gear.command = self.controls.gear.actual = start_info.landing_gear_is_out? 1.0f : 0.0f;
+	const bool gear_is_out = start_info.landing_gear_is_out || !self.has.retractable_gear;
+	self.controls.gear.command = self.controls.gear.actual = gear_is_out ? 1.0f : 0.0f;
 	self.controls.throttle = start_info.throttle;
+	self.has_start = true;
 	self.engine.speed_percent = start_info.throttle;
 	self.velocity = aircraft_angles(self).front * start_info.speed;
 	self.angular_velocity = {};
@@ -346,6 +473,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		_aircrafts_apply_user_controls(world);
+		_aircrafts_update_systems(world);
 		_aircrafts_apply_physics(world);
 		_aircrafts_animate(world);
 	}
