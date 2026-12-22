@@ -674,6 +674,24 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
+	{"frame-time", "<n>", 1, 1, "draw n frames as fast as possible, returns the milliseconds that one takes",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			double count;
+			if (auto err = _parse_num(args[0], 1, 1e4, count); !err.empty()) {
+				return err;
+			}
+			world.loop_timer.delta_time = 0;
+			render_frame(world); // drivers upload buffers when they are drawn first
+			glFinish();
+			const auto start = SDL_GetPerformanceCounter();
+			for (int i = 0; i < (int) count; i++) {
+				render_frame(world);
+				glFinish();
+			}
+			_put(out, "ms", 1000.0 * (SDL_GetPerformanceCounter() - start) / SDL_GetPerformanceFrequency() / (int) count);
+			return {};
+		}},
+
 	{"quit", "", 0, 0, "leave the game, same as the end of stdin",
 		[](World& world, const Args&, mu::Str&) -> mu::Str {
 			signal_fire(world.signals.quit);
