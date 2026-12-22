@@ -150,6 +150,8 @@ struct Aircraft {
 	mu::Vec<ExternalCameraLocation> excameras;
 
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
+	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}
+	glm::vec2 screen_center; // where that is in the picture, see PerspectiveProjection::center
 };
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template);

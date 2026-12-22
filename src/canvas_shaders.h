@@ -10,7 +10,8 @@
 	#version 330 core
 
 	uniform float depth_scale; // 1 / log2(1 + far)
-	uniform vec2 view_scale;   // from clip space to metres
+	uniform vec2 view_center;  // PerspectiveProjection::center
+	uniform vec2 view_scale;   // from clip space around view_center to metres
 	uniform float fog_density;
 	uniform vec3 haze_color;
 
@@ -21,7 +22,7 @@
 
 	// how much of a thing the fog leaves, clip: x, y and w of gl_Position
 	float fog_visible(vec3 clip) {
-		float d = length(vec3(clip.xy * view_scale, clip.z)) * fog_density;
+		float d = length(vec3((clip.xy - view_center * clip.z) * view_scale, clip.z)) * fog_density;
 		return exp(-d * d);
 	}
 )GLSL"
@@ -193,7 +194,7 @@ constexpr const char* RAYS_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 
 	void main() {
 		gl_Position = vec4(attr_position, 0.0, 1.0);
-		vs_ray = view_inverse * vec3(attr_position * view_scale, -1.0);
+		vs_ray = view_inverse * vec3((attr_position - view_center) * view_scale, -1.0);
 	}
 )GLSL";
 

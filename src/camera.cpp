@@ -74,7 +74,7 @@ namespace sys {
 
 		auto& ac = *world.camera.aircraft;
 		const auto pose = aircraft_pose_shown(world, ac);
-		auto ang = local_euler_angles_from_quat(pose.orientation);
+		auto ang = local_euler_angles_from_mat(glm::mat4_cast(pose.orientation) * transformation_matrix({}, ac.cockpit_angles));
 
 		world.camera.position = pose.translation + pose.orientation * ac.cockpit_pos;
 		world.camera.front = ang.front;
@@ -218,6 +218,8 @@ namespace sys {
 		auto& self = world.mats;
 		auto& camera = world.camera;
 		auto& proj = world.projection;
+
+		proj.center = camera.aircraft && camera.mode == CameraMode::Cockpit ? camera.aircraft->screen_center : glm::vec2{0, 0};
 
 		self.view = camera_calc_view(camera);
 		self.view_inverse = glm::inverse(self.view);

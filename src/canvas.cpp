@@ -175,6 +175,7 @@ static void _program_use(World& world, GLProgram& program) {
 	gl_program_use(program);
 	gl_program_uniform_set(program, "depth_scale", 1.0f / std::log2(1.0f + world.projection.far));
 	gl_program_uniform_set(program, "view_scale", glm::vec2{world.mats.projection_inverse[0][0], world.mats.projection_inverse[1][1]});
+	gl_program_uniform_set(program, "view_center", world.projection.center);
 	gl_program_uniform_set(program, "fog_density", atmosphere.fog_density);
 	gl_program_uniform_set(program, "haze_color", atmosphere.haze_color);
 }

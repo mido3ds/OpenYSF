@@ -221,6 +221,16 @@ void aircraft_load(Aircraft& self) {
 	datmap_get_floats(self.dat, "COCKPITP", {&self.cockpit_pos.x, &self.cockpit_pos.y, &self.cockpit_pos.z});
 	self.cockpit_pos.y = -self.cockpit_pos.y; // files have +y up
 
+	// COCKPITA 0deg -3deg 0deg    #COCKPIT NEUTRAL VIEW DIRECTION
+	self.cockpit_angles = {0, 0, 0};
+	datmap_get_floats(self.dat, "COCKPITA", {&self.cockpit_angles.x, &self.cockpit_angles.y, &self.cockpit_angles.z});
+	self.cockpit_angles = glm::radians(self.cockpit_angles);
+
+	// SCRNCNTR 0.0 0.3, only aircraft with much to see below the horizon have it
+	self.screen_center = {0, 0};
+	datmap_get_floats(self.dat, "SCRNCNTR", {&self.screen_center.x, &self.screen_center.y});
+	self.screen_center = glm::clamp(self.screen_center, -1.0f, 1.0f);
+
 	self.excameras = datmap_get_excameras(self.dat);
 
 	self.should_be_loaded = false;
