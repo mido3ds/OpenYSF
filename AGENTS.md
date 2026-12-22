@@ -1,5 +1,5 @@
 # OpenYSF Agent Knowledge Base
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Project Overview
 OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
@@ -35,9 +35,12 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/collision.cpp` | Who touches whom to `World::collisions`, decks of ground objects, `world_segment_hit`, draw boxes |
 | `src/collision_model.{h,cpp}` | Triangles of a collision model, do two of them touch on their way, segment against one |
 | `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
+| `src/effects.{h,cpp}` | Particles and trails: explosions, fire, smoke, vapor, contrails, tracers, landing lights |
+| `src/weather.cpp` | `wind_at` (turbulence), single clouds and `cloud_density_at` |
 | `src/camera.{h,cpp}` | Camera modes, projection, cached matrices |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
 | `src/canvas_shaders.h` | All GLSL |
+| `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
 | `src/field.{h,cpp}` | `.fld` |
 | `src/dat.{h,cpp}`, `src/stp.{h,cpp}`, `src/templates.{h,cpp}` | `.dat`, `.stp`, `.lst` |
@@ -115,8 +118,11 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `set settings.collision 0` turns all of them off.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
-- `environment.night`, `environment.visibility` and `environment.clouds` (coverage 0..1, bottom and top in metres) change light and
-  weather, `settings.antialiasing` (samples), `settings.shadows` and `settings.fog` how it is drawn.
+- `environment.night`, `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
+  metres) change light and weather, `settings.antialiasing` (samples), `settings.shadows`, `settings.fog`, `settings.light_dir` and
+  `settings.solid_clouds` how it is drawn.
+- `damage-ground <index> <points>` damages a ground object. `effects` of `state` counts the particles and points of trails that are
+  visible, a picture is as before an explosion when both are 0 again.
 - `frame-time <n>` draws n frames as fast as possible and returns the milliseconds of one, to compare before and after a change.
   Use a Release build, and the same `--size`.
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
@@ -137,8 +143,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Wheels**: the origin of an aircraft isn't at its wheels. `aircraft_park(aircraft, ground)` puts it on them, `sim_load` does it
   for `should_be_parked`. `forces.ground` tells how strong all are pressed, and `aircraft_on_ground(aircraft)` if one is. The flight
   model survives any landing, `aircrafts_handle_crashes` decides that it was a crash.
-- **Wind**: `World::wind` moves the air. `velocity` is over the ground, `aircraft_airspeed()` and `aircraft_angle_of_attack()` are to
-  the air.
+- **Wind**: `World::wind` moves the air, and `wind_at(world, pos)` adds the turbulence. What flies must use that one, aircraft have it
+  in `Aircraft::wind`. Clouds, smoke and gusts go with `World::wind`. `velocity` is over the ground, `aircraft_airspeed()` and
+  `aircraft_angle_of_attack()` are to the air.
 - **Damage**: only `aircraft_damage` and `ground_obj_damage` change `damage`. Both add to `World::damage_events` (hit, destroyed,
   wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
   `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it, loaded and on its wheels, so a
@@ -161,8 +168,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   multiply `mats.projection_view` with a place in the world, floats are too coarse for that a few kilometres from the origin.
 - **Shaders** start with `GLSL_WORLD_FUNCTIONS` and are used by `_program_use()`. What has a place in the world writes
   `gl_FragDepth = depth_at(w)`, because the depth buffer is logarithmic, and mixes with `haze_color` by `fog_visible()`.
-- **Light and weather**: `World::environment` has night, visibility and cloud layers. Weather and time of day write it, only
-  `canvas_atmosphere()` reads it, and drawing reads `Canvas::atmosphere`.
+- **Light and weather**: `World::environment` has night, visibility, turbulence and cloud layers. Missions and menus write it.
+  `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads. A layer up to `CLOUDS_OVERCAST` consists of
+  single clouds, each square of a grid always has the same one, and `cloud_density_at()` says how much one hides.
+- **Effects**: `effects_update` is the last system of a step. It reads what happened, `World::damage_events` and
+  `World::weapon_events` with the time of this step, and what is there: `World::projectiles`, `AircraftWeapons::smoke_on`, damage,
+  forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their
+  place follows from their age. Both have a fixed budget, the new ones replace the old ones. Whatever leaves a trail keeps the
+  serial of its end and gives it to `effects_trail()` in each step.
+- **Sprites**: smoke, fire and clouds are quads around the camera (`canvas::Sprite`), and `canvas_render_transparent` sorts them
+  together with the transparent faces of models. `glow` 1 only adds light, 0 covers what is behind and is lit by the sun.
 - **OpenGL errors**: each pass ends with `gl_process_errors(__func__)`, which panics in debug builds. Culling stays off, some
   shipped models are open. A sampler always has a texture, `Canvas::white_texture` if there is none.
 - **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
@@ -214,6 +229,7 @@ struct World {
   Scenery scenery                          // current loaded scenery
   mu::Vec<Collision> collisions            // of the last simulation step
   mu::Vec<DamageEvent> damage_events       // read them after each sim_advance
+  Effects effects                          // particles and points of trails, in rings
 
   Camera                                   // Tracking (orbit) or Flying (FPS)
   PerspectiveProjection                    // near=0.01, far=100000, fovy=45°, center (SCRNCNTR), magnification
@@ -222,7 +238,7 @@ struct World {
   Signals                                  // quit, wnd_configs_changed, scenery_loaded
   Events                                   // input (keyboard/mouse/scripts)
   Settings                                 // fullscreen, fps limit, rendering options
-  Environment { night, visibility, clouds } // read by canvas_atmosphere()
+  Environment { night, visibility, clouds, turbulence }
 
   Canvas                                   // deferred render command buffer (arena-allocated)
   mu::Str screenshot_path                  // render_frame saves the frame there
@@ -340,9 +356,10 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
   ground_objs_update      move
   models_handle_collision who touched whom to World::collisions, damage
   aircrafts_handle_crashes damage by the ground
+  effects_update          smoke, fire and trails of all that happened, after everybody else
 render_frame
   projection_update, camera_update, cached_matrices_recalc
-  scenery/aircrafts/hud/ground_objs/collisions _prepare_render
+  scenery/aircrafts/hud/ground_objs/collisions/effects/clouds _prepare_render
   canvas_render_*, imgui windows, swap, reset tmp memory
 aircrafts_update_audio  engine sounds by distance to the camera
 ```
@@ -404,6 +421,9 @@ Don't add a factor to make something feel right: the numbers of the `.dat` files
 - `CRITSPED`, `MAXSPEED` → drag at high speed
 - `REFLNRWY`, `TIREFRIC` → brakes and rolling wheels
 - `HTRADIUS`, `VAPORPO1` → inertia, and half of the span
+- `VAPORPO0`, `VAPORPO1` → tips of the swept and spread wings, vapor comes from there (`src/effects.cpp`)
+- `SMOKEGEN` (up to 4), `SMOKECOL` (generator, red, green, blue) → smoke to draw in the sky, and contrails (`src/effects.cpp`)
+- `NOSHADOW` of ground objects → no shadow
 - `CLBYFLAP`, `CDBYFLAP`, `CDBYGEAR`, `CDSPOILR`, `CLVARGEO`, `CDVARGEO` → what devices change
 - `CTLATVGW`, `CTLINVGW`, `VGWSPED1`, `VGWSPED2` → variable wing
 - `MXIPTAOA`, `MXIPTSSA`, `MXIPTROL`, `MANESPD1`, `MANESPD2`, `CPITMANE`, `CPITSTAB`, `CYAWMANE`, `CYAWSTAB`, `CROLLMAN` → turning
@@ -427,10 +447,10 @@ canvas_rendering_begin        bind Canvas::target, a multisampled framebuffer, a
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
   → canvas_render_scenery        terrains, field meshes, pictures on terrains
   → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
-  → canvas_render_shadows        flattened aircraft, each pixel gets dark once (stencil), on decks too
+  → canvas_render_shadows        flattened aircraft and ground objects, each pixel gets dark once (stencil), on decks too
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
-  → canvas_render_clouds         both sides of each cloud layer
-  → canvas_render_transparent    transparent faces of everything, the farthest first
+  → canvas_render_clouds         both sides of overcast layers, and of all without settings.solid_clouds
+  → canvas_render_transparent    transparent faces and sprites (smoke, fire, single clouds), the farthest first
   → canvas_render_axes, _lines, _text       debug gizmos, force vectors and their labels
   → canvas_render_hud_geoms, _hud_text      HUD, [0,1] coordinates
 canvas_resolve                copy to the window
@@ -444,6 +464,7 @@ canvas_rendering_end          save the screenshot, swap, arena_reset
 - Lines are quads by `_line_push()`, because `glLineWidth()` does nothing on macOS.
 - `canvas_size_on_screen()` is 0 for what is outside of the picture or lost in the fog. Below `COARSE_MODEL_SIZE` the coarse model
   is drawn, below `TINY_MODEL_SIZE` nothing.
+- By night the `SPOTS_MAX` nearest landing lights (CLA 33 and 34) shine on terrain, models and the ground (`spot_light()`).
 - Lamps (CLA 30-34) that are off keep their faces without light and lose their sprite, see `_lights_are_on()`.
 
 ### Canvas Struct
@@ -455,6 +476,8 @@ Canvas {
 
   meshes:   { GLProgram, list_scenery, list_gradient, list_regular, list_cockpit, list_transparent }
   shadows:  { GLProgram, list (Shadow[]) }
+  sprites:  { GLProgram, GLBuf, texture (array of SPRITE_*), list (Sprite[]) }
+  list_spots (Spot[])                                         // landing lights
   ground:   { GLProgram, GLBuf, tile_texture, last_gnd (Ground) }
   clouds:   { GLProgram }
   gnd_pics: { GLProgram, GndPic[] }
@@ -470,8 +493,10 @@ Canvas {
 | Type | Fields | Purpose |
 |------|--------|---------|
 | `canvas_add_mesh()` | Mesh, matrix around the camera | Opaque faces, transparent faces and lights of a mesh |
-| `canvas::Mesh` | vao, buf_len, projection_view_model, texture | Opaque triangles |
+| `canvas::Mesh` | vao, buf_len, projection_view_model, texture, brightness | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
+| `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail or cloud |
+| `canvas::Spot` | position, direction | Landing light |
 | `canvas::GradientMesh` | + gradient_bottom/top_y + colors | Height-based gradient mesh |
 | `canvas::Shadow` | vao, buf_len, projection_view_model, strength | Model flattened to the ground |
 | `canvas::Ground` | color | Infinite ground plane |
@@ -559,7 +584,9 @@ OpenGL wrappers (graphics.h):
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu.
-- Shadows fall on one plane, the ground under the aircraft, and ground objects have none (`NOSHADOW`).
+- Shadows fall on one plane: the ground under the aircraft, or the level of the origin of a ground object.
+- How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
+  ground, clouds have no shadows, and wrecks are the same model, burnt and crushed.
 - `SPEC` and `GNDSPECULAR` of `.fld` files are read but nothing shines.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
   model decides about crashes.
@@ -567,7 +594,7 @@ OpenGL wrappers (graphics.h):
 - `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,
   `LOWFUEL`. They are read into fields with a comment that says so.
 - Only the deck is read from `.acp` files, arresting wires, catapults and the ILS of ships do nothing.
-- Destroyed ground objects are still drawn, and `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the
+- `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the
   shipped one.
 - Helicopters have no rotor model, their thrust lifts them.
 - Weapons, radar, menus and views without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.

@@ -202,7 +202,7 @@ struct SegmentHit {
 	int index;               // in World::aircrafts or World::ground_objs
 };
 
-// Time of day and weather. Whoever simulates weather writes it, rendering reads it.
+// Time of day and weather, see wind_at() and canvas_atmosphere()
 struct Environment {
 	bool night;
 	float visibility = 20000; // metres, 5% of the color of a thing is left there. The default of config/flight.cfg
