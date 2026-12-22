@@ -1,4 +1,4 @@
-#include "audio.h"
+#include "world.h"
 
 AudioBuffer audio_buffer_from_wav(mu::StrView filename) {
 	AudioBuffer self { .file_path = mu::Str(filename) };
@@ -193,3 +193,32 @@ void audio_device_stop(AudioDevice& self, const AudioBuffer& audio) {
 
 	mu::log_warning("didn't find audio '{}' to stop", mu::file_get_base_name(audio.file_path));
 }
+
+namespace sys {
+
+	void audio_init(World& world) {
+		DEF_SYSTEM
+
+		audio_device_init(&world.audio_device);
+
+		// load audio buffers
+		auto file_paths = mu::dir_list_files_with(assets_path("sound"), [](const auto& s) { return s.ends_with(".wav"); });
+		for (const auto& file_path : file_paths) {
+			auto base = mu::file_get_base_name(file_path);
+			base.remove_suffix(mu::StrView(".wav").length());
+
+			world.audio_buffers[mu::Str(base)] = audio_buffer_from_wav(file_path);
+		}
+	}
+
+	void audio_free(World& world) {
+		DEF_SYSTEM
+
+		for (auto& [_, buf] : world.audio_buffers) {
+			audio_buffer_free(buf);
+		}
+
+		audio_device_free(world.audio_device);
+	}
+
+} // namespace sys

@@ -172,6 +172,23 @@ struct World {
 
 // Forward declarations for sys functions defined in separate .cpp files
 namespace sys {
+	void sdl_init(World& world);
+	void sdl_free(World& world);
+
+	void loop_timer_update(World& world);
+	void events_collect(World& world);
+
+	void audio_init(World& world);
+	void audio_free(World& world);
+
+	void imgui_init(World& world);
+	void imgui_free(World& world);
+	void imgui_rendering_begin(World& world);
+	void imgui_rendering_end(World& world);
+	void imgui_logs_window(World& world);
+	void imgui_overlay_text(World& world);
+	void imgui_debug_window(World& world);
+
 	void projection_init(World& world);
 	void projection_update(World& world);
 	void camera_update(World& world);
