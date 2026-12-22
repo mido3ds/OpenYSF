@@ -3,22 +3,13 @@
 #include "math.h"
 #include "parser.h"
 
-// the rest of a line: metres, then degrees, each with its unit
-static void _parse_vec3(Parser& parser, glm::vec3& out) {
-	for (int i = 0; i < 3; i++) {
-		while (parser_accept(parser, ' ')) {}
-		out[i] = parser_token_float(parser);
-		out[i] *= parser_accept_unit(parser);
-	}
-}
-
 // what follows N, P or C
 static void _parse_line(Parser& parser, StartInfo& start_info) {
 	if (parser_accept(parser, "C POSITION ")) {
-		_parse_vec3(parser, start_info.position);
+		start_info.position = parser_token_vec3(parser);
 		start_info.position.y = -start_info.position.y; // files have +y up
 	} else if (parser_accept(parser, "C ATTITUDE ")) {
-		_parse_vec3(parser, start_info.attitude);
+		start_info.attitude = parser_token_vec3(parser);
 		start_info.attitude = glm::radians(start_info.attitude);
 	} else if (parser_accept(parser, "C INITSPED ")) {
 		start_info.speed = parser_token_float(parser);
@@ -36,9 +27,9 @@ static void _parse_line(Parser& parser, StartInfo& start_info) {
 	} else if (parser_accept(parser, "P CARRIER ")) {
 		start_info.carrier = parser_token_str(parser);
 		_str_unquote(start_info.carrier);
-		_parse_vec3(parser, start_info.carrier_position);
+		start_info.carrier_position = parser_token_vec3(parser);
 		start_info.carrier_position.y = -start_info.carrier_position.y;
-		_parse_vec3(parser, start_info.carrier_attitude);
+		start_info.carrier_attitude = parser_token_vec3(parser);
 		start_info.carrier_attitude = glm::radians(start_info.carrier_attitude);
 	} else {
 		mu::log_warning("{}:{}: skip unknown '{}'", parser.file_path, parser.curr_line+1,

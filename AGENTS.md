@@ -419,8 +419,8 @@ canvas_rendering_begin        bind Canvas::target, a multisampled framebuffer, a
   → canvas_render_ground         sky, horizon and endless ground (last GND set wins), no depth
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
   → canvas_render_scenery        terrains, field meshes, pictures on terrains
-  → canvas_render_shadows        flattened aircraft, each pixel gets dark once (stencil)
   → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
+  → canvas_render_shadows        flattened aircraft, each pixel gets dark once (stencil), on decks too
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
   → canvas_render_clouds         both sides of each cloud layer
   → canvas_render_transparent    transparent faces of everything, the farthest first

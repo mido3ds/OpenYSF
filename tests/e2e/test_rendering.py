@@ -273,6 +273,23 @@ class Rendering(unittest.TestCase):
         self.assertGreater(sum(brightness([b]) for _, b in changed), 1.5 * sum(brightness([a]) for a, _ in changed))
         self.assertTrue(all(b[1] > b[0] for _, b in changed), "only the green ground gets darker")
 
+    def test_shadow_on_a_deck(self):
+        with open(self.assets / "ground/ground_e2e.lst", "a") as out:
+            out.write("crash/ship.dat crash/ship.srf crash/ship.srf\n")
+        game = self.game()
+        game.command("spawn", "TEST_PLANE")
+        game.command("spawn-ground", "TEST_SHIP", 0, 0, 0)
+        game.set("settings.antialiasing", 0)
+        self.eye_at(game, 50)
+        game.set("aircraft.0.attitude", 0, -45, 0)
+        game.set("aircraft.1.position", 0, -25, 25)  # 5 m above the deck
+        game.step()
+        with_shadow = self.pixels(game)
+        game.set("settings.shadows", False)
+        changed = [(a, b) for a, b in zip(with_shadow, self.pixels(game)) if a != b]
+        self.assertGreater(len(changed), WIDTH * HEIGHT / 500)
+        self.assertTrue(all(max(b) - min(b) < 30 and brightness([a]) < brightness([b]) for a, b in changed), "the gray deck gets darker")
+
     def test_clouds(self):
         game = self.game()
         self.eye_at(game, 100)

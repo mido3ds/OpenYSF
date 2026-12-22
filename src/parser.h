@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include <glm/vec3.hpp>
 #include <mu/utils.h>
 
 struct Parser {
@@ -73,6 +74,9 @@ void parser_skip_after(Parser& self, char c);
 void parser_skip_after(Parser& self, mu::StrView s);
 
 float parser_token_float(Parser& self);
+
+// three numbers with their units, and spaces before each
+glm::vec3 parser_token_vec3(Parser& self);
 
 uint64_t parser_token_u64(Parser& self);
 

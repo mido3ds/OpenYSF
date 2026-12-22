@@ -151,6 +151,16 @@ float parser_token_float(Parser& self) {
 	return d;
 }
 
+glm::vec3 parser_token_vec3(Parser& self) {
+	glm::vec3 out;
+	for (int i = 0; i < 3; i++) {
+		while (parser_accept(self, ' ')) {}
+		out[i] = parser_token_float(self);
+		out[i] *= parser_accept_unit(self);
+	}
+	return out;
+}
+
 uint64_t parser_token_u64(Parser& self) {
 	if (self.pos >= self.str.size()) {
 		parser_panic(self, "can't find u64 at end of str");

@@ -9,16 +9,6 @@ Scenery scenery_new(const SceneryTemplate& scenery_template) {
 	};
 }
 
-static glm::vec3 _parse_vec3(Parser& parser) {
-	glm::vec3 out;
-	for (int i = 0; i < 3; i++) {
-		while (parser_accept(parser, ' ')) {}
-		out[i] = parser_token_float(parser);
-		out[i] *= parser_accept_unit(parser);
-	}
-	return out;
-}
-
 // .yfs is a flight, the one that comes with a scenery only has ground objects
 static mu::Vec<GroundObjSpawn> _ground_objs_from_yfs_file(mu::StrView path) {
 	mu::Vec<GroundObjSpawn> out;
@@ -29,10 +19,10 @@ static mu::Vec<GroundObjSpawn> _ground_objs_from_yfs_file(mu::StrView path) {
 			if (parser_accept(parser, "GROUNDOB ")) {
 				out.push_back(GroundObjSpawn { .name = parser_token_str(parser) });
 			} else if (!out.empty() && parser_accept(parser, "GNDPOSIT ")) {
-				out.back().pos = _parse_vec3(parser);
+				out.back().pos = parser_token_vec3(parser);
 				out.back().pos.y = -out.back().pos.y; // files have +y up
 			} else if (!out.empty() && parser_accept(parser, "GNDATTIT ")) {
-				out.back().rotation = glm::radians(_parse_vec3(parser));
+				out.back().rotation = glm::radians(parser_token_vec3(parser));
 			} else if (!out.empty() && parser_accept(parser, "IDENTIFY ")) {
 				out.back().iff = parser_token_u8(parser);
 			} else if (!out.empty() && parser_accept(parser, "PRTARGET")) {

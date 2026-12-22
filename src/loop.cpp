@@ -117,8 +117,8 @@ void render_frame(World& world) {
 	sys::canvas_render_ground(world);
 	sys::canvas_render_gnd_pictures(world);
 	sys::canvas_render_scenery(world);
-	sys::canvas_render_shadows(world);
 	sys::canvas_render_meshes(world);
+	sys::canvas_render_shadows(world); // on decks too, which are meshes
 	sys::canvas_render_zlpoints(world);
 	sys::canvas_render_clouds(world);
 	sys::canvas_render_transparent(world);
