@@ -26,13 +26,28 @@ class Scenery(unittest.TestCase):
                     self.assertGreater(len(set(harness.read_png(path)[2])), 10)
 
     def test_every_ground_object(self):
-        with harness.original_game() as game:
+        invisible = []
+        with harness.original_game() as game, tempfile.TemporaryDirectory() as directory:
+            before, after = Path(directory) / "before.png", Path(directory) / "after.png"
+            game.set("settings.hud", False)
+            game.set("aircraft.0.position", 0, -3000, 0)  # nothing but sky and ground around
+            game.set("aircraft.0.visible", False)
             count = game.state()["counts"]["ground_objects"]
-            for i, name in enumerate(game.names("ground")):
-                self.assertEqual(game.command("spawn-ground", name, 0, 0, 100)["index"], count + i, name)
+
+            def differs(name, zoom):
+                game.set("camera.zoom", zoom)
+                game.screenshot(before)
+                self.assertEqual(game.command("spawn-ground", name, 0, -3000, 0)["index"], count, name)
                 game.step()
-            with tempfile.TemporaryDirectory() as directory:
-                game.screenshot(Path(directory) / "a.png")
+                game.screenshot(after)
+                game.command("remove-ground", count)
+                return harness.difference(before, after) > 0
+
+            for name in game.names("ground"):
+                # near enough for a gun, or far enough for a ship
+                if not differs(name, 3) and not differs(name, 50):
+                    invisible.append(name)
+        self.assertEqual(invisible, [])
 
 
 harness.main()

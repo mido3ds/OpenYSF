@@ -591,6 +591,17 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
+	{"remove-ground", "<index>", 1, 1, "remove a ground object, the ones after it move down by one",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.ground_objs.size(), index); !err.empty()) {
+				return err;
+			}
+			world.ground_objs[index].should_be_removed = true;
+			sim_load(world);
+			return {};
+		}},
+
 	{"remove", "<index>", 1, 1, "remove an aircraft, the ones after it move down by one",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			int index;

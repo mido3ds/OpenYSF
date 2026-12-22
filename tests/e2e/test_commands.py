@@ -14,6 +14,10 @@ class Commands(unittest.TestCase):
     def plane(self, index=0):
         return self.game.state()["aircraft"][index]
 
+    def assertAttitude(self, attitude, heading, pitch, bank):
+        for name, value in (("heading", heading), ("pitch", pitch), ("bank", bank)):
+            self.assertAlmostEqual(math.remainder(attitude[name] - value, 360), 0, places=2, msg=(name, attitude))
+
     def test_time_only_advances_by_step(self):
         before = self.game.state()
         self.game.key("down", "Q")
@@ -95,7 +99,7 @@ class Commands(unittest.TestCase):
 
     def test_lists(self):
         self.assertEqual(self.game.names("aircraft"), ["TEST_PLANE", "TEST_PLANE_LIGHT"])
-        self.assertEqual(self.game.names("scenery"), ["TEST_FIELD", "TEST_FIELD_AIR"])
+        self.assertEqual(self.game.names("scenery"), ["TEST_FIELD", "TEST_FIELD_AIR", "TEST_FIELD_TURNED"])
         self.assertEqual(self.game.names("ground"), ["TEST_TANK"])
         self.assertEqual(self.game.names("starts"), ["PARKED"])
 
@@ -110,6 +114,13 @@ class Commands(unittest.TestCase):
         self.assertFalse(plane["on_ground"])
         self.assertEqual(plane["controls"]["gear"]["actual"], 0)
 
+        # heading of files is to the left, pitch up, bank right wing up
+        self.game.command("load-scenery", "TEST_FIELD_TURNED")
+        self.assertAttitude(self.plane()["attitude"], 90, 0, 0)
+        self.game.command("start", "CLIMB")
+        self.assertAttitude(self.plane()["attitude"], 270, 30, -20)
+
+        self.game.command("load-scenery", "TEST_FIELD_AIR")
         self.game.command("start", "LOW")
         self.assertEqual(self.plane()["position"], [300, -100, 0])
         self.assertEqual(self.plane()["airspeed"], 50)
@@ -140,6 +151,8 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.game.command("spawn-ground", "TEST_TANK", 100, 0, 200)["index"], 1)
         self.game.step()
         self.assertEqual(self.game.state()["counts"], {"aircraft": 0, "ground_objects": 2, "collisions": 0})
+        self.game.command("remove-ground", 0)
+        self.assertEqual(self.game.state()["counts"]["ground_objects"], 1)
 
     def test_set(self):
         self.game.set("aircraft.0.position", 10, -2000, 30)
@@ -163,9 +176,7 @@ class Commands(unittest.TestCase):
     def test_attitude(self):
         for heading, pitch, bank in ((0, 0, 0), (90, 0, 0), (200, 30, -40), (300, -60, 170)):
             self.game.set("aircraft.0.attitude", heading, pitch, bank)
-            attitude = self.plane()["attitude"]
-            for name, value in (("heading", heading), ("pitch", pitch), ("bank", bank)):
-                self.assertAlmostEqual(math.remainder(attitude[name] - value, 360), 0, places=2, msg=(name, attitude))
+            self.assertAttitude(self.plane()["attitude"], heading, pitch, bank)
 
         # nose to the east and up goes to +x and -y, which is up
         self.game.set("aircraft.0.attitude", 90, 45, 0)
@@ -186,6 +197,7 @@ class Commands(unittest.TestCase):
             "mouse", "mouse move 1", "mouse move x y", "mouse press left 3 4", "mouse press side", "mouse up 1 2",
             "list", "list planes", "load-scenery", "load-scenery NOPE", "start NOPE", "spawn NOPE", "spawn TEST_PLANE NOPE",
             "spawn-ground TEST_TANK 1 2", "spawn-ground TEST_TANK 1 2 z", "spawn-ground NOPE 1 2 3",
+            "remove-ground", "remove-ground 1", "remove-ground -1", "remove-ground x",
             "remove 1", "remove -1", "remove 0.5", "remove x", "player 1", "player -1", "player 99999999999999999999",
             "set", "set aircraft.0.position", "set aircraft.0.position 1", "set aircraft.0.position 1 2 nan",
             "set aircraft.0.position 1 2 3 4", "set aircraft.0.position 1 2 1e30", "set aircraft.1.fuel 1", "set aircraft.-1.fuel 1",
