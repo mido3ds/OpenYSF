@@ -37,6 +37,7 @@ static void _datmap_from_dat_str(Parser& parser, DATMap& dat) {
 
 			parser_skip_after(parser, '\n');
 
+			dat.lines.push_back({key, value});
 			dat.map[std::move(key)] = std::move(value);
 		}
 	}
@@ -60,15 +61,37 @@ mu::Str datmap_get_str(const DATMap& self, const mu::Str& key,
 	return mu::Str(it->second, allocator);
 }
 
-bool datmap_get_floats(const DATMap& self, const mu::Str& key, mu::Vec<float*>&& ptrs) {
+bool datmap_get_bool(const DATMap& self, const mu::Str& key, bool fallback) {
 	auto it = self.map.find(key);
 	if (it == self.map.end()) {
-		return false;
+		return fallback;
 	}
+	if (it->second != "TRUE" && it->second != "FALSE") {
+		mu::log_warning("{} should be TRUE or FALSE, not '{}'", key, it->second);
+		return fallback;
+	}
+	return it->second == "TRUE";
+}
 
+mu::Vec<mu::Str> datmap_get_all(const DATMap& self, mu::StrView key, mu::memory::Allocator* allocator) {
+	mu::Vec<mu::Str> out(allocator);
+	for (const auto& line : self.lines) {
+		if (line.key == key) {
+			out.push_back(line.value);
+		}
+	}
+	return out;
+}
+
+bool datmap_get_floats(const DATMap& self, const mu::Str& key, mu::Vec<float*>&& ptrs) {
+	auto it = self.map.find(key);
+	return it != self.map.end() && dat_parse_floats(it->second, key, std::move(ptrs));
+}
+
+bool dat_parse_floats(mu::StrView value, mu::StrView context, mu::Vec<float*>&& ptrs) {
 	mu::Vec<float> out(mu::memory::tmp());
-	parser_try(key, [&] {
-		auto parser = parser_from_str(it->second, mu::memory::tmp());
+	parser_try(context, [&] {
+		auto parser = parser_from_str(value, mu::memory::tmp());
 		while (!parser_finished(parser) && out.size() < ptrs.size()) {
 			out.push_back(parser_token_float(parser) * parser_accept_unit(parser));
 			while (parser_accept(parser, ' ')) { }

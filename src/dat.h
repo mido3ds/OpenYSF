@@ -7,7 +7,13 @@
 #include "parser.h"
 
 struct DATMap {
-	mu::Map<mu::Str, mu::Str> map;
+	mu::Map<mu::Str, mu::Str> map; // the last one of a key that comes more than once
+
+	// all of them in the order of the file, for keys like TURRETPO and FLAPPOSI
+	struct Line {
+		mu::Str key, value;
+	};
+	mu::Vec<Line> lines;
 };
 
 // only what comes before the first mistake if the file is malformed
@@ -16,8 +22,18 @@ DATMap datmap_from_dat_file(mu::StrView dat_file_path);
 mu::Str datmap_get_str(const DATMap& self, const mu::Str& key,
 	mu::memory::Allocator* allocator = mu::memory::default_allocator());
 
+// "TRUE" or "FALSE", fallback if there is no such key
+bool datmap_get_bool(const DATMap& self, const mu::Str& key, bool fallback);
+
+// values of a key that comes more than once, in the order of the file
+mu::Vec<mu::Str> datmap_get_all(const DATMap& self, mu::StrView key,
+	mu::memory::Allocator* allocator = mu::memory::default_allocator());
+
 // false, and nothing changes, if there is no such key or its value is malformed
 bool datmap_get_floats(const DATMap& self, const mu::Str& key, mu::Vec<float*>&& ptrs);
+
+// same, of one value. context: what to call it in the log
+bool dat_parse_floats(mu::StrView value, mu::StrView context, mu::Vec<float*>&& ptrs);
 
 struct ExternalCameraLocation {
 	mu::Str name;

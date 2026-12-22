@@ -14,7 +14,9 @@
 #include "stp.h"
 #include "templates.h"
 
-constexpr double ANTI_COLL_LIGHT_PERIOD = 1;
+// shortcut: guessed, all that is known of YSFLIGHT is that beacons blink longer than strobes
+constexpr double BEACON_PERIOD = 2, BEACON_FLASH = 1; // seconds, lit in the first BEACON_FLASH of each period
+constexpr double STROBE_PERIOD = 1, STROBE_FLASH = 0.1;
 
 // a part that takes time to follow its command, both are 0..1
 struct ControlDevice {
@@ -40,10 +42,29 @@ struct AircraftControls {
 	ControlDevice nozzle;        // 0 -> cruise, 1 -> vertical take off
 	ControlDevice reverser;      // 1 -> reverse thrust
 	ControlDevice bomb_bay;      // 1 -> open
+	ControlDevice left_door, right_door, rear_door; // 1 -> open
+	ControlDevice arrester;      // 1 -> hook is down, aircraft_controls_advance() commands it by wheel_brake
+
+	struct {
+		bool nav = true, beacon = true, strobe = true, landing = true;
+	} lights;
 };
 
 // move every device towards its command for dt seconds
 void aircraft_controls_advance(AircraftControls& self, float dt);
+
+// a gun that turns, from the TURRET* keys of the .dat file. Angles are {heading, pitch} in radians, relative to the POS of
+// its meshes and with the signs of transformation_matrix()
+struct Turret {
+	mu::Str heading_mesh, pitch_mesh; // names, the same if one mesh does both, empty if none does
+	glm::vec2 min, max, neutral;
+	bool by_pilot; // else a gunner has it
+	glm::vec2 command; // where the pilot or the gunner wants it
+	glm::vec2 actual;  // where it is now, only turret_advance() writes it
+};
+
+// turn it towards its command for dt seconds, not further than it can
+void turret_advance(Turret& self, float dt);
 
 struct Aircraft {
 	AircraftTemplate aircraft_template;
@@ -86,8 +107,21 @@ struct Aircraft {
 		float wheelbase;       // m, between the main wheels and the other one
 		glm::vec3 mass_center; // the aircraft turns around it
 		float pitch_inertia, roll_inertia; // m^2, for each kg of the aircraft
-		bool fixed;            // can't go up
 	} landing_gear;
+
+	// What the .dat file says that it has, commands to the rest do nothing.
+	struct {
+		bool retractable_gear = true, spoiler = true;
+		bool variable_wing; // that the pilot can move, auto_variable_wing works without it
+		bool nozzle;        // or a nose that goes down
+		bool reverser, bomb_bay;
+	} has;
+
+	mu::Vec<float> flap_positions; // of ControlDevice::command, where flaps stop when they move by steps, ascending
+
+	mu::Vec<Turret> turrets;
+
+	float wheel_distance; // metres that the wheels rolled so far
 
 	// See aircraft_calc_lift_coeff() and aircraft_calc_drag_coeff(). by_*: how much of the whole such a part adds.
 	struct {
@@ -153,11 +187,6 @@ struct Aircraft {
 		float clean, load, fuel;
 	} mass;
 
-	struct {
-		bool visible = true;
-		double time_left_secs = ANTI_COLL_LIGHT_PERIOD;
-	} anti_coll_lights;
-
 	bool should_be_loaded;
 	bool should_be_parked; // put it on its wheels if it's near the ground, the next sim_load() does
 	bool should_be_removed;
@@ -167,7 +196,8 @@ struct Aircraft {
 
 	bool has_propellers;
 	bool has_afterburner;
-	bool has_high_throttle_mesh;
+	bool has_low_throttle_mesh, has_high_throttle_mesh;
+	bool has_start; // aircraft_set_start() gave it a gear and a throttle, so aircraft_load() must not
 
 	mu::Vec<ExternalCameraLocation> excameras;
 
@@ -179,6 +209,9 @@ struct GroundSurface; // scenery.h
 Aircraft aircraft_new(AircraftTemplate aircraft_template);
 
 void aircraft_load(Aircraft& self);
+
+// take back the commands to what the aircraft doesn't have, see Aircraft::has
+void aircraft_controls_limit(Aircraft& self);
 
 LocalEulerAngles aircraft_angles(const Aircraft& self);
 

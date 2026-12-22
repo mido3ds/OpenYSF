@@ -68,7 +68,7 @@ namespace sys {
 			_exit_no_opengl(SDL_GetError());
 		}
 		if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
-			mu::panic(SDL_GetError());
+			mu::log_warning("no sound: {}", SDL_GetError());
 		}
 
 		world.sdl_window = SDL_CreateWindow(

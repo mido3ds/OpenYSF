@@ -32,28 +32,38 @@ cmake --build build --target open-ysf -j
 ```
 
 # Keys
-The keys are the default ones of YSFLIGHT, as far as OpenYSF has the function.
+`config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and joysticks do, as far as OpenYSF has the function.
+Without that file they are the default ones of the manual of YSFLIGHT:
 
 | Key | Function |
 |-----|----------|
-| Arrow keys, mouse | Stick |
-| Z, C, X | Rudder left, right, center |
-| Q, A | Throttle up, down |
+| Arrow keys, mouse, axes 1 and 2 of a joystick | Stick |
+| E, `,` | Sensitivity of the stick: up, cycle |
+| Z, C, X, axis 4 of a joystick | Rudder left, right, center |
+| Q, A, axis 3 of a joystick | Throttle up, down |
 | Tab | Afterburner |
 | G | Landing gear |
 | B | Brakes and spoilers |
 | F, W, S | Flaps: toggle, up a step, down a step |
 | Insert, Delete, T | Trim: nose down, nose up, as the stick is now |
 | 1 | Bomb bay |
+| ; | Doors |
+| I | Lights |
 | . | Thrust reverser |
 | Page Up, Page Down | Thrust vector: to cruise, to vertical |
 | F1 | Cockpit, then the other cameras of the aircraft |
 | F2, F7 | Outside: around the aircraft, behind it |
-| F8 | Control towers |
-| U, M, H, K | Turn the camera around the aircraft |
-| Escape | Quit |
+| F8, Shift+F8 | Control towers: next, previous |
+| U, M, H, K, J, N, hat of a joystick | Look to the front, back, left, right, up, down, or turn the camera around the aircraft |
+| Mouse wheel | Zoom |
+| Mouse, if a joystick is the stick | Gun turret |
+| Pause | Pause |
+| Escape twice | Quit |
 
-Not in YSFLIGHT: F11 toggles full screen, and the mouse is free for the debug windows as long as left Ctrl is held.
+A game controller works like a joystick: left stick, right trigger for the throttle, right stick for the rudder, and D-pad as the hat.
+
+Not in YSFLIGHT: F11 toggles full screen, and the mouse is free for the debug windows as long as the key left of 1 is held.
+Both only if `ctlassign.cfg` gives them no function.
 
 # Tests
 ```sh

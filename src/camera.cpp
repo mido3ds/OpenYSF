@@ -1,5 +1,20 @@
 #include "world.h"
 
+// Where the pilot looks, {heading, pitch} as in transformation_matrix(). Two directions at once are the one between them.
+static glm::vec3 _pilot_head_rotation(const Events& events) {
+	const glm::vec3 direction { // right, up, front
+		events.look_right - events.look_left, events.look_up - events.look_down, events.look_forward - events.look_back,
+	};
+	glm::vec3 rotation {};
+	if (direction != glm::vec3{}) {
+		rotation = {-std::atan2(direction.x, direction.z), std::atan2(direction.y, glm::length(glm::vec2(direction.x, direction.z))), 0};
+	}
+	constexpr float QUARTER = RADIANS_MAX / 4;
+	rotation[0] -= events.look_x_axis.value_or(0) * QUARTER + events.look_x_180_axis.value_or(0) * 2 * QUARTER;
+	rotation[1] = clamp(rotation[1] - events.look_y_axis.value_or(0) * QUARTER, -QUARTER, QUARTER); // the front of the axis is up
+	return rotation;
+}
+
 namespace sys {
 
 	void projection_init(World& world) {
@@ -13,6 +28,11 @@ namespace sys {
 
 		auto& self = world.camera;
 		auto& events = world.events;
+
+		constexpr float ZOOM_STEP = 1.1f, ZOOM_MIN = 0.5f, ZOOM_MAX = 200;
+		if (events.zoom_in != events.zoom_out) {
+			self.zoom_multiplier = clamp(self.zoom_multiplier * (events.zoom_in ? 1 / ZOOM_STEP : ZOOM_STEP), ZOOM_MIN, ZOOM_MAX);
+		}
 
 		const float velocity = 0.40f * world.loop_timer.delta_time;
 		if (events.camera_tracking_up) {
@@ -71,7 +91,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		auto& ac = *world.camera.aircraft;
-		auto ang = aircraft_angles(ac);
+		auto ang = local_euler_angles_from_mat(glm::mat4_cast(ac.orientation) * transformation_matrix({}, _pilot_head_rotation(world.events)));
 
 		world.camera.position = ac.translation + ac.orientation * ac.cockpit_pos;
 		world.camera.front = ang.front;
@@ -160,14 +180,15 @@ namespace sys {
 
 		if (world.events.tower_cycle && world.camera.aircraft && !world.camera.tower_viewpoints.empty()) {
 			auto& cam = world.camera;
+			const int step = world.events.cycle_backward ? -1 : 1, last = cam.tower_viewpoints.size() - 1;
 			if (cam.mode == CameraMode::Tower) {
-				cam.camera_index++;
-				if (cam.camera_index >= (int)cam.tower_viewpoints.size()) {
+				cam.camera_index += step;
+				if (cam.camera_index < 0 || cam.camera_index > last) {
 					cam.camera_index = -1;
 					cam.mode = CameraMode::Orbit;
 				}
 			} else {
-				cam.camera_index = 0;
+				cam.camera_index = step == 1 ? 0 : last;
 				cam.mode = CameraMode::Tower;
 			}
 		}
@@ -195,7 +216,7 @@ namespace sys {
 			_camera_update_flying_mode(world);
 		}
 
-		world.events.cockpit_cycle = world.events.outside_cycle = world.events.tower_cycle = false;
+		events_clear_once_camera(world.events);
 	}
 
 	void projection_update(World& world) {

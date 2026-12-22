@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "camera.h"
 #include "sysmon.h"
+#include "input.h"
 #include "canvas.h"
 #include "scenery.h"
 #include "ground_obj.h"
@@ -62,14 +63,31 @@ struct Events {
 	bool bomb_bay_toggle;
 	bool reverser_toggle;
 	bool nozzle_to_cruise, nozzle_to_vertical;
-	bool rudder_center;
+	bool elevator_center, aileron_center, rudder_center;
 	bool trim_by_stick;
 	int mouse_dx, mouse_dy;
+	bool flap_to_up, flap_to_down;
+	bool throttle_to_idle, throttle_to_max, throttle_half_step_up, throttle_half_step_down;
+	bool spoiler_toggle, spoiler_extend, spoiler_retract;
+	bool wheel_brake_toggle, wheel_brake_on, wheel_brake_off;
+	bool variable_wing_extend, variable_wing_retract;
+	bool doors_toggle, left_door_toggle, right_door_toggle, rear_door_toggle;
+	bool lights_toggle, nav_lights_toggle, beacon_toggle, strobe_toggle, landing_lights_toggle;
+	bool sensitivity_up, sensitivity_down, sensitivity_cycle;
+	bool turret_center;
+	int turret_mouse_dx, turret_mouse_dy;
+	bool pause_toggle; // the only one that events_collect() handles itself, because nothing else runs in a pause
+
+	// a lever of the joystick has moved to there: stay set until the next simulation step handles them, 0..1
+	std::optional<float> throttle_lever, flap_lever, gear_lever, nozzle_lever, variable_wing_lever;
+	std::optional<float> spoiler_brake_lever, spoiler_lever, brake_lever;
+	std::optional<float> trim_lever; // -1..1
 
 	// happened once: stay set until the camera handles them
 	bool cockpit_cycle; // cockpit, then the external cameras of the aircraft
 	bool outside_cycle; // orbit, then chase
 	bool tower_cycle;
+	bool zoom_in, zoom_out;
 
 	// aircraft control, as long as it's pressed
 	bool stick_right;
@@ -82,6 +100,16 @@ struct Events {
 	bool throttle_decrease;
 	bool trim_up;
 	bool trim_down;
+	bool turret_left, turret_right, turret_up, turret_down;
+
+	// where the joystick is now, -1..1, empty if none has that function. +ve is to the right or back
+	std::optional<float> aileron_axis, elevator_axis, rudder_axis, turret_heading_axis, turret_pitch_axis;
+
+	bool cycle_backward; // Shift: tower_cycle goes to the previous one
+
+	// where the pilot looks, more than one at once is between them, as long as it's pressed
+	bool look_forward, look_back, look_left, look_right, look_up, look_down;
+	std::optional<float> look_x_axis, look_x_180_axis, look_y_axis; // -1..1, a turn by up to 90, 180 and 90 degrees
 
 	// camera control, as long as it's pressed
 	bool camera_tracking_up;
@@ -96,7 +124,7 @@ struct Events {
 
 	glm::ivec2 mouse_pos;
 
-	bool keys_down[SDL_NUM_SCANCODES]; // what the keyboard looks like now, all the levels above come from it
+	bool keys_down[SDL_NUM_SCANCODES]; // what the keyboard looks like now
 };
 
 struct Signal {
@@ -176,6 +204,7 @@ struct World {
 
 	struct {
 		double time;            // simulated seconds so far
+		bool paused;            // time stands still, see sim_advance()
 		double _time_remaining; // given to sim_advance() but shorter than a step, so not simulated yet
 	} sim;
 
@@ -199,6 +228,7 @@ struct World {
 	CachedMatrices mats;
 
 	Signals signals;
+	Input input;
 	Events events;
 	Settings settings;
 
@@ -227,6 +257,7 @@ void sim_load(World& world);
 // Runs whole steps of SIM_DT and keeps the rest of dt for the next call. Never touches OpenGL except to load
 // models, and that is skipped without a window, see gl_buf_new().
 // World::events is the input of all the steps, and one-shot events are handled by the first step only.
+// Only loads and removes, see sim_load(), as long as World::sim.paused.
 void sim_advance(World& world, double dt);
 
 // Move the camera and draw the world as it is now, it doesn't change the simulation.
@@ -249,7 +280,10 @@ namespace sys {
 	void sdl_free(World& world);
 
 	void loop_timer_update(World& world);
+	void input_init(World& world);
+	void input_free(World& world);
 	void events_collect(World& world);
+	void input_prepare_render(World& world);
 
 	void audio_init(World& world);
 	void audio_free(World& world);
@@ -271,6 +305,7 @@ namespace sys {
 	void aircrafts_init(World& world);
 	void aircrafts_free(World& world);
 	void _aircrafts_apply_user_controls(World& world);
+	void _aircrafts_update_systems(World& world);
 	void _aircrafts_apply_physics(World& world);
 	void _aircrafts_animate(World& world);
 	void aircrafts_load(World& world);
@@ -282,6 +317,7 @@ namespace sys {
 
 	void ground_objs_init(World& world);
 	void ground_objs_free(World& world);
+	void _ground_objs_animate(World& world);
 	void _ground_objs_apply_physics(World& world);
 	void ground_objs_load(World& world);
 	void ground_objs_update(World& world);

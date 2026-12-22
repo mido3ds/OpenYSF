@@ -84,9 +84,8 @@ class Commands(unittest.TestCase):
         for key, name, expected in (
             ("G", "gear", 0), ("G", "gear", 1),
             ("F", "flap", 1), ("F", "flap", 0), ("S", "flap", 0.25), ("S", "flap", 0.5), ("W", "flap", 0.25), ("W", "flap", 0), ("W", "flap", 0),
-            ("1", "bomb_bay", 1), ("1", "bomb_bay", 0),
-            (".", "reverser", 1), (".", "reverser", 0),
-            ("PageDown", "nozzle", 1), ("PageUp", "nozzle", 0),
+            # its .dat file says nothing about these, test_systems.py has a plane with all of them
+            ("1", "bomb_bay", 0), (".", "reverser", 0), ("PageDown", "nozzle", 0),
         ):
             self.game.key("press", key)
             self.assertEqual(device(name), expected, (key, name))
@@ -131,13 +130,13 @@ class Commands(unittest.TestCase):
         self.assertGreater(controls["aileron"], 0.5)
         self.assertEqual(controls["elevator"], 0)
 
-        # left Ctrl lends it to the debug windows
+        # the key left of 1 lends it to the debug windows
         self.game.step(60)
-        self.game.key("down", "Left Ctrl")
+        self.game.key("down", "`")
         self.game.command("mouse", "move", 15, 0)
         self.game.step()
         self.assertEqual(self.plane()["controls"]["aileron"], 0)
-        self.game.key("up", "Left Ctrl")
+        self.game.key("up", "`")
         for button in ("left", "middle", "right"):
             self.game.command("mouse", "press", button)
         self.game.step()

@@ -18,17 +18,19 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/main.cpp` | Arguments and the interactive loop, nothing else |
 | `src/world.h` | `World`, `Events`, `Signals`, `SIM_DT`, `Collision`, and the declarations of all systems |
 | `src/loop.cpp` | `game_init`, `game_free`, `sim_advance`, `render_frame`, frame timer |
-| `src/window.cpp`, `src/input.cpp` | SDL window and GL context (off-screen framebuffer when headless), SDL events to `Events` |
+| `src/window.cpp` | SDL window and GL context (off-screen framebuffer when headless) |
+| `src/input.{h,cpp}` | `Input`, SDL events of keyboard, mouse and joysticks to `Events` |
+| `src/control_assignment.cpp` | `config/ctlassign.cfg`, the default keys, and the tables of functions that keys and axes can have |
 | `src/control.cpp` | `--control`: the commands that scripts and tests drive the game with |
 | `src/debug_ui.cpp`, `src/imgui.h` | ImGui windows and helpers |
 | `src/aircraft.h`, `src/aircraft.cpp` | `Aircraft`, `AircraftControls`, load from templates, spawn, reload, remove |
-| `src/aircraft_controls.cpp` | User input to `AircraftControls`, travel of slow devices |
+| `src/aircraft_controls.cpp` | User input to `AircraftControls`, travel of slow devices and turrets, what the aircraft doesn't have |
 | `src/aircraft_physics.cpp` | Engine, fuel, forces, torques, ground contact |
 | `src/propeller.{h,cpp}` | Thrust of the `REALPROP` engines |
 | `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
 | `src/aircraft_audio.cpp`, `src/audio.{h,cpp}` | Engine sounds, audio device and mixing |
 | `src/aircraft_render.cpp`, `src/hud.cpp` | Push aircraft and HUD to the canvas |
-| `src/ground_obj.{h,cpp}` | Ground objects, all systems |
+| `src/ground_obj.{h,cpp}`, `src/ground_obj_animation.cpp` | Ground objects, all systems |
 | `src/scenery.{h,cpp}` | `Scenery`, `scenery_surface_at`, load, place and draw fields |
 | `src/collision.cpp` | AABB tests to `World::collisions`, draw boxes |
 | `src/camera.{h,cpp}` | Camera modes, projection, cached matrices |
@@ -83,6 +85,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   real game with `harness.fixture_game()`, or with `harness.original_game()` which skips without the original files. Tests of the
   original files are in `test_assets_*.py`, because ctest can only report a whole file as skipped.
   A slow file gets shards by `E2E_SHARDS_<name>` in CMakeLists.txt and `harness.shard(items)`.
+- `tests/fixtures/systems/` has an aircraft with every device and a part of every animation class, and a `ctlassign.cfg`.
+  `test_systems.py` copies it over a copy of `tests/fixtures`, so that the others don't see it.
 - `tests/fixtures/` has the layout of a YSFLIGHT installation with a few made up files, `open-ysf --assets tests/fixtures` works.
   The text files are written by hand, `generate.py` writes the images and sounds.
 - Never commit an original file, or a part or a screenshot of one.
@@ -98,14 +102,17 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - Only `step` advances time. `load-scenery`, `start`, `spawn` and `set` change the world at once, but models move to
   their new place in the next step, so step once before a `screenshot`.
 - `key` and `mouse` push SDL events that `sys::events_collect` handles as if they were real, at the next `step`.
-  `key press` counts as held for one frame.
+  `key press` counts as held for one frame. `joystick` moves a virtual joystick or game controller of SDL, real ones are
+  ignored when the game is headless or controlled.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
 
 ## Contracts between domains
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
-  (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay). Physics, animation and HUD read `actual`.
-  `aircraft_controls_advance` moves `actual`.
+  (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay, doors) and of `Aircraft::turrets`. Physics, animation and
+  HUD read `actual`. `aircraft_controls_advance` and `turret_advance` move `actual`.
+- **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
+  the commands to the rest in every step, so pilots don't have to ask.
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal and area. Nothing else may assume a flat ground at y=0.
 - **Wheels**: the origin of an aircraft isn't at its wheels. `aircraft_park(aircraft, ground)` puts it on them, `sim_load` does it
   for `should_be_parked`, `aircraft_on_ground(aircraft, ground_y)` tells if one touches, `forces.ground` how strong all are pressed.
@@ -113,13 +120,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Wind**: `World::wind` moves the air. `velocity` is over the ground, `aircraft_airspeed()` and `aircraft_angle_of_attack()` are to
   the air.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
-  `loop_timer.delta_time`, and never draw, play sounds, or push to canvas or `TEXT_OVERLAY`.
+  `loop_timer.delta_time`, and never draw, play sounds, or push to canvas or `TEXT_OVERLAY`. As long as `World::sim.paused`
+  it only loads.
 - **Loading**: `sim_load(world)` loads and removes what is marked, without simulated time. Every step starts with it. Add aircraft
   by `aircraft_add(world, template)`, because `World::aircrafts` may move and `Camera::aircraft` points into it.
 - **Rendering**: `render_frame(world)` moves the camera and draws. `*_prepare_render` systems only read simulation state.
   Sizes come from `window_drawable_size(world)`, the window of a headless game has another size.
 - **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
-  friends, otherwise scripts can't control it.
+  friends, otherwise scripts can't control it. It never compares a key to do something in the game: that is a function in
+  `BUTTON_FUNCTIONS` or `AXIS_FUNCTIONS`. To implement one that has no event yet, add a member to `Events` and put it there,
+  its kind says who clears it. Don't use F11 and the key left of 1 only for debugging without `_key_is_assigned`.
 - **Meshes**: the function given to `meshes_foreach` returns false to skip the children of a mesh, the other meshes go on.
 - **Events**: levels (`stick_left`) are set as long as the key is pressed. One-shots (`brake`) stay set until the first
   simulation step or the camera handles them, so anybody who reads them must do it in that phase.
@@ -131,6 +141,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `transformation_matrix(translation, rotation)` is the only place that knows it.
 - **Memory**: `mu::memory::tmp()` and the arena of the canvas are freed after each frame, so nothing may keep what it got from
   them. Reset them by `memory_reset_tmp()` and `arena_reset()`, because `mu::memory::reset_tmp()` and `arena = {}` leak.
+- **Sound**: there may be no audio device, then `AudioDevice::id` is 0 and everything else works.
 - **Files of the user**: a malformed one logs a warning and is skipped, at most the object that needs it is missing.
   `assets_missing_message()` lists the few files that the program can't start without.
 
@@ -158,6 +169,7 @@ struct World {
   AudioDevice
   mu::Map<Str, AudioBuffer>               // "engine2" → AudioBuffer
 
+  Input                                    // ControlAssignment, joysticks, stick sensitivity
   mu::Vec<Aircraft>                        // active aircraft instances
   mu::Vec<GroundObj>                       // active ground objects
   Scenery scenery                          // current loaded scenery
@@ -245,7 +257,8 @@ Aircraft {                                // per-instance
   vec3 acceleration, velocity, wind
   float wing_area, half_span, friction_coeff, brake_coeff
   landing_gear { wheels[5], loads[5], rest_height, rest_pitch, mass_center, ... }
-  AircraftControls controls                // throttle, stick, trim, brake, slow devices
+  AircraftControls controls                // throttle, stick, trim, brake, slow devices, doors, lights
+  has, flap_positions, Turret turrets[]    // what the .dat file says about them
   cl_consts, cd_consts, maneuver           // from the REF*, C*MAN*, C*STAB and MXIPT* keys
   Engine { speed_percent, thrust_mili, thrust_abrn, propeller_power, propellers, nozzle_dirs, fuel_mili, ... }
   mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side, ground }
@@ -299,6 +312,7 @@ With `--control` the loop is `control_loop()`, and `step` does the same for each
 ## Physics Pipeline (per aircraft/step)
 ```
 _user_controls → AircraftControls
+_aircrafts_update_systems: aircraft_controls_limit, turrets, how far the wheels rolled
 _aircrafts_apply_physics:
   → aircraft_controls_advance (gear, flaps and other slow devices)
   → _engine_advance  engine.speed_percent follows the throttle, burns fuel
@@ -319,7 +333,7 @@ _aircrafts_apply_physics:
                      too, around the mass center, and the nose wheel steers
   → stands still if it hardly moves
   → AABB
-_animate: anti-coll lights, gear, propellers, mesh transformations
+_animate: _aircraft_mesh_animate has every animation class, and says which STA is for what
 ```
 Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are.
 
@@ -338,8 +352,12 @@ Don't add a factor to make something feel right: the numbers of the `.dat` files
 - `CTLATVGW`, `CTLINVGW`, `VGWSPED1`, `VGWSPED2` → variable wing
 - `MXIPTAOA`, `MXIPTSSA`, `MXIPTROL`, `MANESPD1`, `MANESPD2`, `CPITMANE`, `CPITSTAB`, `CYAWMANE`, `CYAWSTAB`, `CROLLMAN` → turning
 - `PSTMPTCH`, `PSTMYAW_`, `PSTMROLL`, `PSTMSPD1`, `PSTMSPD2`, `PSTMPWR1`, `PSTMPWR2` → turning by thrust where the air is too slow
-- `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR`, `RETRGEAR` → wheels and how the parked aircraft stands on them
+- `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR` → wheels and how the parked aircraft stands on them
 - `COCKPITP`, `EXCAMERA` → places in the aircraft
+- `RETRGEAR`, `HASSPOIL`, `VARGEOMW`, `TRSTVCTR`, `VRGMNOSE`, `THRSTREV`, `BOMINBAY` → `Aircraft::has`
+- `CTLLDGEA`, `CTLTHROT` (without a start position), `CTLBRAKE`, `CTLSPOIL`, `CTLABRNR`, `CTLIFLAP` → controls when it's loaded
+- `FLAPPOSI`, `NMTURRET`, `TURRETHD`, `TURRETPT`, `TURRETNM`, `TURRETNH`, `TURRETNP`, `TURRETCT` → flap steps and turrets, these
+  keys come more than once, see `DATMap::lines`
 
 Do NOT invent custom keys — only parse keys that exist in the actual `.dat` files.
 
@@ -403,11 +421,14 @@ Without an aircraft the camera flies by W, A, S, D, and the right mouse button t
 
 ## Events & Input
 ```
-Events (see Contracts), `sys::events_collect` has the default keys of YSFLIGHT:
+Events (see Contracts), `BUTTON_FUNCTIONS` and `AXIS_FUNCTIONS` say what sets them:
   One-shot, simulation: afterburner_toggle, brake, landing_gear_toggle, flap_toggle, flap_step_{up/down}, bomb_bay_toggle,
                         reverser_toggle, nozzle_to_{cruise/vertical}, rudder_center, trim_by_stick, mouse_dx, mouse_dy
   One-shot, camera:     cockpit_cycle, outside_cycle, tower_cycle
-  Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}, trim_{up/down}
+  Levers of joysticks, simulation: *_lever, empty unless they moved
+  Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}, trim_{up/down}, turret_*
+  Joystick: *_axis, empty if none has the function
+  Pilot's head: look_{forward/back/left/right/up/down}
   Camera:   camera_tracking_{up/down/right/left}, camera_flying_{up/down/right/left}
   vec2 mouse_pos, bool keys_down[]
 
@@ -459,5 +480,7 @@ OpenGL wrappers (graphics.h):
 - Aircraft survive any landing, and only their wheels, their middle and one point at the end without a wheel touch the ground.
 - The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
 - Helicopters have no rotor model, their thrust lifts them.
+- Weapons, radar, menus and views without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.
+- Travel times, blink periods and the speed that blurs propellers are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.

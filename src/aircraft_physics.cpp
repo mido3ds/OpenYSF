@@ -359,9 +359,6 @@ namespace sys {
 				const auto speeds = aircraft.variable_wing_speeds;
 				aircraft.controls.variable_wing.command = 1 - _ramp(aircraft_airspeed(aircraft), speeds[0], speeds[1]);
 			}
-			if (aircraft.landing_gear.fixed) {
-				aircraft.controls.gear = {1, 1};
-			}
 			aircraft_controls_advance(aircraft.controls, SIM_DT);
 			_engine_advance(aircraft);
 

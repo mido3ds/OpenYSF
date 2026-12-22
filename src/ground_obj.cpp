@@ -122,6 +122,7 @@ namespace sys {
 	void ground_objs_update(World& world) {
 		DEF_SYSTEM
 
+		_ground_objs_animate(world);
 		_ground_objs_apply_physics(world);
 	}
 

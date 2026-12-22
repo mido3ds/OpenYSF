@@ -44,6 +44,13 @@ class Start(unittest.TestCase):
         with harness.fixture_game() as game:
             game.key("press", "Escape")
             game.step()
+            game.key("press", "G")  # changed my mind
+            game.step()
+            game.key("press", "Escape")
+            game.step()
+            self.assertEqual(game.state()["player"], 0)  # still there
+            game.key("press", "Escape")
+            game.step()
             self.assertEqual(game.process.wait(20), 0)
             with self.assertRaises(harness.GameError):
                 game.step()

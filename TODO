@@ -5,10 +5,6 @@
 - render terrain texture
 
 - what to do with StartInfo::speed if it's always calculated/overwritten?
-- tornado.dnm/f1.dnm: strobe lights and landing-gears not in their expected positions
-- viggen.dnm: right wheel doesn't rotate right
-- cessna172r has a hidden beacon
-- f1(?) has one beacon on right but not on left
 - concorde.dnm loading is slow
 - concorde.dnm has flickering triangles
 - render ZL: create texture image instead of rwlight.png (similar to https://ysflightsim.fandom.com/wiki/SRF_Files)
@@ -30,14 +26,8 @@
 		- read AIRROUTE
 		- failed to tesselate
 	- what is DST in heathrow.fld pictures ?
-- what's PAX in dnmver 2?
-- what are GE and ZE in hurricane.dnm?
-- what are GL in cessna172r.dnm?
-- what do if REL DEP not in dnm?
 - fix render land texture (now it's half-assed)
 - use coll.dnm files
-- figure out how to IPO the landing gear (angles in general), no it's not slerp or lerp
-- animate landing gear transition in real time (no alpha)
 - axis
 	- show axis labels
 	-? select mesh/object
