@@ -34,7 +34,7 @@ PilotTask pilot_task_from_name(mu::StrView name);
 // fields that a task doesn't name above mean nothing to it
 struct PilotOrder {
 	PilotTask task;
-	uint64_t target;    // Aircraft::id or GroundObj::id, 0 -> the pilot looks for one
+	ObjectId target;    // Aircraft::id or GroundObj::id, 0 -> the pilot looks for one
 	glm::vec3 position; // of the world, or for FORMATION and COVER of the leader: x to its right, y down, z ahead
 	float altitude;     // metres above y=0, 0 -> what it has now, or what is usual for the task
 	float speed;        // m/s, 0 -> the same
@@ -93,7 +93,7 @@ struct Pilot {
 	float detour_heading;
 
 	// of a fight
-	uint64_t enemy;         // Aircraft::id or GroundObj::id
+	ObjectId enemy;         // Aircraft::id or GroundObj::id
 	double enemy_time;      // World::sim.time of the next look for a better one
 	glm::vec3 enemy_velocity; // at the last step, for its acceleration
 	bool is_leaving;        // away from the target, to come back for the next pass
@@ -107,10 +107,6 @@ void pilot_command(Aircraft& self, const PilotOrder& order);
 
 // Give the controls back to the human: the stick stays where it is, by the trim.
 void pilot_disengage(Aircraft& self);
-
-// index in World::aircrafts, -1 if there is none
-int aircraft_index(const World& world, uint64_t id);
-int ground_obj_index(const World& world, uint64_t id);
 
 // Why the autopilot can't do that now, empty if it can. Landing needs an ILS with a long enough runway and not much wind.
 mu::StrView pilot_why_not(const World& world, const Aircraft& self, PilotTask task);

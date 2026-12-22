@@ -91,24 +91,6 @@ void pilot_disengage(Aircraft& self) {
 	self.pilot = pilot_new({});
 }
 
-int aircraft_index(const World& world, uint64_t id) {
-	for (int i = 0; id != 0 && i < (int) world.aircrafts.size(); i++) {
-		if (world.aircrafts[i].id == id) {
-			return i;
-		}
-	}
-	return -1;
-}
-
-int ground_obj_index(const World& world, uint64_t id) {
-	for (int i = 0; id != 0 && i < (int) world.ground_objs.size(); i++) {
-		if (world.ground_objs[i].id == id) {
-			return i;
-		}
-	}
-	return -1;
-}
-
 mu::StrView pilot_why_not(const World& world, const Aircraft& self, PilotTask task) {
 	if (self.damage.destroyed) {
 		return "destroyed";
@@ -205,7 +187,7 @@ void pilot_avoid_terrain(const World& world, Aircraft& self, const FlightState& 
 }
 
 // Go over or under who comes too near. by_plan: id of one that it wants to be near
-static void _avoid_aircraft(const World& world, int index, Course& course, uint64_t by_plan) {
+static void _avoid_aircraft(const World& world, int index, Course& course, ObjectId by_plan) {
 	const auto& self = world.aircrafts[index];
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 		const auto& other = world.aircrafts[i];
@@ -229,7 +211,7 @@ static void _avoid_aircraft(const World& world, int index, Course& course, uint6
 	}
 }
 
-void pilot_follow_safely(World& world, int index, const FlightState& state, Course course, float terrain_margin, uint64_t by_plan) {
+void pilot_follow_safely(World& world, int index, const FlightState& state, Course course, float terrain_margin, ObjectId by_plan) {
 	auto& self = world.aircrafts[index];
 	_avoid_aircraft(world, index, course, by_plan);
 	pilot_avoid_terrain(world, self, state, course, terrain_margin);
@@ -340,7 +322,7 @@ static void _fly_route(World& world, int index, const FlightState& state) {
 static void _fly_formation(World& world, int index, const FlightState& state) {
 	auto& self = world.aircrafts[index];
 	auto& pilot = self.pilot;
-	const int leader_index = aircraft_index(world, pilot.order.target);
+	const int leader_index = world_find_aircraft(world, pilot.order.target);
 	if (leader_index == -1 || leader_index == index || world.aircrafts[leader_index].damage.destroyed) {
 		pilot_hold(world, index, state, pilot.center, std::max(state.altitude, 300.0f), pilot_cruise_speed(pilot, state));
 		return;
@@ -442,7 +424,7 @@ static void _fly(World& world, int index, const FlightState& state) {
 	case PilotTask::LAND: {
 		Runway runway;
 		const bool by_autopilot = index == player_index(world);
-		const float length = by_autopilot ? AUTOLAND_RUNWAY_MIN : pilot_landing_distance(state);
+		const float length = by_autopilot ? AUTOLAND_RUNWAY_MIN : pilot_landing_distance(self, state);
 		if (runway_find(world, pilot.order.name, runway)
 			|| runway_find_nearest(world, self.translation, length, by_autopilot, runway)
 			|| (!by_autopilot && runway_find_nearest(world, self.translation, 0, false, runway))) {

@@ -4,6 +4,7 @@
 #include <mu/utils.h>
 
 #include "collision_model.h"
+#include "damage.h"
 #include "dat.h"
 
 struct World;
@@ -30,7 +31,7 @@ struct Runway {
 	float width;
 	bool has_ils;
 
-	uint64_t carrier_id;  // GroundObj::id of the ship that it is on, 0 -> on the ground
+	ObjectId carrier_id;  // GroundObj::id of the ship that it is on, 0 -> on the ground
 	glm::vec3 velocity;   // of that ship
 };
 

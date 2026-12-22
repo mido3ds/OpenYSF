@@ -35,7 +35,7 @@ static bool _same_strip(const Runway& a, const Runway& b) {
 // where ships have moved it to
 static void _runway_refresh(const World& world, Runway& self) {
 	if (self.carrier_id != 0) {
-		const int index = ground_obj_index(world, self.carrier_id);
+		const int index = world_find_ground_obj(world, self.carrier_id);
 		if (index == -1 || !runway_on_ground_obj(world, index, self)) {
 			self.carrier_id = 0;
 			self.velocity = {};
@@ -43,10 +43,11 @@ static void _runway_refresh(const World& world, Runway& self) {
 	}
 }
 
-float pilot_landing_distance(const FlightState& state) {
-	const float speed = 1.3f * state.stall_speed;
-	constexpr float BRAKES = 2.5f; // m/s^2
-	return 500 + speed * speed / (2 * BRAKES);
+float pilot_landing_distance(const Aircraft& self, const FlightState& state) {
+	const float speed = std::max(1.3f * state.stall_speed, self.pilot.landing_speed);
+	const float brakes = GRAVITY * (self.brake_coeff > 0 ? self.brake_coeff : 0.25f);
+	constexpr float FLARE = 400;
+	return FLARE + 1.1f * speed * speed / (2 * brakes);
 }
 
 static float _pattern_speed(const Pilot& pilot, const FlightState& state) {
@@ -55,7 +56,7 @@ static float _pattern_speed(const Pilot& pilot, const FlightState& state) {
 
 static bool _clear_to_land(const World& world, int index, const Runway& runway) {
 	const float own = _place(runway, world.aircrafts[index].translation).along;
-	const float needed = pilot_landing_distance(pilot_flight_state(world, world.aircrafts[index]));
+	const float needed = pilot_landing_distance(world.aircrafts[index], pilot_flight_state(world, world.aircrafts[index]));
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 		const auto& other = world.aircrafts[i];
 		if (i == index || other.damage.destroyed || !other.visible) {

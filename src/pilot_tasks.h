@@ -18,7 +18,7 @@ float pilot_cruise_speed(const Pilot& self, const FlightState& state);
 void pilot_avoid_terrain(const World& world, Aircraft& self, const FlightState& state, Course& course, float margin);
 
 // pilot_follow() that avoids terrain and other aircraft. by_plan: Aircraft::id of one that it wants to be near
-void pilot_follow_safely(World& world, int index, const FlightState& state, Course course, float terrain_margin, uint64_t by_plan = 0);
+void pilot_follow_safely(World& world, int index, const FlightState& state, Course course, float terrain_margin, ObjectId by_plan = 0);
 
 // fly the holding pattern, or go there
 void pilot_hold(World& world, int index, const FlightState& state, const glm::vec3& center, float altitude, float speed);
@@ -39,7 +39,7 @@ void pilot_begin_approach(World& world, int index, const FlightState& state, flo
 float pilot_runway_cost(const World& world, int index, const Runway& runway, float final_length);
 
 // metres that it needs from the touchdown on
-float pilot_landing_distance(const FlightState& state);
+float pilot_landing_distance(const Aircraft& self, const FlightState& state);
 
 // pilot_combat.cpp, false if there is no enemy
 bool pilot_fight(World& world, int index, const FlightState& state);

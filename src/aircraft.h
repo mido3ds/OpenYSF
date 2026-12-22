@@ -16,6 +16,7 @@
 #include "propeller.h"
 #include "stp.h"
 #include "templates.h"
+#include "weapons.h"
 
 // shortcut: guessed, all that is known of YSFLIGHT is that beacons blink longer than strobes
 constexpr double BEACON_PERIOD = 2, BEACON_FLASH = 1; // seconds, lit in the first BEACON_FLASH of each period
@@ -67,6 +68,8 @@ struct Turret {
 	bool by_pilot; // else a gunner has it
 	glm::vec2 command; // where the pilot or the gunner wants it
 	glm::vec2 actual;  // where it is now, only turret_advance() writes it
+	glm::vec2 speed {1.5f, 1.5f}; // radians/s
+	TurretWeapon weapon;
 };
 
 // turn it towards its command for dt seconds, not further than it can
@@ -78,9 +81,7 @@ struct Pose {
 };
 
 struct Aircraft {
-	// Never the same for two of them, it stays after aircraft_respawn(). For who has to find it again later, because
-	// aircraft move in World::aircrafts. See aircraft_index()
-	uint64_t id;
+	ObjectId id; // another one after it respawns
 	int iff;     // team, 0 to 3, the others are enemies
 	mu::Str tag; // how missions call it, may be empty
 	Pilot pilot; // the computer that flies it, if any
@@ -225,6 +226,8 @@ struct Aircraft {
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
 	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}
 	glm::vec2 screen_center; // where that is in the picture, see PerspectiveProjection::center
+
+	AircraftWeapons weapons;
 
 	CollisionModel collision_model;
 	Damage damage;

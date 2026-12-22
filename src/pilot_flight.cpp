@@ -32,10 +32,16 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 	auto lift = accel - glm::vec3{0, GRAVITY, 0};
 	lift -= glm::dot(lift, state.air_dir) * state.air_dir;
 
-	// The physics dampens the roll speed, so this is critically damped.
+	// The stick is a weak and slow spring where the air is slow, see _turn() of the physics. Move it farther until the nose
+	// and the wings get to where they should be, and hold against what still moves, so all aircraft follow as fast as
+	// critically damped springs with these radians/s.
+	constexpr float ROLL_QUICKNESS = 2, PITCH_QUICKNESS = 2.5f;
+	const float effect = clamp((state.airspeed - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.0f, 1.0f);
+
 	const float bank_error = std::atan2(glm::dot(glm::cross(state.up, lift), state.air_dir), glm::dot(state.up, lift));
-	const float roll_max = glm::radians(maneuver.roll_input_max);
-	controls.aileron = roll_max > 0 ? clamp(bank_error * std::min(maneuver.roll_damper / 4, 3.0f) / roll_max, -1.0f, 1.0f) : 0;
+	const float roll_by_stick = effect * maneuver.roll_damper * glm::radians(maneuver.roll_input_max); // radians/s^2
+	controls.aileron = roll_by_stick <= 0.01f ? 0 : clamp((ROLL_QUICKNESS * ROLL_QUICKNESS * bank_error
+		- (2 * ROLL_QUICKNESS - maneuver.roll_damper) * self.angular_velocity.z) / roll_by_stick, -1.0f, 1.0f);
 	controls.rudder = ADVERSE_YAW_COEFF * controls.aileron; // no sideslip, see _turn() of the physics
 
 	// degrees of angle of attack that give that force, thrust helps when the nose is up
@@ -51,18 +57,13 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 		float aoa = clamp((pull * state.mass - lift_at_0) / lift_by_degree,
 			STALL_MARGIN * aoa_min, STALL_MARGIN * std::min(aoa_max, self.cl_consts.aoa_crit_pos));
 
-		// The stick is a weak and slow spring where the air is slow, see _turn() of the physics. Pull it farther until the
-		// nose gets there, and hold against what still moves, so all aircraft follow as fast as a critically damped
-		// spring with QUICKNESS.
-		constexpr float QUICKNESS = 2.5f; // radians/s
-		const float effect = clamp((state.airspeed - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.0f, 1.0f);
 		const float spring = effect * maneuver.pitch_spring;
 		if (spring > 0.1f && !aircraft_on_ground(self)) {
 			const float damper = std::max(maneuver.pitch_damper, 2 * std::sqrt(maneuver.pitch_spring));
 			const auto path_omega = glm::inverse(self.orientation) * (glm::cross(state.air_dir, self.acceleration) / std::max(state.airspeed, 1.0f));
 			const float now = aircraft_angle_of_attack(self);
 			const float turns = glm::degrees(self.angular_velocity.x - path_omega.x);
-			aoa = now + (QUICKNESS * QUICKNESS * (aoa - now) - (2 * QUICKNESS - damper) * turns) / spring;
+			aoa = now + (PITCH_QUICKNESS * PITCH_QUICKNESS * (aoa - now) - (2 * PITCH_QUICKNESS - damper) * turns) / spring;
 			aoa = clamp(aoa, aoa_min, aoa_max);
 		}
 		stick_back = aoa > 0 ? aoa / aoa_max : aoa_min < 0 ? -aoa / aoa_min : 0;
