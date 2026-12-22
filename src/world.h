@@ -386,6 +386,7 @@ namespace sys {
 	void projection_init(World& world);
 	void projection_update(World& world);
 	void camera_update(World& world);
+	void bomb_sight_prepare_render(World& world);
 	void cached_matrices_recalc(World& world);
 
 	void aircrafts_init(World& world);

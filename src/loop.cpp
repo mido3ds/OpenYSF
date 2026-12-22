@@ -107,6 +107,7 @@ static void _view_prepare(World& world) {
 	sys::hud_prepare_render(world);
 	sys::input_prepare_render(world);
 	sys::sub_window_prepare_render(world);
+	sys::bomb_sight_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::hud_geoms_demo(world);

@@ -94,9 +94,29 @@ static float _heading(const glm::vec3& front) {
 	return std::atan2(front.x, front.z);
 }
 
-// where a bomb would fall if it was dropped now, false if there is none
-// shortcut: always false, ask the loadout of the weapons lane when it's there
-static bool _bomb_impact(const World&, const Aircraft&, glm::vec3&) {
+// Where a bomb would hit the ground if it was dropped now. False if there is none, or it falls for more than a minute.
+// "There is no bomb-sight for a high-drag bomb."
+// shortcut: the same fall as WeaponSpec describes, but not the same code as the one that moves bombs. Call
+// aircraft_bomb_impact() of weapons.h instead as soon as it's there.
+static bool _bomb_impact(const World& world, const Aircraft& self, glm::vec3& point) {
+	const auto& counts = self.weapons.counts;
+	const auto kind = counts[(int) WeaponKind::B500] > 0 ? WeaponKind::B500 : WeaponKind::B250;
+	if (counts[(int) kind] <= 0) {
+		return false;
+	}
+	constexpr float DT = 0.1f, SECS_MAX = 60;
+	const float terminal_speed = weapon_spec(kind).terminal_speed;
+	auto velocity = self.velocity;
+	point = self.translation;
+	for (float secs = 0; secs < SECS_MAX; secs += DT) {
+		const float ground = world_surface_at(world, point).y;
+		if (point.y >= ground) {
+			point.y = ground;
+			return true;
+		}
+		velocity += (glm::vec3{0, 1, 0} - velocity * glm::length(velocity) / (terminal_speed * terminal_speed)) * (float) GRAVITY * DT;
+		point += velocity * DT;
+	}
 	return false;
 }
 
@@ -344,6 +364,17 @@ static void _place_at_weapon(const World& world, Camera& self) {
 	self.velocity = projectile.velocity;
 }
 
+// from the belly to where the bomb falls, the way of the aircraft is up
+static void _place_at_bomb_sight(const World& world, Camera& self) {
+	const auto& aircraft = *self.aircraft;
+	const auto pose = aircraft_pose_shown(world, aircraft);
+	const float belly = std::max(aircraft.initial_aabb.max.y, 0.0f); // the box of an empty model isn't finite
+	self.position = pose.translation + pose.orientation * glm::vec3{0, belly, 0};
+	_bomb_impact(world, aircraft, self.target_pos);
+	self.up = pose.orientation * glm::normalize(glm::vec3{0, -1, 1});
+	self.velocity = aircraft.velocity;
+}
+
 static void _place_at_ils(const World& world, Camera& self, const Aircraft& aircraft) {
 	constexpr float ABOVE = 1; // m, the antenna
 	int index = self.camera_index;
@@ -440,6 +471,8 @@ static void _place(const World& world, Camera& self, const Events& events, bool 
 		_place_at_computer(world, self);
 	} else if (self.mode == CameraMode::Weapon && (self.weapon != 0 || _last_weapon(world, self) != -1)) {
 		_place_at_weapon(world, self);
+	} else if (self.mode == CameraMode::BombingAim) {
+		_place_at_bomb_sight(world, self);
 	} else if (self.mode == CameraMode::Observer) {
 		_place_observer(world, self, events);
 	} else {
@@ -495,6 +528,25 @@ namespace sys {
 			self.camera.tower_viewpoints = world.camera.tower_viewpoints;
 			_move(world, self.camera, self.events);
 		}
+	}
+
+	// where the bomb falls is always in the middle
+	void bomb_sight_prepare_render(World& world) {
+		DEF_SYSTEM
+
+		if (world.camera.aircraft == nullptr || world.camera.mode != CameraMode::BombingAim) {
+			return;
+		}
+		const float aspect = world.projection.aspect;
+		constexpr glm::vec4 COLOR {0, 1, 0, 0.8f};
+		for (const float side : {-1.0f, 1.0f}) {
+			for (const glm::vec2 direction : {glm::vec2{side, 0}, glm::vec2{0, side * aspect}}) {
+				canvas_add(world.canvas, canvas::hud::Line {
+					.p0 = glm::vec2{0.5f, 0.5f} + 0.01f * direction, .p1 = glm::vec2{0.5f, 0.5f} + 0.1f * direction, .color = COLOR,
+				});
+			}
+		}
+		canvas_add(world.canvas, canvas::hud::Circle { .center = {0.5f, 0.5f}, .radius = 0.05f, .color = COLOR });
 	}
 
 	void projection_update(World& world) {

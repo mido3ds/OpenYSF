@@ -51,9 +51,15 @@ Without that file they are the default ones of the manual of YSFLIGHT:
 | I | Lights |
 | . | Thrust reverser |
 | Page Up, Page Down | Thrust vector: to cruise, to vertical |
-| F1 | Cockpit, then the other cameras of the aircraft |
-| F2, F7 | Outside: around the aircraft, behind it |
-| F8, Shift+F8 | Control towers: next, previous |
+| F1 | Cockpit, then the other cameras of the aircraft, then the bomb sight if it has bombs |
+| F2 | Outside: behind the aircraft, from a fixed point, from points ahead of it |
+| F3, Shift+F3 | From another aircraft to yours: next, previous |
+| F4 | Behind the missile, rocket or bomb that you fired last |
+| F7 | Around the aircraft: turn with it, or don't |
+| F8, Shift+F8 | Control towers and ILS: next, previous |
+| F9, Shift+F9 | Which aircraft F3, F7 and F8 are about: next, previous |
+| F10 | Fly the camera: the stick turns it, Space moves it forward, 2 back |
+| O | Menu of a second picture in the corner |
 | U, M, H, K, J, N, hat of a joystick | Look to the front, back, left, right, up, down, or turn the camera around the aircraft |
 | Mouse wheel | Zoom, each view has its own |
 | Mouse, if a joystick is the stick | Gun turret |

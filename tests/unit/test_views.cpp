@@ -258,6 +258,8 @@ TEST_SUITE(test_views_stay_above_the_ground) {
 	_ils_add(world, inside);
 	plane.excameras.resize(1);
 	plane.excameras[0].inside = false;
+	plane.weapons.counts[(int) WeaponKind::B500] = 1;
+	world.projectiles.push_back(Projectile { .id = object_id_next(), .kind = WeaponKind::B500, .position = inside, .step_start = inside, .shooter = plane.id });
 	for (int mode = 0; mode < (int) CameraMode::COUNT; mode++) {
 		camera.mode = (CameraMode) mode;
 		camera.camera_index = 0;
@@ -268,6 +270,7 @@ TEST_SUITE(test_views_stay_above_the_ground) {
 			aircraft.velocity = {};
 		}
 		sys::camera_update(world);
+		mu_test(camera.mode == (CameraMode) mode);
 		const float ground = scenery_surface_at(world.scenery, camera.position.x, camera.position.z).y;
 		mu_test(camera.position.y < ground);
 		mu_test(std::isfinite(camera_calc_view(camera)[0][0]));
@@ -423,4 +426,49 @@ TEST_SUITE(test_views_sub_window) {
 	world.camera.aircraft = nullptr;
 	sys::camera_update(world);
 	mu_test(!sub_window_is_shown(world));
+}
+
+// F1 after the cameras of the aircraft, as long as it has bombs
+TEST_SUITE(test_views_bombing_aim) {
+	World world {};
+	auto& plane = _views_world(world);
+	auto& camera = world.camera;
+	const auto cycle = [&](int presses) {
+		for (int i = 0; i < presses; i++) {
+			_press(world, &Events::cockpit_cycle);
+		}
+		return camera.mode;
+	};
+	mu_test(cycle(2) == CameraMode::EXCAMERA && cycle(1) == CameraMode::Cockpit); // has none
+	plane.weapons.counts[(int) WeaponKind::B500HD] = 4;
+	mu_test(cycle(2) == CameraMode::Cockpit);
+	plane.weapons.counts[(int) WeaponKind::B250] = 4;
+	mu_test(cycle(2) == CameraMode::BombingAim);
+
+	// 1000 m high at 100 m/s: a bit less than without air, sqrt(2 * 1000 / g) * 100
+	const auto impact = camera.target_pos;
+	mu_test(almost_equal(impact.y, 0) && impact.z > 1200 && impact.z < 1428);
+	mu_test(almost_equal(impact.x, plane.translation.x) && camera.position.y > plane.translation.y);
+	const auto ahead = camera_calc_view(camera) * glm::vec4{impact + glm::vec3{0, 0, 100}, 1};
+	const auto aside = camera_calc_view(camera) * glm::vec4{impact + glm::vec3{100, 0, 0}, 1};
+	mu_test(ahead.y > 1 && almost_equal(ahead.x, 0) && aside.x > 1); // the way of the aircraft is up
+	mu_test(!camera_shows_hud(camera));
+	sys::bomb_sight_prepare_render(world);
+	mu_test(world.canvas.hud_geoms.list_lines.size() == 4);
+
+	// straight down in a dive, and upside down
+	for (const auto axis_angle : {glm::vec4{1, 0, 0, -90}, glm::vec4{0, 0, 1, 180}}) {
+		plane.orientation = glm::angleAxis(glm::radians(axis_angle.w), glm::vec3{axis_angle});
+		plane.velocity = plane.orientation * glm::vec3{0, 0, 100};
+		sys::camera_update(world);
+		mu_test(camera.mode == CameraMode::BombingAim && std::isfinite(camera_calc_view(camera)[0][0]));
+	}
+
+	// the last one is gone
+	plane.weapons.counts[(int) WeaponKind::B250] = 0;
+	sys::camera_update(world);
+	mu_test(camera.mode == CameraMode::Cockpit);
+	world.canvas.hud_geoms.list_lines.clear();
+	sys::bomb_sight_prepare_render(world);
+	mu_test(world.canvas.hud_geoms.list_lines.empty());
 }
