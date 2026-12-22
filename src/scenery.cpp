@@ -69,7 +69,7 @@ namespace sys {
 	void scenery_init(World& world) {
 		DEF_SYSTEM
 
-		world.scenery_templates = scenery_templates_from_dir(ASSETS_DIR "/scenery");
+		world.scenery_templates = scenery_templates_from_dir(assets_path("scenery"));
 		world.scenery = scenery_new(world.scenery_templates["SMALL_MAP"]);
 	}
 

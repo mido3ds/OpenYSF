@@ -7,7 +7,7 @@ namespace sys {
 
 		signal_listen(world.signals.scenery_loaded);
 
-		world.ground_obj_templates = ground_obj_templates_from_dir(ASSETS_DIR "/ground");
+		world.ground_obj_templates = ground_obj_templates_from_dir(assets_path("ground"));
 	}
 
 	void ground_objs_free(World& world) {

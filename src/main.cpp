@@ -1106,7 +1106,7 @@ namespace sys {
 		audio_device_init(&world.audio_device);
 
 		// load audio buffers
-		auto file_paths = mu::dir_list_files_with(ASSETS_DIR "/sound", [](const auto& s) { return s.ends_with(".wav"); });
+		auto file_paths = mu::dir_list_files_with(assets_path("sound"), [](const auto& s) { return s.ends_with(".wav"); });
 		for (const auto& file_path : file_paths) {
 			auto base = mu::file_get_base_name(file_path);
 			base.remove_suffix(mu::StrView(".wav").length());
@@ -1223,9 +1223,14 @@ namespace sys {
 int main(int argc, char* argv[]) {
 	bool run_tests = false;
 	for (int i = 1; i < argc; i++) {
-		if (argv[i] == mu::StrView("--test")) {
+		const mu::StrView arg = argv[i];
+		if (arg == "--test") {
 			run_tests = true;
-			break;
+		} else if (arg == "--assets" && i+1 < argc) {
+			assets_dir_set(argv[++i]);
+		} else {
+			fmt::print(stderr, "usage: open-ysf [--assets <dir with YSFLIGHT files>]\n");
+			return 1;
 		}
 	}
 
@@ -1237,6 +1242,11 @@ int main(int argc, char* argv[]) {
 		test_line_segments_to_lines();
 		test_rotational_physics();
 		return 0;
+	}
+
+	if (const auto msg = assets_missing_message(); !msg.empty()) {
+		fmt::print(stderr, "{}", msg);
+		return 1;
 	}
 
 	World world {};

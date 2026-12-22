@@ -7,6 +7,7 @@
 #include <glad/glad.h>
 #include <SDL_image.h>
 
+#include "assets_dir.h"
 #include "parser.h"
 
 struct Face {
@@ -1052,19 +1053,19 @@ inline void _aircraft_templates_from_lst_file(mu::StrView lst_file_path, mu::Map
 	while (!parser_finished(parser)) {
 		AircraftTemplate aircraft {};
 
-		aircraft.dat = mu::str_format(ASSETS_DIR "/{}", parser_token_str(parser, mu::memory::tmp()));
+		aircraft.dat = assets_path(parser_token_str(parser, mu::memory::tmp()));
 		parser_expect(parser, ' ');
 
-		aircraft.dnm = mu::str_format(ASSETS_DIR "/{}", parser_token_str(parser, mu::memory::tmp()));
+		aircraft.dnm = assets_path(parser_token_str(parser, mu::memory::tmp()));
 		parser_expect(parser, ' ');
 
-		aircraft.collision = mu::str_format(ASSETS_DIR "/{}", parser_token_str(parser, mu::memory::tmp()));
+		aircraft.collision = assets_path(parser_token_str(parser, mu::memory::tmp()));
 		parser_expect(parser, ' ');
 
-		aircraft.cockpit = mu::str_format(ASSETS_DIR "/{}", parser_token_str(parser, mu::memory::tmp()));
+		aircraft.cockpit = assets_path(parser_token_str(parser, mu::memory::tmp()));
 
 		if (parser_accept(parser, ' ')) {
-			aircraft.coarse = mu::str_format(ASSETS_DIR "/{}", parser_token_str(parser, mu::memory::tmp()));
+			aircraft.coarse = assets_path(parser_token_str(parser, mu::memory::tmp()));
 		}
 		parser_expect(parser, '\n');
 
@@ -2325,19 +2326,19 @@ inline void _scenery_templates_from_lst_file(mu::StrView file_abs_path, mu::Map<
 
 			tmpl.fld = parser_token_str(parser, mu::memory::tmp());
 			_str_unquote(tmpl.fld);
-			tmpl.fld = mu::str_format(ASSETS_DIR "/{}", tmpl.fld);
+			tmpl.fld = assets_path(tmpl.fld);
 			while (parser_accept(parser, ' ')) { }
 
 			tmpl.stp = parser_token_str(parser, mu::memory::tmp());
 			_str_unquote(tmpl.stp);
-			tmpl.stp = mu::str_format(ASSETS_DIR "/{}", tmpl.stp);
+			tmpl.stp = assets_path(tmpl.stp);
 			while (parser_accept(parser, ' ')) { }
 
 			if (!parser_accept(parser, '\n')) {
 				tmpl.yfs = parser_token_str(parser, mu::memory::tmp());
 				_str_unquote(tmpl.yfs);
 				if (tmpl.yfs.size() > 0) {
-					tmpl.yfs = mu::str_format(ASSETS_DIR "/{}", tmpl.yfs);
+					tmpl.yfs = assets_path(tmpl.yfs);
 				}
 				while (parser_accept(parser, ' ')) { }
 
@@ -2384,24 +2385,24 @@ inline void _ground_obj_templates_from_lst_file(mu::StrView file_abs_path, mu::M
 
 			tmpl.dat = parser_token_str(parser, mu::memory::tmp());
 			_str_unquote(tmpl.dat);
-			tmpl.dat = mu::str_format(ASSETS_DIR "/{}", tmpl.dat);
+			tmpl.dat = assets_path(tmpl.dat);
 			while (parser_accept(parser, ' ')) { }
 
 			tmpl.main = parser_token_str(parser, mu::memory::tmp());
 			_str_unquote(tmpl.main);
-			tmpl.main = mu::str_format(ASSETS_DIR "/{}", tmpl.main);
+			tmpl.main = assets_path(tmpl.main);
 			while (parser_accept(parser, ' ')) { }
 
 			tmpl.coll_srf = parser_token_str(parser, mu::memory::tmp());
 			_str_unquote(tmpl.coll_srf);
-			tmpl.coll_srf = mu::str_format(ASSETS_DIR "/{}", tmpl.coll_srf);
+			tmpl.coll_srf = assets_path(tmpl.coll_srf);
 			while (parser_accept(parser, ' ')) { }
 
 			if (!parser_accept(parser, '\n')) {
 				tmpl.cockpit_srf = parser_token_str(parser, mu::memory::tmp());
 				_str_unquote(tmpl.cockpit_srf);
 				if (tmpl.cockpit_srf.size() > 0) {
-					tmpl.cockpit_srf = mu::str_format(ASSETS_DIR "/{}", tmpl.cockpit_srf);
+					tmpl.cockpit_srf = assets_path(tmpl.cockpit_srf);
 				}
 				while (parser_accept(parser, ' ')) { }
 
@@ -2409,7 +2410,7 @@ inline void _ground_obj_templates_from_lst_file(mu::StrView file_abs_path, mu::M
 					tmpl.coarse_srf = parser_token_str(parser, mu::memory::tmp());
 					_str_unquote(tmpl.coarse_srf);
 					if (tmpl.coarse_srf.size() > 0) {
-						tmpl.coarse_srf = mu::str_format(ASSETS_DIR "/{}", tmpl.coarse_srf);
+						tmpl.coarse_srf = assets_path(tmpl.coarse_srf);
 					}
 					while (parser_accept(parser, ' ')) { }
 

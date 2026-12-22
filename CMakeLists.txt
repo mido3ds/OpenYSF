@@ -6,6 +6,7 @@ if(APPLE)
 endif()
 
 option(OPENYSF_PEDANTIC_BUILD "Enable pedantic warnings during build" OFF)
+set(OPENYSF_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets" CACHE PATH "Default directory of the user's YSFLIGHT files, override at runtime by --assets or env OPENYSF_ASSETS_DIR")
 
 if (CMAKE_BUILD_TYPE STREQUAL "")
 	set(CMAKE_BUILD_TYPE Debug)
@@ -26,6 +27,9 @@ set(CMAKE_BUILD_RPATH "$ORIGIN")
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+
+# the pinned SDL2, freetype and others declare a minimum that CMake >= 4 refuses
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 include(CPM)
 CPMAddPackage(
@@ -137,6 +141,8 @@ add_executable(open-ysf
     src/imgui.h
     src/audio.h
     src/assets.h
+    src/assets_dir.h
+    src/assets_dir.cpp
 )
 
 target_link_libraries(open-ysf
@@ -164,7 +170,8 @@ set_property(TARGET open-ysf
 
 target_compile_definitions(open-ysf
 	PRIVATE
-		ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
+		OPENYSF_ASSETS_DIR="${OPENYSF_ASSETS_DIR}"
+		OPENYSF_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf"
 		$<$<PLATFORM_ID:Windows>:UNICODE;_UNICODE>
 		$<$<PLATFORM_ID:Windows>:OS_WINDOWS=1>
 		$<$<PLATFORM_ID:Linux>:OS_LINUX=1>

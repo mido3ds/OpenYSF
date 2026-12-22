@@ -256,7 +256,7 @@ namespace sys {
 		});
 
 		// groundtile
-		self.ground.tile_surface = IMG_Load(ASSETS_DIR "/misc/groundtile.png");
+		self.ground.tile_surface = IMG_Load(assets_path("misc/groundtile.png").c_str());
 		if (self.ground.tile_surface == nullptr || self.ground.tile_surface->pixels == nullptr) {
 			mu::panic("failed to load groundtile.png");
 		}
@@ -318,7 +318,7 @@ namespace sys {
 		}
 
 		// zl_sprite
-		self.zlpoints.sprite_surface = IMG_Load(ASSETS_DIR "/misc/rwlight.png");
+		self.zlpoints.sprite_surface = IMG_Load(assets_path("misc/rwlight.png").c_str());
 		if (self.zlpoints.sprite_surface == nullptr || self.zlpoints.sprite_surface->pixels == nullptr) {
 			mu::panic("failed to load rwlight.png");
 		}
@@ -376,7 +376,7 @@ namespace sys {
 		mu_defer(FT_Done_FreeType(ft));
 
 		FT_Face face;
-		if (FT_New_Face(ft, ASSETS_DIR "/fonts/zig.ttf", 0, &face)) {
+		if (FT_New_Face(ft, OPENYSF_FONT_FILE, 0, &face)) {
 			mu::panic("failed to load font");
 		}
 		mu_defer(FT_Done_Face(face));

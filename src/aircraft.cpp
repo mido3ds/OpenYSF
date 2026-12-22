@@ -69,7 +69,7 @@ namespace sys {
 
 		signal_listen(world.signals.scenery_loaded);
 
-		world.aircraft_templates = aircraft_templates_from_dir(ASSETS_DIR "/aircraft");
+		world.aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
 
 		auto ys11 = aircraft_new(world.aircraft_templates["YS-11"]);
 		world.aircrafts.push_back(ys11);
