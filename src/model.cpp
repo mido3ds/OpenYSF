@@ -317,7 +317,7 @@ void _model_adjust_after_loading(Model& self) {
 	}
 
 	// for each mesh: vertex -= mesh.CNT, mesh.children.each.cnt += mesh.cnt
-	meshes_foreach(self.meshes, [&self](Mesh& mesh) {
+	meshes_foreach(self.meshes, [](Mesh& mesh) {
 		mesh.transformation = glm::translate(mesh.transformation, mesh.translation);
 		mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[2], glm::vec3{0, 0, 1});
 		mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[1], glm::vec3{1, 0, 0});

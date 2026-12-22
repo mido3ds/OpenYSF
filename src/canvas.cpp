@@ -534,8 +534,6 @@ namespace sys {
 	void canvas_rendering_begin(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.canvas;
-
 		if (signal_handle(world.signals.wnd_configs_changed)) {
 			int w, h;
 			SDL_GL_GetDrawableSize(world.sdl_window, &w, &h);

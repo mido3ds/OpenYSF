@@ -242,7 +242,7 @@ namespace sys {
 				ImGui::TreePop();
 			}
 
-			const GLfloat SMOOTH_LINE_WIDTH_GRANULARITY = gl_get_float(GL_SMOOTH_LINE_WIDTH_GRANULARITY);
+			[[maybe_unused]] const GLfloat SMOOTH_LINE_WIDTH_GRANULARITY = gl_get_float(GL_SMOOTH_LINE_WIDTH_GRANULARITY);
 			if (ImGui::TreeNode("Rendering")) {
 				if (ImGui::Button("Reset")) {
 					world.settings.rendering = {};
@@ -446,8 +446,8 @@ namespace sys {
 				world.scenery.should_be_loaded = true;
 			}
 
-			std::function<void(Field&,bool)> render_field_imgui;
-			render_field_imgui = [&render_field_imgui, current_angle_max=world.settings.current_angle_max](Field& field, bool is_root) {
+			std::function<void(Field&)> render_field_imgui;
+			render_field_imgui = [&render_field_imgui, current_angle_max=world.settings.current_angle_max](Field& field) {
 				if (ImGui::TreeNode(mu::str_tmpf("Field {}", field.name).c_str())) {
 					MyImGui::EnumsCombo("ID", &field.id, {
 						{FieldID::NONE, "NONE"},
@@ -476,7 +476,7 @@ namespace sys {
 
 					ImGui::BulletText("Sub Fields:");
 					for (auto& subfield : field.subfields) {
-						render_field_imgui(subfield, false);
+						render_field_imgui(subfield);
 					}
 
 					ImGui::BulletText("TerrMesh: %d", (int)field.terr_meshes.size());
@@ -540,7 +540,7 @@ namespace sys {
 					ImGui::TreePop();
 				}
 			};
-			render_field_imgui(world.scenery.root_fld, true);
+			render_field_imgui(world.scenery.root_fld);
 
 			ImGui::Separator();
 			ImGui::TextUnformatted(mu::str_tmpf("Aircrafts {}:", world.aircrafts.size()).c_str());
