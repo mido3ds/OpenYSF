@@ -73,6 +73,26 @@ void meshes_foreach(const mu::Vec<Mesh>& meshes, std::function<bool(const Mesh&)
 	}
 }
 
+void mesh_animate(Mesh& self, size_t from, size_t to, float alpha) {
+	if (std::max(from, to) >= self.animation_states.size()) {
+		return;
+	}
+	const auto& a = self.animation_states[from];
+	const auto& b = self.animation_states[to];
+	alpha = clamp(alpha, 0.0f, 1.0f);
+
+	const auto rotation = glm::slerp(
+		glm::quat_cast(transformation_matrix({}, a.rotation)), glm::quat_cast(transformation_matrix({}, b.rotation)), alpha);
+	self.animation = glm::translate(glm::identity<glm::mat4>(), glm::mix(a.translation, b.translation, alpha)) * glm::mat4_cast(rotation);
+	self.visible = alpha == 0 ? a.visible : alpha == 1 ? b.visible : a.visible || b.visible;
+}
+
+void mesh_animate_switch(Mesh& self, bool on) {
+	self.visible = self.initial_state.visible;
+	mesh_animate(self, 0, 1, on);
+	self.visible = self.visible && on;
+}
+
 void meshes_transform(mu::Vec<Mesh>& meshes, const glm::mat4& parent) {
 	for (auto& mesh : meshes) {
 		mesh.transformation = parent
@@ -217,8 +237,12 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 		if (!parsed_color) {
 			mu::log_error("'{}': face has no color", name);
 		}
-		if (!parsed_normal) {
-			mu::log_error("'{}': face has no normal", name);
+		if (!parsed_normal && !polygon_vertices_ids.empty()) {
+			// no face of aircraft/cessna172r.dnm has a line for the center and the normal. Lights are drawn at the center,
+			// and mesh_load_to_gpu() calculates the normal
+			for (const auto id : polygon_vertices_ids) {
+				face.center += mesh.vertices[id] / (float) polygon_vertices_ids.size();
+			}
 		}
 		if (polygon_vertices_ids.size() < 3) {
 			mu::log_error("'{}': face has count of ids={}, it should be >= 3", name, polygon_vertices_ids.size());
@@ -234,6 +258,7 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 		if (parser_accept(parser, '\n')) {
 			// nothing
 		} else if (parser_accept(parser, "GE") || parser_accept(parser, "ZE") || parser_accept(parser, "GL")) {
+			// Groups of edges (pairs of vertices) that the modelling tool made, and a number for each. They draw nothing.
 			parser_skip_after(parser, '\n');
 		} else if (parser_accept(parser, "GF")) { // [GF< {u64}>+\n]+
 			while (parser_accept(parser, ' ')) {
@@ -301,6 +326,9 @@ void _model_adjust_after_loading(Model& self) {
 	meshes_foreach(self.meshes, [](Mesh& mesh) {
 		for (auto& v : mesh.vertices) {
 			v -= mesh.cnt;
+			if (mesh.animation_type == AnimationClass::AIRCRAFT_ROTATING_WHEELS) {
+				mesh.wheel_radius = std::max(mesh.wheel_radius, glm::length(glm::vec2(v.y, v.z)));
+			}
 		}
 		for (auto& face : mesh.faces) {
 			face.center -= mesh.cnt;
@@ -419,7 +447,7 @@ Model _model_from_dnm_str(Parser& parser) {
 			surf.animation_states.push_back(sta);
 		}
 
-		bool read_pos = false, read_cnt = false, read_rel_dep = false, read_nch = false;
+		bool read_pos = false, read_cnt = false, read_nch = false;
 		mu::Vec<mu::Str> children_names(mu::memory::tmp());
 		while (true) {
 			if (parser_accept(parser, "POS ")) {
@@ -465,9 +493,11 @@ Model _model_from_dnm_str(Parser& parser) {
 				surf.cnt.z = parser_token_float(parser);
 				parser_expect(parser, '\n');
 			} else if (parser_accept(parser, "PAX")) {
+				// The axis that the modelling tool turned the mesh around, or zeros. The STAs already say all about how it moves.
 				parser_skip_after(parser, '\n');
 			} else if (parser_accept(parser, "REL DEP\n")) {
-				read_rel_dep = true;
+				// "relative, dependent": the mesh moves with its parent. No file has anything else, and the few without it
+				// (cessna172r.dnm, fixed_checkpoint_500ft.dnm) need the same
 			} else if (parser_accept(parser, "NCH ")) {
 				read_nch = true;
 
@@ -494,10 +524,6 @@ Model _model_from_dnm_str(Parser& parser) {
 		}
 		if (read_cnt == false) {
 			parser_panic(parser, "failed to find CNT");
-		}
-		if (read_rel_dep == false) {
-			// aircraft/cessna172r.dnm doesn't have REL DEP
-			mu::log_error("'{}':{} failed to find REL DEP", name, parser.curr_line+1);
 		}
 		if (read_nch == false) {
 			parser_panic(parser, "failed to find NCH");

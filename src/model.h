@@ -64,11 +64,12 @@ enum class AnimationClass {
 	GROUND_ANTI_GROUND_OBJECT_VERTICAL_TRACKING = 6,
 	GROUND_SPINNING_RADAR_SLOW = 10, // 3 seconds per revolution
 	GROUND_SPINNING_RADAR_FAST = 11, // 2 seconds per revolution
+	// 12: tracking radar that turns up when it's active (gepard.dnm), 16: brake lights, and wheels and steering as in aircraft
 
 	PLAYER_GROUND_LEFT_DOOR = 40,
 	PLAYER_GROUND_RIGHT_DOOR = 41,
     PLAYER_GROUND_REAR_DOOR = 42,
-    PLAYER_GROUND_CARGO_DOOR = 43,
+    PLAYER_GROUND_CARGO_DOOR = 43, // in jeep.dnm it's the cargo and not a door
 
 	UNKNOWN,
 };
@@ -235,6 +236,7 @@ struct Mesh {
 	AnimationState initial_state; // POS, should be kept const after init
 	glm::mat4 animation {1.0f};   // where the STAs put it now, relative to POS
 	GLBuf gl_buf;
+	float wheel_radius; // metres, around the x axis through CNT, 0 if it isn't a wheel
 
 	// physics
 	glm::mat4 transformation; // set by meshes_transform()
@@ -254,6 +256,13 @@ void mesh_unload_from_gpu(Mesh& self);
 void meshes_foreach(mu::Vec<Mesh>& meshes, std::function<bool(Mesh&)> f);
 
 void meshes_foreach(const mu::Vec<Mesh>& meshes, std::function<bool(const Mesh&)> f);
+
+// Put the mesh between two of its STAs, alpha: 0 is at `from`, 1 is at `to`. Does nothing if it doesn't have them.
+// It turns around one axis all the way. On the way it's visible if it is at any of the two ends.
+void mesh_animate(Mesh& self, size_t from, size_t to, float alpha);
+
+// For what is only there when it's on, like lights: at STA 1 if it has one, and hidden when it's off, whatever STA 0 says.
+void mesh_animate_switch(Mesh& self, bool on);
 
 // place the meshes and their children, parent is where the model is
 void meshes_transform(mu::Vec<Mesh>& meshes, const glm::mat4& parent);
