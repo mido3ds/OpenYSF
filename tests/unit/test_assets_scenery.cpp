@@ -133,3 +133,34 @@ TEST_SUITE(test_assets_scenery_polygons_are_filled) {
 	mu_test(polygons > 0);
 	mu_test(crossed <= 2); // both in n-kyusyu.fld, of 6 vertices and few square metres
 }
+
+// also the bounding boxes, that of the turned STATION of HEATHROW didn't fit once
+TEST_SUITE(test_assets_scenery_ground_objects) {
+	TEST_NEEDS_ASSETS();
+	const auto templates = ground_obj_templates_from_dir(assets_path("ground"));
+	int stations = 0;
+	_foreach_scenery([&](const mu::Str& name, World& world) {
+		for (const Field* field : field_list_recursively(world.scenery.root_fld, mu::memory::tmp())) {
+			for (const auto& gob : field->gobs) {
+				if (!templates.contains(gob.name)) {
+					fmt::print(stderr, "{} has '{}'\n", name, gob.name);
+				}
+				mu_test(templates.contains(gob.name));
+			}
+		}
+		if (name != "HEATHROW") {
+			return;
+		}
+
+		world.ground_obj_templates = templates;
+		sys::ground_objs_load(world);
+		sys::ground_objs_update(world);
+		for (const auto& gro : world.ground_objs) {
+			const auto box = aabb_from_meshes(gro.model.meshes);
+			mu_test(glm::all(glm::lessThanEqual(gro.current_aabb.min, box.min + 0.01f)));
+			mu_test(glm::all(glm::greaterThanEqual(gro.current_aabb.max, box.max - 0.01f)));
+			stations += gro.ground_obj_template.short_name == "STATION";
+		}
+	});
+	mu_test(stations == 2);
+}
