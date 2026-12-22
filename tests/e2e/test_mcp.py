@@ -118,8 +118,9 @@ class Mcp(unittest.TestCase):
 
     def test_the_game_dies(self):
         self.call("start", assets=str(harness.FIXTURES))
-        self.call("press_key", name="Escape")
-        self.call("step")
+        for _ in range(2):  # the first only asks
+            self.call("press_key", name="Escape")
+            self.call("step")
         self.assertIn("exited", self.call_error("state"))
         self.assertIn("call start", self.call_error("state"))
         self.assertIn("YSFLIGHT", self.call_error("start", assets="/no/such/directory"))

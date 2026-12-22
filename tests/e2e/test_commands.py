@@ -131,13 +131,13 @@ class Commands(unittest.TestCase):
         self.assertGreater(controls["aileron"], 0.5)
         self.assertEqual(controls["elevator"], 0)
 
-        # left Ctrl lends it to the debug windows
+        # the key left of 1 lends it to the debug windows
         self.game.step(60)
-        self.game.key("down", "Left Ctrl")
+        self.game.key("down", "`")
         self.game.command("mouse", "move", 15, 0)
         self.game.step()
         self.assertEqual(self.plane()["controls"]["aileron"], 0)
-        self.game.key("up", "Left Ctrl")
+        self.game.key("up", "`")
         for button in ("left", "middle", "right"):
             self.game.command("mouse", "press", button)
         self.game.step()

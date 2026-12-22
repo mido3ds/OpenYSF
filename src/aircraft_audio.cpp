@@ -48,7 +48,7 @@ namespace sys {
 			Aircraft& aircraft = world.aircrafts[i];
 			if (aircraft.audio_playback_id == 0) continue;
 			float dist = glm::distance(world.camera.position, aircraft.translation);
-			float gain = 1.0f - glm::clamp(dist / MAX_AUDIBLE_DIST, 0.0f, 1.0f);
+			float gain = world.sim.paused ? 0.0f : 1.0f - glm::clamp(dist / MAX_AUDIBLE_DIST, 0.0f, 1.0f);
 			audio_device_set_gain(world.audio_device, aircraft.audio_playback_id, gain);
 		}
 	}

@@ -26,6 +26,7 @@ namespace sys {
 
 void game_init(World& world) {
 	sys::sdl_init(world);
+	sys::input_init(world);
 	sys::projection_init(world);
 	sys::imgui_init(world);
 	sys::canvas_init(world);
@@ -47,6 +48,7 @@ void game_free(World& world) {
 	sys::audio_free(world);
 	sys::canvas_free(world);
 	sys::imgui_free(world);
+	sys::input_free(world);
 	sys::sdl_free(world);
 }
 
@@ -64,11 +66,7 @@ static void _sim_step(World& world) {
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
 
-	auto& events = world.events;
-	events.afterburner_toggle = events.brake = events.landing_gear_toggle = false;
-	events.flap_toggle = events.flap_step_up = events.flap_step_down = events.bomb_bay_toggle = events.reverser_toggle = false;
-	events.nozzle_to_cruise = events.nozzle_to_vertical = events.rudder_center = events.trim_by_stick = false;
-	events.mouse_dx = events.mouse_dy = 0;
+	events_clear_once(world.events);
 
 	world.sim.time += SIM_DT;
 }
@@ -76,6 +74,12 @@ static void _sim_step(World& world) {
 void sim_advance(World& world, double dt) {
 	// sums of dt like 1.0/144 aren't exact, don't miss a step because of that
 	constexpr double EPSILON = 1e-9;
+
+	if (world.sim.paused) {
+		sim_load(world);
+		events_clear_once(world.events); // must not happen all at once when the pause ends
+		return;
+	}
 
 	auto& remaining = world.sim._time_remaining;
 	remaining += dt;
@@ -97,6 +101,7 @@ void render_frame(World& world) {
 	sys::scenery_prepare_render(world);
 	sys::aircrafts_prepare_render(world);
 	sys::hud_prepare_render(world);
+	sys::input_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::hud_geoms_demo(world);
