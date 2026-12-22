@@ -125,6 +125,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay, doors) and of `Aircraft::turrets`. Physics, animation and
   HUD read `actual`. `aircraft_controls_advance` and `turret_advance` move `actual`.
+- **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
+  and after a key it goes back to the center.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
   the commands to the rest in every step, so pilots don't have to ask.
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
@@ -139,7 +141,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   the air.
 - **Damage**: only `aircraft_damage` and `ground_obj_damage` change `damage`. Both add to `World::damage_events` (hit, destroyed,
   wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
-  `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it.
+  `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it, loaded and on its wheels, so a
+  frame may come before the next step. `Events::respawn` (Enter) does that to a destroyed player, also in a pause.
+- **g limit**: `crash.load_max` and `load_min` are what the wings break at, `LOAD_BREAKS` times what `CATEGORY` allows. The stick
+  can't ask for more than what is allowed, only a gust or a collision can.
 - **Weapons**: `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the way of a bullet in one step.
 - **step_start** of aircraft and ground objects is the pose when the step began, after loading. Collisions are searched on the
   way from there, so nothing is too fast for them, and moving something by hand between two steps is never a collision.
@@ -211,7 +216,7 @@ struct World {
   mu::Vec<DamageEvent> damage_events       // read them after each sim_advance
 
   Camera                                   // Tracking (orbit) or Flying (FPS)
-  PerspectiveProjection                    // near=0.01, far=100000, fovy=45°, center (SCRNCNTR)
+  PerspectiveProjection                    // near=0.01, far=100000, fovy=45°, center (SCRNCNTR), magnification
   CachedMatrices                           // view, proj, view·proj + inverses
 
   Signals                                  // quit, wnd_configs_changed, scenery_loaded
@@ -379,8 +384,9 @@ _aircrafts_apply_physics:
   → a = F/m + g, v += a*dt
   → _friction_apply  rolling, brakes that stop in REFLNRWY, grip to the side. Then how far the wheels rolled
   → pos += v*dt
-  → _turn            stick gives the AoA, sideslip and roll rate to reach, a spring and a damper reach them. Wheels turn it
-                     too, around the mass center, and the nose wheel steers
+  → _turn            stick gives the AoA (not above the allowed g), sideslip and roll rate to reach, a spring and a damper reach
+                     them. What stands on its thrust after a stall (Harrier) is turned by PSTM* and not by wings and tail.
+                     Wheels turn it too, around the mass center, and the nose wheel steers
   → stands still if it hardly moves
   → AABB
 _animate: _aircraft_mesh_animate has every animation class, and says which STA is for what
@@ -432,6 +438,8 @@ canvas_resolve                copy to the window
 canvas_rendering_end          save the screenshot, swap, arena_reset
 ```
 - Sun: `settings.rendering.light_dir`, default of `config/flight.cfg` (`LIGHTSRCD`). Level ground has exactly the colors of the files.
+- Places of the HUD go from 0 to 1, y up, but lengths and radii are parts of the width. `on_screen` in `hud.cpp` converts them.
+- Lights that are too far away for `LIGHT_MIN_PIXELS` fade by day, and stay bright at night.
 - `mesh_vertices()` makes the triangles: the winding agrees with N, vertices with `R` are smooth, bright faces have no normal.
 - Lines are quads by `_line_push()`, because `glLineWidth()` does nothing on macOS.
 - `canvas_size_on_screen()` is 0 for what is outside of the picture or lost in the fog. Below `COARSE_MODEL_SIZE` the coarse model
@@ -487,12 +495,15 @@ CameraMode of Camera::aircraft, the player:
   Tower     viewpoints of the scenery, Camera::camera_index
 Without an aircraft the camera flies by W, A, S, D, and the right mouse button turns it.
 ```
+Zoom moves Orbit and Chase (`Camera::zoom_multiplier`). The others stay where they are and magnify the picture, each mode by its own
+`Camera::magnifications`. Orbit and Chase never get below the ground or the deck under the aircraft.
 
 ## Events & Input
 ```
 Events (see Contracts), `BUTTON_FUNCTIONS` and `AXIS_FUNCTIONS` say what sets them:
   One-shot, simulation: afterburner_toggle, brake, landing_gear_toggle, flap_toggle, flap_step_{up/down}, bomb_bay_toggle,
-                        reverser_toggle, nozzle_to_{cruise/vertical}, rudder_center, trim_by_stick, mouse_dx, mouse_dy
+                        reverser_toggle, nozzle_to_{cruise/vertical}, rudder_center, trim_by_stick, mouse_dx, mouse_dy,
+                        respawn (not in BUTTON_FUNCTIONS, always Enter)
   One-shot, camera:     cockpit_cycle, outside_cycle, tower_cycle
   Levers of joysticks, simulation: *_lever, empty unless they moved
   Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}, trim_{up/down}, turret_*
@@ -560,6 +571,6 @@ OpenGL wrappers (graphics.h):
   shipped one.
 - Helicopters have no rotor model, their thrust lifts them.
 - Weapons, radar, menus and views without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.
-- Travel times, blink periods and the speed that blurs propellers are guessed.
+- Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.

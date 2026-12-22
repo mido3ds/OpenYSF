@@ -37,7 +37,7 @@ Without that file they are the default ones of the manual of YSFLIGHT:
 
 | Key | Function |
 |-----|----------|
-| Arrow keys, mouse, axes 1 and 2 of a joystick | Stick |
+| Arrow keys, mouse, axes 1 and 2 of a joystick | Stick. It stays where the mouse moved it, a yellow dot shows where |
 | E, `,` | Sensitivity of the stick: up, cycle |
 | Z, C, X, axis 4 of a joystick | Rudder left, right, center |
 | Q, A, axis 3 of a joystick | Throttle up, down |
@@ -55,15 +55,16 @@ Without that file they are the default ones of the manual of YSFLIGHT:
 | F2, F7 | Outside: around the aircraft, behind it |
 | F8, Shift+F8 | Control towers: next, previous |
 | U, M, H, K, J, N, hat of a joystick | Look to the front, back, left, right, up, down, or turn the camera around the aircraft |
-| Mouse wheel | Zoom |
+| Mouse wheel | Zoom, each view has its own |
 | Mouse, if a joystick is the stick | Gun turret |
 | Pause | Pause |
 | Escape twice | Quit |
+| Enter, after a crash | Start again |
 
 A game controller works like a joystick: left stick, right trigger for the throttle, right stick for the rudder, and D-pad as the hat.
 
-Not in YSFLIGHT: F11 toggles full screen, and the mouse is free for the debug windows as long as the key left of 1 is held.
-Both only if `ctlassign.cfg` gives them no function.
+Not in YSFLIGHT: Enter after a crash. F11 toggles full screen, and the mouse is free for the debug windows as long as the key left of 1 is held.
+The last two only if `ctlassign.cfg` gives them no function.
 
 # Tests
 ```sh
