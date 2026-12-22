@@ -1,4 +1,5 @@
 #include "world.h"
+#include "hud.h"
 
 // Where the pilot looks, {heading, pitch} as in transformation_matrix(). Two directions at once are the one between them.
 static glm::vec3 _pilot_head_rotation(const Events& events) {
@@ -257,7 +258,9 @@ namespace sys {
 		self.view = camera_calc_view(camera);
 		self.view_inverse = glm::inverse(self.view);
 
-		self.projection = projection_calc_mat(proj);
+		auto lens = proj;
+		lens.fovy = hud_panel_in_view(world) ? hud_panel_fovy(world) : proj.fovy;
+		self.projection = projection_calc_mat(lens);
 		self.projection_inverse = glm::inverse(self.projection);
 
 		self.projection_view = self.projection * self.view;

@@ -5,13 +5,24 @@
 
 // these only fill the lists of the canvas, so need no window
 
-static const canvas::hud::Text& _hud_text(const World& world, mu::StrView word) {
-	for (const auto& text : world.canvas.text.list_hud) {
-		if (text.text == word || mu::StrView(text.text).starts_with(mu::str_format("{} ", word))) {
-			return text;
+// where the HUD has it, -1 to 1
+static glm::vec2 _hud_text(const World& world, mu::StrView word) {
+	for (const auto& text : world.canvas.hud_geoms.list_texts) {
+		if (text.text == word) {
+			return text.p * 2.0f - 1.0f;
 		}
 	}
 	mu::panic("no '{}' in the HUD", word);
+}
+
+static void _draw_hud(World& world) {
+	auto& geoms = world.canvas.hud_geoms;
+	geoms.list_texts.clear();
+	geoms.list_lines.clear();
+	world.canvas.text.list_hud.clear();
+	sys::camera_update(world);
+	sys::cached_matrices_recalc(world);
+	sys::hud_prepare_render(world);
 }
 
 TEST_SUITE(test_render_cockpit_of_the_player_only) {
@@ -132,24 +143,29 @@ TEST_SUITE(test_render_camera_stays_above_the_ground) {
 TEST_SUITE(test_render_hud) {
 	World world {};
 	fixture_world_init(world);
+	world.headless = true;
+	world.camera.mode = CameraMode::Cockpit;
 	sim_advance(world, SIM_DT);
 	auto& plane = world.aircrafts[0];
-	const auto center = world.settings.hud.heading.position;
+	const glm::vec2 center {0, -0.72f}; // of the compass
 
-	sys::hud_prepare_render(world);
-	mu_test(_hud_text(world, "ALT").text == "ALT 3.28 ft"); // it stands 1 m high, as `state` says too
-	mu_test(_hud_text(world, "N").p.y > center.y); // to the north, y is up
-	mu_test(_hud_text(world, "S").p.y < center.y);
-	mu_test(_hud_text(world, "E").p.x > center.x);
-	mu_test(_hud_text(world, "W").p.x < center.x);
+	_draw_hud(world);
+	const auto shown_at = [&](mu::StrView word, float side) { // tapes are left and right, the compass has a 3 too
+		const auto& texts = world.canvas.hud_geoms.list_texts;
+		return std::any_of(texts.begin(), texts.end(), [&](const auto& text) { return text.text == word && (text.p.x * 2 - 1) * side > 0.4f; });
+	};
+	mu_test(shown_at("3", 1) && shown_at("0", -1)); // it stands 1 m high, as `state` says too
+	mu_test(_hud_text(world, "N").y > center.y); // to the north, y is up
+	mu_test(_hud_text(world, "S").y < center.y);
+	mu_test(_hud_text(world, "E").x > center.x);
+	mu_test(_hud_text(world, "W").x < center.x);
 
 	// east
 	plane.orientation = glm::quat_cast(transformation_matrix({}, {-RADIANS_MAX/4, 0, 0}));
-	world.canvas.text.list_hud.clear();
-	sys::hud_prepare_render(world);
-	mu_test(_hud_text(world, "090").p.y < center.y);
-	mu_test(_hud_text(world, "E").p.y > center.y);
-	mu_test(_hud_text(world, "N").p.x < center.x);
+	_draw_hud(world);
+	mu_test(_hud_text(world, "090").y > center.y); // on top of the compass
+	mu_test(_hud_text(world, "E").y > center.y);
+	mu_test(_hud_text(world, "N").x < center.x);
 }
 
 // in pixels, whatever the shape of the window
@@ -157,30 +173,33 @@ TEST_SUITE(test_render_hud_angles) {
 	for (const float aspect : {1.0f, 1.6f, 2.0f, 0.7f}) {
 		World world {};
 		fixture_world_init(world);
+		world.headless = true;
+		world.camera.mode = CameraMode::Cockpit;
 		sim_advance(world, SIM_DT);
 		world.projection.aspect = aspect;
 		world.aircrafts[0].orientation = glm::angleAxis(glm::radians(60.0f), glm::vec3{0, 0, 1}); // right wing down
-		sys::hud_prepare_render(world);
+		_draw_hud(world);
 
-		const auto& adi = world.settings.hud.adi;
-		const auto pixels = [&](glm::vec2 p) { return p * glm::vec2{aspect, 1}; };
+		// the horizon has a gap in the middle
+		const auto pixels = [&](glm::vec2 p) { return (p * 2.0f - 1.0f) * glm::vec2{aspect, 1}; };
 		int horizons = 0;
 		for (const auto& line : world.canvas.hud_geoms.list_lines) {
-			const auto along = pixels(line.p1 - line.p0);
-			const bool through_center = glm::distance((line.p0 + line.p1) / 2.0f, adi.position) < 0.001f;
-			if (through_center && glm::length(along) > 1.8f * adi.radius * aspect) {
+			const auto a = pixels(line.p0), b = pixels(line.p1), along = b - a;
+			const bool through_center = std::abs(a.x * b.y - a.y * b.x) < 0.0001f;
+			if (through_center && glm::length(along) > 0.1f) {
 				horizons++;
-				mu_test(std::abs(glm::degrees(std::atan2(along.y, along.x)) - 60) < 0.1f);
-				mu_test(glm::length(along) < 2 * adi.radius * aspect);
+				const float degrees = glm::degrees(std::atan2(along.y, along.x));
+				mu_test(std::abs(degrees - 60) < 0.1f || std::abs(degrees + 120) < 0.1f);
 			}
 		}
-		mu_test(horizons == 1);
+		mu_test(horizons == 2);
 
-		// all marks of the compass end at its circle
-		const auto& compass = world.settings.hud.heading;
+		// all marks of the compass end at its circle, the whole layout gets smaller in a narrow picture
+		const float scale = std::min(aspect / 1.27f, 1.0f);
 		int marks = 0;
 		for (const auto& line : world.canvas.hud_geoms.list_lines) {
-			marks += std::abs(glm::length(pixels(line.p1 - compass.position)) - compass.radius * aspect) < 0.0001f;
+			const float from = glm::distance(pixels(line.p0), glm::vec2{0, -0.72f} * scale), to = glm::distance(pixels(line.p1), glm::vec2{0, -0.72f} * scale);
+			marks += std::abs(from - 0.2f * scale) < 0.0001f && to < 0.95f * from; // the others are the circle
 		}
 		mu_test(marks == 36);
 	}
@@ -189,15 +208,17 @@ TEST_SUITE(test_render_hud_angles) {
 TEST_SUITE(test_render_damage_is_shown) {
 	World world {};
 	fixture_world_init(world);
+	world.camera.mode = CameraMode::Cockpit;
 	sim_advance(world, SIM_DT);
 	const auto draw = [&] {
-		world.canvas.text.list_hud.clear();
-		sys::hud_prepare_render(world);
+		_draw_hud(world);
 		sys::input_prepare_render(world);
 	};
 	const auto shown = [&](mu::StrView start) {
+		const auto starts = [&](const auto& text) { return mu::StrView(text.text).starts_with(start); };
 		const auto& texts = world.canvas.text.list_hud;
-		return std::any_of(texts.begin(), texts.end(), [&](const auto& text) { return mu::StrView(text.text).starts_with(start); });
+		const auto& hud_texts = world.canvas.hud_geoms.list_texts;
+		return std::any_of(texts.begin(), texts.end(), starts) || std::any_of(hud_texts.begin(), hud_texts.end(), starts);
 	};
 	draw();
 	mu_test(!shown("DMG") && !shown("DESTROYED") && !shown("Press Enter"));

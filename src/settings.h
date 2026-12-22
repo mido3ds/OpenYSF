@@ -28,7 +28,7 @@ struct Settings {
 
 	struct {
 		int samples = 4; // of each pixel for anti-aliasing, 0 turns it off
-		GLfloat hud_line_width = 1.5f; // pixels
+		GLfloat hud_line_width = 2.0f; // pixels, more in pictures that are higher than 680
 
 		GLenum primitives_type = GL_TRIANGLES;
 		GLenum polygon_mode    = GL_FILL;
@@ -45,33 +45,14 @@ struct Settings {
 		bool enabled = true;
 		bool geoms_demo = false;
 
-		struct {
-			glm::vec2 position {0.50f, 0.90f};
-			float radius = 0.05f;
-			glm::vec4 color {1,1,1,0.8f};
-		} heading;
-
-		struct {
-			glm::vec2 position {0.185f, 0.50f};
-			float radius = 0.15f;
-			glm::vec4 color {1,1,1,0.8f};
-			glm::vec4 arc_color {0.2f,0.2f,0.25f,0.6f};
-		} vsi;
-
-		struct {
-			glm::vec2 position {0.50f, 0.50f};
-			float radius = 0.156f;
-			glm::vec4 color {1,1,1,0.9f};
-		} adi;
-
-		struct {
-			glm::vec2 position {0.690f, 0.566f};
-			float height = 0.20f;
-			glm::vec4 tick_color {1, 1, 1, 0.6f};
-			glm::vec4 label_color {1, 1, 1, 0.7f};
-			glm::vec4 indicator_color {1, 0.6f, 0, 0.9f};
-			glm::vec2 indicator_offset {0.025f, 0.0f};
-		} aoa;
+		// options of the manual, same defaults as the flight.cfg that comes with YSFLIGHT
+		bool always = false;            // also when the camera is outside of the aircraft
+		bool simple = false;            // fewer and bigger letters
+		bool panel = true;              // instrument panels for the aircraft that have one, otherwise they get a HUD too
+		bool indicated_airspeed = true; // and not the true one
+		bool blackout = true;           // by too many g
+		bool gunsight = true;           // that shows where to aim at
+		float radar_altitude_min = 304.8f; // metres above the ground, radars don't see far away aircraft below it
 	} hud;
 
 	struct {

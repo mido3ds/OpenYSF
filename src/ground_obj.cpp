@@ -81,6 +81,7 @@ namespace sys {
 			if (world.ground_objs[i].should_be_removed) {
 				ground_obj_unload(world.ground_objs[i]);
 				world.ground_objs.erase(world.ground_objs.begin()+i);
+				instruments_ground_obj_removed(world.instruments, i);
 				i--;
 			}
 		}

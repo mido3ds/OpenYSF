@@ -136,7 +136,10 @@ mu::Vec<ExternalCameraLocation> datmap_get_excameras(const DATMap& self,
 
 				excamera.angles = glm::radians(excamera.angles);
 
-				excamera.inside = parser_token_str(parser, mu::memory::tmp()) == "INSIDE";
+				const auto place = parser_token_str(parser, mu::memory::tmp());
+				excamera.inside = place == "INSIDE";
+				while (parser_accept(parser, ' ')) { }
+				excamera.has_hud = place != "CABIN" && !parser_accept(parser, "NOHUD");
 			});
 			if (ok) {
 				out.push_back(excamera);

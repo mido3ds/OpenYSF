@@ -18,6 +18,7 @@
 #include "scenery.h"
 #include "ground_obj.h"
 #include "aircraft.h"
+#include "instruments.h"
 #include "audio.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
@@ -75,6 +76,9 @@ struct Events {
 	bool lights_toggle, nav_lights_toggle, beacon_toggle, strobe_toggle, landing_lights_toggle;
 	bool sensitivity_up, sensitivity_down, sensitivity_cycle;
 	bool turret_center;
+	bool nav_menu, adf_menu, nav_switch; // stations of NAV1, NAV2, ADF and heading bug in turn, or of ADF. NAV1 or NAV2 is current
+	bool hud_color_cycle, velocity_vector_toggle;
+	std::optional<int> menu_digit; // 0..9, only while a menu is open, then the key doesn't do what it does otherwise
 	int turret_mouse_dx, turret_mouse_dy;
 	bool respawn; // the player, if it's destroyed
 	bool select_weapon, fire_aam, fire_agm, fire_rocket, drop_bomb, dispense_flare;
@@ -105,6 +109,7 @@ struct Events {
 	bool trim_down;
 	bool turret_left, turret_right, turret_up, turret_down;
 	bool fire_weapon, fire_gun, smoke;
+	bool obs_left, obs_right; // of the current NAV, or the heading bug
 
 	// where the joystick is now, -1..1, empty if none has that function. +ve is to the right or back
 	std::optional<float> aileron_axis, elevator_axis, rudder_axis, turret_heading_axis, turret_pitch_axis;
@@ -245,6 +250,7 @@ struct World {
 	Scenery scenery;
 	glm::vec3 wind; // m/s, where the air goes to, the same everywhere
 	Environment environment;
+	Instruments instruments; // of the player
 
 	mu::Vec<Collision> collisions; // of the last simulation step
 	mu::Vec<DamageEvent> damage_events; // since the last but one sim_advance(), read them after each sim_advance()
@@ -380,6 +386,7 @@ namespace sys {
 	void weapons_prepare_render(World& world);
 	void weapons_free(World& world);
 
+	void instruments_update(World& world);
 	void hud_prepare_render(World& world);
 
 	void ground_objs_init(World& world);

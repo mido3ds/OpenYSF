@@ -80,6 +80,7 @@ class Crash(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.picture = Path(directory.name) / "a.png"
+        self.game.set("settings.hud_always", True)  # the camera is outside
         self.game.step()
         whole, start = texts(), self.plane()["position"]
         self.game.command("damage", 0, 9)

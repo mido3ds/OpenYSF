@@ -10,6 +10,7 @@
 #include "audio.h"
 #include "collision_model.h"
 #include "damage.h"
+#include "instrument_panel.h"
 #include "dat.h"
 #include "model.h"
 #include "propeller.h"
@@ -216,6 +217,7 @@ struct Aircraft {
 	bool has_start; // see Aircraft::start. It gave a gear and a throttle, so aircraft_load() must not
 
 	mu::Vec<ExternalCameraLocation> excameras;
+	InstrumentPanel panel;
 
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
 	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}

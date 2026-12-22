@@ -494,6 +494,7 @@ void aircraft_load(Aircraft& self) {
 	self.screen_center = glm::clamp(self.screen_center, -1.0f, 1.0f);
 
 	self.excameras = datmap_get_excameras(self.dat);
+	self.panel = instrument_panel_from_dat(self.dat);
 
 	aircraft_load_crash(self);
 
