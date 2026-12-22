@@ -38,6 +38,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/parser.{h,cpp}` | Generic text parser (str, pos, line): accept/peek/expect/panic |
 | `src/math.{h,cpp}`, `src/graphics.{h,cpp}` | Geometry and flight math, OpenGL wrappers |
 | `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
+| `src/memory.h` | `memory_reset_tmp()` and `arena_reset()`, which free, see Contracts |
 | `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |
 | `tests/unit/`, `tests/e2e/`, `tests/fixtures/` | See Tests |
 | `tools/openysf_client.py` | Python client of the control protocol |
@@ -96,7 +97,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - Only `step` advances time. `load-scenery`, `start`, `spawn` and `set` change the world at once, but models move to
   their new place in the next step, so step once before a `screenshot`.
 - `key` and `mouse` push SDL events that `sys::events_collect` handles as if they were real, at the next `step`.
-  `key press` counts as held for one frame. Arrow keys move the stick only while Space is held, as in the game.
+  `key press` counts as held for one frame.
+- `remove-ground <index>` removes a ground object, to compare pictures with and without it.
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
 
 ## Contracts between domains
@@ -115,8 +117,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Meshes**: the function given to `meshes_foreach` returns false to skip the children of a mesh, the other meshes go on.
 - **Events**: levels (`stick_left`) are set as long as the key is pressed. One-shots (`brake`) stay set until the first
   simulation step or the camera handles them, so anybody who reads them must do it in that phase.
-- **Units**: metres, seconds, radians, kilograms and newtons. +Y is down in the world, up in files. The physics
-  doesn't follow it everywhere yet, see Known problems.
+- **Units**: metres, seconds, radians, kilograms, newtons and watts. `parser_accept_unit` converts the units of files to them.
+- **Axes**: x is right (east), y is down, z is front (north), right-handed. Files have y up: whoever reads a file negates y of
+  everything, including heights of terrains, `COCKPITP` and `EXCAMERA`, and nobody does it later.
+- **Rotations**: a positive body rotation around x lifts the nose, around y turns it right, around z lowers the right wing.
+  Files write heading (counterclockwise from above), pitch (nose up), bank (right wing up), and apply bank first.
+  `transformation_matrix(translation, rotation)` is the only place that knows it.
+- **Memory**: `mu::memory::tmp()` and the arena of the canvas are freed after each frame, so nothing may keep what it got from
+  them. Reset them by `memory_reset_tmp()` and `arena_reset()`, because `mu::memory::reset_tmp()` and `arena = {}` leak.
+- **Files of the user**: a malformed one logs a warning and is skipped, at most the object that needs it is missing.
+  `assets_missing_message()` lists the few files that the program can't start without.
 
 ## Architecture
 **Single World struct + free-function systems** (`sys::name(World&)`) with `DEF_SYSTEM` macro for SysMon profiling:
@@ -222,17 +232,17 @@ FieldID: NONE=0, RUNWAY=1, TAXIWAY=2, AIRPORT_AREA=4,
          TOWER=10, VIEW_POINT=20
 
 Aircraft {                                // per-instance
-  AircraftTemplate; Model; DATMap
+  AircraftTemplate; Model; cockpit_model; DATMap
   AudioBuffer* engine_sound
   AABB initial_aabb, current_aabb
-  vec3 translation; LocalEulerAngles angles
+  vec3 translation; quat orientation; vec3 angular_velocity
   vec3 acceleration, velocity; float max_velocity
-  float wing_area, friction_coeff=0.032f, thrust_multiplier=500
+  float wing_area, friction_coeff
   AircraftControls controls                // throttle, stick, trim, brake, slow devices
-  float pitch/yaw/roll_input_max
-  ClConsts { LinearFuncConsts; QuadraticFuncConsts pos/neg }
-  QuadraticFuncConsts cd_consts
-  Engine { speed_percent, cutoff, power, fuel, ... }
+  cl_consts, cd_consts, maneuver           // from the REF*, C*MAN*, C*STAB and MXIPT* keys
+  Engine { speed_percent, thrust_mili, thrust_abrn, propeller_power, nozzle_dirs, fuel_mili, ... }
+  mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side }
+  excameras, cockpit_pos
 }
 
 Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo> }
@@ -279,37 +289,42 @@ With `--control` the loop is `control_loop()`, and `step` does the same for each
 | **LocalEulerAngles** | {roll, pitch, yaw} in YS format (0x0000-0xFFFF = 0-360°) |
 | **ZL/ZZ/GF** | Face metadata: light sprites (ZL), unknown (ZZ), face groups (GF) |
 
-## Physics Pipeline (per aircraft/frame)
+## Physics Pipeline (per aircraft/step)
 ```
-_user_controls → AircraftControls (elevator, aileron, rudder, throttle Q/A, afterburner TAB, gear G, brake B)
-_apply_physics:
-  → aircraft_controls_advance (gear and other slow devices)
-  → engine spool (speed_percent → throttle, resistence=15)
-  → air density by altitude (ISA model)
-  → AoA = aircraft_angle_of_attack(angles)
-  → Thrust = engine_power * thrust_multiplier (500)
-  → Weight = mass_total * 9.86
-  → Drag = Cd(AoA) * ρ * v² * 0.05 * wing_area
-  → Airlift = Cl(AoA) * ρ * v² * wing_area
-  → Ground friction and contact by scenery_surface_at
-  → a = F/m → v = clamp(v+a, max_vel) → pos += v·dt
-  → AABB update (rotation + translation)
+_user_controls → AircraftControls
+_aircrafts_apply_physics:
+  → aircraft_controls_advance (gear, flaps and other slow devices)
+  → _engine_advance  engine.speed_percent follows the throttle, burns fuel
+  → _forces_update
+      density = air_density_at(altitude)            ISA
+      AoA     = angle between velocity and nose, 0 if it doesn't move
+      thrust  = aircraft_calc_thrust: jet force, or propeller power * efficiency / speed; less in thin air, along the nozzle
+      airlift = Cl(AoA) * density * v^2 / 2 * wing_area, across the velocity. A stalled wing is a flat plate
+      drag    = Cd(AoA) * density * v^2 / 2 * wing_area
+      side    = against sideslip
+  → a = F/m + g, v += a*dt, pos += v*dt
+  → _wheels_apply    ground contact by scenery_surface_at, friction, brakes, grip to the side
+  → _turn            stick gives the AoA, sideslip and roll rate to reach, a spring and a damper reach them
+  → AABB
 _animate: anti-coll lights, gear, propellers, mesh transformations
 ```
+Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are.
 
-**DAT Keys → Aircraft Fields:**
-- `WEIGHCLN/WEIGFUEL/WEIGLOAD` → mass.clean/fuel/load (tons → kg)
-- `REALPROP 0 MAXPOWER/IDLEPOWER` → engine.max_power/idle_power (HP)
-- `MAXSPEED` → max_velocity (km/h → m/s)
-- `WINGAREA` → wing_area (m²)
-- `REALPROP 0 CL` → cl_consts.linear (AoA1,Cl1, AoA2,Cl2)
-- `CRITAOAP/CRITAOAM` → aoa_crit_pos/neg (deg)
-- `REALPROP 0 CD` → cd_consts (quadratic: AoAmin,Cdmin, AoA1,Cd1)
-- `MXIPTAOA/MXIPTSSA/MXIPTROL` → pitch/yaw/roll_input_max (deg)
-- `FUELMILI` → engine.fuel_mili (kg/s at mil power, "kg" suffix in DAT, divided by 1000 after parse)
-- `FUELABRN` → engine.fuel_abrn (kg/s additional with afterburner, "kg" suffix in DAT, divided by 1000 after parse)
+**DAT Keys → Aircraft Fields** (`src/aircraft.cpp`, the comments in the files describe them):
+- `WEIGHCLN`, `WEIGFUEL`, `WEIGLOAD`, `INITFUEL`, `INITLOAD` → mass
+- `THRMILIT`, `THRAFTBN`, `AFTBURNR`, `THRSTREV`, `TRSTDIR0`, `TRSTDIR1` → jet
+- `PROPELLR`, `PROPEFCY`, `PROPVMIN` → propeller
+- `FUELMILI`, `FUELABRN` → kg/s at full power, and more with afterburner
+- `REFVCRUS`, `REFACRUS`, `REFTCRUS` (level cruise) and `REFVLAND`, `REFAOALD`, `REFTHRLD` (level at landing speed) →
+  lift and drag, `_aircraft_fit_coeffs` solves for the coefficients that make both true
+- `WINGAREA`, `CRITAOAP`, `CRITAOAM`, `MAXSPEED`
+- `CLBYFLAP`, `CDBYFLAP`, `CDBYGEAR`, `CDSPOILR`, `CLVARGEO`, `CDVARGEO` → what devices change
+- `CTLATVGW`, `CTLINVGW`, `VGWSPED1`, `VGWSPED2` → variable wing
+- `MXIPTAOA`, `MXIPTSSA`, `MXIPTROL`, `MANESPD1`, `MANESPD2`, `CPITMANE`, `CPITSTAB`, `CYAWMANE`, `CYAWSTAB`, `CROLLMAN` → turning
+- `PSTMPTCH`, `PSTMYAW_`, `PSTMROLL` → turning by thrust where the air is too slow
+- `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR`, `COCKPITP`, `EXCAMERA` → places in the aircraft
 
-**Note:** All aircraft `.dat` files in `assets/aircraft/` define `FUELMILI` and `FUELABRN`. `INITFUEL` (initial fuel %) is also standard YS but not yet parsed. Do NOT invent custom keys — only parse keys that exist in the actual `.dat` files.
+Do NOT invent custom keys — only parse keys that exist in the actual `.dat` files.
 
 ## Rendering Pipeline (Canvas — deferred, arena-allocated)
 ```
@@ -324,7 +339,7 @@ canvas_rendering_begin (clear, depth, blend, polygon_mode)
   → canvas_render_text           (world-space billboard via FreeType glyphs)
   → canvas_render_hud_text       (screen-space HUD [0,1] coordinates)
   → imgui_rendering_begin/end    (debug UI: logs, perf monitors, settings)
-canvas_rendering_end (swap, reset arena via mu::memory::tmp())
+canvas_rendering_end (swap, arena_reset)
 ```
 
 ### Canvas Struct
@@ -360,25 +375,22 @@ Canvas {
 
 ## Camera System
 ```
-struct Camera {
-  Aircraft* aircraft          // tracked target
-  float zoom_multiplier=5, movement_speed=1000, mouse_sensitivity=1.4
-  vec3 position, front, world_up, right, up, target_pos
-  float yaw=15°, pitch=0°
-  bool enable_rotating_around  // false → Flying (FPS) mode
-}
-
-Modes:
-  - Tracking (orbit): follows aircraft with zoom, rotates around target
-  - Flying (FPS): free WASD movement, mouse-look
+CameraMode of Camera::aircraft, the player:
+  Orbit     around the aircraft, U, M, H and K turn it
+  Chase     behind the aircraft, level
+  Cockpit   eye of the pilot (COCKPITP), draws cockpit_model of this aircraft in place of its model
+  EXCAMERA  cameras of the .dat file, Camera::camera_index
+  Tower     viewpoints of the scenery, Camera::camera_index
+Without an aircraft the camera flies by W, A, S, D, and the right mouse button turns it.
 ```
 
 ## Events & Input
 ```
-Events (see Contracts):
-  One-shot, simulation: afterburner_toggle, brake, landing_gear_toggle, mouse_dx, mouse_dy
-  One-shot, camera:     camera_cycle, cockpit_toggle, tower_cycle
-  Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}
+Events (see Contracts), `sys::events_collect` has the default keys of YSFLIGHT:
+  One-shot, simulation: afterburner_toggle, brake, landing_gear_toggle, flap_toggle, flap_step_{up/down}, bomb_bay_toggle,
+                        reverser_toggle, nozzle_to_{cruise/vertical}, rudder_center, trim_by_stick, mouse_dx, mouse_dy
+  One-shot, camera:     cockpit_cycle, outside_cycle, tower_cycle
+  Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}, trim_{up/down}
   Camera:   camera_tracking_{up/down/right/left}, camera_flying_{up/down/right/left}
   vec2 mouse_pos, bool keys_down[]
 
@@ -425,10 +437,9 @@ OpenGL wrappers (graphics.h):
 ```
 
 ## Known problems
-- Physics isn't in SI: `aircraft_mass_total` returns grams, thrust has a factor to make up for it
-  (`thrust_multiplier`), and velocity changes by the acceleration once per step, without dt.
-- `mu::memory::reset_tmp()` and the canvas arena leak their blocks (~27 KB per frame): `mu::memory::Arena` has no move
-  assignment. Before fixing it, make sure that nothing keeps tmp memory between frames.
-- Parsers `mu::panic` (abort) on malformed files.
+- `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
+  It needs a fix in mu.
+- Aircraft stand 1 m above the ground whatever their gear is (`AIRCRAFT_STAND_HEIGHT`), and survive any landing.
+- Helicopters have no rotor model, their thrust lifts them.
+- `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.
-- `ATTITUDE` of .stp is in degrees with heading first, but `aircraft_set_start` takes it as radians with roll first.

@@ -31,6 +31,30 @@ cmake --build build --target open-ysf -j
 ./build/bin/Debug/open-ysf
 ```
 
+# Keys
+The keys are the default ones of YSFLIGHT, as far as OpenYSF has the function.
+
+| Key | Function |
+|-----|----------|
+| Arrow keys, mouse | Stick |
+| Z, C, X | Rudder left, right, center |
+| Q, A | Throttle up, down |
+| Tab | Afterburner |
+| G | Landing gear |
+| B | Brakes and spoilers |
+| F, W, S | Flaps: toggle, up a step, down a step |
+| Insert, Delete, T | Trim: nose down, nose up, as the stick is now |
+| 1 | Bomb bay |
+| . | Thrust reverser |
+| Page Up, Page Down | Thrust vector: to cruise, to vertical |
+| F1 | Cockpit, then the other cameras of the aircraft |
+| F2, F7 | Outside: around the aircraft, behind it |
+| F8 | Control towers |
+| U, M, H, K | Turn the camera around the aircraft |
+| Escape | Quit |
+
+Not in YSFLIGHT: F11 toggles full screen, and the mouse is free for the debug windows as long as left Ctrl is held.
+
 # Tests
 ```sh
 cmake --build build -j

@@ -153,9 +153,9 @@ The SDL callback was rewritten from `SDL_MixAudioFormat` to float-sample accumul
 
 Four camera modes exist, dispatched by testing fields on the tracked Aircraft:
 
-1. **Orbit (tracking)**: Camera orbits around the aircraft. Yaw/pitch controlled by arrow keys. Zoom distance proportional to AABB size × zoom_multiplier. Camera up follows aircraft up.
-2. **EXCAMERA**: Camera positioned at DAT-defined EXCAMERA locations (pilot, co-pilot, rear). Cycle with F10. Camera position = aircraft translation + EXCAMERA offset rotated by aircraft quaternion. Camera front = aircraft front direction.
-3. **Cockpit**: Camera at pilot eyepoint (COCKPITP position). Near clip plane reduced to 0.01. Camera tracks aircraft orientation. Toggle with F11.
+1. **Orbit (tracking)**: Camera orbits around the aircraft. Yaw/pitch controlled by U, M, H and K. Zoom distance proportional to AABB size × zoom_multiplier. Camera up follows aircraft up.
+2. **EXCAMERA**: Camera positioned at DAT-defined EXCAMERA locations (pilot, co-pilot, rear). Cycle with F1. Camera position = aircraft translation + EXCAMERA offset rotated by aircraft quaternion. Camera front = aircraft front direction.
+3. **Cockpit**: Camera at pilot eyepoint (COCKPITP position). Near clip plane reduced to 0.01. Camera tracks aircraft orientation. First press of F1.
 4. **Flying (FPS)**: Free WASD movement with mouse-look when no aircraft is tracked.
 
 Camera mode tracking currently uses two fields on Aircraft (`excamera_index`, `cockpit_mode`) inferred at runtime in `camera_update()`. This is an ad-hoc approach that doesn't scale well to new modes.
@@ -173,9 +173,9 @@ struct Camera {
 ```
 The Aircraft fields `excamera_index` and `cockpit_mode` will be removed (moved to Camera).
 
-**Chase-cam (v3)**: Camera positioned behind and above the aircraft tail, always looking at the aircraft. Offset = orientation × (-front × distance + up × height_offset). Initial distance from zoom_multiplier × AABB_height. Mouse wheel adjusts distance. Toggle with F9.
+**Chase-cam (v3)**: Camera positioned behind and above the aircraft tail, always looking at the aircraft. Offset = orientation × (-front × distance + up × height_offset). Initial distance from zoom_multiplier × AABB_height. Mouse wheel adjusts distance. Toggle with F7.
 
-**Tower view (v3)**: Collect VIEW_POINT FieldRegion entries from scenery Field hierarchy. Camera at viewpoint position, looking toward the aircraft. Cycle with F12. No viewpoints available → F12 does nothing.
+**Tower view (v3)**: Collect VIEW_POINT FieldRegion entries from scenery Field hierarchy. Camera at viewpoint position, looking toward the aircraft. Cycle with F8. No viewpoints available → F8 does nothing.
 
 **Future camera features (v4+)**: Cockpit mesh rendering (SRF loaded but not rendered due to GL_CULL_FACE/alignment). Head bobbing. Cinematic fly-by camera.
 
@@ -212,29 +212,16 @@ Known textures across shipped scenery:
 
 ### EXCAMERA — Implemented
 
-`datmap_get_excameras()` in src/dat.cpp fully parses EXCAMERA blocks from DAT files into a `Vec<ExternalCameraLocation>` with position, angles, and inside/outside flag. This function existed as dead code and is now wired up: called on aircraft load, stored on Aircraft. F10 cycles through the positions.
+`datmap_get_excameras()` in src/dat.cpp fully parses EXCAMERA blocks from DAT files into a `Vec<ExternalCameraLocation>` with position, angles, and inside/outside flag. This function existed as dead code and is now wired up: called on aircraft load, stored on Aircraft. F1 cycles through the positions.
 
-### Cockpit Mesh — Loaded, Not Rendered
+### Cockpit Mesh
 
-Every aircraft has a cockpit SRF file on disk, referenced in AircraftTemplate::cockpit (4th column of air*.lst). The SRF is loaded into Aircraft::cockpit_model at aircraft load time. However, rendering is deferred due to unresolved visibility issues with GL_CULL_FACE and mesh alignment to the pilot eyepoint. The render guard checks `cockpit_view_index >= 0 && !cockpit_model.meshes.empty()`.
+Every aircraft has a cockpit SRF file on disk, referenced in AircraftTemplate::cockpit (4th column of air*.lst). The SRF is loaded into Aircraft::cockpit_model at aircraft load time. It has the coordinates of the aircraft, like COCKPITP, and is drawn in place of the model of the aircraft that the player sits in.
 
 ### Controls
 
-| Key | Action | Status |
-|---|---|---|
-| F9 | Toggle chase-cam | v3 planned |
-| F10 | Cycle EXCAMERA views (orbit → pilot → co-pilot → ... → orbit) | v2 implemented |
-| F11 | Toggle cockpit view | v2 implemented |
-| F12 | Cycle tower viewpoints | v3 planned |
-| Arrow keys | Orbit camera yaw/pitch (tracking mode) | implemented |
-| WASD | FPS camera movement (flying mode) | implemented |
-| Q/A | Throttle increase/decrease | implemented |
-| Tab | Afterburner toggle | implemented |
-| G | Landing gear toggle | implemented |
-| B | Brakes toggle | implemented |
-| C/c | Rudder control (yaw) | implemented |
-| Mouse | Tracking camera rotation (flying mode) | implemented |
-| Mouse wheel | Chase distance (v3) / zoom | v3 planned |
+The default keys of YSFLIGHT, see [Keys in the README](../README.md#keys). v2 and v3 were specified with F9-F12 for the camera and
+arrow keys for the orbit camera, before the keys of YSFLIGHT were adopted.
 
 ### Data Model
 
@@ -261,8 +248,9 @@ On `Aircraft` struct:
 - Should/loaded/removed flags, debug rendering flags
 
 On `Events` struct:
-- `bool camera_cycle` — F10 key to cycle camera modes
-- `bool cockpit_toggle` — F11 key to toggle cockpit view
+- `bool cockpit_cycle` — F1, the cockpit and then the EXCAMERA positions
+- `bool outside_cycle` — F2 and F7, orbit or chase
+- `bool tower_cycle` — F8, the control towers
 
 **Planned changes (v3):**
 
@@ -339,8 +327,8 @@ Test the math, not the frame integration. The rotational dynamics math is determ
 | Feature | Testing Seam | Approach |
 |---|---|---|
 | CameraMode enum | Startup assertion | Test that enum dispatch selects the correct camera function for each mode value |
-| Chase-cam | Manual | Fly with F9, verify camera behind aircraft |
-| Tower view | Manual | Load airport scenery, press F12, verify viewpoint |
+| Chase-cam | Manual | Fly with F7, verify camera behind aircraft |
+| Tower view | Manual | Load airport scenery, press F8, verify viewpoint |
 | TEXMAN parser | Startup assertion | Encode known 1x1 PNG to base64, parse back, verify pixel match |
 | Texture rendering | Manual | Load Hawaii scenery, verify road masks on terrain |
 | AoA indicator | Manual | Fly at different AoA, verify gauge movement |
