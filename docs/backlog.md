@@ -34,12 +34,11 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 
 | Item | Detail | Blocked By |
 |---|---|---|
-| ~~Terrain textures~~ | **[v3]** TEXMAN/TEX MAIN parsed, multiply-blend shader. TXL/TXC deferred. | `v3-spec.md` |
-| Terrain side colors | Render BOT/RIG/LEF parsed side colors | Code exists but untested |
-| SPEC flag on TerMesh | Specular flag per terrain patch — affects rendering path | Parser skip at `src/field.cpp` |
+| ~~Terrain textures~~ | **[v3]** TEXMAN/TEX MAIN parsed, multiply-blend shader, TXL/TXC of shapes too. | `v3-spec.md` |
+| SPEC and GNDSPECULAR | Read into `specular` of terrains, shapes and `ground_specular` | Shaders without specular light |
+| Approach lights (APL) | Drawn as points, should be bright at night | Night rendering |
+| Terrain texture noise | RANDOMNOISE is read, unknown what it does | Reverse engineering needed |
 | Water rendering | AreaKind::WATER parsed but no water surface drawn | New render pass needed |
-| Airport markings (Pict2 DST) | DST in Pict2 primitives has unknown format (heathrow.fld) | Reverse engineering needed |
-| Small.fld tessellation bug | "biggest pic doesn't tessellate correctly from left side" | Needs debugging |
 | Fog tuning | Fog exists but may need tuning for different sceneries | Low priority |
 
 ## 4. Camera Views
@@ -68,7 +67,6 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 | Collision meshes | coll.dnm files exist but unused | Load and use for ground/aircraft collision |
 | Crash detection | Hard impact → damage/fire/explosion | |
 | Damage model | System failures: engine, hydraulics, flight controls | |
-| Ground collision | Terrain height probing from FLD mesh | |
 
 ## 7. Audio
 
@@ -83,9 +81,9 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 
 | Item | Detail |
 |---|---|
-| AIRROUTE parsing | AI aircraft flight routes in FLD files | Parser skip at `src/field.cpp` |
-| AI aircraft | Computer-controlled traffic following AIRROUTE waypoints | |
-| Ground vehicle AI | GOB spawns with movement along taxi paths | |
+| AI aircraft | Computer-controlled traffic following AIRROUTE waypoints. `Field::air_routes` and `Field::aircraft_spawns` have the data | |
+| Ground vehicle AI | Ground objects with a `spawn.path_tag` move along the `FieldGroundPath` with that tag | |
+| Carriers | Solid decks, and starts that move with them (`StartInfo::carrier`) | Deck shapes |
 | Mission / campaign system | Original YS has mission scoring, objectives | |
 
 ## 9. Multiplayer
@@ -123,4 +121,4 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 |---|---|
 | Windows/MSVC parity | Test and fix Windows build issues |
 | Line width on macOS | Known broken — fix OpenGL line width on Metal translation layer |
-| Build optimization | Smaller GL primitives (strip/fan), reduce startup time (Concorde.dnm slow) |
+| Build optimization | Smaller GL primitives (strip/fan), reduce startup time |

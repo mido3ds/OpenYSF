@@ -99,13 +99,17 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `key` and `mouse` push SDL events that `sys::events_collect` handles as if they were real, at the next `step`.
   `key press` counts as held for one frame.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
+- `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
 
 ## Contracts between domains
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay). Physics, animation and HUD read `actual`.
   `aircraft_controls_advance` moves `actual`.
-- **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal and area. Nothing else may assume a flat ground at y=0.
+- **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway or taxiway).
+  Nothing else may assume a flat ground at y=0. Terrains are solid, decks of carriers and other ground objects aren't yet.
+- **Pictures**: `Picture2D`s lie flat on the ground, or on a terrain of the same height. They cover each other in the order of
+  the file, and have no depth of their own, see `_pictures_prepare_render` before moving them.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
   `loop_timer.delta_time`, and never draw, play sounds, or push to canvas or `TEXT_OVERLAY`.
 - **Loading**: `sim_load(world)` loads and removes what is marked, without simulated time. Every step starts with it. Add aircraft
@@ -211,7 +215,7 @@ TerrMesh {                                // Terrain mesh from .fld
 }
 
 Picture2D {                               // 2D primitives on ground
-  mu::Vec<Primitive2D> primitives         // POINTS/LINES/TRIANGLES/QUAD_STRIPS/GRADATION/
+  mu::Vec<Primitive2D> primitives         // POINTS/LINES/TRIANGLES/QUAD_STRIPS/GRADATION/APPROACH_LIGHTS/
   vec3 translation, rotation
 }
 
@@ -223,13 +227,17 @@ Field {                                   // recursive FLD node
   mu::Vec<FieldRegion> regions            // runway/viewpoint (min/max in XZ)
   mu::Vec<Field> subfields
   mu::Vec<Mesh> meshes
-  mu::Vec<GroundObjSpawn> gobs            // spawn definitions
+  mu::Vec<GroundObjSpawn> gobs            // GOB, and those of the .yfs file in the root
+  mu::Vec<FieldGroundPath> ground_paths   // PST: coasts and lakes (area), taxiways, ways of ships and vehicles
+  mu::Vec<AirRoute> air_routes            // AIRROUTE
+  mu::Vec<AircraftSpawn> aircraft_spawns  // AOB, not used yet
+  base_elevation, magnetic_variation, version, title, can_resume  // of the root only
   mat4 transformation; vec3 translation/rotation
 }
 
 FieldID: NONE=0, RUNWAY=1, TAXIWAY=2, AIRPORT_AREA=4,
          ENEMY_TANK_GENERATOR=6, FRIENDLY_TANK_GENERATOR=7,
-         TOWER=10, VIEW_POINT=20
+         TOWER=10, FIX=11 (of air routes), VIEW_POINT=20
 
 Aircraft {                                // per-instance
   AircraftTemplate; Model; cockpit_model; DATMap
@@ -245,11 +253,12 @@ Aircraft {                                // per-instance
   excameras, cockpit_pos
 }
 
-Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo> }
+Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo>; SceneryGround ground }
 
 GroundObj { GroundObjTemplate; Model; DATMap
   AABB initial/current; vec3 translation; LocalEulerAngles angles
   float speed; bool visible
+  GroundObjSpawn spawn                    // tag, iff, path_tag... of the scenery
 }
 ```
 
@@ -423,8 +432,10 @@ assets/
 └─ misc/        → groundtile.png, rwlight.png
 
 parser.h → Parser (str, pos, line) + accept/peek/expect/panic/fork
-  .fld  → Field tree (recursive: FIELD → GND, SKY, PCK {TerrMesh/Pict2/FIELD})
-  .stp  → StartInfo[] (N ← P ← C POSITION/ATTITUDE/INITSPED/CTLTHROT/CTLLDGEA)
+  .fld  → Field tree (recursive: FIELD → GND, SKY..., PCK {TerrMesh/Pict2/FIELD/Surf}, items that place them or have their own data)
+          src/field.cpp has a function for each kind of block, keywords can have any order, unknown lines log a warning
+  .stp  → StartInfo[] (N ← P IFF/CARRIER ← C POSITION/ATTITUDE/INITSPED/CTLTHROT/CTLLDGEA)
+  .yfs  → GroundObjSpawn[] (GROUNDOB, GNDPOSIT, GNDATTIT, IDENTIFY, PRTARGET), only the file that a scenery has in its list
   .dat  → DATMap (key → raw Str; REALPROP n KEY and EXCAMERA "name" folded into key)
   .dnm  → Model (PCK → SRF blocks with FIL/CLA/NST/STA/POS/CNT/REL DEP/NCH)
   .srf  → Mesh (single SURF block: V, F, ZA/GF/ZL/ZZ)
@@ -440,6 +451,8 @@ OpenGL wrappers (graphics.h):
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu.
 - Aircraft stand 1 m above the ground whatever their gear is (`AIRCRAFT_STAND_HEIGHT`), and survive any landing.
+- `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,
+  `LOWFUEL`. They are read into fields with a comment that says so.
 - Helicopters have no rotor model, their thrust lifts them.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.

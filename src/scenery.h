@@ -54,5 +54,5 @@ struct GroundSurface {
 
 // Ground at world x,z. The only place that knows the shape of the ground:
 // wheels, collisions, cameras and AI must ask it instead of assuming y=0.
-// Costs a few microseconds, and never fails: y is 0 where there is no terrain.
+// Costs up to 30 microseconds in a debug build, and never fails: y is 0 where there is no terrain.
 GroundSurface scenery_surface_at(const Scenery& self, float x, float z);
