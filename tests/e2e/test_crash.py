@@ -72,6 +72,8 @@ class Crash(unittest.TestCase):
         self.assertEqual(self.fly((0, -1.5, 0), (0, 1, 60), 60)["taken"], 0)
         self.game.command("respawn", 0)
         self.assertEqual(self.fly((0, -1.5, 0), (0, 1, 60), 60, gear=0)["cause"], "gear up")
+        self.game.command("respawn", 0)
+        self.assertEqual(self.fly((0, -60, 0), (0, 80, 100), 60, gear=0)["cause"], "ground", "wheels wouldn't have helped")
 
     def test_tank_in_the_way(self):
         self.game.command("spawn-ground", "TEST_TANK", 0, -100, 200)

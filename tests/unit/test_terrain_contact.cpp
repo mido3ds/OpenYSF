@@ -82,7 +82,42 @@ TEST_SUITE(test_terrain_landing_on_plateau) {
 	low.controls.gear = {0, 0};
 	sim_advance(hill, 3);
 	mu_test(low.damage.destroyed);
-	mu_test(low.damage.cause == DamageCause::GEAR_UP || low.damage.cause == DamageCause::GROUND);
+	mu_test(low.damage.cause == DamageCause::GROUND);
+	// and falls down there, it doesn't get to the top
+	mu_test(low.translation.x < 1000);
+	for (int i = 0; i < 20; i++) {
+		sim_advance(hill, 1);
+		mu_test(low.translation.y > -41 && low.translation.y < 5);
+	}
+	mu_test(low.translation.x > 950 && low.translation.x < 1000);
+	mu_test(low.velocity == glm::vec3{});
+	mu_test(low.translation.y > -10);
+}
+
+// 60 degrees up to the east from x=0, as mountains are
+TEST_SUITE(test_terrain_wreck_stays_below_the_summit) {
+	World world {};
+	auto& self = _in_hills(world, {-100, -300, 3000}, {200, 0, 0});
+	auto mountain = std::move(world.scenery.root_fld.terr_meshes[0]); // the slope of the file, 100 x 200 m
+	mountain.nodes_height = {{0, 1700}, {0, 1700}};
+	mountain.scale = {1000, 2000};
+	mountain.translation = {0, 0, 2000};
+	world.scenery.root_fld.terr_meshes = {std::move(mountain)};
+	world.scenery.root_fld.should_be_transformed = true;
+	self.controls.gear = {0, 0};
+	sim_advance(world, SIM_DT);
+	const auto slope = scenery_surface_at(world.scenery, 200, 3000);
+	mu_test(std::abs(slope.y + 340) < 20 && slope.normal.y > -0.6f);
+
+	float highest = 0;
+	for (int i = 0; i < 60 * 60; i++) {
+		sim_advance(world, SIM_DT);
+		highest = std::min(highest, self.translation.y);
+		mu_test(_above_ground(world, self) > -3);
+	}
+	mu_test(self.damage.destroyed && self.damage.cause == DamageCause::GROUND);
+	mu_test(highest > -330);
+	mu_test(self.translation.y > -20 && self.velocity == glm::vec3{}); // slid down to the plain
 }
 
 // BASEELV: y=0 is that high above the sea

@@ -128,6 +128,13 @@ TEST_SUITE(test_crash_without_gear) {
 	mu_test(damage.destroyed && damage.cause == DamageCause::GEAR_UP);
 	mu_test(_land(folding, {0, 1, 60}, {0, 0, 0}, 0.2f).destroyed);
 
+	// only if wheels would have helped
+	for (const auto& [velocity, attitude] : {std::pair{glm::vec3{0, 80, 100}, glm::vec3{0, -35, 0}}, {{0, 2, 60}, {0, 0, 180}}, {{0, 2, 60}, {0, 0, 60}}}) {
+		World world {};
+		const auto damage = _land(world, velocity, attitude, 0);
+		mu_test(damage.destroyed && damage.cause == DamageCause::GROUND);
+	}
+
 	// as if someone folds the gear while it is parked
 	mu_test(_land(slow, {0, 0, 0}, {0, 0, 0}, 0).destroyed == false);
 
@@ -179,8 +186,10 @@ TEST_SUITE(test_crash_dive) {
 	plane.velocity = {0, 330, 0};
 	sim_advance(world, 2);
 	mu_test(plane.damage.destroyed);
-	mu_test(plane.velocity.y == 0);
 	mu_test(plane.translation.y <= 0 && plane.translation.y > -10);
+	sim_advance(world, 10); // doesn't stay on its nose
+	mu_test(plane.velocity == glm::vec3(0, 0, 0));
+	mu_test(aircraft_angles(plane).up.y < -0.99f);
 }
 
 TEST_SUITE(test_crash_no_landing) {
@@ -334,6 +343,36 @@ TEST_SUITE(test_wreck_falls_and_stays) {
 	}
 	mu_test(std::abs(lowest) < 0.2f);
 	mu_test(std::isfinite(plane.current_aabb.min.x));
+}
+
+// whatever way it hits the ground it lies on its belly or its back in the end, and slides the less the steeper it came
+TEST_SUITE(test_wreck_falls_over) {
+	float slid[2];
+	int i = 0;
+	for (const auto degrees : {glm::vec3{0, -60, 0}, {0, -20, 0}, {0, 0, 70}, {0, 10, 170}, {30, 80, 0}}) {
+		World world {};
+		auto& plane = _plane(world);
+		plane.translation = {0, -100, 0};
+		plane.orientation = glm::quat_cast(transformation_matrix({}, glm::radians(degrees)));
+		plane.controls.gear = {0, 0};
+		plane.velocity = i < 2 ? aircraft_angles(plane).front * 100.0f : glm::vec3{0, 30, 50};
+		glm::vec3 hit {};
+		for (int step = 0; step < 60 * 40; step++) {
+			sim_advance(world, SIM_DT);
+			if (plane.damage.destroyed && hit == glm::vec3{}) {
+				hit = plane.translation;
+			}
+		}
+		mu_test(plane.damage.destroyed);
+		mu_test(plane.velocity == glm::vec3(0, 0, 0) && plane.angular_velocity == glm::vec3(0, 0, 0));
+		mu_test(std::abs(aircraft_angles(plane).up.y) > 0.99f);
+		mu_test((aircraft_angles(plane).up.y > 0) == (degrees.z == 170));
+		if (i < 2) {
+			slid[i++] = glm::distance(plane.translation, hit);
+		}
+	}
+	mu_test(slid[0] < 10);
+	mu_test(slid[1] > 100 && slid[1] < 1000);
 }
 
 TEST_SUITE(test_respawn) {
