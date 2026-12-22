@@ -181,6 +181,88 @@ namespace sys {
 		}
 	}
 
+	static void _pictures_prepare_render(World& world, const Field& fld, bool elevated) {
+		for (const auto& picture : fld.pictures) {
+			const auto model_transformation = fld.transformation * transformation_matrix(picture.translation, picture.rotation);
+			const bool is_elevated = model_transformation[3].y < -0.01f;
+			if (picture.visible == false || is_elevated != elevated) {
+				continue;
+			}
+
+			auto projection_view_model = world.mats.projection_view * model_transformation;
+			if (is_elevated) {
+				// The terrain under it has the same height. Rounding moves them by up to a few centimetres when they are near,
+				// because their coordinates are big, and by a few of the smallest steps of the depth buffer when they are far.
+				constexpr float LIFT = 0.05f; // metres
+				constexpr float DEPTH_BIAS = 5e-7f;
+				projection_view_model = world.mats.projection_view
+					* glm::translate(glm::identity<glm::mat4>(), glm::vec3(0, -LIFT, 0)) * model_transformation;
+				for (int i = 0; i < 4; i++) {
+					projection_view_model[i].z -= DEPTH_BIAS * projection_view_model[i].w;
+				}
+			}
+
+			auto gnd_pic = canvas::GndPic {
+				.projection_view_model = projection_view_model,
+				.list_primitives = mu::Vec<canvas::GndPic::Primitive>(&world.canvas.arena),
+				.is_elevated = is_elevated,
+			};
+
+			for (const auto& primitive : picture.primitives) {
+				if (primitive.gl_buf.len == 0) {
+					continue;
+				}
+				if (primitive.max_distance > 0) {
+					const auto center = glm::vec3(model_transformation * glm::vec4(primitive.center.x, 0, primitive.center.y, 1));
+					if (glm::distance(world.camera.position, center) - primitive.radius > primitive.max_distance) {
+						continue;
+					}
+				}
+
+				GLenum gl_primitive_type;
+				switch (primitive.kind) {
+				case Primitive2D::Kind::POINTS:
+				case Primitive2D::Kind::APPROACH_LIGHTS:
+					gl_primitive_type = GL_POINTS;
+					break;
+				case Primitive2D::Kind::LINES:
+					gl_primitive_type = GL_LINES;
+					break;
+				case Primitive2D::Kind::LINE_SEGMENTS:
+					gl_primitive_type = GL_LINE_STRIP;
+					break;
+				case Primitive2D::Kind::TRIANGLES:
+				case Primitive2D::Kind::QUAD_STRIPS:
+				case Primitive2D::Kind::QUADRILATERAL:
+				case Primitive2D::Kind::POLYGON:
+				case Primitive2D::Kind::GRADATION_QUAD_STRIPS:
+					gl_primitive_type = GL_TRIANGLES;
+					break;
+				default: mu_unreachable();
+				}
+
+				canvas::GndPic::Primitive cp {
+					.vao = primitive.gl_buf.vao,
+					.buf_len = primitive.gl_buf.len,
+					.gl_primitive_type = gl_primitive_type,
+
+					.color = primitive.color,
+					.gradient_enabled = primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS,
+					.gradient_color2 = primitive.gradient_color2,
+				};
+
+				if (primitive.tex_name.size() > 0 && fld.textures.contains(primitive.tex_name)) {
+					cp.tex_enabled = true;
+					cp.texture_id = fld.textures.at(primitive.tex_name);
+				}
+
+				gnd_pic.list_primitives.push_back(std::move(cp));
+			}
+
+			canvas_add(world.canvas, std::move(gnd_pic));
+		}
+	}
+
 	void scenery_prepare_render(World& world) {
 		DEF_SYSTEM
 
@@ -191,65 +273,18 @@ namespace sys {
 			.color = world.scenery.root_fld.ground_color,
 		});
 
+		// the ones on the ground first, the others may cover them
+		for (const bool elevated : {false, true}) {
+			for (const Field* fld : all_fields) {
+				if (fld->visible) {
+					_pictures_prepare_render(world, *fld, elevated);
+				}
+			}
+		}
+
 		for (const Field* fld : all_fields) {
 			if (fld->visible == false) {
 				continue;
-			}
-
-			// pictures
-			for (const auto& picture : fld->pictures) {
-				if (picture.visible == false) {
-					continue;
-				}
-
-				const auto model_transformation = fld->transformation * transformation_matrix(picture.translation, picture.rotation);
-
-				auto gnd_pic = canvas::GndPic {
-					.projection_view_model = world.mats.projection_view * model_transformation,
-					.list_primitives = mu::Vec<canvas::GndPic::Primitive>(&world.canvas.arena),
-				};
-
-				for (const auto& primitive : picture.primitives) {
-					GLenum gl_primitive_type;
-					switch (primitive.kind) {
-					case Primitive2D::Kind::POINTS:
-						gl_primitive_type = GL_POINTS;
-						break;
-					case Primitive2D::Kind::LINES:
-						gl_primitive_type = GL_LINES;
-						break;
-					case Primitive2D::Kind::LINE_SEGMENTS:
-						gl_primitive_type = GL_LINE_STRIP;
-						break;
-					case Primitive2D::Kind::TRIANGLES:
-					case Primitive2D::Kind::QUAD_STRIPS:
-					case Primitive2D::Kind::QUADRILATERAL:
-					case Primitive2D::Kind::POLYGON:
-					case Primitive2D::Kind::GRADATION_QUAD_STRIPS:
-						gl_primitive_type = GL_TRIANGLES;
-						break;
-					default: mu_unreachable();
-					}
-
-					canvas::GndPic::Primitive cp {
-						.vao = primitive.gl_buf.vao,
-						.buf_len = primitive.gl_buf.len,
-						.gl_primitive_type = gl_primitive_type,
-
-						.color = primitive.color,
-						.gradient_enabled = primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS,
-						.gradient_color2 = primitive.gradient_color2,
-					};
-
-					if (primitive.tex_name.size() > 0 && fld->textures.contains(primitive.tex_name)) {
-						cp.tex_enabled = true;
-						cp.texture_id = fld->textures.at(primitive.tex_name);
-					}
-
-					gnd_pic.list_primitives.push_back(std::move(cp));
-				}
-
-				canvas_add(world.canvas, std::move(gnd_pic));
 			}
 
 			// terrains
