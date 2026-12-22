@@ -3,46 +3,67 @@
 // shortcut: guessed grip of tyres, the .dat files only have REFLNRWY, use it when landings are compared to YSFLIGHT
 constexpr float WHEEL_SIDE_GRIP = 0.8f;
 
-// how fast (1/s) the wheels bring an aircraft that stands on them back to level
-constexpr float WHEEL_LEVELING = 2.0f;
+// shortcut: guessed suspension, the same for all aircraft because the files only have the places of wheels. The weight of
+// a parked aircraft bends it (m), landing bends it by TRAVEL more at most, and it's a bit less than critically damped.
+constexpr float SUSPENSION_DEFLECTION = 0.1f;
+constexpr float SUSPENSION_TRAVEL     = 0.3f;
+constexpr float SUSPENSION_DAMPING    = 0.7f;
+
+// shortcut: an aircraft without its gear slides on a belly that is at half of the height of the wheels, use the collision
+// model when it matters
+constexpr float BELLY_HEIGHT   = 0.5f;
+constexpr float BELLY_FRICTION = 0.4f; // metal on concrete
 
 // side force for each radian of sideslip, about what a fuselage and a fin have
 constexpr float SIDE_FORCE_SLOPE = 1.0f;
 
-// how many degrees after the critical angle of attack a wing takes to lose its lift
-constexpr float STALL_RANGE = 10.0f;
+// drag of a flat plate across the wind, nothing with wings has more
+constexpr float DRAG_COEFF_PLATE = 2.0f;
 
 // 0 at from, 1 at to, straight between them
 static float _ramp(float x, float from, float to) {
-	return x <= from ? 0.0f : x >= to ? 1.0f : (x - from) / (to - from);
+	return x >= to ? 1.0f : x <= from ? 0.0f : (x - from) / (to - from);
 }
 
 static float _sideslip(const Aircraft& self) {
-	const auto v = glm::inverse(self.orientation) * self.velocity;
+	const auto v = glm::inverse(self.orientation) * (self.velocity - self.wind);
 	return glm::length(v) < 0.1f ? 0.0f : std::atan2(v.x, std::sqrt(v.y * v.y + v.z * v.z));
 }
 
 float aircraft_angle_of_attack(const Aircraft& self) {
-	const auto v = glm::inverse(self.orientation) * self.velocity;
+	const auto v = glm::inverse(self.orientation) * (self.velocity - self.wind);
 	if (std::hypot(v.y, v.z) < 0.1f) {
 		return 0;
 	}
 	return glm::degrees(std::atan2(v.y, v.z));
 }
 
-// 0 -> air follows the wing, 1 -> it's a flat plate in the wind
-static float _stall_ratio(const Aircraft& self, float angle_of_attack) {
-	const auto& c = self.cl_consts;
-	return std::max(_ramp(angle_of_attack, c.aoa_crit_pos, c.aoa_crit_pos + STALL_RANGE),
-		_ramp(-angle_of_attack, -c.aoa_crit_neg, -c.aoa_crit_neg + STALL_RANGE));
-}
-
-float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack) {
+float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude) {
 	const auto& c = self.cd_consts;
-	const float aoa = clamp(angle_of_attack, self.cl_consts.aoa_crit_neg, self.cl_consts.aoa_crit_pos);
-	const float flying = c.zero + c.induced * aoa * aoa;
-	const float plate = c.zero + 2 * std::pow(std::sin(glm::radians(angle_of_attack)), 2.0f);
-	return glm::mix(flying, plate, _stall_ratio(self, angle_of_attack))
+
+	float zero = c.zero;
+	if (airspeed >= c.wave_speed_to && c.wave_speed_to > 0) {
+		zero = c.wave_max;
+	} else if (airspeed > c.wave_speed_from && c.wave_speed_to > 0) {
+		// the force grows evenly, so there is one speed for each throttle setting
+		const auto squared = [](float v) { return v * v; };
+		zero = glm::mix(c.zero * squared(c.wave_speed_from), c.wave_max * squared(c.wave_speed_to),
+			_ramp(airspeed, c.wave_speed_from, c.wave_speed_to)) / squared(airspeed);
+	}
+
+	// The ground is in the way of the vortices at the wing tips.
+	// McCormick, Aerodynamics, Aeronautics and Flight Mechanics
+	float ground_effect = 1;
+	if (self.half_span > 0) {
+		const float height = 16 * std::max(altitude, 0.0f) / (2 * self.half_span);
+		ground_effect = height * height / (1 + height * height);
+	}
+
+	// wings add nothing between no lift at all and cruise, that is at no angle of attack
+	const float no_lift_aoa = self.cl_consts.slope > 0 ? -self.cl_consts.zero / self.cl_consts.slope : 0;
+	float aoa = clamp(angle_of_attack, -c.aoa_max, c.aoa_max);
+	aoa = aoa > 0 ? aoa : std::min(aoa - no_lift_aoa, 0.0f);
+	return (zero + ground_effect * std::min(c.induced * aoa * aoa, DRAG_COEFF_PLATE))
 		* (1 + c.by_flap * self.controls.flap.actual
 			+ c.by_gear * self.controls.gear.actual
 			+ c.by_spoiler * self.controls.spoiler.actual
@@ -51,23 +72,44 @@ float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack) {
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack) {
 	const auto& c = self.cl_consts;
-	const float flying = c.zero + c.slope * clamp(angle_of_attack, c.aoa_crit_neg, c.aoa_crit_pos);
-	const float plate = std::sin(2 * glm::radians(angle_of_attack));
-	return glm::mix(flying, plate, _stall_ratio(self, angle_of_attack))
+	const float stall = std::max(
+		_ramp(angle_of_attack, c.aoa_crit_pos + c.flat_pos, c.aoa_crit_pos + c.flat_pos + c.decay_pos),
+		_ramp(-angle_of_attack, -c.aoa_crit_neg + c.flat_neg, -c.aoa_crit_neg + c.flat_neg + c.decay_neg));
+	return (c.zero + c.slope * clamp(angle_of_attack, c.aoa_crit_neg, c.aoa_crit_pos))
+		* (1 - stall)
 		* (1 + c.by_flap * self.controls.flap.actual
 			+ c.by_variable_wing * self.controls.variable_wing.actual);
 }
 
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density) {
 	const auto& engine = self.engine;
+	if (!engine.propellers.empty()) {
+		float force = 0;
+		for (const auto& propeller : engine.propellers) {
+			force += propeller_calc_thrust(propeller, throttle, speed, air_density);
+		}
+		return force;
+	}
 	const float force = engine.propeller_power > 0
 		? engine.propeller_power / std::max(speed, engine.propeller_min_speed) // T=P/V
 		: afterburner ? engine.thrust_abrn : engine.thrust_mili;
 	return throttle * force * air_density / air_density_at(0);
 }
 
+// See Aircraft::landing_gear, or the belly without the gear.
+static glm::vec3 _wheel(const Aircraft& self, int index) {
+	auto wheel = self.landing_gear.wheels[index];
+	wheel.y *= glm::mix(BELLY_HEIGHT, 1.0f, self.controls.gear.actual);
+	return wheel;
+}
+
 bool aircraft_on_ground(const Aircraft& self, float ground_y) {
-	return self.translation.y >= ground_y - AIRCRAFT_STAND_HEIGHT - 0.01f;
+	for (int i = 0; i < 5; i++) {
+		if (self.translation.y + (self.orientation * _wheel(self, i)).y > ground_y - SUSPENSION_DEFLECTION) {
+			return true;
+		}
+	}
+	return false;
 }
 
 float aircraft_mass_total(const Aircraft& self) {
@@ -75,8 +117,8 @@ float aircraft_mass_total(const Aircraft& self) {
 }
 
 float aircraft_load_factor(const Aircraft& self, float ground_y) {
-	const float lift_g = self.forces.airlift / (aircraft_mass_total(self) * GRAVITY);
-	return aircraft_on_ground(self, ground_y) ? std::max(lift_g, 1.0f) : lift_g;
+	const float g = (self.forces.airlift + self.forces.ground) / (aircraft_mass_total(self) * GRAVITY);
+	return aircraft_on_ground(self, ground_y) ? std::max(g, 1.0f) : g;
 }
 
 glm::vec3 aircraft_thrust(const Aircraft& self) {
@@ -85,12 +127,12 @@ glm::vec3 aircraft_thrust(const Aircraft& self) {
 }
 
 glm::vec3 aircraft_drag(const Aircraft& self) {
-	return -normalize_or_zero(self.velocity) * self.forces.drag;
+	return -normalize_or_zero(self.velocity - self.wind) * self.forces.drag;
 }
 
 glm::vec3 aircraft_airlift(const Aircraft& self) {
 	const auto right = self.orientation * glm::vec3{1, 0, 0};
-	return normalize_or_zero(glm::cross(right, self.velocity)) * self.forces.airlift;
+	return normalize_or_zero(glm::cross(right, self.velocity - self.wind)) * self.forces.airlift;
 }
 
 glm::vec3 aircraft_side(const Aircraft& self) {
@@ -124,99 +166,181 @@ static void _engine_advance(Aircraft& self) {
 	self.engine.speed_percent += clamp(target - self.engine.speed_percent, -MAX_STEP, MAX_STEP);
 }
 
-static void _forces_update(Aircraft& self) {
+static void _forces_update(Aircraft& self, float ground_y) {
 	const float air_density = air_density_at(-self.translation.y);
-	const float speed = glm::length(self.velocity);
+	const float speed = aircraft_airspeed(self);
 	const float aoa = aircraft_angle_of_attack(self);
 	const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
 
-	const float reverse = 1 - self.controls.reverser.actual * (1 + self.engine.reverser_efficiency);
 	self.forces.thrust = self.engine.cutoff ? 0.0f
-		: aircraft_calc_thrust(self, self.engine.speed_percent, self.controls.afterburner, speed, air_density)
-			* (self.engine.reverser_efficiency > 0 ? reverse : 1.0f);
+		: aircraft_calc_thrust(self, self.engine.speed_percent, self.controls.afterburner, speed, air_density);
+	if (self.engine.reverser_efficiency > 0 && self.forces.thrust > 0) {
+		self.forces.thrust *= 1 - self.controls.reverser.actual * (1 + self.engine.reverser_efficiency);
+	}
 	self.forces.weight  = aircraft_mass_total(self) * GRAVITY;
 	self.forces.airlift = dynamic_force * aircraft_calc_lift_coeff(self, aoa);
-	self.forces.drag    = dynamic_force * aircraft_calc_drag_coeff(self, aoa);
+	self.forces.drag    = dynamic_force * aircraft_calc_drag_coeff(self, aoa, speed, aircraft_altitude(self, ground_y));
 	self.forces.side    = -dynamic_force * SIDE_FORCE_SLOPE * std::sin(_sideslip(self));
 }
 
-// wheels roll to the front and hold sideways. normal_accel: how strong (m/s^2) they are pressed to the ground
-static void _wheels_apply(Aircraft& self, float brake_coeff, float normal_accel) {
+// what the ground does to the wheels in this step
+struct GroundContact {
+	glm::vec3 normal;        // of the ground under the wheels that touch it
+	float normal_accel;      // m/s^2, how strong they are pressed to it
+	glm::vec3 angular_accel; // radians/s^2, like Aircraft::angular_velocity
+	bool wheels[5];          // which touch it, same order as Aircraft::landing_gear
+};
+
+// Springs with dampers push the aircraft away from the ground.
+// shortcut: they are as strong as the weight needs, so a loaded aircraft doesn't sit deeper, and brakes and turns don't
+// tilt it. Add moments of the friction when somebody misses that.
+static GroundContact _ground_contact(Aircraft& self, const Scenery& scenery) {
+	constexpr float STIFFNESS = GRAVITY / SUSPENSION_DEFLECTION;
+	const float damping = 2 * SUSPENSION_DAMPING * std::sqrt(STIFFNESS);
+	const auto& gear = self.landing_gear;
+
+	// from a wheel to the ground, positive -> it's under the ground
+	const auto depth_of = [&](const glm::vec3& wheel, const GroundSurface& ground) {
+		return glm::dot(glm::vec3{wheel.x, ground.y, wheel.z} - wheel, ground.normal);
+	};
+
+	// the suspension is at its end, the aircraft can't go deeper
+	for (int i = 0; i < 5; i++) {
+		const auto wheel = self.translation + self.orientation * _wheel(self, i);
+		const auto ground = scenery_surface_at(scenery, wheel.x, wheel.z);
+		const float too_deep = depth_of(wheel, ground) - SUSPENSION_TRAVEL;
+		if (too_deep > 0) {
+			self.translation += too_deep * ground.normal;
+			self.velocity -= std::min(glm::dot(self.velocity, ground.normal), 0.0f) * ground.normal;
+		}
+	}
+
+	GroundContact contact {};
+	glm::vec3 angular_accel {};
+	for (int i = 0; i < 5; i++) {
+		const auto arm = self.orientation * (_wheel(self, i) - gear.mass_center);
+		const auto wheel = self.translation + self.orientation * _wheel(self, i);
+		const auto ground = scenery_surface_at(scenery, wheel.x, wheel.z);
+		const float bent = depth_of(wheel, ground) + SUSPENSION_DEFLECTION;
+		if (bent <= 0) {
+			continue;
+		}
+
+		const auto wheel_velocity = self.velocity + glm::cross(self.orientation * self.angular_velocity, arm);
+		const float accel = gear.loads[i] * std::max(STIFFNESS * bent - damping * glm::dot(wheel_velocity, ground.normal), 0.0f);
+		contact.wheels[i] = true;
+		contact.normal += ground.normal;
+		contact.normal_accel += accel;
+		angular_accel += glm::cross(arm, accel * ground.normal);
+	}
+	contact.normal = normalize_or_zero(contact.normal);
+	contact.angular_accel = glm::inverse(self.orientation) * angular_accel / glm::vec3{gear.pitch_inertia, 1, gear.roll_inertia};
+	contact.angular_accel.y = 0; // see _friction_apply() and _turn()
+	return contact;
+}
+
+static glm::vec3 _along_ground(const GroundContact& contact, const glm::vec3& v) {
+	return v - glm::dot(v, contact.normal) * contact.normal;
+}
+
+// Wheels roll to the front and hold sideways. previous_velocity: before this step
+static void _friction_apply(Aircraft& self, const GroundContact& contact, float brakes_hold, const glm::vec3& previous_velocity) {
 	const auto front = self.orientation * glm::vec3{0, 0, 1};
-	const auto along = normalize_or_zero({front.x, 0, front.z});
-	const glm::vec3 side {along.z, 0, -along.x};
+	const auto along = normalize_or_zero(_along_ground(contact, front));
+	const auto side = glm::cross(contact.normal, along);
 
 	// friction stops, and holds what stands, but never pushes back
 	const auto slow_down = [&](float v, float coeff) {
-		const float max_change = coeff * normal_accel * (float) SIM_DT;
+		const float max_change = coeff * contact.normal_accel * (float) SIM_DT;
 		return v - clamp(v, -max_change, max_change);
 	};
-	const float rolling = self.friction_coeff + (self.controls.wheel_brake ? brake_coeff : 0);
+	// brakes hold the wheels of a standing aircraft better than they slow down moving ones, because these get hot
+	const bool was_standing = glm::length(_along_ground(contact, previous_velocity)) < 0.001f;
+	const float brakes = was_standing || self.brake_coeff <= 0 ? brakes_hold : self.brake_coeff;
+	const float rolling = glm::mix(BELLY_FRICTION, self.friction_coeff + (self.controls.wheel_brake ? brakes : 0.0f),
+		self.controls.gear.actual);
 	self.velocity = along * slow_down(glm::dot(self.velocity, along), rolling)
 		+ side * slow_down(glm::dot(self.velocity, side), WHEEL_SIDE_GRIP)
-		+ glm::vec3{0, self.velocity.y, 0};
+		+ contact.normal * glm::dot(self.velocity, contact.normal);
 }
 
 // The stick asks for an angle of attack (MXIPTAOA) and a roll speed (MXIPTROL), the rudder for a sideslip (MXIPTSSA).
 // "CPITMANE corresponds to Spring Constant K, CPITSTAB corresponds to Damper Constant B" say the files, and that
 // "to be critically damped, B=2*sqrt(K)".
 // shortcut: damped at least critically, else most jets swing for seconds, use only B when compared to YSFLIGHT.
-static void _turn(Aircraft& self, bool on_ground) {
+static void _turn(Aircraft& self, const GroundContact& contact) {
 	constexpr float DT = SIM_DT;
 	const auto& maneuver = self.maneuver;
 	const auto& controls = self.controls;
-	const float speed = glm::length(self.velocity);
+	const auto air_velocity = self.velocity - self.wind;
+	const float speed = glm::length(air_velocity);
 
 	// 0 -> too slow for wings and tail to do anything. A helicopter has no input angles, it always hovers.
-	const float effect = maneuver.pitch_input_max > 0 ? _ramp(speed, maneuver.speed_min, maneuver.speed_full) : 0.0f;
+	const bool has_wings = maneuver.pitch_input_max > 0;
+	const float effect = has_wings ? _ramp(speed, maneuver.speed_min, maneuver.speed_full) : 0.0f;
+	// Even without control the tail doesn't let the nose go further away from the air than the stick can, or than a
+	// stall, so whatever falls gets fast enough for the controls again.
+	const float tail = has_wings ? std::min(std::pow(speed / std::max(maneuver.speed_full, 1.0f), 2.0f), 1.0f) : 0.0f;
+
+	const bool on_ground = contact.normal_accel > 0;
+
+	// 1 -> thrust turns the aircraft, where the air is too slow
+	const float aoa = aircraft_angle_of_attack(self), sideslip = glm::degrees(_sideslip(self));
+	float hover = 1 - effect;
+	if (maneuver.hover_speeds[1] > 0) {
+		// or after a stall, but not while it rolls
+		const auto& c = self.cl_consts;
+		hover = std::max({hover, _ramp(aoa, c.aoa_crit_pos, c.aoa_crit_pos + c.flat_pos),
+			_ramp(-aoa, -c.aoa_crit_neg, -c.aoa_crit_neg + c.flat_neg)});
+		hover *= (on_ground ? 0 : 1) * (1 - _ramp(speed, maneuver.hover_speeds[0], maneuver.hover_speeds[1]))
+			* _ramp(self.engine.speed_percent, maneuver.hover_powers[0], maneuver.hover_powers[1]);
+	}
+
+	// the wheels hold the wings level as long as they touch the ground
+	const float aileron = on_ground ? 0 : controls.aileron;
 
 	// the nose has to turn with the path of flight to keep its angles to the air
 	glm::vec3 path_omega {};
 	if (speed > 1) {
-		path_omega = glm::inverse(self.orientation) * (glm::cross(self.velocity, self.acceleration) / (speed * speed));
+		path_omega = glm::inverse(self.orientation) * (glm::cross(air_velocity, self.acceleration) / (speed * speed));
 	}
 
 	const float stick_back = clamp(-(controls.elevator + controls.trim), -1.0f, 1.0f);
 	const float aoa_target = stick_back * (stick_back > 0 ? maneuver.pitch_input_max
 		: std::min(maneuver.pitch_input_max, -self.cl_consts.aoa_crit_neg));
 	// the wing that goes down has less drag, so a roll to the right pulls the nose to the left
-	const float sideslip_target = (ADVERSE_YAW_COEFF * controls.aileron - controls.rudder) * maneuver.yaw_input_max;
+	const float sideslip_target = (ADVERSE_YAW_COEFF * aileron - controls.rudder) * maneuver.yaw_input_max;
 
 	const auto damper = [](float spring, float damper) { return std::max(damper, 2 * std::sqrt(spring)); };
 	const float pitch_damper = damper(maneuver.pitch_spring, maneuver.pitch_damper);
 	const float yaw_damper   = damper(maneuver.yaw_spring, maneuver.yaw_damper);
 
-	const auto hover_omega = glm::vec3{stick_back, controls.rudder, controls.aileron} * maneuver.hover_omega;
+	const auto omega_target = hover * glm::vec3{stick_back, controls.rudder, aileron} * maneuver.hover_omega
+		+ effect * glm::vec3{path_omega.x, path_omega.y, aileron * glm::radians(maneuver.roll_input_max)};
+	const float aoa_excess = aoa - clamp(aoa, std::min(self.cl_consts.aoa_crit_neg, -maneuver.pitch_input_max),
+		std::max(self.cl_consts.aoa_crit_pos, maneuver.pitch_input_max));
+	const float sideslip_excess = sideslip - clamp(sideslip, -maneuver.yaw_input_max, maneuver.yaw_input_max);
 	auto& omega = self.angular_velocity;
-	omega += DT * glm::vec3 {
-		effect * maneuver.pitch_spring * (glm::radians(aoa_target - aircraft_angle_of_attack(self)))
-			- pitch_damper * (omega.x - glm::mix(hover_omega.x, path_omega.x, effect)),
-		effect * maneuver.yaw_spring * (_sideslip(self) - glm::radians(sideslip_target))
-			- yaw_damper * (omega.y - glm::mix(hover_omega.y, path_omega.y, effect)),
-		maneuver.roll_damper
-			* (glm::mix(hover_omega.z, controls.aileron * glm::radians(maneuver.roll_input_max), effect) - omega.z),
-	};
+	omega += DT * (contact.angular_accel + glm::vec3 {
+		maneuver.pitch_spring * glm::radians(effect * (aoa_target - aoa) - tail * aoa_excess)
+			- pitch_damper * (omega.x - omega_target.x),
+		maneuver.yaw_spring * glm::radians(effect * (sideslip - sideslip_target) + tail * sideslip_excess)
+			- yaw_damper * (omega.y - omega_target.y),
+		- maneuver.roll_damper * (omega.z - omega_target.z),
+	});
 
-	if (on_ground) {
-		const auto right = self.orientation * glm::vec3{1, 0, 0};
-		const auto front = self.orientation * glm::vec3{0, 0, 1};
-		const float pitch = std::asin(clamp(-front.y, -1.0f, 1.0f));
-		const float bank  = std::asin(clamp(right.y, -1.0f, 1.0f));
-
-		// the nose wheel comes down when the elevator can't hold it up, and doesn't sink
-		const float level_omega = -pitch * WHEEL_LEVELING;
-		omega.x = glm::mix(level_omega, std::max(omega.x, level_omega), effect);
-		omega.z = -bank * WHEEL_LEVELING;
-
+	if (contact.wheels[2] && controls.gear.actual > 0.5f) {
 		// steer, but not more than tyres can hold
-		const float along = glm::dot(self.velocity, front);
-		const float max_omega = WHEEL_SIDE_GRIP * GRAVITY / std::max(speed, 0.1f);
-		omega.y = clamp(along * std::tan(controls.rudder * MAX_WHEEL_STEER_ANGLE) / self.wheelbase, -max_omega, max_omega);
+		const float along = glm::dot(self.velocity, self.orientation * glm::vec3{0, 0, 1});
+		const float max_omega = WHEEL_SIDE_GRIP * GRAVITY / std::max(std::abs(along), 0.1f);
+		omega.y = clamp(along * std::tan(controls.rudder * MAX_WHEEL_STEER_ANGLE) / self.landing_gear.wheelbase, -max_omega, max_omega);
 	}
 
 	const float omega_mag = glm::length(omega);
 	if (omega_mag > 0.0001f) {
+		const auto mass_center = self.translation + self.orientation * self.landing_gear.mass_center;
 		self.orientation = glm::normalize(self.orientation * glm::angleAxis(omega_mag * DT, omega / omega_mag));
+		self.translation = mass_center - self.orientation * self.landing_gear.mass_center;
 	}
 }
 
@@ -230,40 +354,43 @@ namespace sys {
 				continue;
 			}
 
+			aircraft.wind = world.wind;
 			if (aircraft.auto_variable_wing) {
 				const auto speeds = aircraft.variable_wing_speeds;
-				aircraft.controls.variable_wing.command = 1 - _ramp(glm::length(aircraft.velocity), speeds[0], speeds[1]);
+				aircraft.controls.variable_wing.command = 1 - _ramp(aircraft_airspeed(aircraft), speeds[0], speeds[1]);
+			}
+			if (aircraft.landing_gear.fixed) {
+				aircraft.controls.gear = {1, 1};
 			}
 			aircraft_controls_advance(aircraft.controls, SIM_DT);
 			_engine_advance(aircraft);
-			_forces_update(aircraft);
 
-			aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft);
+			const auto contact = _ground_contact(aircraft, world.scenery);
+			_forces_update(aircraft, scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y);
+			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
+
+			aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft)
+				+ contact.normal_accel * contact.normal;
+			const auto previous_velocity = aircraft.velocity;
 			aircraft.velocity += aircraft.acceleration * (float) SIM_DT;
-
-			// the ground carries what the wings don't
-			const auto stand_y = [&] {
-				return scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y - AIRCRAFT_STAND_HEIGHT;
-			};
-			bool on_ground = aircraft.translation.y + aircraft.velocity.y * (float) SIM_DT >= stand_y();
-			if (on_ground) {
-				_wheels_apply(aircraft, world.settings.brake_coeff, std::max(aircraft.acceleration.y, 0.0f));
-				aircraft.velocity.y = std::min(aircraft.velocity.y, 0.0f);
-				aircraft.acceleration.y = std::min(aircraft.acceleration.y, 0.0f);
+			if (contact.normal_accel > 0) {
+				_friction_apply(aircraft, contact, world.settings.brake_coeff, previous_velocity);
+				aircraft.acceleration = (aircraft.velocity - previous_velocity) / (float) SIM_DT;
 			}
 
-			// shortcut: no aircraft is faster than MAXSPEED, even in a dive, drop it when high speed drag is modelled
-			const float speed = glm::length(aircraft.velocity);
-			if (speed > aircraft.max_velocity) {
-				aircraft.velocity *= aircraft.max_velocity / speed;
-			}
-
+			const auto position = aircraft.translation;
+			const auto orientation = aircraft.orientation;
 			aircraft.translation += (float) SIM_DT * aircraft.velocity;
-			if (on_ground) {
-				aircraft.translation.y = stand_y();
-			}
+			_turn(aircraft, contact);
 
-			_turn(aircraft, on_ground);
+			// friction holds it and the suspension came to rest: stand still, and don't tremble by rounding errors
+			if (contact.normal_accel > 0 && glm::length(_along_ground(contact, aircraft.velocity)) < 1e-5f
+				&& glm::length(aircraft.velocity) < 0.01f && glm::length(aircraft.angular_velocity) < 0.01f
+				&& glm::length(aircraft.acceleration) < 0.05f && glm::length(contact.angular_accel) < 0.05f) {
+				aircraft.velocity = aircraft.acceleration = aircraft.angular_velocity = {};
+				aircraft.translation = position;
+				aircraft.orientation = orientation;
+			}
 
 			aircraft.current_aabb = aabb_transform(aircraft.initial_aabb,
 				local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation));

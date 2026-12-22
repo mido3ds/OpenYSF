@@ -263,6 +263,19 @@ class Commands(unittest.TestCase):
         self.assertLess(abs(z), 0.1)
         self.assertLess(y, 9.80665 / 2)  # falls less than without thrust
 
+    def test_wind(self):
+        # brakes hold the aircraft, and its speedometer shows the head wind
+        self.game.step()
+        position = self.plane()["position"]
+        self.game.set("wind", 0, 0, -10)
+        self.assertEqual(self.game.state()["wind"], [0, 0, -10])
+        self.game.step(120)
+        plane = self.plane()
+        self.assertEqual(plane["velocity"], [0, 0, 0])
+        self.assertAlmostEqual(plane["airspeed"], 10, places=3)
+        for before, after in zip(position, plane["position"]):
+            self.assertAlmostEqual(before, after, places=2)
+
     def test_malformed_commands(self):
         for line in (
             "", "   ", "nonsense", "STATE", '"', 'screenshot "/tmp/x', "state now", "quit now",
