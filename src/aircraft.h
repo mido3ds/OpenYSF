@@ -142,7 +142,11 @@ void aircraft_unload(Aircraft& self);
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info);
 
-bool aircraft_on_ground(const Aircraft& self);
+// shortcut: every aircraft stands this high (m) above the ground, use WHELGEAR and friends of .dat when wheels are simulated
+constexpr float AIRCRAFT_STAND_HEIGHT = 1.0f;
+
+// ground_y: GroundSurface::y under the aircraft
+bool aircraft_on_ground(const Aircraft& self, float ground_y);
 
 float aircraft_mass_total(const Aircraft& self);
 

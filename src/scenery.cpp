@@ -19,6 +19,16 @@ void scenery_unload(Scenery& self) {
 	field_unload_from_gpu(self.root_fld);
 }
 
+GroundSurface scenery_surface_at(const Scenery& self, float, float) {
+	// shortcut: flat ground at y=0 of the default area everywhere, read terr_meshes, pictures
+	// and regions of the fields when terrain has to be solid
+	return GroundSurface {
+		.y = 0,
+		.normal = {0, -1, 0},
+		.area = self.root_fld.default_area,
+	};
+}
+
 namespace sys {
 
 	void models_handle_collision(World& world) {

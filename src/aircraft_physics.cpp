@@ -24,8 +24,8 @@ float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack) {
 	return linear_func_eval(self.cl_consts.linear, angle_of_attack);
 }
 
-bool aircraft_on_ground(const Aircraft& self) {
-	return self.translation.y >= -1.0f;
+bool aircraft_on_ground(const Aircraft& self, float ground_y) {
+	return self.translation.y >= ground_y - AIRCRAFT_STAND_HEIGHT;
 }
 
 float aircraft_mass_total(const Aircraft& self) {
@@ -137,8 +137,9 @@ namespace sys {
 			aircraft.forces.airlift += aircraft.controls.elevator * ELEVATOR_LIFT_SCALE
 				* (float)air_density * vel_sq;
 
-			// ground proximity factor: 1 on ground (y=-1), 0 at 1m above (y=-2)
-			float ground_factor = glm::clamp(aircraft.translation.y + 2.0f, 0.0f, 1.0f);
+			// ground proximity factor: 1 when standing on the ground, 0 at 1m above that
+			const float ground_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y;
+			float ground_factor = glm::clamp(aircraft.translation.y - (ground_y - AIRCRAFT_STAND_HEIGHT - 1.0f), 0.0f, 1.0f);
 
 			if (ground_factor > 0.0f) {
 				aircraft.forces.weight = 0;
@@ -187,7 +188,7 @@ namespace sys {
 				}
 
 				// GROUND OVERRIDE (direct ω control, before quaternion integration)
-				if (aircraft_on_ground(aircraft)) {
+				if (aircraft_on_ground(aircraft, ground_y)) {
 					aircraft.angular_velocity.x = 0.0f;
 					aircraft.angular_velocity.z = 0.0f;
 					float wheel_angle = aircraft.controls.rudder * MAX_WHEEL_STEER_ANGLE;
@@ -245,13 +246,15 @@ namespace sys {
 
 			aircraft.translation += (float)world.loop_timer.delta_time * aircraft.velocity;
 
+			// the ground may have another height at the new position
+			const float stand_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y - AIRCRAFT_STAND_HEIGHT;
+
 			// soft push toward ground when proximity active
 			if (ground_factor > 0.0f) {
-				float ground_y = -1.0f;
-				aircraft.translation.y += (ground_y - aircraft.translation.y)
+				aircraft.translation.y += (stand_y - aircraft.translation.y)
 										* ground_factor * (float)world.loop_timer.delta_time * 5.0f;
 			}
-			aircraft.translation.y = std::min(aircraft.translation.y, -1.0f);
+			aircraft.translation.y = std::min(aircraft.translation.y, stand_y);
 
 			// transform AABB (estimate new AABB after rotation)
 			const auto model_transformation = local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation);
