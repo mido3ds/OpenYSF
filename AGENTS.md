@@ -34,7 +34,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/scenery.{h,cpp}` | `Scenery`, `scenery_surface_at`, load, place and draw fields |
 | `src/collision.cpp` | AABB tests to `World::collisions`, draw boxes |
 | `src/camera.{h,cpp}` | Camera modes, projection, cached matrices |
-| `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls |
+| `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
+| `src/canvas_shaders.h` | All GLSL |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
 | `src/field.{h,cpp}` | `.fld` |
 | `src/dat.{h,cpp}`, `src/stp.{h,cpp}`, `src/templates.{h,cpp}` | `.dat`, `.stp`, `.lst` |
@@ -81,6 +82,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 - `tests/fixtures.h` makes a `World` from `tests/fixtures/`, it needs no YSFLIGHT files, window or sound.
 - A unit suite that needs the original files starts with `TEST_NEEDS_ASSETS()`, and is reported as skipped without them.
   If it runs the whole game it sets `world.headless = true` before `game_init()`.
+- What a picture has to look like is in `tests/e2e/test_rendering.py`, which makes its models in a copy of the fixtures and
+  compares averages with some tolerance. What is on the canvas is in `tests/unit/test_canvas.cpp`, which needs no window.
 - End-to-end: one ctest test for each `tests/e2e/test_*.py`, `unittest` files that end with `harness.main()`. They start the
   real game with `harness.fixture_game()`, or with `harness.original_game()` which skips without the original files. Tests of the
   original files are in `test_assets_*.py`, because ctest can only report a whole file as skipped.
@@ -106,6 +109,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   ignored when the game is headless or controlled.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
+- `environment.night`, `environment.visibility` and `environment.clouds` (coverage 0..1, bottom and top in metres) change light and
+  weather, `settings.antialiasing` (samples), `settings.shadows` and `settings.fog` how it is drawn.
+- `frame-time <n>` draws n frames as fast as possible and returns the milliseconds of one, to compare before and after a change.
+  Use a Release build, and the same `--size`.
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
 
 ## Contracts between domains
@@ -130,6 +137,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   by `aircraft_add(world, template)`, because `World::aircrafts` may move and `Camera::aircraft` points into it.
 - **Rendering**: `render_frame(world)` moves the camera and draws. `*_prepare_render` systems only read simulation state.
   Sizes come from `window_drawable_size(world)`, the window of a headless game has another size.
+- **Poses**: a frame is drawn between the last two simulation steps. Whatever draws or follows an aircraft takes
+  `aircraft_pose_shown(world, aircraft)`, not `Aircraft::translation`. In headless and controlled games both are the same.
+- **Matrices**: things are drawn relative to the camera, by `canvas_around_camera()` or `canvas_projection_view_model()`. Never
+  multiply `mats.projection_view` with a place in the world, floats are too coarse for that a few kilometres from the origin.
+- **Shaders** start with `GLSL_WORLD_FUNCTIONS` and are used by `_program_use()`. What has a place in the world writes
+  `gl_FragDepth = depth_at(w)`, because the depth buffer is logarithmic, and mixes with `haze_color` by `fog_visible()`.
+- **Light and weather**: `World::environment` has night, visibility and cloud layers. Weather and time of day write it, only
+  `canvas_atmosphere()` reads it, and drawing reads `Canvas::atmosphere`.
+- **OpenGL errors**: each pass ends with `gl_process_errors(__func__)`, which panics in debug builds. Culling stays off, some
+  shipped models are open. A sampler always has a texture, `Canvas::white_texture` if there is none.
 - **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
   friends, otherwise scripts can't control it. It never compares a key to do something in the game: that is a function in
   `BUTTON_FUNCTIONS` or `AXIS_FUNCTIONS`. To implement one that has no event yet, add a member to `Events` and put it there,
@@ -180,12 +197,13 @@ struct World {
   mu::Vec<Collision> collisions            // of the last simulation step
 
   Camera                                   // Tracking (orbit) or Flying (FPS)
-  PerspectiveProjection                    // near=0.1, far=100000, fovy=45°
+  PerspectiveProjection                    // near=0.01, far=100000, fovy=45°, center (SCRNCNTR)
   CachedMatrices                           // view, proj, view·proj + inverses
 
   Signals                                  // quit, wnd_configs_changed, scenery_loaded
   Events                                   // input (keyboard/mouse/scripts)
   Settings                                 // fullscreen, fps limit, rendering options
+  Environment { night, visibility, clouds } // read by canvas_atmosphere()
 
   Canvas                                   // deferred render command buffer (arena-allocated)
   mu::Str screenshot_path                  // render_frame saves the frame there
@@ -218,11 +236,15 @@ Mesh {                                    // SRF/DNM mesh node
   mu::Vec<Mesh> children
   mu::Vec<AnimationState> animation_states  // STA array
   AnimationState initial_state              // POS
-  GLBuf gl_buf
+  GLBuf gl_buf                            // MeshVertex[], opaque faces first
+  size_t num_opaque_vertices; mu::Vec<TransparentFace> transparent_faces
   glm::vec3 cnt, translation, rotation; bool visible
 }
 
-Face { mu::Vec<uint32_t> vertices_ids; vec4 color; vec3 center, normal }
+Face { mu::Vec<uint32_t> vertices_ids; vec4 color; vec3 center, normal
+  bool bright                             // B: shines, night doesn't change it
+  FaceTwin twin                           // another face at the same place: seen from one side only, or not drawn
+}
 
 TerrMesh {                                // Terrain mesh from .fld
   Str name, tag; FieldID id; vec2 scale
@@ -258,7 +280,7 @@ FieldID: NONE=0, RUNWAY=1, TAXIWAY=2, AIRPORT_AREA=4,
          TOWER=10, FIX=11 (of air routes), VIEW_POINT=20
 
 Aircraft {                                // per-instance
-  AircraftTemplate; Model; cockpit_model; DATMap
+  AircraftTemplate; Model; cockpit_model; coarse_model; DATMap
   AudioBuffer* engine_sound
   AABB initial_aabb, current_aabb
   vec3 translation; quat orientation; vec3 angular_velocity
@@ -270,7 +292,8 @@ Aircraft {                                // per-instance
   cl_consts, cd_consts, maneuver           // from the REF*, C*MAN*, C*STAB and MXIPT* keys
   Engine { speed_percent, thrust_mili, thrust_abrn, propeller_power, propellers, nozzle_dirs, fuel_mili, ... }
   mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side, ground }
-  excameras, cockpit_pos
+  excameras, cockpit_pos, cockpit_angles, screen_center
+  previous_pose                            // before the last step, for aircraft_pose_shown()
 }
 
 Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo>; SceneryGround ground }
@@ -316,7 +339,7 @@ With `--control` the loop is `control_loop()`, and `step` does the same for each
 | **STA** | State Animation (min/max translation+rotation+visibility per CLA) |
 | **CNT** | Contra-position — origin offset for correct animation pivot |
 | **LocalEulerAngles** | {roll, pitch, yaw} in YS format (0x0000-0xFFFF = 0-360°) |
-| **ZL/ZZ/GF** | Face metadata: light sprites (ZL), unknown (ZZ), face groups (GF) |
+| **ZL/ZZ/GF** | Face metadata: light sprites (ZL), order of transparent faces (ZZ, not needed, they are sorted), face groups (GF) |
 
 ## Physics Pipeline (per aircraft/step)
 ```
@@ -363,6 +386,7 @@ Don't add a factor to make something feel right: the numbers of the `.dat` files
 - `PSTMPTCH`, `PSTMYAW_`, `PSTMROLL`, `PSTMSPD1`, `PSTMSPD2`, `PSTMPWR1`, `PSTMPWR2` → turning by thrust where the air is too slow
 - `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR` → wheels and how the parked aircraft stands on them
 - `COCKPITP`, `EXCAMERA` → places in the aircraft
+- `COCKPITA`, `SCRNCNTR` → where the pilot looks to, and where that is in the picture
 - `RETRGEAR`, `HASSPOIL`, `VARGEOMW`, `TRSTVCTR`, `VRGMNOSE`, `THRSTREV`, `BOMINBAY` → `Aircraft::has`
 - `CTLLDGEA`, `CTLTHROT` (without a start position), `CTLBRAKE`, `CTLSPOIL`, `CTLABRNR`, `CTLIFLAP` → controls when it's loaded
 - `FLAPPOSI`, `NMTURRET`, `TURRETHD`, `TURRETPT`, `TURRETNM`, `TURRETNH`, `TURRETNP`, `TURRETCT` → flap steps and turrets, these
@@ -372,46 +396,62 @@ Do NOT invent custom keys — only parse keys that exist in the actual `.dat` fi
 
 ## Rendering Pipeline (Canvas — deferred, arena-allocated)
 ```
-canvas_rendering_begin (clear, depth, blend, polygon_mode)
-  → canvas_render_ground         (infinite grid shader, last GND set wins)
-  → canvas_render_gnd_pictures   (Field Picture2D primitives: points/lines/tris/quads)
-  → canvas_render_zlpoints       (billboard lights: rwlight.png sprite)
-  → canvas_render_meshes         (regular + gradient meshes; gradient: top/bottom height+color)
-  → canvas_render_axes           (debug gizmos — per-mesh POS/CNT)
-  → canvas_render_boxes          (AABB collision boxes)
-  → canvas_render_lines          (force vectors with debug labels)
-  → canvas_render_text           (world-space billboard via FreeType glyphs)
-  → canvas_render_hud_text       (screen-space HUD [0,1] coordinates)
-  → imgui_rendering_begin/end    (debug UI: logs, perf monitors, settings)
-canvas_rendering_end (swap, arena_reset)
+canvas_rendering_begin        bind Canvas::target, a multisampled framebuffer, and clear it
+  → canvas_render_ground         sky, horizon and endless ground (last GND set wins), no depth
+  → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
+  → canvas_render_scenery        terrains, field meshes, pictures on terrains
+  → canvas_render_shadows        flattened aircraft, each pixel gets dark once (stencil)
+  → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
+  → canvas_render_zlpoints       lights: ZL of models, PST of fields
+  → canvas_render_clouds         both sides of each cloud layer
+  → canvas_render_transparent    transparent faces of everything, the farthest first
+  → canvas_render_axes, _lines, _text       debug gizmos, force vectors and their labels
+  → canvas_render_hud_geoms, _hud_text      HUD, [0,1] coordinates
+canvas_resolve                copy to the window
+  → imgui_rendering_begin/end    debug UI
+canvas_rendering_end          save the screenshot, swap, arena_reset
 ```
+- Sun: `settings.rendering.light_dir`, default of `config/flight.cfg` (`LIGHTSRCD`). Level ground has exactly the colors of the files.
+- `mesh_vertices()` makes the triangles: the winding agrees with N, vertices with `R` are smooth, bright faces have no normal.
+- Lines are quads by `_line_push()`, because `glLineWidth()` does nothing on macOS.
+- `canvas_size_on_screen()` is 0 for what is outside of the picture or lost in the fog. Below `COARSE_MODEL_SIZE` the coarse model
+  is drawn, below `TINY_MODEL_SIZE` nothing.
+- Lamps (CLA 30-34) that are off keep their faces without light and lose their sprite, see `_lights_are_on()`.
 
 ### Canvas Struct
 ```
 Canvas {
   arena (mu::memory::Arena — per-frame reset)
+  target     { framebuffer, size, samples }
+  atmosphere { sky, haze, ambient, sunlight, sun_dir, fog, shadow strength }
 
-  meshes:   { GLProgram, list_regular (Mesh[]), list_gradient (GradientMesh[]) }
+  meshes:   { GLProgram, list_scenery, list_gradient, list_regular, list_cockpit, list_transparent }
+  shadows:  { GLProgram, list (Shadow[]) }
   ground:   { GLProgram, GLBuf, tile_texture, last_gnd (Ground) }
+  clouds:   { GLProgram }
   gnd_pics: { GLProgram, GndPic[] }
-  zlpoints: { GLProgram, GLBuf, sprite_texture, ZLPoint[] }
-  axes:     { GLBuf (single axis geo), list (Axis[]), line_width, on_top }
-  boxes:    { GLProgram, GLBuf (single box geo), list (Box[]), line_width }
-  text:     { GLProgram, GLBuf (char quad), Glyph[128], list_world, list_hud }
-  lines:    { GLProgram, GLBuf, list (Line[]), line_width }
+  zlpoints: { GLProgram, GLBuf, list (ZLPoint[]), list_lights (Lights[]) }
+  axes:     { list (Axis[]), line_width, on_top }
+  lines:    { GLProgram, GLBuf, list (Line[]), line_width }   // also draws axes and hud_geoms
+  text:     { GLProgram, GLBuf, texture of all glyphs, Glyph[128], list_world, list_hud }
+  hud_geoms: circles, lines, line strips, filled arcs, filled triangles
 }
 ```
 
 ### Canvas Draw Call Types
 | Type | Fields | Purpose |
 |------|--------|---------|
-| `canvas::Mesh` | vao, buf_len, projection_view_matrix | Regular colored mesh |
+| `canvas_add_mesh()` | Mesh, matrix around the camera | Opaque faces, transparent faces and lights of a mesh |
+| `canvas::Mesh` | vao, buf_len, projection_view_model, texture | Opaque triangles |
+| `canvas::TransparentFace` | + first, distance | One transparent face |
 | `canvas::GradientMesh` | + gradient_bottom/top_y + colors | Height-based gradient mesh |
+| `canvas::Shadow` | vao, buf_len, projection_view_model, strength | Model flattened to the ground |
 | `canvas::Ground` | color | Infinite ground plane |
 | `canvas::GndPic::Primitive` | vao, buf_len, GLenum primitive_type, color, gradient | 2D field primitives |
-| `canvas::ZLPoint` | center, color | Billboard light sprite |
+| `canvas::ZLPoint` | center around the camera, color | One light |
+| `canvas::Lights` | vao, buf_len, projection_view_model | Lights of a field |
 | `canvas::Axis` | transformation | RGB XYZ gizmo |
-| `canvas::Box` | translation, scale, color | AABB debug box |
+| `canvas::Box` | translation, scale, color | AABB debug box, 12 lines |
 | `canvas::Line` | p0, p1, color | Debug line |
 | `canvas::Text` | str, world_pos, scale, color | World-space billboard text |
 | `canvas::hud::Text` | str, [0,1] pos, scale, color | Screen-space text |
@@ -467,7 +507,7 @@ assets/
 ├─ ground/      → .dat, .dnm, .srf      (gro*.lst → GroundObjTemplate)
 ├─ sound/       → engine0-9.wav, prop0-9.wav, burner.wav
 ├─ fonts/       → zig.ttf (ours, in git)
-└─ misc/        → groundtile.png, rwlight.png
+└─ misc/        → groundtile.png
 
 parser.h → Parser (str, pos, line) + accept/peek/expect/panic/fork
   .fld  → Field tree (recursive: FIELD → GND, SKY..., PCK {TerrMesh/Pict2/FIELD/Surf}, items that place them or have their own data)
@@ -488,6 +528,8 @@ OpenGL wrappers (graphics.h):
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu.
+- Shadows fall on one plane, the ground under the aircraft, and ground objects have none (`NOSHADOW`).
+- `SPEC` and `GNDSPECULAR` of `.fld` files are read but nothing shines, and nothing reads `config/flight.cfg`.
 - Aircraft survive any landing, and only their wheels, their middle and one point at the end without a wheel touch the ground.
 - The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
 - `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,

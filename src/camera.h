@@ -17,10 +17,11 @@ struct PerspectiveProjection {
 	float far          = 100000;
 	float fovy         = 45.0f / DEGREES_MAX * RADIANS_MAX;
 	float aspect       = (float) 1028 / 680;
+	glm::vec2 center   = {0, 0}; // where the camera looks to in the picture, 1 is the right and the upper edge
 };
 
 inline glm::mat4 projection_calc_mat(PerspectiveProjection& self) {
-	return glm::perspective(self.fovy, self.aspect, self.near, self.far);
+	return glm::translate(glm::vec3{self.center, 0}) * glm::perspective(self.fovy, self.aspect, self.near, self.far);
 }
 
 struct Camera {
@@ -61,4 +62,5 @@ struct CachedMatrices {
 	glm::mat4 projection_inverse;
 
 	glm::mat4 projection_view;
+	glm::mat4 projection_rotation; // projection_view without the position of the camera
 };

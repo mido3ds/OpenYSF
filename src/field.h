@@ -37,6 +37,7 @@ struct TerrMesh {
 	bool specular;
 
 	GLBuf gl_buf;
+	AABB bounds; // set by terr_mesh_load_to_gpu()
 
 	mu::Str tex_name;
 
@@ -75,14 +76,12 @@ struct Primitive2D {
 	// (X,Z), y=0. Whole triangles for all kinds but points and lines, none if the shape has no area
 	mu::Vec<glm::vec2> vertices;
 
-	// around all vertices
-	glm::vec2 center;
-	float radius;
-
 	mu::Str tex_name;
 	mu::Vec<glm::vec2> tex_coords; // one per vertex, same order as vertices
 
+	// set by primitive2d_load_to_gpu(). POINTS and APPROACH_LIGHTS are lights and have {position, color} of canvas.zlpoints, others have {position, uv}
 	GLBuf gl_buf;
+	AABB bounds;
 };
 
 void primitive2d_load_to_gpu(Primitive2D& self);
@@ -94,6 +93,7 @@ struct Picture2D {
 	FieldID id;
 
 	mu::Vec<Primitive2D> primitives;
+	AABB bounds; // set by picture2d_load_to_gpu()
 
 	glm::vec3 translation;
 	glm::vec3 rotation; // heading, pitch, bank. See transformation_matrix()

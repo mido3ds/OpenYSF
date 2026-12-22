@@ -309,6 +309,15 @@ void aircraft_load(Aircraft& self) {
 	}
 
 	self.has_propellers = self.has_afterburner = self.has_low_throttle_mesh = self.has_high_throttle_mesh = false;
+	if (!self.aircraft_template.coarse.empty()) {
+		const auto& coarse = self.aircraft_template.coarse;
+		self.coarse_model = coarse.ends_with(".srf") ? model_from_srf_file(coarse) : model_from_dnm_file(coarse);
+		for (auto& mesh : self.coarse_model.meshes) {
+			mesh_load_to_gpu(mesh);
+		}
+	}
+
+	self.has_propellers = self.has_afterburner = self.has_high_throttle_mesh = false;
 	meshes_foreach(self.model.meshes, [&self](Mesh& mesh) {
 		switch (mesh.animation_type) {
 		case AnimationClass::AIRCRAFT_SPINNER_PROPELLER:
@@ -459,6 +468,16 @@ void aircraft_load(Aircraft& self) {
 	datmap_get_floats(self.dat, "COCKPITP", {&self.cockpit_pos.x, &self.cockpit_pos.y, &self.cockpit_pos.z});
 	self.cockpit_pos.y = -self.cockpit_pos.y; // files have +y up
 
+	// COCKPITA 0deg -3deg 0deg    #COCKPIT NEUTRAL VIEW DIRECTION
+	self.cockpit_angles = {0, 0, 0};
+	datmap_get_floats(self.dat, "COCKPITA", {&self.cockpit_angles.x, &self.cockpit_angles.y, &self.cockpit_angles.z});
+	self.cockpit_angles = glm::radians(self.cockpit_angles);
+
+	// SCRNCNTR 0.0 0.3, only aircraft with much to see below the horizon have it
+	self.screen_center = {0, 0};
+	datmap_get_floats(self.dat, "SCRNCNTR", {&self.screen_center.x, &self.screen_center.y});
+	self.screen_center = glm::clamp(self.screen_center, -1.0f, 1.0f);
+
 	self.excameras = datmap_get_excameras(self.dat);
 
 	self.should_be_loaded = false;
@@ -473,6 +492,9 @@ void aircraft_unload(Aircraft& self) {
 		mesh_unload_from_gpu(mesh);
 	}
 	for (auto& mesh : self.cockpit_model.meshes) {
+		mesh_unload_from_gpu(mesh);
+	}
+	for (auto& mesh : self.coarse_model.meshes) {
 		mesh_unload_from_gpu(mesh);
 	}
 }

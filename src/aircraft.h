@@ -66,10 +66,16 @@ struct Turret {
 // turn it towards its command for dt seconds, not further than it can
 void turret_advance(Turret& self, float dt);
 
+struct Pose {
+	glm::vec3 translation;
+	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
 struct Aircraft {
 	AircraftTemplate aircraft_template;
 	Model model;
 	Model cockpit_model;
+	Model coarse_model; // drawn from far away, optional
 	DATMap dat;
 	AudioBuffer* engine_sound;
 	uint64_t audio_playback_id = 0;
@@ -80,6 +86,7 @@ struct Aircraft {
 
 	glm::vec3 translation;
 	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+	Pose previous_pose; // before the last simulation step, only to draw what is between them
 	glm::vec3 angular_velocity{0.0f}; // radians/s around right, down and front, +ve -> nose up, nose right, right wing down
 	bool visible = true;
 
@@ -202,6 +209,8 @@ struct Aircraft {
 	mu::Vec<ExternalCameraLocation> excameras;
 
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
+	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}
+	glm::vec2 screen_center; // where that is in the picture, see PerspectiveProjection::center
 };
 
 struct GroundSurface; // scenery.h

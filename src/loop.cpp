@@ -62,6 +62,15 @@ void sim_load(World& world) {
 
 static void _sim_step(World& world) {
 	sim_load(world);
+
+	// for render_frame()
+	for (auto& aircraft : world.aircrafts) {
+		aircraft.previous_pose = {aircraft.translation, aircraft.orientation};
+	}
+	for (auto& gro : world.ground_objs) {
+		gro.previous_translation = gro.translation;
+	}
+
 	sys::aircrafts_update(world);
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
@@ -89,14 +98,13 @@ void sim_advance(World& world, double dt) {
 	}
 }
 
-// shortcut: draws the last simulation step as is, interpolate between the last two if motion looks uneven
-// when the screen isn't at 60 Hz
 void render_frame(World& world) {
 	TEXT_OVERLAY("fps: {:.2f}", 1.0f/world.loop_timer.delta_time);
 
 	sys::projection_update(world);
 	sys::camera_update(world);
 	sys::cached_matrices_recalc(world);
+	world.canvas.atmosphere = canvas_atmosphere(world);
 
 	sys::scenery_prepare_render(world);
 	sys::aircrafts_prepare_render(world);
@@ -109,13 +117,18 @@ void render_frame(World& world) {
 	sys::canvas_rendering_begin(world);
 	sys::canvas_render_ground(world);
 	sys::canvas_render_gnd_pictures(world);
-	sys::canvas_render_zlpoints(world);
+	sys::canvas_render_scenery(world);
+	sys::canvas_render_shadows(world);
 	sys::canvas_render_meshes(world);
+	sys::canvas_render_zlpoints(world);
+	sys::canvas_render_clouds(world);
+	sys::canvas_render_transparent(world);
 	sys::canvas_render_axes(world);
 	sys::canvas_render_lines(world);
 	sys::canvas_render_text(world);
-	sys::canvas_render_hud_text(world);
 	sys::canvas_render_hud_geoms(world);
+	sys::canvas_render_hud_text(world);
+	sys::canvas_resolve(world);
 
 	sys::imgui_rendering_begin(world);
 	if (world.settings.debug_ui) {

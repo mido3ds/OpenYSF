@@ -233,7 +233,6 @@ TEST_SUITE(test_fld_everything) {
 	mu_test(primitives.size() == 6);
 	mu_test(primitives[0].kind == Kind::POLYGON && primitives[0].vertices.size() == 6);
 	mu_test(primitives[0].max_distance == 2000 && primitives[0].specular && primitives[0].color == glm::vec3(1, 0, 0));
-	mu_test(primitives[0].center == glm::vec2(5, 5) && almost_equal(primitives[0].radius, std::sqrt(50.0f)));
 	mu_test(primitives[1].kind == Kind::GRADATION_QUAD_STRIPS && primitives[1].gradient_color2 == glm::vec3(0, 0, 1));
 	mu_test(primitives[1].vertices.size() == 6 && primitives[2].vertices.size() == 6);
 	mu_test(primitives[3].kind == Kind::QUADRILATERAL && primitives[3].tex_name == "sign");

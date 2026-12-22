@@ -9,10 +9,34 @@
 
 struct Parser;
 
+// Is another face at the same place? Nobody can say which of the two is in front, so they flicker.
+enum class FaceTwin {
+	NONE,
+	BACK, // it faces the other way, like the lining of the nose of concorde.dnm: each is seen from its side only
+	COPY, // an earlier one of the same mesh faces the same way: draw only that one
+};
+
 struct Face {
 	mu::Vec<uint32_t> vertices_ids;
 	glm::vec4 color;
-	glm::vec3 center, normal;
+	glm::vec3 center, normal; // normal is zero if the face has no side that is the front
+	bool bright; // shines by itself, sun and night don't change its color
+	FaceTwin twin; // set by meshes_find_twins()
+};
+
+// faces of a mesh that aren't opaque have to be drawn one by one
+struct TransparentFace {
+	glm::vec3 center;
+	uint32_t first, len; // vertices in Mesh::gl_buf
+};
+
+// what Mesh::gl_buf consists of
+struct MeshVertex {
+	glm::vec3 position;
+	glm::vec4 color;
+	glm::vec3 normal;  // zero if bright
+	glm::vec2 uv;      // models have no textures
+	float one_sided;   // 1 if there is another face at the same place that is seen from behind, 0 otherwise
 };
 
 // CLA: class of animation (aircraft or ground object or player controled ground vehicles)
@@ -228,7 +252,7 @@ struct Mesh {
 
 	mu::Str name; // name in SRF (not FIL)
 	mu::Vec<glm::vec3> vertices;
-	mu::Vec<bool> vertices_has_smooth_shading; // ???
+	mu::Vec<bool> vertices_has_smooth_shading; // light it as if the faces around it were one round surface
 	mu::Vec<Face> faces;
 	mu::Vec<uint64_t> gfs; // ???
 	mu::Vec<uint64_t> zls; // ids of faces to create a light sprite at the center of them
@@ -237,7 +261,11 @@ struct Mesh {
 	mu::Vec<AnimationState> animation_states; // STA
 	AnimationState initial_state; // POS, should be kept const after init
 	glm::mat4 animation {1.0f};   // where the STAs put it now, relative to POS
+
+	// set by mesh_load_to_gpu()
 	GLBuf gl_buf;
+	size_t num_opaque_vertices; // they come first in gl_buf
+	mu::Vec<TransparentFace> transparent_faces;
 	float wheel_radius; // metres, around the x axis through CNT, 0 if it isn't a wheel
 
 	// physics
@@ -249,6 +277,12 @@ struct Mesh {
 	bool render_pos_axis;
 	bool render_cnt_axis;
 };
+
+// Set Face::twin of all faces, by where they are when nothing is animated.
+void meshes_find_twins(mu::Vec<Mesh>& meshes);
+
+// triangles of all faces, also sets num_opaque_vertices and transparent_faces
+mu::Vec<MeshVertex> mesh_vertices(Mesh& self);
 
 void mesh_load_to_gpu(Mesh& self);
 

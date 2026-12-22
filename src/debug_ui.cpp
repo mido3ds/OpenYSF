@@ -269,7 +269,6 @@ namespace sys {
 				ImGui::TreePop();
 			}
 
-			[[maybe_unused]] const GLfloat SMOOTH_LINE_WIDTH_GRANULARITY = gl_get_float(GL_SMOOTH_LINE_WIDTH_GRANULARITY);
 			if (ImGui::TreeNode("Rendering")) {
 				if (ImGui::Button("Reset")) {
 					world.settings.rendering = {};
@@ -291,17 +290,13 @@ namespace sys {
 					{GL_TRIANGLE_FAN,    "GL_TRIANGLE_FAN"},
 				});
 
-				ImGui::Checkbox("Smooth Lines", &world.settings.rendering.smooth_lines);
-                #ifndef OS_MACOS
-				ImGui::BeginDisabled(!world.settings.rendering.smooth_lines);
-					ImGui::DragFloat("Line Width", &world.settings.rendering.line_width, SMOOTH_LINE_WIDTH_GRANULARITY, 0.5, 100);
-				ImGui::EndDisabled();
-                #endif
-
-				const GLfloat POINT_SIZE_GRANULARITY = gl_get_float(GL_POINT_SIZE_GRANULARITY);
-				ImGui::DragFloat("Point Size", &world.settings.rendering.point_size, POINT_SIZE_GRANULARITY, 0.5, 100);
+				MyImGui::EnumsCombo("Anti-aliasing", &world.settings.rendering.samples, {
+					{0, "off"}, {2, "2x"}, {4, "4x"}, {8, "8x"},
+				});
+				ImGui::DragFloat("HUD Line Width", &world.settings.rendering.hud_line_width, 0.1f, 0.5f, 100);
 
 				ImGui::Separator();
+				ImGui::Checkbox("Shadows", &world.settings.rendering.shadows);
 				ImGui::Checkbox("Lighting", &world.settings.rendering.lighting);
 				if (world.settings.rendering.lighting) {
 					ImGui::ColorEdit3("Ambient", (float*)&world.settings.rendering.ambient_color);
@@ -310,10 +305,8 @@ namespace sys {
 
 			ImGui::Separator();
 			ImGui::Checkbox("Fog", &world.settings.rendering.fog_enabled);
-			if (world.settings.rendering.fog_enabled) {
-				ImGui::DragFloat("Density", &world.settings.rendering.fog_density, 0.0001f, 0.0f, 0.01f, "%.4f");
-				ImGui::ColorEdit3("Color", (float*)&world.settings.rendering.fog_color);
-			}
+			ImGui::DragFloat("Visibility (m)", &world.environment.visibility, 100, 50, 100000);
+			ImGui::Checkbox("Night", &world.environment.night);
 
 			ImGui::TreePop();
 			}
@@ -361,9 +354,7 @@ namespace sys {
 
 			if (ImGui::TreeNode("Axes Rendering")) {
 				ImGui::Checkbox("On Top", &world.canvas.axes.on_top);
-                #ifndef OS_MACOS
-				ImGui::DragFloat("Line Width", &world.canvas.axes.line_width, SMOOTH_LINE_WIDTH_GRANULARITY, 0.5, 100);
-                #endif
+				ImGui::DragFloat("Line Width", &world.canvas.axes.line_width, 0.1f, 0.5f, 100);
 
 				ImGui::BulletText("World Axis:");
 				if (ImGui::Button("Reset")) {
@@ -377,10 +368,7 @@ namespace sys {
 			}
 
 			if (ImGui::TreeNode("Lines Rendering")) {
-                #ifndef OS_MACOS
-				ImGui::DragFloat("Line Width", &world.canvas.lines.line_width, SMOOTH_LINE_WIDTH_GRANULARITY, 0.5, 100);
-                #endif
-
+				ImGui::DragFloat("Line Width", &world.canvas.lines.line_width, 0.1f, 0.5f, 100);
 				ImGui::TreePop();
 			}
 

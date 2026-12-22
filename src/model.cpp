@@ -2,33 +2,131 @@
 
 #include <float.h>
 
+#include <algorithm>
+#include <functional>
+#include <tuple>
+
 #include "parser.h"
 
-void mesh_load_to_gpu(Mesh& self) {
-	struct Stride {
-		glm::vec3 vertex;
-		glm::vec4 color;
+void meshes_find_twins(mu::Vec<Mesh>& meshes) {
+	struct Seen {
+		const Mesh* mesh;
+		Face* face;
 		glm::vec3 normal;
 	};
-	mu::Vec<Stride> buffer(mu::memory::tmp());
-	for (const auto& face : self.faces) {
-		auto face_normal = face.normal;
-		// compute from first 3 vertices when SRF file has zero normal
-		if (glm::length(face_normal) < 0.0001f && face.vertices_ids.size() >= 3) {
-			auto& v0 = self.vertices[face.vertices_ids[0]];
-			auto& v1 = self.vertices[face.vertices_ids[1]];
-			auto& v2 = self.vertices[face.vertices_ids[2]];
-			face_normal = glm::normalize(glm::cross(v1 - v0, v2 - v0));
+	mu::Map<mu::Str, mu::Vec<Seen>> faces_at(mu::memory::tmp()); // by their corners in any order
+
+	const std::function<void(mu::Vec<Mesh>&, const glm::mat4&)> visit = [&](mu::Vec<Mesh>& meshes, const glm::mat4& parent) {
+		for (auto& mesh : meshes) {
+			const auto placed = parent * transformation_matrix(mesh.translation, mesh.rotation);
+
+			for (auto& face : mesh.faces) {
+				face.twin = FaceTwin::NONE;
+
+				// Tenths of a millimetre, more than files write. The same place in two meshes isn't the same float.
+				mu::Vec<glm::ivec3> corners(mu::memory::tmp());
+				for (auto id : face.vertices_ids) {
+					corners.push_back(glm::ivec3(glm::round(glm::vec3(placed * glm::vec4{mesh.vertices[id], 1}) * 1e4f)));
+				}
+				std::sort(corners.begin(), corners.end(), [](const auto& a, const auto& b) {
+					return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);
+				});
+				corners.erase(std::unique(corners.begin(), corners.end()), corners.end()); // triangles share corners
+
+				const mu::StrView bytes((const char*) corners.data(), corners.size() * sizeof(corners[0]));
+				auto& others = faces_at.try_emplace(mu::Str(bytes, mu::memory::tmp())).first->second;
+				const auto normal = glm::mat3(placed) * face.normal;
+
+				for (auto& other : others) {
+					if (glm::dot(normal, other.normal) < 0) {
+						face.twin = other.face->twin = FaceTwin::BACK;
+					} else if (other.mesh == &mesh) { // others may be hidden, or move somewhere else
+						face.twin = FaceTwin::COPY;
+						break;
+					}
+				}
+				if (face.twin != FaceTwin::COPY) {
+					others.push_back(Seen { &mesh, &face, normal });
+				}
+			}
+
+			visit(mesh.children, placed);
 		}
-		for (size_t i = 0; i < face.vertices_ids.size(); i++) {
-			buffer.push_back(Stride {
-				.vertex=self.vertices[face.vertices_ids[i]],
-				.color=face.color,
-				.normal=face_normal,
-			});
+	};
+	visit(meshes, glm::identity<glm::mat4>());
+}
+
+mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
+	// normals of smooth vertices: of all faces around them, big ones count more
+	mu::Vec<glm::vec3> smooth_normals(self.vertices.size(), glm::vec3{0, 0, 0}, mu::memory::tmp());
+	for (const auto& face : self.faces) {
+		for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
+			const uint32_t* ids = &face.vertices_ids[i];
+			const float area = glm::length(glm::cross(self.vertices[ids[1]] - self.vertices[ids[0]], self.vertices[ids[2]] - self.vertices[ids[0]]));
+			for (int j = 0; j < 3; j++) {
+				smooth_normals[ids[j]] += normalize_or_zero(face.normal) * area;
+			}
 		}
 	}
-	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3>(buffer);
+
+	mu::Vec<MeshVertex> buffer(mu::memory::tmp());
+	self.num_opaque_vertices = 0;
+	self.transparent_faces.clear();
+	for (const bool transparent : {false, true}) {
+		for (const auto& face : self.faces) {
+			if (transparent != (face.color.a < 1) || face.twin == FaceTwin::COPY) {
+				continue;
+			}
+
+			const uint32_t first = buffer.size();
+			glm::vec3 center {0, 0, 0};
+			for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
+				uint32_t ids[3] {face.vertices_ids[i], face.vertices_ids[i+1], face.vertices_ids[i+2]};
+
+				// Order the corners so that OpenGL sees the front of the triangle where its normal points to.
+				const auto winding_normal = normalize_or_zero(glm::cross(self.vertices[ids[1]] - self.vertices[ids[0]], self.vertices[ids[2]] - self.vertices[ids[0]]));
+				auto face_normal = normalize_or_zero(face.normal);
+				if (face_normal == glm::vec3{0, 0, 0}) {
+					face_normal = winding_normal;
+				} else if (glm::dot(face_normal, winding_normal) < 0) {
+					std::swap(ids[1], ids[2]);
+				}
+
+				for (auto id : ids) {
+					auto normal = face_normal;
+					if (face.bright) {
+						normal = {0, 0, 0};
+					} else if (self.vertices_has_smooth_shading[id]) {
+						// the other side of a thin wing has the same vertices, but isn't the same surface
+						const auto smooth_normal = normalize_or_zero(smooth_normals[id]);
+						if (glm::dot(smooth_normal, face_normal) > 0) {
+							normal = smooth_normal;
+						}
+					}
+					buffer.push_back(MeshVertex {
+						.position = self.vertices[id],
+						.color = face.color,
+						.normal = normal,
+						.uv = {0, 0},
+						.one_sided = face.twin == FaceTwin::BACK ? 1.0f : 0.0f,
+					});
+					center += self.vertices[id];
+				}
+			}
+
+			const uint32_t len = buffer.size() - first;
+			if (!transparent) {
+				self.num_opaque_vertices += len;
+			} else if (len > 0) {
+				self.transparent_faces.push_back(TransparentFace { .center = center / (float) len, .first = first, .len = len });
+			}
+		}
+	}
+	return buffer;
+}
+
+void mesh_load_to_gpu(Mesh& self) {
+	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2, float>(mesh_vertices(self));
 
 	for (auto& child : self.children) {
 		mesh_load_to_gpu(child);
@@ -157,12 +255,10 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 	}
 
 	// <Face>+
-	mu::Vec<bool> faces_unshaded_light_source(mu::memory::tmp());
 	while (parser_accept(parser, "F\n") || parser_accept(parser, "FAC\n")) {
 		Face face {};
 		bool parsed_color = false,
-			parsed_normal = false,
-			is_light_source = false;
+			parsed_normal = false;
 		mu::Vec<uint32_t> polygon_vertices_ids(mu::memory::tmp());
 
 		while (!parser_accept(parser, "E\n") && !parser_accept(parser, "END\n")) {
@@ -225,10 +321,10 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 				}
 				parser_expect(parser, '\n');
 			} else if (parser_accept(parser, "B\n")) {
-				if (is_light_source) {
+				if (face.bright) {
 					mu::log_error("'{}': found more than 1 B for same face", name);
 				}
-				is_light_source = true;
+				face.bright = true;
 			} else {
 				parser_panic(parser, "'{}': unexpected line", name);
 			}
@@ -249,7 +345,6 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 		}
 		face.vertices_ids = polygons_to_triangles(mesh.vertices, polygon_vertices_ids, face.center);
 
-		faces_unshaded_light_source.push_back(is_light_source);
 		mesh.faces.push_back(face);
 	}
 
@@ -309,13 +404,7 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 		}
 	}
 
-	size_t unshaded_count = 0;
-	for (auto unshaded : faces_unshaded_light_source) {
-		if (unshaded) {
-			unshaded_count++;
-		}
-	}
-	mesh.is_light_source = (unshaded_count == faces_unshaded_light_source.size());
+	mesh.is_light_source = std::all_of(mesh.faces.begin(), mesh.faces.end(), [](const Face& face) { return face.bright; });
 
 	return mesh;
 }
@@ -341,6 +430,7 @@ void _model_adjust_after_loading(Model& self) {
 	});
 
 	meshes_transform(self.meshes, glm::identity<glm::mat4>());
+	meshes_find_twins(self.meshes);
 }
 
 // move the mesh out of the map, and its children with it

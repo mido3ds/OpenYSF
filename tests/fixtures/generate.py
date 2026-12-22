@@ -38,9 +38,8 @@ def write_wav(path, frequency):
         out.writeframes(bytes(128 + round(40 * math.sin(2 * math.pi * cycles * i / count)) for i in range(count)))
 
 
-# checkers for the ground, a round spot for lights
+# checkers for the ground
 write_png(HERE / "misc/groundtile.png", 16, 16, 0, lambda x, y: bytes([255 if (x // 4 + y // 4) % 2 else 200]))
-write_png(HERE / "misc/rwlight.png", 8, 8, 4, lambda x, y: bytes([255, 255 if math.hypot(x - 3.5, y - 3.5) < 4 else 0]))
 
 for i in range(10):
     write_wav(HERE / f"sound/engine{i}.wav", 100 + 40 * i)

@@ -1,5 +1,54 @@
 #include "world.h"
 
+float sim_step_shown(const World& world) {
+	if (world.headless || world.controlled) {
+		return 1; // pictures show exactly what `state` says
+	}
+	return world.sim._time_remaining / SIM_DT;
+}
+
+Pose aircraft_pose_shown(const World& world, const Aircraft& self) {
+	const float alpha = sim_step_shown(world);
+	return alpha == 1 ? Pose { self.translation, self.orientation } : Pose {
+		.translation = glm::mix(self.previous_pose.translation, self.translation, alpha),
+		.orientation = glm::slerp(self.previous_pose.orientation, self.orientation, alpha),
+	};
+}
+
+// The matrix that moves everything along the light to the ground under the aircraft, around the camera.
+// False if there is no shadow.
+// shortcut: the ground around the shadow is a plane, clip it by the terrain when shadows on slopes look wrong
+static bool _shadow_matrix(const World& world, const glm::vec3& translation, glm::mat4& out, float& strength) {
+	const auto& to_sun = world.canvas.atmosphere.sun_dir;
+
+	auto surface = scenery_surface_at(world.scenery, translation.x, translation.z);
+	strength = world.canvas.atmosphere.shadow_strength * (1 - (surface.y - translation.y) / SHADOW_ALTITUDE_MAX);
+	if (!world.settings.rendering.shadows || strength <= 0.01f || glm::dot(surface.normal, to_sun) < 0.1f) {
+		return false;
+	}
+	strength = std::min(strength, 1.0f);
+
+	// the light may reach the ground at another height
+	glm::vec3 point {translation.x, surface.y, translation.z};
+	point = translation - to_sun * glm::dot(surface.normal, translation - point) / glm::dot(surface.normal, to_sun);
+	surface = scenery_surface_at(world.scenery, point.x, point.z);
+	point.y = surface.y;
+	const auto& normal = surface.normal;
+	const float slope = glm::dot(normal, to_sun);
+	if (slope < 0.1f) {
+		return false;
+	}
+
+	// v - to_sun * dot(normal, v - point) / slope
+	point -= world.camera.position;
+	for (int column = 0; column < 3; column++) {
+		out[column] = glm::vec4{-to_sun * normal[column] / slope, 0};
+		out[column][column] += 1;
+	}
+	out[3] = glm::vec4{to_sun * glm::dot(normal, point) / slope, 1};
+	return true;
+}
+
 namespace sys {
 
 	void aircrafts_prepare_render(World& world) {
@@ -23,25 +72,28 @@ namespace sys {
 				continue;
 			}
 
+			const auto pose = aircraft_pose_shown(world, aircraft);
+			const auto rotation = glm::mat4_cast(pose.orientation);
+
 			if (aircraft.render_axes) {
 				auto ang = aircraft_angles(aircraft);
 				canvas_add(world.canvas, canvas::Vector {
 					.label = "front",
-					.p = aircraft.translation,
+					.p = pose.translation,
 					.dir = ang.front,
 					.len = 35.0f,
 					.color = glm::vec4{1,0,0,0.3}
 				});
 				canvas_add(world.canvas, canvas::Vector {
 					.label = "right",
-					.p = aircraft.translation,
+					.p = pose.translation,
 					.dir = glm::normalize(glm::cross(ang.front, ang.up)),
 					.len = 20.0f,
 					.color = glm::vec4{0,1,0,0.3}
 				});
 				canvas_add(world.canvas, canvas::Vector {
 					.label = "up",
-					.p = aircraft.translation,
+					.p = pose.translation,
 					.dir = ang.up,
 					.len = 10.0f,
 					.color = glm::vec4{0,0,1,0.3}
@@ -53,29 +105,59 @@ namespace sys {
 				auto total_mag = glm::length(total);
 				canvas_add(world.canvas, canvas::Vector {
 					.label = mu::str_tmpf("total={}", total_mag),
-					.p = aircraft.translation,
+					.p = pose.translation,
 					.dir = normalize_or_zero(total),
 					.len = std::min(total_mag / aircraft_mass_total(aircraft), 15.0f),
 					.color = glm::vec4{1,1,0,0.3}
 				});
 			}
 
-			if (world.camera.mode == CameraMode::Cockpit && &aircraft == world.camera.aircraft) {
-				// cockpits have the same coordinates as COCKPITP and the rest of the aircraft
-				glm::mat4 model = glm::translate(glm::mat4{1.0f}, aircraft.translation) * glm::mat4_cast(aircraft.orientation);
-				glm::mat4 pvm = world.mats.projection_view * model;
-				glm::mat3 model_normal = glm::transpose(glm::inverse(glm::mat3(model)));
-				meshes_foreach(aircraft.cockpit_model.meshes, [&](Mesh& mesh) {
-					canvas_add(world.canvas, canvas::Cockpit{
-						.vao = mesh.gl_buf.vao,
-						.buf_len = mesh.gl_buf.len,
-						.projection_view_model = pvm,
-						.model_normal = model_normal,
+			// the simulation has placed the meshes, move them by what is between it and the shown pose
+			const auto unplaced = glm::transpose(glm::mat3_cast(aircraft.orientation));
+			const auto place = [&](const Mesh& mesh) {
+				if (sim_step_shown(world) == 1) {
+					return canvas_around_camera(world, mesh.transformation);
+				}
+				glm::mat4 in_aircraft {unplaced * glm::mat3(mesh.transformation)};
+				in_aircraft[3] = glm::vec4{unplaced * (glm::vec3(mesh.transformation[3]) - aircraft.translation), 1};
+				return glm::translate(pose.translation - world.camera.position) * rotation * in_aircraft;
+			};
+
+			const float size = canvas_size_on_screen(world,
+				world.mats.projection_rotation * glm::translate(pose.translation - world.camera.position) * rotation, aircraft.initial_aabb);
+			const auto& model = size < COARSE_MODEL_SIZE && !aircraft.coarse_model.meshes.empty() ? aircraft.coarse_model : aircraft.model;
+
+			glm::mat4 shadow_matrix;
+			float shadow_strength;
+			if (_shadow_matrix(world, pose.translation, shadow_matrix, shadow_strength)) {
+				const auto projection_shadow = world.mats.projection_rotation * shadow_matrix;
+				const auto shadow_size = canvas_size_on_screen(world,
+					projection_shadow * glm::translate(pose.translation - world.camera.position) * rotation, aircraft.initial_aabb);
+				if (shadow_size > TINY_MODEL_SIZE) {
+					meshes_foreach(model.meshes, [&](const Mesh& mesh) {
+						if (!mesh.visible) {
+							return false;
+						}
+						canvas_add(world.canvas, canvas::Shadow {
+							.vao = mesh.gl_buf.vao,
+							.buf_len = mesh.num_opaque_vertices,
+							.projection_view_model = projection_shadow * place(mesh),
+							.strength = shadow_strength,
+						});
+						return true;
 					});
+				}
+			}
+
+			if (world.camera.mode == CameraMode::Cockpit && &aircraft == world.camera.aircraft) {
+				// Cockpits have the same coordinates as COCKPITP and the rest of the aircraft. The camera is at COCKPITP.
+				const auto cockpit = rotation * glm::translate(glm::identity<glm::mat4>(), -aircraft.cockpit_pos);
+				meshes_foreach(aircraft.cockpit_model.meshes, [&](const Mesh& mesh) {
+					canvas_add_mesh(world, mesh, cockpit * mesh.transformation, CanvasMeshKind::COCKPIT);
 					return true;
 				});
-			} else {
-				meshes_foreach(aircraft.model.meshes, [&](const Mesh& mesh) {
+			} else if (size > TINY_MODEL_SIZE) {
+				meshes_foreach(model.meshes, [&](const Mesh& mesh) {
 					if (!mesh.visible) {
 						return false;
 					}
@@ -88,22 +170,7 @@ namespace sys {
 						canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 					}
 
-					canvas_add(world.canvas, canvas::Mesh {
-						.vao = mesh.gl_buf.vao,
-						.buf_len = mesh.gl_buf.len,
-						.projection_view_model = world.mats.projection_view * mesh.transformation,
-						.model_normal = glm::transpose(glm::inverse(glm::mat3(mesh.transformation)))
-					});
-
-					// ZL
-					for (size_t zlid : mesh.zls) {
-						const Face& face = mesh.faces[zlid];
-						canvas_add(world.canvas, canvas::ZLPoint {
-							.center = mesh.transformation * glm::vec4{face.center.x, face.center.y, face.center.z, 1.0f},
-							.color = face.color
-						});
-					}
-
+					canvas_add_mesh(world, mesh, place(mesh));
 					return true;
 				});
 			}

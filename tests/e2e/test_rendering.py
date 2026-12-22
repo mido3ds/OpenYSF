@@ -1,0 +1,353 @@
+"""What things look like: light, night, fog, transparency, lamps, shadows, clouds and the horizon.
+
+The models are made here and put beside a copy of tests/fixtures. The tests compare averages and counts of pixels and
+allow for some error, because drivers don't round the same way.
+"""
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import harness
+
+SIZE = WIDTH, HEIGHT = 160, 120
+WHITE, RED, GREEN, BLUE = (255, 255, 255), (255, 0, 0), (0, 255, 0), (0, 0, 255)
+
+
+def face(corners, color, normal=(0, 0, 0), bright=False, smooth=False):
+    return {"corners": corners, "color": color, "normal": normal, "bright": bright, "smooth": smooth}
+
+
+def quad(color, half=5, z=0, x=0, tilt=0, **kwargs):
+    """A square that looks to the south, where the camera is. tilt: metres that its lower edge is ahead of the upper one."""
+    normal = (0, tilt, -2 * half)
+    return face([(x - half, -half, z - tilt / 2), (x - half, half, z + tilt / 2),
+                 (x + half, half, z + tilt / 2), (x + half, -half, z - tilt / 2)], color, kwargs.pop("normal", normal), **kwargs)
+
+
+def srf(faces, transparent=None, lamps=()):
+    """transparent: {index of a face: 0 opaque .. 255 invisible}"""
+    vertices = "".join(f"V {x} {y} {z}{' R' if f['smooth'] else ''}\n" for f in faces for x, y, z in f["corners"])
+    text, first = "", 0
+    for f in faces:
+        count = len(f["corners"])
+        text += "F\nC {} {} {}\n".format(*f["color"]) + ("B\n" if f["bright"] else "")
+        text += "N {} {} {} {} {} {}\n".format(*f["corners"][0], *f["normal"])
+        text += "V " + " ".join(str(first + i) for i in range(count)) + "\nE\n"
+        first += count
+    if transparent:
+        text += "ZA" + "".join(f" {i} {alpha}" for i, alpha in transparent.items()) + "\n"
+    if lamps:
+        text += "ZL" + "".join(f" {i}" for i in lamps) + "\n"
+    return "SURF\n" + vertices + text
+
+
+def dnm(meshes):
+    """meshes: [(name, animation class, srf, names of children), ...]"""
+    text = "DYNAMODEL\nDNMVER 1\n"
+    for name, _, body, _ in meshes:
+        text += f"PCK {name}.srf {len(body.splitlines())}\n{body}\n"
+    for name, animation, _, children in meshes:
+        text += f'SRF "{name}"\nFIL {name}.srf\nCLA {animation}\nNST 0\nPOS 0 0 0 0 0 0 1\nCNT 0 0 0\nREL DEP\nNCH {len(children)}\n'
+        text += "".join(f'CLD "{child}"\n' for child in children) + "END\n"
+    return text + "END\n"
+
+
+def near(pixel, color, tolerance=12):
+    return all(abs(a - b) <= tolerance for a, b in zip(pixel, color))
+
+
+def brightness(pixels):
+    return sum(map(sum, pixels)) / (3 * len(pixels))
+
+
+class Rendering(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        self.assets = self.directory / "assets"
+        shutil.copytree(harness.FIXTURES, self.assets)
+        self.pictures = 0
+
+    def add_ground_object(self, name, model):
+        file = f"ground/{name.lower()}.{'dnm' if model.startswith('DYNAMODEL') else 'srf'}"
+        (self.assets / file).write_text(model)
+        (self.assets / f"ground/{name.lower()}.dat").write_text(f"IDENTIFY {name}\n")
+        with open(self.assets / "ground/ground_e2e.lst", "a") as out:
+            out.write(f"ground/{name.lower()}.dat {file} aircraft/tetra.srf\n")
+
+    def game(self, **kwargs):
+        game = harness.fixture_game(assets=self.assets, **{"size": SIZE, **kwargs})
+        self.addCleanup(game.close)
+        game.set("settings.hud", False)
+        return game
+
+    def eye_at(self, game, altitude):
+        """look to the north from there: from the cockpit of the player, who is invisible and at (0, altitude, 0)"""
+        game.set("aircraft.0.visible", False)
+        game.set("aircraft.0.position", 0, 1 - altitude, -2)  # COCKPITP is 0m 1m 2m
+        game.set("aircraft.0.attitude", 0, 0, 0)
+        game.set("aircraft.0.velocity", 0, 0, 0)
+        game.command("camera", "cockpit")
+
+    def pixels(self, game):
+        self.pictures += 1
+        path = self.directory / f"{self.pictures}.png"
+        game.screenshot(path)
+        return harness.read_png(path)[2]
+
+    def center(self, pixels, half=2):
+        """average color around the center"""
+        rows = range(HEIGHT // 2 - half, HEIGHT // 2 + half)
+        area = [pixels[y * WIDTH + x] for y in rows for x in range(WIDTH // 2 - half, WIDTH // 2 + half)]
+        return [sum(channel) / len(area) for channel in zip(*area)]
+
+    def look_at(self, *names, altitude=1000, distance=20, **settings):
+        """a game that looks at the ground objects"""
+        game = self.game()
+        for path, value in settings.items():
+            game.set(path.replace("__", "."), value)
+        self.eye_at(game, altitude)
+        for name in names:
+            game.command("spawn-ground", name, 0, -altitude, distance)
+        game.step()
+        return game
+
+    def test_light_comes_from_above(self):
+        self.add_ground_object("ROOF", srf([quad((200, 200, 200), tilt=10)]))
+        self.add_ground_object("BELLY", srf([quad((200, 200, 200), tilt=-10)]))
+        self.add_ground_object("ROOF_REVERSED", srf([{**(f := quad((200, 200, 200), tilt=10)), "corners": f["corners"][::-1]}]))
+        roof, belly, reversed_roof = (self.center(self.pixels(self.look_at(name))) for name in ("ROOF", "BELLY", "ROOF_REVERSED"))
+        self.assertGreater(roof[0], 180)
+        self.assertLess(belly[0], 100)
+        self.assertGreater(belly[0], 40, "it isn't black, the sky lights it")
+        self.assertTrue(near(roof, reversed_roof), "N says where the front is, not the order of the vertices")
+
+    def test_smooth_vertices(self):
+        for smooth in (False, True):
+            # a ridge that comes to the camera, its corners at the same places
+            sides = [face([(0, -8, -4), (0, 8, -4), (x, 8, 4), (x, -8, 4)], (200, 200, 200), (x, 0, -8), smooth=smooth) for x in (-8, 8)]
+            text = srf(sides).splitlines()
+            # both faces take the vertices of the ridge from the first one
+            text = "\n".join(line.replace("V 4 5 6 7", "V 0 1 6 7") for line in text) + "\n"
+            self.add_ground_object(f"RIDGE_{smooth}".upper(), text)
+        counts = {}
+        for name in ("RIDGE_FALSE", "RIDGE_TRUE"):
+            game = self.look_at(name)
+            game.set("settings.antialiasing", 0)
+            row = self.pixels(game)[HEIGHT // 2 * WIDTH:][20:WIDTH - 20]
+            counts[name] = len(set(row))
+        self.assertLessEqual(counts["RIDGE_FALSE"], 4)
+        self.assertGreater(counts["RIDGE_TRUE"], 6, "the light changes from one side of the surface to the other")
+
+    def test_night_and_bright_faces(self):
+        self.add_ground_object("WALL", srf([quad((200, 100, 50))]))
+        self.add_ground_object("LAMP", srf([quad((200, 100, 50), bright=True)]))
+        for name in ("WALL", "LAMP"):
+            game = self.look_at(name)
+            day = self.pixels(game)
+            game.set("environment.night", 1)
+            night = self.pixels(game)
+            if name == "LAMP":
+                self.assertTrue(near(self.center(day), (200, 100, 50)), self.center(day))
+                self.assertTrue(near(self.center(night), (200, 100, 50)), self.center(night))
+            else:
+                self.assertLess(self.center(night)[0], self.center(day)[0] / 2)
+                self.assertGreater(self.center(night)[0], 5)
+            sky = slice(0, WIDTH * 10)
+            self.assertLess(brightness(night[sky]), brightness(day[sky]) / 5)
+
+    def test_transparent_faces(self):
+        # blue glass, red glass behind it, and a white wall behind both. The order in the file must not matter.
+        layers = [quad(BLUE, z=-2, bright=True), quad(RED, z=0, bright=True), quad(WHITE, z=2, bright=True)]
+        colors = []
+        for name, order in (("NEAR_FIRST", (0, 1, 2)), ("FAR_FIRST", (2, 1, 0))):
+            self.add_ground_object(name, srf([layers[i] for i in order], transparent={order.index(0): 128, order.index(1): 128}))
+            colors.append(self.center(self.pixels(self.look_at(name))))
+        self.assertTrue(near(*colors, 3), colors)
+        self.assertTrue(near(colors[0], (127, 63, 191), 20), colors)
+
+    def test_transparent_faces_of_two_objects(self):
+        self.add_ground_object("BLUE_GLASS", srf([quad(BLUE, z=-2, bright=True)], transparent={0: 128}))
+        self.add_ground_object("RED_WALL", srf([quad(RED, z=2, bright=True)]))
+        self.add_ground_object("INVISIBLE", srf([quad(GREEN, z=-4, bright=True)], transparent={0: 255}))
+        colors = [self.center(self.pixels(self.look_at(*names))) for names in
+                  (("BLUE_GLASS", "RED_WALL", "INVISIBLE"), ("INVISIBLE", "RED_WALL", "BLUE_GLASS"))]
+        for color in colors:
+            self.assertTrue(near(color, (127, 0, 128), 20), colors)
+
+    def test_faces_at_the_same_place(self):
+        # like the nose of concorde.dnm: a white shell with a green lining, which nobody sees from outside
+        shell, lining = quad(WHITE, bright=True, tilt=3), quad(GREEN, bright=True, tilt=3)
+        lining["normal"] = tuple(-v for v in lining["normal"])
+        self.add_ground_object("SHELL", dnm([("shell", 0, srf([shell]), ["lining"]), ("lining", 0, srf([lining]), [])]))
+        self.add_ground_object("LINING", dnm([("shell", 0, srf([lining]), ["lining"]), ("lining", 0, srf([shell]), [])]))
+        self.add_ground_object("COPIES", srf([shell, {**lining, "normal": shell["normal"]}]))
+        for name in ("SHELL", "LINING", "COPIES"):
+            with self.subTest(name=name):
+                pixels = self.pixels(self.look_at(name))
+                self.assertFalse(any(near(pixel, GREEN, 60) for pixel in pixels))
+                self.assertGreater(sum(near(pixel, WHITE) for pixel in pixels), 500)
+
+    def test_nearly_the_same_place_far_away(self):
+        # a stripe 5 cm above a surface, from 2 km. The usual depth buffer can't separate them.
+        self.add_ground_object("STRIPE", srf([quad(GREEN, half=100, bright=True), quad(RED, half=80, z=-0.05, bright=True)]))
+        game = self.look_at("STRIPE", distance=2000)
+        self.assertTrue(all(pixel[0] > 2 * pixel[1] for pixel in [self.center(self.pixels(game), half=2)]))
+        game.set("settings.fog", False)
+        pixels = self.pixels(game)
+        middle = [pixels[y * WIDTH + x] for y in range(HEIGHT // 2 - 4, HEIGHT // 2 + 4) for x in range(WIDTH // 2 - 4, WIDTH // 2 + 4)]
+        self.assertTrue(all(near(pixel, RED) for pixel in middle), middle)
+
+    def test_horizon(self):
+        game = self.game()
+        self.eye_at(game, 300)
+        game.step()
+        pixels = self.pixels(game)
+        column = [pixels[y * WIDTH + 5] for y in range(HEIGHT)]
+        top, above, below, bottom = column[0], column[HEIGHT // 2 - 4], column[HEIGHT // 2 + 1], column[-1]
+        self.assertGreater(top[2], 1.5 * top[0], "SKY of field.fld is blue")
+        self.assertLess(max(above) - min(above), 70, "gray at the horizon")
+        self.assertGreater(bottom[1], 1.5 * max(bottom[0], bottom[2]), "GND of field.fld is green")
+        self.assertTrue(near(below, above, 60), "the ground fades to the color of the sky")
+        blues = [pixel[2] - pixel[0] for pixel in column[:HEIGHT // 2]]
+        self.assertLess(max(b - a for a, b in zip(blues, blues[1:])), 15, "no step in the sky")
+
+    def test_visibility(self):
+        self.add_ground_object("SIGN", srf([quad(RED, half=100, bright=True)]))
+        game = self.look_at("SIGN", distance=1000)
+        red = []
+        for visibility in (20000, 1000, 400):
+            game.set("environment.visibility", visibility)
+            color = self.center(self.pixels(game))
+            red.append(color[0] - color[1])
+        self.assertGreater(red[0], 230)
+        self.assertTrue(5 < red[1] < 40, red)  # 5% of it is left at the visibility
+        self.assertLess(abs(red[2]), 25, red)
+        game.set("settings.fog", False)
+        self.assertTrue(near(self.center(self.pixels(game)), RED))
+
+    def test_lamps_of_aircraft(self):
+        def lamp(animation, x, color):
+            return f"lamp{animation}", animation, srf([quad(color, half=0.02, x=x, bright=True)], lamps=[0]), []
+
+        colors = {30: (255, 0, 0), 33: (255, 255, 0), 34: (255, 0, 255)}
+        body = srf([quad((20, 20, 20), half=2, z=3)])
+        lamps = [lamp(animation, x, color) for x, (animation, color) in enumerate(colors.items(), -1)]
+        (self.assets / "aircraft/lamps.dnm").write_text(dnm([("body", 0, body, []), *lamps]))
+        dat = (self.assets / "aircraft/plane.dat").read_text().replace("TEST_PLANE", "LAMPS")
+        (self.assets / "aircraft/lamps.dat").write_text(dat)
+        (self.assets / "aircraft/aircraft_e2e.lst").write_text("aircraft/lamps.dat aircraft/lamps.dnm aircraft/tetra.srf aircraft/tetra.srf\n")
+
+        game = self.game()
+        self.eye_at(game, 1000)
+        game.command("spawn", "LAMPS")
+        found = {}
+        for gear, switch in ((1, 1), (0, 1), (1, 0)):
+            game.set("aircraft.1.gear", gear)
+            game.set("aircraft.1.landing_lights", switch)
+            game.set("aircraft.1.position", 0, -1000, 8)
+            game.set("aircraft.1.velocity", 0, 0, 0)
+            game.step()
+            pixels = self.pixels(game)
+            found[gear, switch] = {animation: sum(near(pixel, color, 40) for pixel in pixels) for animation, color in colors.items()}
+        self.assertGreater(min(found[1, 1].values()), 5, "a sprite is much bigger than its lamp")
+        self.assertGreater(min(found[0, 1][30], found[0, 1][33]), 5, "the gear has nothing to do with these")
+        self.assertLess(found[0, 1][34], 5, "lights of the gear are off when it is up")
+        self.assertGreater(found[1, 0][30], 5, "navigation lights have another switch")
+        self.assertLess(max(found[1, 0][33], found[1, 0][34]), 5, "landing lights are switched off")
+
+    def test_shadow(self):
+        game = self.game()
+        game.command("spawn", "TEST_PLANE")
+        self.eye_at(game, 30)
+        game.set("aircraft.0.attitude", 0, -45, 0)
+        game.set("aircraft.1.position", 0, -5, 25)
+        game.step()
+        with_shadow = self.pixels(game)
+        game.set("settings.shadows", False)
+        without = self.pixels(game)
+        changed = [(a, b) for a, b in zip(with_shadow, without) if a != b]
+        self.assertGreater(len(changed), WIDTH * HEIGHT / 500)
+        self.assertGreater(sum(brightness([b]) for _, b in changed), 1.5 * sum(brightness([a]) for a, _ in changed))
+        self.assertTrue(all(b[1] > b[0] for _, b in changed), "only the green ground gets darker")
+
+    def test_clouds(self):
+        game = self.game()
+        self.eye_at(game, 100)
+        game.step()
+        sky, ground = slice(0, WIDTH * 5), slice(-WIDTH * 5, None)
+
+        def blue(pixels):
+            return sum(pixel[2] - pixel[0] for pixel in pixels) / len(pixels)
+
+        clear = self.pixels(game)
+        game.set("environment.clouds", 1, 600, 900)
+        self.assertLess(blue(self.pixels(game)[sky]), blue(clear[sky]) / 2, "no blue sky under an overcast")
+
+        self.eye_at(game, 2000)
+        game.step()
+        above = self.pixels(game)[ground]
+        self.assertLess(max(max(pixel) - min(pixel) for pixel in above), 40, "nor green ground above it")
+        self.assertGreater(brightness(above), 150)
+
+        self.eye_at(game, 750)
+        game.step()
+        self.assertLess(len(set(self.pixels(game))), 20, "inside there is nothing to see")
+
+        game.set("environment.clouds", 0.5, 600, 900)
+        self.eye_at(game, 2000)
+        game.step()
+        pixels = self.pixels(game)[WIDTH * 80:]
+        green = sum(pixel[1] > pixel[0] + 30 for pixel in pixels) / len(pixels)
+        self.assertTrue(0.05 < green < 0.95, f"{green} of the ground can be seen between them")
+
+    def test_anti_aliasing(self):
+        triangle = face([(-8, -5, 0), (7, 6, 0), (8, -4, 0)], WHITE, (0, 0, -1), bright=True)
+        self.add_ground_object("TRIANGLE", srf([triangle]))
+        game = self.look_at("TRIANGLE")
+        colors = {}
+        for samples in (0, 4, 0, 16):  # a driver may have fewer than 16
+            game.set("settings.antialiasing", samples)
+            pixels = self.pixels(game)
+            edge = [pixel for pixel in pixels if not near(pixel, WHITE, 3) and min(pixel) > 180]
+            colors[samples] = len(edge)
+            self.assertGreater(sum(near(pixel, WHITE, 3) for pixel in pixels), 1000)
+        self.assertEqual(colors[0], 0)
+        self.assertGreater(colors[4], 20)
+        self.assertGreater(colors[16], 20)
+
+    def test_wide_lines(self):
+        # a core profile on macOS draws lines of one pixel, whatever width it is asked for
+        game = self.game()
+        game.set("settings.hud", True)
+        game.step()
+        pictures = {}
+        for width in (1, 3, 6):
+            game.set("settings.hud_line_width", width)
+            pictures[width] = self.pixels(game)
+        self.assertGreater(sum(a != b for a, b in zip(pictures[1], pictures[3])), 500)
+        self.assertGreater(sum(a != b for a, b in zip(pictures[3], pictures[6])), 500)
+
+    def test_frame_time(self):
+        game = self.game()
+        self.pixels(game)  # the camera moves when something is drawn
+        before = game.state()
+        self.assertGreater(game.command("frame-time", 3)["ms"], 0)
+        self.assertEqual(game.state(), before)
+        for bad in ("0", "-1", "x"):
+            self.assertFalse(game.raw(f"frame-time {bad}")["ok"], bad)
+
+    def test_driver_has_nothing_to_say(self):
+        game = self.game()
+        game.set("settings.hud", True)
+        game.set("settings.debug_ui", True)
+        game.set("environment.clouds", 0.5, 600, 900)
+        game.step()
+        self.pixels(game)
+        for word in ("unloadable", "GL_INVALID", "opengl error"):
+            self.assertNotIn(word, game.log())
+
+
+harness.main()

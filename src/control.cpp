@@ -240,9 +240,16 @@ static const Property PROPERTIES[] = {
 	{"input.stick_sensitivity",   1,  STICK_SENSITIVITY_STEP, 1, WORLD_SETTER(world.input.stick_sensitivity = v[0])},
 	{"sim.paused",                1,  0, 1, WORLD_SETTER(world.sim.paused = v[0] != 0)},
 
+	{"environment.night",         1,  0, 1, WORLD_SETTER(world.environment.night = v[0] != 0)},
+	{"environment.visibility",    1,  1, 1e6, WORLD_SETTER(world.environment.visibility = v[0])}, // metres
+	{"environment.clouds",        3,  0, 1e5, WORLD_SETTER((world.environment.clouds = {CloudLayer { v[0], v[1], v[2] }}))}, // coverage 0..1, bottom and top in metres
+
 	{"settings.debug_ui",         1,  0, 1, WORLD_SETTER(world.settings.debug_ui = v[0] != 0)},
 	{"settings.hud",              1,  0, 1, WORLD_SETTER(world.settings.hud.enabled = v[0] != 0)},
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
+	{"settings.antialiasing",     1,  0, 16, WORLD_SETTER(world.settings.rendering.samples = v[0])}, // samples of each pixel
+	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
+	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
 };
 
@@ -815,6 +822,24 @@ static const Command COMMANDS[] = {
 			_put(out, "path", args[0]);
 			_put(out, "width", size.x);
 			_put(out, "height", size.y);
+			return {};
+		}},
+
+	{"frame-time", "<n>", 1, 1, "draw n frames as fast as possible, returns the milliseconds that one takes",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			double count;
+			if (auto err = _parse_num(args[0], 1, 1e4, count); !err.empty()) {
+				return err;
+			}
+			world.loop_timer.delta_time = 0;
+			render_frame(world); // drivers upload buffers when they are drawn first
+			glFinish();
+			const auto start = SDL_GetPerformanceCounter();
+			for (int i = 0; i < (int) count; i++) {
+				render_frame(world);
+				glFinish();
+			}
+			_put(out, "ms", 1000.0 * (SDL_GetPerformanceCounter() - start) / SDL_GetPerformanceFrequency() / (int) count);
 			return {};
 		}},
 

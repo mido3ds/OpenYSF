@@ -1,5 +1,7 @@
 #include "field.h"
 
+#include <cfloat>
+
 #include <SDL_image.h>
 
 #include "parser.h"
@@ -103,6 +105,12 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 		push_side(self.right_side_color,  last_z+1, [&](size_t i) { return node(last_x, last_z-i); });
 	}
 
+	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
+	for (const auto& s : buffer) {
+		self.bounds.min = glm::min(self.bounds.min, s.vertex);
+		self.bounds.max = glm::max(self.bounds.max, s.vertex);
+	}
+
 	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2>(buffer);
 }
 
@@ -111,6 +119,25 @@ void terr_mesh_unload_from_gpu(TerrMesh& self) {
 }
 
 void primitive2d_load_to_gpu(Primitive2D& self) {
+	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
+	for (const auto& vertex : self.vertices) {
+		const glm::vec3 position {vertex.x, 0, vertex.y};
+		self.bounds.min = glm::min(self.bounds.min, position);
+		self.bounds.max = glm::max(self.bounds.max, position);
+	}
+
+	if (self.kind == Primitive2D::Kind::POINTS || self.kind == Primitive2D::Kind::APPROACH_LIGHTS) {
+		struct Light {
+			glm::vec3 position, color;
+		};
+		mu::Vec<Light> lights(mu::memory::tmp());
+		for (const auto& vertex : self.vertices) {
+			lights.push_back(Light { .position = {vertex.x, 0, vertex.y}, .color = self.color });
+		}
+		self.gl_buf = gl_buf_new<glm::vec3, glm::vec3>(lights);
+		return;
+	}
+
 	struct Stride {
 		glm::vec2 position;
 		glm::vec2 uv;
@@ -130,8 +157,11 @@ void primitive2d_unload_from_gpu(Primitive2D& self) {
 }
 
 void picture2d_load_to_gpu(Picture2D& self) {
+	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
 	for (auto& primitive : self.primitives) {
 		primitive2d_load_to_gpu(primitive);
+		self.bounds.min = glm::min(self.bounds.min, primitive.bounds.min);
+		self.bounds.max = glm::max(self.bounds.max, primitive.bounds.max);
 	}
 }
 
@@ -411,14 +441,6 @@ static Primitive2D _primitive2d_from_lines(Parser& parser, Primitive2D::Kind kin
 		vertices.resize(count);
 	}
 	tex_coords.resize(count);
-
-	glm::vec2 min = vertices[0], max = vertices[0];
-	for (const auto& vertex : vertices) {
-		min = glm::min(min, vertex);
-		max = glm::max(max, vertex);
-	}
-	self.center = (min + max) * 0.5f;
-	self.radius = glm::distance(min, max) * 0.5f;
 
 	mu::Vec<uint32_t> indices(mu::memory::tmp());
 	switch (kind) {
@@ -926,6 +948,7 @@ void field_load_to_gpu(Field& self) {
 	for (auto& pict : self.pictures) {
 		picture2d_load_to_gpu(pict);
 	}
+	meshes_find_twins(self.meshes);
 	for (auto& mesh : self.meshes) {
 		mesh_load_to_gpu(mesh);
 	}

@@ -6,7 +6,7 @@
 // assets_dir_set() (--assets), env OPENYSF_ASSETS_DIR, cmake option OPENYSF_ASSETS_DIR
 void assets_dir_set(mu::StrView dir);
 
-// "misc/rwlight.png" -> "<assets dir>/misc/rwlight.png"
+// "misc/groundtile.png" -> "<assets dir>/misc/groundtile.png"
 mu::Str assets_path(mu::StrView relative_path);
 
 // empty if the assets dir looks like a YSFLIGHT installation, otherwise what the user should do about it

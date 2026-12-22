@@ -143,9 +143,16 @@ TEST_SUITE(test_model_malformed_files) {
 				auto parser = parser_from_str(str);
 				try {
 					if (is_dnm) {
-						_model_from_dnm_str(parser);
+						const auto model = _model_from_dnm_str(parser);
+						meshes_foreach(model.meshes, [](const Mesh& mesh) {
+							auto copy = mesh;
+							mesh_vertices(copy);
+							return true;
+						});
 					} else {
-						_mesh_from_srf_str(parser, "malformed");
+						mu::Vec<Mesh> meshes {_mesh_from_srf_str(parser, "malformed")};
+						meshes_find_twins(meshes);
+						mesh_vertices(meshes[0]);
 					}
 				} catch (const ParserError&) {}
 			}

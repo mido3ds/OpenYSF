@@ -28,7 +28,7 @@ static mu::Str _first_missing_path() {
 		}
 	}
 
-	mu::Vec<mu::Str> files {"misc/groundtile.png", "misc/rwlight.png", "sound/burner.wav"};
+	mu::Vec<mu::Str> files {"misc/groundtile.png", "sound/burner.wav"};
 	for (int i = 0; i < 10; i++) {
 		files.push_back(mu::str_format("sound/engine{}.wav", i));
 		files.push_back(mu::str_format("sound/prop{}.wav", i));

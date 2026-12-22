@@ -107,12 +107,15 @@ namespace sys {
 			aircraft.engine.propeller_angle = std::fmod(aircraft.engine.propeller_angle, RADIANS_MAX);
 
 			const double lights_time = world.sim.time + i * 0.37; // aircraft don't blink together
-			meshes_foreach(aircraft.model.meshes, [&](Mesh& mesh) {
+			const auto animate = [&](Mesh& mesh) {
 				_aircraft_mesh_animate(mesh, aircraft, lights_time);
 				return true;
-			});
+			};
 
-			meshes_transform(aircraft.model.meshes, local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation));
+			for (auto* model : {&aircraft.model, &aircraft.coarse_model}) {
+				meshes_foreach(model->meshes, animate);
+				meshes_transform(model->meshes, local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation));
+			}
 		}
 	}
 
