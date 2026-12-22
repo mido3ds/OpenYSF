@@ -1,3 +1,6 @@
+#include <filesystem>
+#include <fstream>
+
 #include "tests/fixtures.h"
 #include "tests/test.h"
 
@@ -151,6 +154,24 @@ TEST_SUITE(test_scenery_ground_objects_of_yfs) {
 	mu_test(almost_equal(tank.translation, glm::vec3(10, -5, -20)));
 	mu_test(almost_equal(tank.angles.front, glm::vec3(-1, 0, 0))); // to the left
 	mu_test(tank.spawn.iff == 1 && tank.spawn.is_primary_target);
+
+	// only the thing with the malformed line is missing
+	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_yfs_{}", (long) time_now_millis());
+	std::filesystem::create_directories(dir);
+	mu_defer(std::filesystem::remove_all(dir));
+	const auto file = (dir / "a.yfs").string();
+	for (const char* line : {"GNDPOSIT 1m 0m xx", "GNDPOSIT", "GNDATTIT 1deg", "IDENTIFY x", "IDENTIFY 1000"}) {
+		std::ofstream(file) << "GROUNDOB TEST_TANK\nGNDPOSIT 100m 0m 0m\n"
+			"GROUNDOB TEST_TANK\nGNDPOSIT 200m 0m 0m\n" << line << "\nPRTARGET\nGNDPOSIT 1m 1m 1m\n"
+			"GROUNDOB TEST_TANK\nGNDPOSIT 300m 0m 0m";
+		world.scenery.scenery_template.yfs = file.c_str();
+		world.scenery.should_be_loaded = true;
+		sim_load(world);
+		mu_test(world.ground_objs.size() == 3);
+		mu_test(world.ground_objs[1].translation == glm::vec3(100, 0, 0));
+		mu_test(world.ground_objs[1].spawn.is_primary_target == false);
+		mu_test(world.ground_objs[2].translation == glm::vec3(300, 0, 0));
+	}
 
 	world.scenery.scenery_template.yfs = "/no/such/file.yfs";
 	world.scenery.should_be_loaded = true;

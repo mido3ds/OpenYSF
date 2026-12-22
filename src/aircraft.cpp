@@ -11,12 +11,22 @@ Aircraft aircraft_new(AircraftTemplate aircraft_template) {
 }
 
 // "ClZero,CdZero is fixed by Cruising condition" and "ClSlope,CdConst is fixed by Landing condition" say the files.
-// At both, lift is the weight and drag is the thrust.
+// At both, lift is the weight and drag is the thrust. Values that no wing can have for that are ignored.
 // shortcut: a full tank, and swept wings at cruise, and wings, flaps and gear out at landing, change when compared to YSFLIGHT
 static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 	auto& cl = self.cl_consts;
 	auto& cd = self.cd_consts;
 	const float weight = mass * GRAVITY;
+
+	// helicopters have about 50, because their WINGAREA is 1 m^2, and floats overflow with much more than this
+	constexpr float CL_MAX = 1000;
+	const auto can_carry = [&](float dynamic_force) {
+		if (weight / dynamic_force < CL_MAX) { // false for NaN too
+			return true;
+		}
+		mu::log_warning("'{}' can't fly at its reference speeds and altitudes, ignore them", self.aircraft_template.dat);
+		return false;
+	};
 
 	// REFVCRUS 470km/h              #CRUISING SPEED
 	// REFACRUS 18000ft              #CRUISING ALTITUDE
@@ -24,12 +34,13 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 	float cruise_speed = 0, cruise_altitude = 0, cruise_throttle = 0;
 	cl.zero = 0.2f;
 	cd.zero = 0.03f;
-	const bool has_cruise = datmap_get_floats(self.dat, "REFVCRUS", {&cruise_speed}) && cruise_speed > 0
+	bool has_cruise = datmap_get_floats(self.dat, "REFVCRUS", {&cruise_speed}) && cruise_speed > 0
 		&& datmap_get_floats(self.dat, "REFACRUS", {&cruise_altitude})
 		&& datmap_get_floats(self.dat, "REFTCRUS", {&cruise_throttle}) && cruise_throttle > 0;
+	const float air_density = air_density_at(cruise_altitude);
+	const float dynamic_force = 0.5f * air_density * cruise_speed * cruise_speed * self.wing_area;
+	has_cruise = has_cruise && can_carry(dynamic_force);
 	if (has_cruise) {
-		const float air_density = air_density_at(cruise_altitude);
-		const float dynamic_force = 0.5f * air_density * cruise_speed * cruise_speed * self.wing_area;
 		cl.zero = weight / dynamic_force;
 		cd.zero = aircraft_calc_thrust(self, cruise_throttle, false, cruise_speed, air_density) / dynamic_force;
 	}
@@ -57,6 +68,9 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 		}
 		const float air_density = air_density_at(0);
 		const float dynamic_force = 0.5f * air_density * landing_speed * landing_speed * self.wing_area;
+		if (!can_carry(dynamic_force)) {
+			return;
+		}
 		const float landing_cl = weight / dynamic_force / (1 + cl.by_flap + cl.by_variable_wing);
 		const float landing_cd = aircraft_calc_thrust(self, landing_throttle, false, landing_speed, air_density)
 			/ dynamic_force / (1 + cd.by_flap + cd.by_gear + cd.by_variable_wing);

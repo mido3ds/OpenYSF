@@ -15,21 +15,31 @@ static mu::Vec<GroundObjSpawn> _ground_objs_from_yfs_file(mu::StrView path) {
 	parser_try(path, [&] {
 		auto parser = parser_from_file(path);
 		bool has_unknown = false;
+		bool in_object = false;
 		while (!parser_finished(parser)) {
-			if (parser_accept(parser, "GROUNDOB ")) {
-				out.push_back(GroundObjSpawn { .name = parser_token_str(parser) });
-			} else if (!out.empty() && parser_accept(parser, "GNDPOSIT ")) {
-				out.back().pos = parser_token_vec3(parser);
-				out.back().pos.y = -out.back().pos.y; // files have +y up
-			} else if (!out.empty() && parser_accept(parser, "GNDATTIT ")) {
-				out.back().rotation = glm::radians(parser_token_vec3(parser));
-			} else if (!out.empty() && parser_accept(parser, "IDENTIFY ")) {
-				out.back().iff = parser_token_u8(parser);
-			} else if (!out.empty() && parser_accept(parser, "PRTARGET")) {
-				out.back().is_primary_target = true;
-			} else if (!parser_peek(parser, '\n') && !has_unknown) {
-				has_unknown = true;
-				mu::log_warning("{}:{}: skip '{}', only ground objects are read", path, parser.curr_line+1, parser_token_str(parser));
+			const bool ok = parser_try(path, [&] {
+				if (parser_accept(parser, "GROUNDOB ")) {
+					in_object = false;
+					out.push_back(GroundObjSpawn { .name = parser_token_str(parser) });
+					in_object = true;
+				} else if (in_object && parser_accept(parser, "GNDPOSIT")) {
+					out.back().pos = parser_token_vec3(parser);
+					out.back().pos.y = -out.back().pos.y; // files have +y up
+				} else if (in_object && parser_accept(parser, "GNDATTIT")) {
+					out.back().rotation = glm::radians(parser_token_vec3(parser));
+				} else if (in_object && parser_accept(parser, "IDENTIFY")) {
+					while (parser_accept(parser, ' ')) {}
+					out.back().iff = parser_token_u8(parser);
+				} else if (in_object && parser_accept(parser, "PRTARGET")) {
+					out.back().is_primary_target = true;
+				} else if (!parser_peek(parser, '\n') && !has_unknown) {
+					has_unknown = true;
+					mu::log_warning("{}:{}: skip '{}', only ground objects are read", path, parser.curr_line+1, parser_token_str(parser));
+				}
+			});
+			if (!ok && in_object) { // nobody knows where it is, the others are fine
+				out.pop_back();
+				in_object = false;
 			}
 			parser_skip_after(parser, '\n');
 		}

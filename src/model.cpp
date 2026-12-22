@@ -24,9 +24,13 @@ void meshes_find_twins(mu::Vec<Mesh>& meshes) {
 				face.twin = FaceTwin::NONE;
 
 				// Tenths of a millimetre, more than files write. The same place in two meshes isn't the same float.
+				// What is further away than an int can say is at the edge, NaN too.
+				constexpr float EDGE = 2e9f;
 				mu::Vec<glm::ivec3> corners(mu::memory::tmp());
 				for (auto id : face.vertices_ids) {
-					corners.push_back(glm::ivec3(glm::round(glm::vec3(placed * glm::vec4{mesh.vertices[id], 1}) * 1e4f)));
+					const auto corner = glm::vec3(placed * glm::vec4{mesh.vertices[id], 1}) * 1e4f;
+					const auto to_int = [&](float v) { return (int) std::round(std::min(std::max(-EDGE, v), EDGE)); };
+					corners.push_back({to_int(corner.x), to_int(corner.y), to_int(corner.z)});
 				}
 				std::sort(corners.begin(), corners.end(), [](const auto& a, const auto& b) {
 					return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);

@@ -1,3 +1,7 @@
+#include <filesystem>
+#include <fstream>
+
+#include "tests/log_counter.h"
 #include "tests/fixtures.h"
 #include "tests/test.h"
 
@@ -193,6 +197,31 @@ TEST_SUITE(test_physics_coefficients) {
 	const float clean_drag = _drag_coeff(plane, 5);
 	plane.controls.spoiler = {1, 1};
 	mu_test(_drag_coeff(plane, 5) > 2 * clean_drag);
+}
+
+// it flies by the default coefficients then
+TEST_SUITE(test_physics_absurd_reference_values) {
+	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_physics_{}", (long) time_now_millis());
+	std::filesystem::create_directories(dir);
+	mu_defer(std::filesystem::remove_all(dir));
+	const auto file = (dir / "a.dat").string();
+
+	for (const char* line : {"REFACRUS 3000000ft", "REFACRUS 1000000ft", "REFVCRUS 0.001km/h", "REFVLAND 0.001kt", "WEIGHCLN 1000000000t"}) {
+		std::ofstream(file) << std::ifstream(fixture_path("aircraft/plane.dat").c_str()).rdbuf() << "\n" << line << "\n";
+		World world {};
+		LogCounter log;
+		auto& plane = _cruising(world);
+		plane.aircraft_template.dat = file.c_str();
+		plane.should_be_loaded = true;
+		sim_load(world);
+		mu_test(log.warnings > 0);
+		plane.velocity = {0, 0, 200};
+		plane.controls.throttle = 1;
+		for (int i = 0; i < 20; i++) {
+			sim_advance(world, 1);
+			mu_test(_is_finite(plane));
+		}
+	}
 }
 
 TEST_SUITE(test_physics_thrust) {

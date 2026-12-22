@@ -929,7 +929,12 @@ void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, ptex.filter_mag);
 		glBindTexture(GL_TEXTURE_2D, 0);
 
-		self.textures[ptex.name] = tex_id;
+		auto& in_map = self.textures[ptex.name];
+		if (in_map != 0) {
+			mu::log_warning("there is more than one texture '{}', take the last", ptex.name);
+			glDeleteTextures(1, &in_map);
+		}
+		in_map = tex_id;
 		mu::log_debug("loaded texture {}", ptex.name);
 	} else {
 		mu::log_warning("failed to decode texture '{}': {}", ptex.name, IMG_GetError());

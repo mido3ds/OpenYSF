@@ -196,3 +196,14 @@ TEST_SUITE(test_model_all_original_dnm) {
 	}
 	mu_test(count > 100);
 }
+
+// further away than an int can say in tenths of a millimetre
+TEST_SUITE(test_model_twins_far_away) {
+	for (const float place : {1.0f, 3e5f, 1e30f, -3e38f}) {
+		mu::Vec<Mesh> meshes(1);
+		meshes[0].vertices = {{place, 0, 0}, {place, place, 0}, {0, place, place}};
+		meshes[0].faces = {Face { .vertices_ids = {0, 1, 2}, .normal = {0, 0, 1} }, Face { .vertices_ids = {2, 1, 0}, .normal = {0, 0, -1} }};
+		meshes_find_twins(meshes);
+		mu_test(meshes[0].faces[0].twin == FaceTwin::BACK && meshes[0].faces[1].twin == FaceTwin::BACK);
+	}
+}
