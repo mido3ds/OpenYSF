@@ -308,7 +308,7 @@ void aircraft_load(Aircraft& self) {
 		mesh_load_to_gpu(mesh);
 	}
 
-	self.has_propellers = self.has_afterburner = self.has_low_throttle_mesh = self.has_high_throttle_mesh = false;
+	self.coarse_model = {}; // the aircraft may have been another one with it
 	if (!self.aircraft_template.coarse.empty()) {
 		const auto& coarse = self.aircraft_template.coarse;
 		self.coarse_model = coarse.ends_with(".srf") ? model_from_srf_file(coarse) : model_from_dnm_file(coarse);
@@ -317,7 +317,7 @@ void aircraft_load(Aircraft& self) {
 		}
 	}
 
-	self.has_propellers = self.has_afterburner = self.has_high_throttle_mesh = false;
+	self.has_propellers = self.has_afterburner = self.has_low_throttle_mesh = self.has_high_throttle_mesh = false;
 	meshes_foreach(self.model.meshes, [&self](Mesh& mesh) {
 		switch (mesh.animation_type) {
 		case AnimationClass::AIRCRAFT_SPINNER_PROPELLER:

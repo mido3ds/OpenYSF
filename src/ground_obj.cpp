@@ -20,6 +20,7 @@ static Model _model_load(const mu::Str& path) {
 void ground_obj_load(GroundObj& self) {
 	const auto& paths = self.ground_obj_template;
 	self.model = _model_load(paths.main);
+	self.coarse_model = {}; // it may have been another object with it
 	if (!paths.coarse_srf.empty() && paths.coarse_srf != paths.main) {
 		self.coarse_model = _model_load(paths.coarse_srf);
 	}

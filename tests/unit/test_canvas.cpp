@@ -266,6 +266,15 @@ TEST_SUITE(test_canvas_coarse_models) {
 	mu_test(count(1000) == (std::pair<size_t, size_t> { 1, 2 }));
 	mu_test(count(-20) == (std::pair<size_t, size_t> { 0, 0 })); // behind the camera
 	mu_test(count(15000) == (std::pair<size_t, size_t> { 0, 0 })); // smaller than a pixel
+
+	// the debug window makes other ones of them, which have no coarse model
+	world.aircrafts[1].aircraft_template.coarse = {};
+	world.ground_objs[0].ground_obj_template.coarse_srf = {};
+	world.aircrafts[1].should_be_loaded = world.ground_objs[0].should_be_loaded = true;
+	sim_load(world);
+	mu_test(world.aircrafts[1].coarse_model.meshes.empty());
+	mu_test(world.ground_objs[0].coarse_model.meshes.empty());
+	mu_test(count(1000) == (std::pair<size_t, size_t> { 2, 1 }));
 	world.text_overlay_list.clear();
 }
 
