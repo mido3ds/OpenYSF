@@ -206,6 +206,10 @@ void aircraft_respawn(World& world, int index) {
 		aircraft_set_start(fresh, world.scenery.start_infos[0]);
 	}
 	self = std::move(fresh);
+
+	// now, because a frame may be drawn before the next step
+	aircraft_load(self);
+	sys::aircrafts_park(world);
 }
 
 // Of some points of an aircraft, how deep (m) it is in the ground, less than 0 if it's above.

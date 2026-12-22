@@ -171,6 +171,7 @@ void events_clear_once(Events& self) {
 		}
 	}
 	self.mouse_dx = self.mouse_dy = self.turret_mouse_dx = self.turret_mouse_dy = 0;
+	self.respawn = false;
 }
 
 void events_clear_once_camera(Events& self) {

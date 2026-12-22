@@ -52,6 +52,22 @@ namespace sys {
 			});
 		}
 
+		if (aircraft.damage.taken > 0) {
+			canvas_add(world.canvas, canvas::hud::Text {
+				.text = mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft.damage.taken / aircraft.damage.strength, 100.0f),
+					damage_cause_name(aircraft.damage.cause)),
+				.p = {0.02f, 0.70f},
+				.scale = 0.5f,
+				.color = {1,0.2f,0.2f,0.8f}
+			});
+		}
+
+		// The mouse is the stick, but nobody sees the cursor. In the middle of the picture is the middle of the stick.
+		if (world.input.elevator_by_mouse || world.input.aileron_by_mouse) {
+			const glm::vec2 stick {aircraft.controls.aileron, aircraft.controls.elevator};
+			canvas_add(world.canvas, canvas::hud::Circle{0.5f + on_screen(stick * world.settings.hud.adi.radius), 0.006f, {1,1,0,0.9f}});
+		}
+
 		// AoA indicator — vertical strip gauge
 		{
 			auto& aoa_st = world.settings.hud.aoa;

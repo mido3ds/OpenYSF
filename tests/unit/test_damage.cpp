@@ -392,6 +392,13 @@ TEST_SUITE(test_respawn) {
 	mu_test(player.damage.destroyed);
 
 	aircraft_respawn(world, 0);
+	// a frame may come before the next step
+	sys::camera_update(world);
+	sys::cached_matrices_recalc(world);
+	mu_test(world.camera.position != world.camera.target_pos);
+	mu_test(glm::distance(world.camera.target_pos, player.translation) < 1);
+	mu_test(std::isfinite(world.mats.projection_rotation[0][0]) && std::isfinite(world.mats.view[0][0]));
+
 	sim_advance(world, 1);
 	mu_test(world.aircrafts.size() == 2);
 	mu_test(player_index(world) == 0);

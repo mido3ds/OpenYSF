@@ -519,6 +519,7 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.controls.throttle = start_info.throttle;
 	self.engine.speed_percent = start_info.throttle;
 	self.velocity = aircraft_angles(self).front * start_info.speed;
+	self.step_start = {self.translation, self.velocity, self.orientation}; // nobody sees it on the way there
 	self.angular_velocity = {};
 	self.forces.ground = 0;
 	self.should_be_parked = start_info.landing_gear_is_out && start_info.speed == 0;
@@ -623,6 +624,11 @@ namespace sys {
 
 	void aircrafts_load(World& world) {
 		DEF_SYSTEM
+
+		if (const int player = player_index(world); world.events.respawn && player != -1 && world.aircrafts[player].damage.destroyed) {
+			world.events.respawn = false;
+			aircraft_respawn(world, player);
+		}
 
 		if (signal_handle(world.signals.scenery_loaded)) {
 			for (int i = 0; i < (int) world.aircrafts.size(); i++) {

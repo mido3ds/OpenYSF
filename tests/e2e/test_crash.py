@@ -1,6 +1,9 @@
 """Damage, crashes and collisions, as scripts see them."""
 import math
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 
 import harness
 
@@ -67,6 +70,39 @@ class Crash(unittest.TestCase):
             self.assertAlmostEqual(after["position"][axis], begin["position"][axis], delta=0.5)
         self.assertAlmostEqual(math.remainder(after["attitude"]["heading"] - begin["attitude"]["heading"], 360), 0, delta=1)
         self.assertTrue(after["on_ground"])
+
+    def test_player_sees_it_and_starts_again(self):
+        def texts():  # the pixels in the color of the damage, and in that of the messages
+            self.game.screenshot(self.picture)
+            _, _, pixels = harness.read_png(self.picture)
+            return sum(r > 150 and g < 90 and b < 90 for r, g, b in pixels)
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.picture = Path(directory.name) / "a.png"
+        self.game.step()
+        whole, start = texts(), self.plane()["position"]
+        self.game.command("damage", 0, 9)
+        self.game.step()
+        damaged = texts()
+        self.assertGreater(damaged, whole + 20)
+        self.game.key("press", "Return")
+        self.game.step()
+        self.assertEqual(self.plane()["damage"]["taken"], 9, "Enter does nothing to what still flies")
+        shutil.copy(self.picture, Path(directory.name) / "damaged.png")
+
+        self.game.command("damage", 0, 1)
+        self.game.step()
+        texts()
+        self.game.set("aircraft.0.position", 0, 0, 500)
+        self.assertGreater(harness.difference(self.picture, Path(directory.name) / "damaged.png"), 0.005)
+        self.game.key("press", "Return")
+        self.game.step()
+        self.assertEqual(self.plane()["damage"]["taken"], 0)
+        for value, expected in zip(self.plane()["position"], start):
+            self.assertAlmostEqual(value, expected, delta=0.5)
+        self.game.set("aircraft.0.wheel_brake", False)  # as before, the HUD says so in the same color
+        self.assertEqual(texts(), whole)
 
     def test_gear_up_landing(self):
         self.assertEqual(self.fly((0, -1.5, 0), (0, 1, 60), 60)["taken"], 0)

@@ -76,6 +76,7 @@ struct Events {
 	bool sensitivity_up, sensitivity_down, sensitivity_cycle;
 	bool turret_center;
 	int turret_mouse_dx, turret_mouse_dy;
+	bool respawn; // the player, if it's destroyed
 	bool pause_toggle; // the only one that events_collect() handles itself, because nothing else runs in a pause
 
 	// a lever of the joystick has moved to there: stay set until the next simulation step handles them, 0..1
@@ -301,6 +302,7 @@ void aircraft_damage(World& world, int index, float damage, DamageCause cause, c
 void ground_obj_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position);
 
 // Begin again with a new aircraft of the same kind, at the last start of this one. World::aircrafts stays in its order.
+// It's loaded and stands there when this returns.
 void aircraft_respawn(World& world, int index);
 
 // Move a destroyed aircraft by one simulation step: it falls, slides and stays there.

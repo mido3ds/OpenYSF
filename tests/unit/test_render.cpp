@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "tests/fixtures.h"
 #include "tests/test.h"
 
@@ -15,6 +17,7 @@ static const canvas::hud::Text& _hud_text(const World& world, mu::StrView word) 
 TEST_SUITE(test_render_cockpit_of_the_player_only) {
 	World world {};
 	fixture_world_init(world);
+	world.headless = true; // draws aircraft where they are, not on the way from the last step
 	aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
 	aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
 	sim_load(world);
@@ -181,6 +184,34 @@ TEST_SUITE(test_render_hud_angles) {
 		}
 		mu_test(marks == 36);
 	}
+}
+
+TEST_SUITE(test_render_damage_is_shown) {
+	World world {};
+	fixture_world_init(world);
+	sim_advance(world, SIM_DT);
+	const auto draw = [&] {
+		world.canvas.text.list_hud.clear();
+		sys::hud_prepare_render(world);
+		sys::input_prepare_render(world);
+	};
+	const auto shown = [&](mu::StrView start) {
+		const auto& texts = world.canvas.text.list_hud;
+		return std::any_of(texts.begin(), texts.end(), [&](const auto& text) { return mu::StrView(text.text).starts_with(start); });
+	};
+	draw();
+	mu_test(!shown("DMG") && !shown("DESTROYED") && !shown("Press Enter"));
+	aircraft_damage(world, 0, 4, DamageCause::HARD_LANDING, {});
+	draw();
+	mu_test(shown("DMG 40% hard landing") && !shown("DESTROYED"));
+	aircraft_damage(world, 0, 6, DamageCause::WEAPON, {});
+	draw();
+	mu_test(shown("DMG 100% weapon") && shown("DESTROYED: weapon") && shown("Press Enter"));
+
+	// also where the HUD isn't
+	world.camera.mode = CameraMode::Tower;
+	draw();
+	mu_test(!shown("DMG") && shown("DESTROYED: weapon"));
 }
 
 // eyes of the original aircraft are inside of their cockpits

@@ -611,11 +611,64 @@ TEST_SUITE(test_sim_paused) {
 	sim_advance(world, 1);
 	mu_test(world.aircrafts[1].should_be_loaded == false);
 
+	// and removed, then nobody may look for it by an old index
+	world.collisions.push_back(Collision { .aircraft = 1, .other = 0, .other_is_aircraft = true });
+	world.aircrafts[1].should_be_removed = true;
+	sim_advance(world, 1);
+	mu_test(world.aircrafts.size() == 1 && world.collisions.empty());
+
+	// a wreck can start again
+	aircraft_damage(world, 0, 1000, DamageCause::WEAPON, {});
+	world.events.respawn = true;
+	sim_advance(world, 1);
+	mu_test(world.aircrafts[0].damage.destroyed == false);
+	mu_test(world.sim.time == time);
+
 	// nothing of the pause is left when it ends
 	world.sim.paused = false;
 	sim_advance(world, SIM_DT);
 	mu_test(world.sim.time - time < 2 * SIM_DT);
 	mu_test(world.aircrafts[0].controls.gear.command == 1);
+
+	// what is whole doesn't
+	world.aircrafts[0].translation = {0, -700, 0};
+	world.events.respawn = true;
+	sim_advance(world, SIM_DT);
+	mu_test(world.aircrafts[0].translation.y < -600);
+	mu_test(world.events.respawn == false);
+}
+
+// the sound of the engine: silent in a pause, and only one for each aircraft
+TEST_SUITE(test_systems_engine_sound) {
+	SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+	mu_test(SDL_Init(SDL_INIT_AUDIO) == 0);
+	World world {};
+	auto& plane = _systems_world(world);
+	uint8_t data[4] {};
+	for (int i = 0; i < 10; i++) {
+		for (const char* kind : {"engine", "prop"}) {
+			world.audio_buffers[mu::str_format("{}{}", kind, i)] = AudioBuffer { .file_path = "a.wav", .data = data, .len = 4 };
+		}
+	}
+	audio_device_init(&world.audio_device);
+	mu_test(world.audio_device.id != 0);
+	const auto& sounds = world.audio_device.looped_playbacks;
+
+	world.camera.position = plane.translation;
+	sys::aircrafts_update_audio(world);
+	mu_test(sounds.size() == 1 && sounds[0].gain == 1);
+	world.sim.paused = true;
+	sys::aircrafts_update_audio(world);
+	mu_test(sounds.size() == 1 && sounds[0].gain == 0);
+	world.sim.paused = false;
+	sys::aircrafts_update_audio(world);
+	mu_test(sounds[0].gain == 1);
+
+	aircraft_respawn(world, 0);
+	mu_test(sounds.empty());
+	sys::aircrafts_update_audio(world);
+	mu_test(sounds.size() == 1);
+	audio_device_free(world.audio_device);
 }
 
 TEST_SUITE(test_dat_repeated_keys) {

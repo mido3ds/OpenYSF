@@ -267,6 +267,7 @@ namespace sys {
 
 	// World::input.assignment says what the keys do. Only Escape, F11 for full screen, Shift and the key left of 1, which
 	// gives the mouse to the debug windows as long as it's held, are fixed. The last two and F11 only if they have no function.
+	// Enter starts again after a crash, whatever it does before.
 	// Everything comes from the event queue, never from SDL_GetKeyboardState() or SDL_GetMouseState(),
 	// so that the control protocol can push the same events as a real keyboard and mouse.
 	void events_collect(World& world) {
@@ -308,6 +309,7 @@ namespace sys {
 					signal_fire(world.signals.quit);
 				}
 				input.quit_armed = key == SDLK_ESCAPE;
+				self.respawn = self.respawn || key == SDLK_RETURN || key == SDLK_KP_ENTER;
 				if (key == SDLK_F11 && !_key_is_assigned(input, key)) {
 					_fullscreen_toggle(world);
 				}
@@ -382,6 +384,10 @@ namespace sys {
 		};
 		if (world.sim.paused) {
 			add_message("PAUSED", {0.44f, 0.75f});
+		}
+		if (world.camera.aircraft && world.camera.aircraft->damage.destroyed) {
+			add_message(mu::str_tmpf("DESTROYED: {}", damage_cause_name(world.camera.aircraft->damage.cause)), {0.36f, 0.65f});
+			add_message("Press Enter to start again", {0.27f, 0.60f});
 		}
 		if (world.input.quit_armed) {
 			add_message("Press Escape again to quit", {0.26f, 0.70f});
