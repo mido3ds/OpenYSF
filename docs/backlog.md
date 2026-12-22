@@ -12,12 +12,8 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 
 | Item | Detail | Priority |
 |---|---|---|
-| Full dynamic pressure torque | Torque uses `0.5 * ρ * v² * wing_area` instead of v²/max_v² ratio — adds altitude-dependent control feel | High |
-| Stall aerodynamics | Post-stall lift curve, deep stall behavior | High |
 | Spin / flat spin | Asymmetric stall across wings, autorotation | High |
 | P-factor / propeller torque | Gyroscopic precession from spinning mass, asymmetric blade loading at high AoA | Medium |
-| Ground effect | Increased lift and reduced induced drag near runway | Medium |
-| Compressibility / Mach effects | Drag rise near Mach 1 | Low |
 | Aeroelastic effects | Flutter, divergence (probably not — true hardcore sim) | Low |
 
 ## 2. Multiple Aircraft
@@ -36,7 +32,6 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 |---|---|---|
 | ~~Terrain textures~~ | **[v3]** TEXMAN/TEX MAIN parsed, multiply-blend shader, TXL/TXC of shapes too. | `v3-spec.md` |
 | SPEC and GNDSPECULAR | Read into `specular` of terrains, shapes and `ground_specular` | Shaders without specular light |
-| Approach lights (APL) | Drawn as points, should be bright at night | Night rendering |
 | Terrain texture noise | RANDOMNOISE is read, unknown what it does | Reverse engineering needed |
 | Water rendering | AreaKind::WATER parsed but no water surface drawn | New render pass needed |
 | Fog tuning | Fog exists but may need tuning for different sceneries | Low priority |
@@ -82,7 +77,7 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 |---|---|
 | AI aircraft | Computer-controlled traffic following AIRROUTE waypoints. `Field::air_routes` and `Field::aircraft_spawns` have the data | |
 | Ground vehicle AI | Ground objects with a `spawn.path_tag` move along the `FieldGroundPath` with that tag | |
-| Carriers | Solid decks, and starts that move with them (`StartInfo::carrier`) | Deck shapes |
+| Carriers | Starts that move with them (`StartInfo::carrier`) | Moving decks |
 | Mission / campaign system | Original YS has mission scoring, objectives | |
 
 ## 9. Multiplayer
@@ -98,10 +93,9 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 | Item | Detail |
 |---|---|
 | Post-processing | Bloom, HDR, tone mapping |
-| Shadows | Shadow mapping for terrain and aircraft |
+| Shadows | Of terrain and ground objects, aircraft have flat ones |
 | Reflections | Water reflections, environmental reflections |
 | Particle system | Smoke, fire, contrails, tire smoke |
-| Anti-aliasing | MSAA or FXAA |
 | Axis gizmo labels | World-space labels for debug axes |
 | Mesh selection / manipulation | Editor features for debugging |
 
@@ -119,5 +113,4 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 | Item | Detail |
 |---|---|
 | Windows/MSVC parity | Test and fix Windows build issues |
-| Line width on macOS | Known broken — fix OpenGL line width on Metal translation layer |
 | Build optimization | Smaller GL primitives (strip/fan), reduce startup time |

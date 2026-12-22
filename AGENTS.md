@@ -329,6 +329,7 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
     scenery_update        load, place fields, fire `scenery_loaded`
     aircrafts_load        start positions, reload, remove
     ground_objs_load      spawn from Field.gobs, reload, remove
+    aircrafts_park        put aircraft on their wheels, on the ground or a deck
   collisions_begin_step   remember where everything is, in step_start
   aircrafts_update        controls, physics, animation
   ground_objs_update      move
@@ -361,13 +362,13 @@ With `--control` the loop is `control_loop()`, and `step` does the same for each
 ## Physics Pipeline (per aircraft/step)
 ```
 _user_controls → AircraftControls
-_aircrafts_update_systems: aircraft_controls_limit, turrets, how far the wheels rolled
+_aircrafts_update_systems: aircraft_controls_limit, turrets
 _aircrafts_apply_physics:
   → aircraft_controls_advance (gear, flaps and other slow devices)
   → _engine_advance  engine.speed_percent follows the throttle, burns fuel
-  → _ground_contact  springs and dampers at LEFTGEAR, RIGHGEAR and WHELGEAR, over scenery_surface_at of each wheel
+  → _ground_contact  springs and dampers at LEFTGEAR, RIGHGEAR and WHELGEAR, over world_surface_at of each wheel
   → _forces_update   all by the velocity through the air, that is velocity - wind
-      density = air_density_at(altitude)            ISA
+      density = air_density_at(altitude)            ISA, above the sea (BASEELV)
       AoA     = angle between velocity and nose, 0 if it doesn't move
       thrust  = aircraft_calc_thrust: jet force, or propeller power * efficiency / speed; less in thin air, along the nozzle.
                 REALPROP: propeller_calc_thrust, blades are small wings
@@ -376,7 +377,7 @@ _aircrafts_apply_physics:
                 what the engine can do at most
       side    = against sideslip
   → a = F/m + g, v += a*dt
-  → _friction_apply  rolling, brakes that stop in REFLNRWY, grip to the side
+  → _friction_apply  rolling, brakes that stop in REFLNRWY, grip to the side. Then how far the wheels rolled
   → pos += v*dt
   → _turn            stick gives the AoA, sideslip and roll rate to reach, a spring and a damper reach them. Wheels turn it
                      too, around the mass center, and the nose wheel steers
