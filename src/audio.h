@@ -50,6 +50,7 @@ void audio_device_free(AudioDevice& self);
 void audio_device_play(AudioDevice& self, const AudioBuffer& audio);
 
 // `audio` must be alive as long as it's played
+// returns the id of the playback, 0 if there is nothing to play
 uint64_t audio_device_play_looped(AudioDevice& self, const AudioBuffer& audio);
 
 void audio_device_set_gain(AudioDevice& self, uint64_t playback_id, float gain);

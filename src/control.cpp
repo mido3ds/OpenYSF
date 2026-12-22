@@ -375,7 +375,7 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 		sim_advance(world, dt);
 		if (world.headless) {
 			sys::camera_update(world);
-			mu::memory::reset_tmp();
+			memory_reset_tmp();
 		} else {
 			render_frame(world);
 		}

@@ -7,6 +7,43 @@ constexpr float IMGUI_WNDS_BG_ALPHA = 0.8f;
 constexpr float MIN_SPEED = 0.0f;
 constexpr float MAX_SPEED = 50.0f;
 
+// the start that the user has just chosen, or nullptr
+static const StartInfo* _start_info_combo(const World& world) {
+	static const StartInfo ORIGIN { .name = "-NULL-" };
+	const StartInfo* chosen = nullptr;
+	if (ImGui::BeginCombo("Start Pos", "move to..")) {
+		if (ImGui::Selectable(ORIGIN.name.c_str())) {
+			chosen = &ORIGIN;
+		}
+		for (const auto& start_info : world.scenery.start_infos) {
+			if (ImGui::Selectable(start_info.name.c_str())) {
+				chosen = &start_info;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	return chosen;
+}
+
+// the template called `name`, which the user can change, or end() if there are none
+template<typename Templates>
+static auto _template_combo(const char* label, const Templates& templates, mu::Str& name) {
+	auto selected = templates.find(name);
+	if (selected == templates.end()) {
+		selected = templates.begin();
+	}
+	if (ImGui::BeginCombo(label, selected == templates.end() ? "" : selected->first.c_str())) {
+		for (auto it = templates.begin(); it != templates.end(); it++) {
+			if (ImGui::Selectable(it->first.c_str(), it == selected)) {
+				name = it->first;
+				selected = it;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	return selected;
+}
+
 namespace sys {
 
 	void imgui_init(World& world) {
@@ -76,7 +113,9 @@ namespace sys {
 			ImGui::Checkbox("Wrapped", &world.imgui_window_logger.wrapped);
 			ImGui::SameLine();
 			if (ImGui::Button("Clear")) {
-				world.imgui_window_logger = {};
+				world.imgui_window_logger.logs.clear();
+				arena_reset(world.imgui_window_logger._arena);
+				world.imgui_window_logger.last_scrolled_line = 0;
 			}
 
 			if (ImGui::BeginChild("logs child", {}, false, world.imgui_window_logger.wrapped? 0:ImGuiWindowFlags_HorizontalScrollbar)) {
@@ -186,7 +225,8 @@ namespace sys {
 
 			if (ImGui::TreeNode("Camera")) {
 				if (ImGui::Button("Reset")) {
-					world.camera = { .aircraft=world.camera.aircraft };
+					// these come from the world, not from the user
+					world.camera = { .aircraft = world.camera.aircraft, .tower_viewpoints = std::move(world.camera.tower_viewpoints) };
 				}
 
 				const int tracked_model_index = player_index(world);
@@ -208,21 +248,8 @@ namespace sys {
 
 					ImGui::Checkbox("Rotate Around", &world.camera.enable_rotating_around);
 				} else {
-					static size_t start_info_index = 0;
-					const auto& start_infos = world.scenery.start_infos;
-					if (ImGui::BeginCombo("Start Pos", start_info_index == -1? "-NULL-" : start_infos[start_info_index].name.c_str())) {
-						if (ImGui::Selectable("-NULL-", -1 == start_info_index)) {
-							start_info_index = -1;
-							world.camera.position = {};
-						}
-						for (size_t j = 0; j < start_infos.size(); j++) {
-							if (ImGui::Selectable(start_infos[j].name.c_str(), j == start_info_index)) {
-								start_info_index = j;
-								world.camera.position = start_infos[j].position;
-							}
-						}
-
-						ImGui::EndCombo();
+					if (const auto* start = _start_info_combo(world)) {
+						world.camera.position = start->position;
 					}
 
 					ImGui::DragFloat("movement_speed", &world.camera.movement_speed, 5, 50, 1000);
@@ -287,12 +314,6 @@ namespace sys {
 				ImGui::DragFloat("Density", &world.settings.rendering.fog_density, 0.0001f, 0.0f, 0.01f, "%.4f");
 				ImGui::ColorEdit3("Color", (float*)&world.settings.rendering.fog_color);
 			}
-
-			ImGui::Separator();
-			ImGui::SliderFloat("Cockpit Forward Offset", &world.settings.rendering.cockpit_forward_offset, -10.0f, 10.0f, "%.2f m");
-			ImGui::DragFloat("Cockpit Pitch Offset", &world.settings.rendering.cockpit_rotation_offset.x, 0.5f, -180, 180, "%.1f deg");
-			ImGui::DragFloat("Cockpit Yaw Offset",   &world.settings.rendering.cockpit_rotation_offset.y, 0.5f, -180, 180, "%.1f deg");
-			ImGui::DragFloat("Cockpit Roll Offset",  &world.settings.rendering.cockpit_rotation_offset.z, 0.5f, -180, 180, "%.1f deg");
 
 			ImGui::TreePop();
 			}
@@ -546,36 +567,19 @@ namespace sys {
 			ImGui::TextUnformatted(mu::str_tmpf("Aircrafts {}:", world.aircrafts.size()).c_str());
 
 			{
-				static mu::Str aircraft_to_add = world.aircraft_templates.begin()->first;
-				if (ImGui::BeginCombo("##new_aircraft", world.aircraft_templates[aircraft_to_add].short_name.c_str())) {
-					for (const auto& [name, aircraft] : world.aircraft_templates) {
-						if (ImGui::Selectable(name.c_str(), name == aircraft_to_add)) {
-							aircraft_to_add = name;
-						}
-					}
-
-					ImGui::EndCombo();
-				}
+				static mu::Str aircraft_to_add;
+				const auto it = _template_combo("##new_aircraft", world.aircraft_templates, aircraft_to_add);
 				ImGui::SameLine();
-				if (ImGui::Button("Add##aircraft")) {
-					aircraft_add(world, world.aircraft_templates[aircraft_to_add]);
+				if (ImGui::Button("Add##aircraft") && it != world.aircraft_templates.end()) {
+					aircraft_add(world, it->second);
 				}
 			}
 
 			for (int i = 0; i < world.aircrafts.size(); i++) {
 				Aircraft& aircraft = world.aircrafts[i];
 
-				AircraftTemplate* aircraft_template = nullptr;
-				for (auto& [_k, a] : world.aircraft_templates) {
-					if (a.short_name == aircraft.aircraft_template.short_name) {
-						aircraft_template = &a;
-						break;
-					}
-				}
-				mu_assert(aircraft_template);
-
-				if (ImGui::TreeNode(mu::str_tmpf("[{}] {}", i, aircraft_template->short_name).c_str())) {
-					if (ImGui::BeginCombo("##aircraft_to_load", aircraft_template->short_name.c_str())) {
+				if (ImGui::TreeNode(mu::str_tmpf("[{}] {}", i, aircraft.aircraft_template.short_name).c_str())) {
+					if (ImGui::BeginCombo("##aircraft_to_load", aircraft.aircraft_template.short_name.c_str())) {
 						for (const auto& [_name, aircraft_template] : world.aircraft_templates) {
 							if (ImGui::Selectable(aircraft_template.short_name.c_str(), aircraft_template.short_name == world.aircrafts[i].aircraft_template.short_name)) {
 								world.aircrafts[i].aircraft_template = aircraft_template;
@@ -590,23 +594,12 @@ namespace sys {
 					if (ImGui::Button("Reload")) {
 						world.aircrafts[i].should_be_loaded = true;
 					}
-					world.aircrafts[i].should_be_removed = ImGui::Button("Remove");
+					if (ImGui::Button("Remove")) {
+						aircraft.should_be_removed = true;
+					}
 
-					static size_t start_info_index = 0;
-					const auto& start_infos = world.scenery.start_infos;
-					if (ImGui::BeginCombo("Start Pos", start_info_index == -1? "-NULL-" : start_infos[start_info_index].name.c_str())) {
-						if (ImGui::Selectable("-NULL-", -1 == start_info_index)) {
-							start_info_index = -1;
-							aircraft_set_start(world.aircrafts[i], StartInfo { .name="-NULL-" });
-						}
-						for (size_t j = 0; j < start_infos.size(); j++) {
-							if (ImGui::Selectable(start_infos[j].name.c_str(), j == start_info_index)) {
-								start_info_index = j;
-								aircraft_set_start(world.aircrafts[i], start_infos[start_info_index]);
-							}
-						}
-
-						ImGui::EndCombo();
+					if (const auto* start = _start_info_combo(world)) {
+						aircraft_set_start(aircraft, *start);
 					}
 
 					ImGui::Checkbox("visible", &aircraft.visible);
@@ -812,35 +805,18 @@ namespace sys {
 			ImGui::TextUnformatted(mu::str_tmpf("Ground Objs {}:", world.ground_objs.size()).c_str());
 
 			{
-				static mu::Str gro_obj_to_add = world.ground_obj_templates.begin()->first;
-				if (ImGui::BeginCombo("##new_ground_obj", world.ground_obj_templates[gro_obj_to_add].short_name.c_str())) {
-					for (const auto& [name, _gro] : world.ground_obj_templates) {
-						if (ImGui::Selectable(name.c_str(), name == gro_obj_to_add)) {
-							gro_obj_to_add = name;
-						}
-					}
-
-					ImGui::EndCombo();
-				}
+				static mu::Str gro_obj_to_add;
+				const auto it = _template_combo("##new_ground_obj", world.ground_obj_templates, gro_obj_to_add);
 				ImGui::SameLine();
-				if (ImGui::Button("Add##gro_obj")) {
-					world.ground_objs.push_back(ground_obj_new(world.ground_obj_templates[gro_obj_to_add], transformation_matrix({}, {})));
+				if (ImGui::Button("Add##gro_obj") && it != world.ground_obj_templates.end()) {
+					world.ground_objs.push_back(ground_obj_new(it->second, transformation_matrix({}, {})));
 				}
 			}
 
 			for (int i = 0; i < world.ground_objs.size(); i++) {
 				auto& gro = world.ground_objs[i];
 
-				GroundObjTemplate* gro_obj_template = nullptr;
-				for (auto& [_k, a] : world.ground_obj_templates) {
-					if (a.short_name == gro.ground_obj_template.short_name) {
-						gro_obj_template = &a;
-						break;
-					}
-				}
-				mu_assert(gro_obj_template);
-
-				if (ImGui::TreeNode(mu::str_tmpf("[{}] {}", i, gro_obj_template->short_name).c_str())) {
+				if (ImGui::TreeNode(mu::str_tmpf("[{}] {}", i, gro.ground_obj_template.short_name).c_str())) {
 					if (ImGui::BeginCombo("Name", gro.ground_obj_template.short_name.c_str())) {
 						for (const auto& [name, gro_obj_template] : world.ground_obj_templates) {
 							if (ImGui::Selectable(name.c_str(), gro_obj_template.short_name == gro.ground_obj_template.short_name)) {
@@ -852,24 +828,15 @@ namespace sys {
 						ImGui::EndCombo();
 					}
 
-					gro.should_be_loaded = ImGui::Button("Reload");
-					gro.should_be_removed = ImGui::Button("Remove");
+					if (ImGui::Button("Reload")) {
+						gro.should_be_loaded = true;
+					}
+					if (ImGui::Button("Remove")) {
+						gro.should_be_removed = true;
+					}
 
-					static size_t start_info_index = 0;
-					const auto& start_infos = world.scenery.start_infos;
-					if (ImGui::BeginCombo("Start Pos", start_info_index == -1? "-NULL-" : start_infos[start_info_index].name.c_str())) {
-						if (ImGui::Selectable("-NULL-", -1 == start_info_index)) {
-							start_info_index = -1;
-							gro.translation = {};
-						}
-						for (size_t j = 0; j < start_infos.size(); j++) {
-							if (ImGui::Selectable(start_infos[j].name.c_str(), j == start_info_index)) {
-								start_info_index = j;
-								gro.translation = start_infos[start_info_index].position;
-							}
-						}
-
-						ImGui::EndCombo();
+					if (const auto* start = _start_info_combo(world)) {
+						gro.translation = start->position;
 					}
 
 					ImGui::Checkbox("visible", &gro.visible);

@@ -1,29 +1,30 @@
 #include "world.h"
 
+// silent if the file is missing or malformed
 AudioBuffer audio_buffer_from_wav(mu::StrView filename) {
 	AudioBuffer self { .file_path = mu::Str(filename) };
 	SDL_AudioSpec spec {};
-	if (SDL_LoadWAV(filename.data(), &spec, &self.data, &self.len) == nullptr) {
-        mu::panic("failed to open wave file '{}', err: {}", filename, SDL_GetError());
-    }
+	if (SDL_LoadWAV(self.file_path.c_str(), &spec, &self.data, &self.len) == nullptr) {
+		mu::log_error("failed to open wave file '{}', err: {}", filename, SDL_GetError());
+		return self;
+	}
 
 	// convert
 	SDL_AudioCVT cvt;
-	if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_FORMAT, AUDIO_CHANNELS, AUDIO_FREQUENCY) < 0) {
-		mu::panic("failed to convert audio '{}', err: {}", filename, SDL_GetError());
-	}
-	if (cvt.needed) {
+	int err = SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_FORMAT, AUDIO_CHANNELS, AUDIO_FREQUENCY);
+	if (err >= 0 && cvt.needed) {
 		cvt.len = self.len;
-		cvt.buf = (Uint8*) SDL_malloc(cvt.len * cvt.len_mult);
+		cvt.buf = (Uint8*) SDL_malloc((size_t) cvt.len * cvt.len_mult);
 		SDL_memcpy(cvt.buf, self.data, cvt.len);
-
-		if (SDL_ConvertAudio(&cvt) < 0) {
-			mu::panic("failed to convert audio '{}', err: {}", filename, SDL_GetError());
-		}
+		err = SDL_ConvertAudio(&cvt);
 
 		SDL_FreeWAV(self.data);
 		self.data = cvt.buf;
 		self.len = cvt.len_cvt;
+	}
+	if (err < 0) {
+		mu::log_error("failed to convert audio '{}', err: {}", filename, SDL_GetError());
+		self.len = 0;
 	}
 
 	return self;
@@ -124,12 +125,18 @@ void audio_device_free(AudioDevice& self) {
 }
 
 void audio_device_play(AudioDevice& self, const AudioBuffer& audio) {
+	if (audio.len == 0) {
+		return;
+	}
 	SDL_LockAudioDevice(self.id);
 	self.playbacks.push_back(AudioPlayback { .audio = &audio });
     SDL_UnlockAudioDevice(self.id);
 }
 
 uint64_t audio_device_play_looped(AudioDevice& self, const AudioBuffer& audio) {
+	if (audio.len == 0) {
+		return 0;
+	}
 	SDL_LockAudioDevice(self.id);
 	uint64_t id = self.next_playback_id++;
 	self.looped_playbacks.push_back(AudioPlayback{&audio, 0, 1.0f, id});
@@ -160,6 +167,9 @@ void audio_device_stop_by_id(AudioDevice& self, uint64_t playback_id) {
 }
 
 bool audio_device_is_playing(const AudioDevice& self, const AudioBuffer& audio) {
+	SDL_LockAudioDevice(self.id);
+	mu_defer(SDL_UnlockAudioDevice(self.id));
+
 	for (const auto& playback : self.playbacks) {
 		if (playback.audio == &audio) {
 			return true;
@@ -213,6 +223,13 @@ namespace sys {
 
 	void audio_free(World& world) {
 		DEF_SYSTEM
+
+		// the callback must not see the buffers after they are freed
+		SDL_PauseAudioDevice(world.audio_device.id, true);
+		SDL_LockAudioDevice(world.audio_device.id);
+		world.audio_device.playbacks.clear();
+		world.audio_device.looped_playbacks.clear();
+		SDL_UnlockAudioDevice(world.audio_device.id);
 
 		for (auto& [_, buf] : world.audio_buffers) {
 			audio_buffer_free(buf);

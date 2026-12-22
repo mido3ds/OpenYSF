@@ -121,5 +121,5 @@ void render_frame(World& world) {
 	sys::canvas_rendering_end(world);
 
 	world.text_overlay_list = mu::Vec<mu::Str>(mu::memory::tmp());
-	mu::memory::reset_tmp();
+	memory_reset_tmp();
 }

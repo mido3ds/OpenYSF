@@ -1,6 +1,7 @@
 #include <filesystem>
 #include <stdio.h>
 
+#include "src/memory.h"
 #include "test.h"
 
 constexpr int EXIT_SKIPPED = 77; // the same convention as automake and ctest's SKIP_RETURN_CODE
@@ -67,7 +68,7 @@ int main(int argc, char* argv[]) {
 			fmt::print(stderr, "[PASS] {}\n", name);
 			passed++;
 		}
-		mu::memory::reset_tmp();
+		memory_reset_tmp();
 	}
 
 	fmt::print(stderr, "{} passed, {} skipped\n", passed, skipped);

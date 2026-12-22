@@ -8,6 +8,22 @@
 
 #include "world.h"
 
+// 4 bytes for each pixel, all white if the file is malformed
+static SDL_Surface* _surface_load(mu::StrView relative_path) {
+	SDL_Surface* file = IMG_Load(assets_path(relative_path).c_str());
+	SDL_Surface* self = file ? SDL_ConvertSurfaceFormat(file, SDL_PIXELFORMAT_RGBA32, 0) : nullptr;
+	SDL_FreeSurface(file);
+	if (self == nullptr) {
+		mu::log_error("failed to load '{}', err: {}", relative_path, SDL_GetError());
+		self = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_RGBA32);
+		if (self == nullptr) {
+			mu::panic("no memory for a picture: {}", SDL_GetError());
+		}
+		SDL_FillRect(self, nullptr, 0xFFFFFFFF);
+	}
+	return self;
+}
+
 namespace sys {
 
 	void canvas_init(World& world) {
@@ -256,13 +272,10 @@ namespace sys {
 		});
 
 		// groundtile
-		self.ground.tile_surface = IMG_Load(assets_path("misc/groundtile.png").c_str());
-		if (self.ground.tile_surface == nullptr || self.ground.tile_surface->pixels == nullptr) {
-			mu::panic("failed to load groundtile.png");
-		}
+		self.ground.tile_surface = _surface_load("misc/groundtile.png");
 		glGenTextures(1, &self.ground.tile_texture);
 		glBindTexture(GL_TEXTURE_2D, self.ground.tile_texture);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, self.ground.tile_surface->w, self.ground.tile_surface->h, 0, GL_RED, GL_UNSIGNED_BYTE, self.ground.tile_surface->pixels);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, self.ground.tile_surface->w, self.ground.tile_surface->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, self.ground.tile_surface->pixels);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -318,10 +331,7 @@ namespace sys {
 		}
 
 		// zl_sprite
-		self.zlpoints.sprite_surface = IMG_Load(assets_path("misc/rwlight.png").c_str());
-		if (self.zlpoints.sprite_surface == nullptr || self.zlpoints.sprite_surface->pixels == nullptr) {
-			mu::panic("failed to load rwlight.png");
-		}
+		self.zlpoints.sprite_surface = _surface_load("misc/rwlight.png");
 		glGenTextures(1, &self.zlpoints.sprite_texture);
 		glBindTexture(GL_TEXTURE_2D, self.zlpoints.sprite_texture);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, self.zlpoints.sprite_surface->w, self.zlpoints.sprite_surface->h, 0, GL_RED, GL_UNSIGNED_INT, self.zlpoints.sprite_surface->pixels);
@@ -605,7 +615,6 @@ namespace sys {
 		}
 		gl_process_errors();
 
-		self.arena = {};
 		self.text.list_world       = mu::Vec<canvas::Text>(&self.arena);
 		self.text.list_hud         = mu::Vec<canvas::hud::Text>(&self.arena);
 		self.axes.list             = mu::Vec<canvas::Axis>(&self.arena);
@@ -620,6 +629,7 @@ namespace sys {
 		self.hud_geoms.list_line_strips      = mu::Vec<canvas::hud::LineStrip>(&self.arena);
 		self.hud_geoms.list_filled_arcs      = mu::Vec<canvas::hud::FilledArc>(&self.arena);
 		self.hud_geoms.list_filled_triangles = mu::Vec<canvas::hud::FilledTriangle>(&self.arena);
+		arena_reset(self.arena); // nothing of the lists is left in it
 	}
 
 	void canvas_render_zlpoints(World& world) {

@@ -9,6 +9,7 @@
 #include <mu/utils.h>
 
 #include "assets_dir.h"
+#include "memory.h"
 #include "settings.h"
 #include "camera.h"
 #include "sysmon.h"
@@ -222,7 +223,7 @@ void sim_load(World& world);
 void sim_advance(World& world, double dt);
 
 // Move the camera and draw the world as it is now, it doesn't change the simulation.
-// Resets mu::memory::tmp().
+// Frees what is in mu::memory::tmp().
 void render_frame(World& world);
 
 // Add an aircraft and keep the camera on the same one as before.

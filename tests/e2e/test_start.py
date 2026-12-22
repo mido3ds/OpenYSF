@@ -1,8 +1,10 @@
 """Starting and ending the game."""
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 import harness
 
@@ -64,6 +66,43 @@ class Start(unittest.TestCase):
             done = run("--assets", empty, "--headless", "--control")
         self.assertEqual(done.returncode, 1)
         self.assertIn(b"OpenYSF needs the data files of YSFLIGHT", done.stderr)
+
+    def test_a_missing_file(self):
+        for file in ("misc/groundtile.png", "sound/prop3.wav"):
+            with self.subTest(file=file), tempfile.TemporaryDirectory() as directory:
+                assets = Path(directory) / "assets"
+                shutil.copytree(harness.FIXTURES, assets)
+                (assets / file).unlink()
+                done = run("--assets", str(assets), "--headless", "--control")
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(file.encode(), done.stderr)
+
+    def test_malformed_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            assets = Path(directory) / "assets"
+            shutil.copytree(harness.FIXTURES, assets)
+            for file in ("misc/groundtile.png", "misc/rwlight.png", "sound/prop0.wav", "sound/engine0.wav",
+                         "aircraft/plane.dnm", "aircraft/tetra.srf", "scenery/field.fld", "scenery/starts.stp", "ground/tank.dat"):
+                (assets / file).write_bytes(b"\x00garbage 1 2 3\n" * 5)
+            with harness.fixture_game(assets=assets) as game:
+                game.step(10)
+                game.screenshot(Path(directory) / "a.png")
+                self.assertEqual(game.close(), 0)
+
+    def test_memory_does_not_grow(self):
+        def kilobytes(game):
+            return int(subprocess.run(["ps", "-o", "rss=", "-p", str(game.process.pid)], capture_output=True, check=True).stdout)
+
+        with tempfile.TemporaryDirectory() as directory, harness.fixture_game(size=(64, 48)) as game:
+            def play():
+                game.step(3000)
+                for _ in range(200):
+                    game.screenshot(Path(directory) / "a.png")
+                return kilobytes(game)
+
+            play()  # caches fill up
+            before = play()
+            self.assertLess(play() - before, 1000)
 
     def test_bad_arguments(self):
         for args in (["--what"], ["--assets"], ["--headless", "--size"], ["--headless", "--size", "0x10"],
