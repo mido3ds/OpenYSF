@@ -56,8 +56,7 @@ struct AircraftControls {
 		bool nav = true, beacon = true, strobe = true, landing = true;
 	} lights;
 
-	bool smoke;                      // to draw in the sky, as long as there is Aircraft::mass.smoke_oil
-	int smoke_selector = SMOKE_ALL;  // index in AircraftEffects::smoke_generators
+	int smoke_selector = SMOKE_ALL; // index in AircraftEffects::smoke_generators, of what AircraftWeapons::smoke_on turns on
 };
 
 // move every device towards its command for dt seconds
@@ -205,7 +204,6 @@ struct Aircraft {
 	// in kg
 	struct {
 		float clean, load, fuel;
-		float smoke_oil;
 	} mass;
 
 	bool should_be_loaded;

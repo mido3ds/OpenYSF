@@ -731,7 +731,6 @@ namespace sys {
 						ImGui::DragFloat("Clean", &aircraft.mass.clean, 10, 1, 1e6);
 						ImGui::DragFloat("Fuel", &aircraft.mass.fuel, 10, 0, 1e6);
 						ImGui::DragFloat("Load", &aircraft.mass.load, 10, 0, 1e6);
-						ImGui::DragFloat("Smoke Oil", &aircraft.mass.smoke_oil, 1, 0, 1e4);
 
 						ImGui::BeginDisabled();
 						float eff_rate = aircraft.engine.fuel_mili + (aircraft.controls.afterburner ? aircraft.engine.fuel_abrn : 0);

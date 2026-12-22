@@ -104,7 +104,7 @@ static glm::vec3 _wheel(const Aircraft& self, int index) {
 }
 
 float aircraft_mass_total(const Aircraft& self) {
-	return self.mass.clean + self.mass.fuel + self.mass.load + self.mass.smoke_oil;
+	return self.mass.clean + self.mass.fuel + self.mass.load;
 }
 
 float aircraft_load_factor(const Aircraft& self) {

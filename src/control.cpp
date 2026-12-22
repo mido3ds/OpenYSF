@@ -229,8 +229,6 @@ static const Property PROPERTIES[] = {
 	{"aircraft.strobe",           1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.strobe = v[0] != 0)},
 	{"aircraft.landing_lights",   1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.landing = v[0] != 0)},
 	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0])}, // kg
-	{"aircraft.smoke",            1,  0, 1, AIRCRAFT_SETTER(self.controls.smoke = v[0] != 0)},
-	{"aircraft.smoke_oil",        1,  0, 1e4, AIRCRAFT_SETTER(self.mass.smoke_oil = v[0])}, // kg
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
 
 	{"wind",                      3, -100, 100,  WORLD_SETTER((world.wind = {v[0], v[1], v[2]}))}, // m/s, where the air goes to
@@ -354,7 +352,6 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "right_door", controls.right_door);
 			_put(out, "rear_door", controls.rear_door);
 			_put(out, "arrester", controls.arrester);
-			_put(out, "smoke", controls.smoke);
 			_put(out, "smoke_selector", controls.smoke_selector); // -1 is all of them
 			_open(out, "lights", '{');
 				_put(out, "nav", controls.lights.nav);
@@ -374,7 +371,6 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		out += ']';
 		_put(out, "engine_speed", aircraft.engine.speed_percent);
 		_put(out, "fuel", aircraft.mass.fuel); // kg
-		_put(out, "smoke_oil", aircraft.mass.smoke_oil);
 		_put(out, "airspeed", aircraft_airspeed(aircraft));
 		_put(out, "altitude", aircraft_altitude(aircraft, ground_y));
 		_put(out, "aoa", aircraft_angle_of_attack(aircraft));

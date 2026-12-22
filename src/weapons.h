@@ -155,6 +155,7 @@ struct Projectile {
 	float range_left;     // m
 	float secs;           // since it was fired
 	mu::Str shape;        // see AircraftWeapons::tank_shape
+	uint32_t trail;       // that effects_trail() continues
 };
 
 enum class WeaponEventKind {

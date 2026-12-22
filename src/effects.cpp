@@ -11,6 +11,10 @@ constexpr TrailStyle VAPOR_TRAIL  { .life = 1.5f, .radius = 0.08f, .growth = 0.2
 constexpr TrailStyle CONTRAIL     { .life = 40,   .radius = 0.6f,  .growth = 0.15f, .steps = 8 };
 constexpr TrailStyle DAMAGE_TRAIL { .life = 8,    .radius = 0.5f,  .growth = 0.8f,  .steps = 4 };
 constexpr TrailStyle WRECK_TRAIL  { .life = 12,   .radius = 1.2f,  .growth = 1.2f,  .steps = 4 };
+constexpr TrailStyle MISSILE_TRAIL { .life = 7,   .radius = 0.25f, .growth = 0.5f,  .steps = 4 };
+constexpr TrailStyle FLARE_TRAIL  { .life = 3,    .radius = 0.2f,  .growth = 0.6f,  .steps = 4 };
+
+constexpr float TRACER_SECS = 0.02f; // that long is the way of a round that shines behind it
 
 // g, tips of wings leave no vapor below the first, and as much as they can from the second on
 constexpr float VAPOR_G_FROM = 3.5f, VAPOR_G_FULL = 7;
@@ -21,7 +25,6 @@ constexpr float CONTRAIL_ALTITUDE = 8500;
 
 constexpr float DAMAGE_THAT_SMOKES = 0.3f; // of the strength
 constexpr float BURNING_SECS = 60;         // that wrecks burn on the ground
-constexpr float SMOKE_OIL_RATE = 1 / 3.0f; // kg/s of each generator, so 100 kg last for 5 minutes
 
 ///////////////////////////// particles and trails /////////////////////////////
 
@@ -53,6 +56,10 @@ static double _now(const World& world) {
 	return world.sim.time + SIM_DT;
 }
 
+static bool _is_alive(const Particle& self, double now) {
+	return now < self.born + self.life;
+}
+
 // born, air, angle and picture are filled here. picture: SPRITE_SMOKE, SPRITE_FIRE or SPRITE_GLOW. rise: m/s
 static void _add(World& world, Particle particle, float rise = 0) {
 	auto& self = world.effects;
@@ -66,6 +73,10 @@ static void _add(World& world, Particle particle, float rise = 0) {
 		const int count = particle.picture == SPRITE_SMOKE ? SPRITE_SMOKE_COUNT : SPRITE_FIRE_COUNT;
 		particle.picture += std::min((int) (_random(world) * count), count - 1);
 		particle.spin = _random(world, -0.3f, 0.3f);
+	}
+	// so that a gun that flashes all the time doesn't remove the smoke of a wreck
+	for (int i = 0; i < 16 && _is_alive(self.particles[self.next_particle], world.sim.time); i++) {
+		self.next_particle = (self.next_particle + 1) % MAX_PARTICLES;
 	}
 	self.particles[self.next_particle] = particle;
 	self.next_particle = (self.next_particle + 1) % MAX_PARTICLES;
@@ -247,6 +258,44 @@ static void _show_damage(World& world, const DamageEvent& event) {
 	}
 }
 
+static bool _has_motor(WeaponKind kind) {
+	return weapon_is_aam(kind) || kind == WeaponKind::AGM65 || kind == WeaponKind::RKT;
+}
+
+static void _show_weapon(World& world, const WeaponEvent& event) {
+	const bool is_missile = _has_motor(event.weapon);
+
+	if (event.kind == WeaponEventKind::FIRED) {
+		if (event.weapon == WeaponKind::GUN || is_missile) {
+			const int shooter = world_find_aircraft(world, event.shooter);
+			_add(world, Particle { // the flash at the muzzle
+				.life = is_missile ? 0.15f : 0.05f, .position = event.position,
+				.velocity = shooter == -1 ? glm::vec3{} : world.aircrafts[shooter].velocity,
+				.radius = is_missile ? 1.5f : 0.6f, .color = glm::vec4{FLASH, 1}, .glow = 1, .picture = SPRITE_GLOW,
+			});
+		}
+		return;
+	}
+
+	const auto ground = world_surface_at(world, event.position);
+	const bool on_ground = event.hit == WeaponHit::GROUND || event.hit == WeaponHit::WATER;
+	const glm::vec3 below {event.position.x, ground.y, event.position.z};
+	if (event.weapon == WeaponKind::GUN) {
+		if (on_ground) {
+			_add_splash(world, below, event.hit == WeaponHit::WATER ? 3 : 1.5f, event.hit == WeaponHit::WATER);
+		} else {
+			_add_sparks(world, event.position, {}, 10, 0.12f, 3, ground.y);
+		}
+		return;
+	}
+
+	const float radius = weapon_is_bomb(event.weapon) ? 0.13f * weapon_spec(event.weapon).blast_radius : 4;
+	_add_explosion(world, event.position, {}, radius, ground.y);
+	if (on_ground) {
+		_add_splash(world, below, 2 * radius, event.hit == WeaponHit::WATER);
+	}
+}
+
 static glm::vec3 _in_world(const Aircraft& self, const glm::vec3& local) {
 	return self.translation + self.orientation * local;
 }
@@ -260,11 +309,10 @@ static void _aircraft_smoke(World& world, Aircraft& self) {
 	for (size_t i = 0; i < effects.smoke_generators.size(); i++) {
 		const auto& generator = effects.smoke_generators[i];
 		const int selected = self.controls.smoke_selector;
-		if (!self.controls.smoke || self.mass.smoke_oil <= 0 || (selected != SMOKE_ALL && selected != (int) i)) {
+		if (!self.weapons.smoke_on || (selected != SMOKE_ALL && selected != (int) i)) {
 			effects.smoke_trails[i] = 0;
 			continue;
 		}
-		self.mass.smoke_oil = std::max(self.mass.smoke_oil - SMOKE_OIL_RATE * (float) SIM_DT, 0.0f);
 		effects_trail(world, effects.smoke_trails[i], style, _in_world(self, generator.position), self.velocity, glm::vec4{generator.color, 0.9f});
 	}
 }
@@ -361,10 +409,6 @@ void aircraft_load_effects(Aircraft& self) {
 	}
 	effects.smoke_trails.resize(effects.smoke_generators.size());
 	effects.contrails.resize(effects.smoke_generators.size());
-
-	// SMOKEOIL 100.0kg
-	self.mass.smoke_oil = 0;
-	datmap_get_floats(self.dat, "SMOKEOIL", {&self.mass.smoke_oil});
 
 	// VAPORPO0 15.9m  0.43m -1.72m  #VAPOR POSITION (Wings Swept Back or no-VGW)
 	// VAPORPO1 15.9m  0.43m -1.72m  #VAPOR POSITION (Wings Spread)
@@ -490,9 +534,42 @@ void effects_clear(World& world) {
 	world.effects.trail_points.clear();
 }
 
+// rounds, flares and the fire of missiles, whoever has models of the others draws them
+static void _projectiles_prepare_render(World& world) {
+	const glm::vec3 right = world.mats.view_inverse[0], up = world.mats.view_inverse[1], back = world.mats.view_inverse[2];
+	for (const auto& projectile : world.projectiles) {
+		const auto center = glm::mix(projectile.step_start, projectile.position, sim_step_shown(world)) - world.camera.position;
+		const float distance = -glm::dot(center, back);
+		if (distance < 0) {
+			continue;
+		}
+		if (projectile.kind == WeaponKind::GUN) {
+			// not further back than the muzzle, and wide enough to see it from far away
+			const auto tail = center - projectile.velocity * std::min(TRACER_SECS, projectile.secs);
+			const float radius = std::max(0.06f, 0.0012f * distance);
+			const auto side = normalize_or_zero(glm::cross(projectile.velocity, center)) * radius;
+			canvas::Sprite sprite { .distance = distance };
+			for (int i = 0; i < 4; i++) {
+				sprite.vertices[i] = {
+					.position = (i < 2 ? tail : center) + (i % 2 ? side : -side),
+					.color = {FLASH, i < 2 ? 0.2f : 1},
+					.uv = {i % 2, 0.5f, SPRITE_TRAIL}, .glow = 1,
+				};
+			}
+			canvas_add(world.canvas, std::move(sprite));
+		} else if (projectile.kind == WeaponKind::FLR) {
+			const float radius = std::max(2.0f, 0.01f * distance);
+			_sprite_add(world, center, right * radius, up * radius, {FLASH, 1}, 1, SPRITE_GLOW, distance);
+		} else if (_has_motor(projectile.kind)) {
+			const auto nozzle = center - projectile.orientation * glm::vec3{0, 0, 1.5f};
+			_sprite_add(world, nozzle, right * 0.8f, up * 0.8f, {FLASH, 1}, 1, SPRITE_GLOW, distance);
+		}
+	}
+}
+
 int effects_count_particles(const World& world) {
 	return std::count_if(world.effects.particles.begin(), world.effects.particles.end(), [&](const Particle& particle) {
-		return world.sim.time < particle.born + particle.life;
+		return _is_alive(particle, world.sim.time);
 	});
 }
 
@@ -550,6 +627,21 @@ namespace sys {
 			}
 		}
 
+		for (size_t i = 0; i < world.weapon_events.size(); i++) {
+			if (world.weapon_events[i].time == world.sim.time) {
+				_show_weapon(world, world.weapon_events[i]);
+			}
+		}
+
+		// shortcut: motors burn until the missile is gone, stop the smoke when WeaponSpec says how long they do
+		for (auto& projectile : world.projectiles) {
+			if (projectile.kind == WeaponKind::FLR) {
+				effects_trail(world, projectile.trail, FLARE_TRAIL, projectile.position, projectile.velocity, {WHITE, 0.5f});
+			} else if (_has_motor(projectile.kind)) {
+				effects_trail(world, projectile.trail, MISSILE_TRAIL, projectile.position, projectile.velocity, {WHITE, 0.7f});
+			}
+		}
+
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			auto& aircraft = world.aircrafts[i];
 			if (!aircraft.visible) {
@@ -579,6 +671,7 @@ namespace sys {
 
 		const double now = world.sim.time - (1 - sim_step_shown(world)) * SIM_DT;
 		_particles_prepare_render(world, now);
+		_projectiles_prepare_render(world);
 		_trails_prepare_render(world, now);
 	}
 

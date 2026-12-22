@@ -233,15 +233,12 @@ TEST_SUITE(test_effects_smoke) {
 	mu_test(plane.effects.smoke_generators[0].position == glm::vec3(-3, -1, -4));
 	mu_test(plane.effects.smoke_generators[0].color == glm::vec3(1, 1, 1));
 	mu_test(almost_equal(plane.effects.smoke_generators[1].color, glm::vec3(1, 0, 0.2f)));
-	mu_test(plane.mass.smoke_oil == 2);
-	mu_test(almost_equal(aircraft_mass_total(plane), plane.mass.clean + plane.mass.fuel + plane.mass.load + 2));
 
 	_step(world, 10);
 	mu_test(effects_count_trail_points(world) == 0);
 
-	world.events.smoke_on = true;
+	plane.weapons.smoke_on = true;
 	_step(world, 1);
-	mu_test(plane.controls.smoke && !world.events.smoke_on);
 	mu_test(plane.effects.smoke_trails[0] != 0 && plane.effects.smoke_trails[1] != 0);
 
 	// all, the first, the second, all
@@ -253,15 +250,74 @@ TEST_SUITE(test_effects_smoke) {
 		mu_test((plane.effects.smoke_trails[1] != 0) == (expected != 0));
 	}
 
-	world.events.smoke_off = true;
+	plane.weapons.smoke_on = false;
 	_step(world, 1);
-	mu_test(!plane.controls.smoke && plane.effects.smoke_trails[0] == 0);
-	mu_test(effects_count_trail_points(world) > 0); // stays in the air
-
-	plane.controls.smoke = true;
-	_step(world, 10 * 60);
-	mu_test(plane.mass.smoke_oil == 0);
 	mu_test(plane.effects.smoke_trails[0] == 0);
+	mu_test(effects_count_trail_points(world) > 0); // stays in the air
+}
+
+TEST_SUITE(test_effects_weapons) {
+	World world {};
+	fixture_world_init(world);
+	_step(world, 1);
+	const auto shoot = [&](WeaponEventKind kind, WeaponKind weapon, WeaponHit hit = WeaponHit::NOTHING) {
+		effects_clear(world);
+		world.weapon_events.push_back(WeaponEvent { .kind = kind, .weapon = weapon, .hit = hit, .time = world.sim.time, .position = {0, -1, 300} });
+		_step(world, 1);
+		const int count = effects_count_particles(world);
+		_step(world, 1);
+		mu_test(effects_count_particles(world) <= count); // only once
+		return count;
+	};
+	mu_test(shoot(WeaponEventKind::FIRED, WeaponKind::GUN) == 1);
+	mu_test(shoot(WeaponEventKind::FIRED, WeaponKind::AIM9) == 1);
+	mu_test(shoot(WeaponEventKind::FIRED, WeaponKind::B500) == 0);
+	const int dust = shoot(WeaponEventKind::EXPLODED, WeaponKind::GUN, WeaponHit::GROUND);
+	mu_test(dust > 0 && shoot(WeaponEventKind::EXPLODED, WeaponKind::GUN, WeaponHit::AIRCRAFT) > 0);
+	const int in_air = shoot(WeaponEventKind::EXPLODED, WeaponKind::AIM9);
+	mu_test(in_air > dust && shoot(WeaponEventKind::EXPLODED, WeaponKind::B500, WeaponHit::GROUND) > in_air);
+
+	// trails follow what flies, and end with it
+	effects_clear(world);
+	for (const auto kind : {WeaponKind::GUN, WeaponKind::AIM9, WeaponKind::B500, WeaponKind::FLR}) {
+		world.projectiles.push_back(Projectile { .kind = kind, .position = {0, -500, 0}, .velocity = {0, 0, 300} });
+	}
+	for (int i = 0; i < 30; i++) {
+		for (auto& projectile : world.projectiles) {
+			projectile.step_start = projectile.position;
+			projectile.position += projectile.velocity * (float) SIM_DT;
+		}
+		_step(world, 1);
+	}
+	const auto& projectiles = world.projectiles;
+	mu_test(projectiles[0].trail == 0 && projectiles[2].trail == 0 && projectiles[1].trail != 0 && projectiles[3].trail != 0);
+	mu_test(world.effects.trail_points[projectiles[1].trail % MAX_TRAIL_POINTS].position == projectiles[1].position);
+	mu_test(effects_count_trail_points(world) == 2 * (2 + 30 / 4));
+	world.projectiles.clear();
+	_step(world, 8 * 60);
+	mu_test(effects_count_trail_points(world) == 0);
+}
+
+TEST_SUITE(test_effects_guns_leave_smoke_alone) {
+	World world {};
+	fixture_world_init(world);
+	_step(world, 1);
+	aircraft_damage(world, 0, 1000, DamageCause::WEAPON, {0, -100, 0});
+	_step(world, 1);
+	const auto count_smoke = [&] {
+		return std::count_if(world.effects.particles.begin(), world.effects.particles.end(), [&](const Particle& particle) {
+			return particle.life > 3.9f && world.sim.time < particle.born + particle.life;
+		});
+	};
+	const auto before = count_smoke();
+	mu_test(before >= 12);
+	for (int i = 0; i < 2 * 60; i++) { // 2 seconds, 6000 rounds
+		for (int gun = 0; gun < 50; gun++) {
+			world.weapon_events.push_back(WeaponEvent { .kind = WeaponEventKind::FIRED, .weapon = WeaponKind::GUN, .time = world.sim.time });
+		}
+		_step(world, 1);
+	}
+	mu_test(count_smoke() >= before);
 }
 
 TEST_SUITE(test_effects_vapor_and_contrails) {

@@ -75,7 +75,7 @@ struct Events {
 	bool doors_toggle, left_door_toggle, right_door_toggle, rear_door_toggle;
 	bool lights_toggle, nav_lights_toggle, beacon_toggle, strobe_toggle, landing_lights_toggle;
 	bool sensitivity_up, sensitivity_down, sensitivity_cycle;
-	bool smoke_on, smoke_off, smoke_selector_cycle;
+	bool smoke_selector_cycle;
 	bool turret_center;
 	int turret_mouse_dx, turret_mouse_dy;
 	bool respawn; // the player, if it's destroyed
