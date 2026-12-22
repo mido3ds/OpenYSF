@@ -59,12 +59,85 @@ class Commands(unittest.TestCase):
         self.game.step(30)
         self.assertEqual(throttle(), tapped)
 
+    def test_arrows_are_the_stick(self):
+        for key, axis, sign in (("Up", "elevator", 1), ("Down", "elevator", -1), ("Right", "aileron", 1), ("Left", "aileron", -1),
+                                ("C", "rudder", 1), ("Z", "rudder", -1)):
+            self.game.key("down", key)
+            self.game.step(10)
+            self.assertGreater(self.plane()["controls"][axis] * sign, 0.2, key)
+            self.game.key("up", key)
+            self.game.step(60)
+            self.assertEqual(self.plane()["controls"][axis], 0, key)
+
+        self.game.key("down", "C")
+        self.game.step(10)
+        self.game.key("up", "C")
+        self.game.key("press", "X")
+        self.game.step()
+        self.assertEqual(self.plane()["controls"]["rudder"], 0)
+
+    def test_keys_of_devices(self):
+        def device(name):
+            self.game.step()
+            return self.plane()["controls"][name]["command"]
+
+        for key, name, expected in (
+            ("G", "gear", 0), ("G", "gear", 1),
+            ("F", "flap", 1), ("F", "flap", 0), ("S", "flap", 0.25), ("S", "flap", 0.5), ("W", "flap", 0.25), ("W", "flap", 0), ("W", "flap", 0),
+            ("1", "bomb_bay", 1), ("1", "bomb_bay", 0),
+            (".", "reverser", 1), (".", "reverser", 0),
+            ("PageDown", "nozzle", 1), ("PageUp", "nozzle", 0),
+        ):
+            self.game.key("press", key)
+            self.assertEqual(device(name), expected, (key, name))
+
+        # wheel brakes and spoilers go together
+        self.assertTrue(self.plane()["controls"]["wheel_brake"])
+        self.game.key("press", "B")
+        self.assertEqual(device("spoiler"), 0)
+        self.assertFalse(self.plane()["controls"]["wheel_brake"])
+        self.game.key("press", "B")
+        self.assertEqual(device("spoiler"), 1)
+        self.assertTrue(self.plane()["controls"]["wheel_brake"])
+
+        self.game.key("press", "Tab")
+        self.game.step()
+        self.assertTrue(self.plane()["controls"]["afterburner"])
+
+    def test_trim_keys(self):
+        def trim():
+            return self.plane()["controls"]["trim"]
+
+        self.game.key("down", "Delete")
+        self.game.step(30)
+        self.game.key("up", "Delete")
+        self.assertLess(trim(), 0)  # nose up
+        self.game.key("down", "Insert")
+        self.game.step(60)
+        self.game.key("up", "Insert")
+        self.assertGreater(trim(), 0)
+
+        self.game.set("aircraft.0.trim", 0)
+        self.game.key("down", "Down")
+        self.game.step(10)
+        self.game.key("press", "T")
+        self.game.step()
+        self.assertAlmostEqual(trim(), self.plane()["controls"]["elevator"], places=3)
+
     def test_mouse_is_the_stick(self):
         self.game.command("mouse", "move", 15, 0)
         self.game.step()
         controls = self.plane()["controls"]
         self.assertGreater(controls["aileron"], 0.5)
         self.assertEqual(controls["elevator"], 0)
+
+        # left Ctrl lends it to the debug windows
+        self.game.step(60)
+        self.game.key("down", "Left Ctrl")
+        self.game.command("mouse", "move", 15, 0)
+        self.game.step()
+        self.assertEqual(self.plane()["controls"]["aileron"], 0)
+        self.game.key("up", "Left Ctrl")
         for button in ("left", "middle", "right"):
             self.game.command("mouse", "press", button)
         self.game.step()
@@ -76,12 +149,13 @@ class Commands(unittest.TestCase):
             return camera["mode"], camera["index"]
 
         self.assertEqual(camera(), ("orbit", -1))
-        self.game.key("press", "F11")
-        self.assertEqual(camera(), ("cockpit", -1))
-        self.game.key("press", "F12")
-        self.assertEqual(camera(), ("tower", 0))
-        self.game.key("press", "F10")
-        self.assertEqual(camera(), ("external", 0))
+        for key, expected in (
+            ("F1", ("cockpit", -1)), ("F1", ("external", 0)), ("F1", ("cockpit", -1)),  # it has one external camera
+            ("F2", ("orbit", -1)), ("F2", ("chase", -1)), ("F7", ("orbit", -1)),
+            ("F8", ("tower", 0)), ("F8", ("orbit", -1)), ("F8", ("tower", 0)), ("F1", ("cockpit", -1)),
+        ):
+            self.game.key("press", key)
+            self.assertEqual(camera(), expected, key)
         for mode, index in (("orbit", -1), ("chase", -1), ("cockpit", -1), ("tower", 0), ("external", 0)):
             self.game.command("camera", mode)
             self.assertEqual(camera(), (mode, index))
@@ -218,7 +292,7 @@ class Commands(unittest.TestCase):
         rng = random.Random(1)
         names = [command["name"] for command in self.game.command("help")["commands"]]
         names = [name for name in names if name not in ("quit", "screenshot")]
-        words = ["0", "1", "-1", "2", "0.5", "1e9", "nan", "none", "down", "press", "move", "left", "A", "Q", "F10", "F12", "tower",
+        words = ["0", "1", "-1", "2", "0.5", "1e9", "nan", "none", "down", "press", "move", "left", "A", "Q", "F1", "F8", "tower",
                  "external", "cockpit", "aircraft", "starts", "TEST_PLANE", "TEST_TANK", "TEST_FIELD", "TEST_FIELD_AIR", "HIGH",
                  "aircraft.0.throttle", "aircraft.1.fuel", "camera.zoom", '"', "\\", "é", "{}", "%s"]
         for _ in range(500):

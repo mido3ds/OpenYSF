@@ -48,7 +48,7 @@ TEST_SUITE(test_game_no_face_culling) {
 	render_frame(world);
 	mu_test(glIsEnabled(GL_CULL_FACE) == GL_FALSE);
 
-	world.events.cockpit_toggle = true;
+	world.events.cockpit_cycle = true;
 	render_frame(world);
 	mu_test(world.camera.mode == CameraMode::Cockpit);
 	mu_test(glIsEnabled(GL_CULL_FACE) == GL_FALSE);

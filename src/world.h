@@ -56,13 +56,19 @@ struct ImGuiWindowLogger : public mu::ILogger {
 struct Events {
 	// happened once: stay set until the next simulation step handles them
 	bool afterburner_toggle;
-	bool brake;
+	bool brake; // on or off, for wheels and air
 	bool landing_gear_toggle;
+	bool flap_toggle, flap_step_up, flap_step_down;
+	bool bomb_bay_toggle;
+	bool reverser_toggle;
+	bool nozzle_to_cruise, nozzle_to_vertical;
+	bool rudder_center;
+	bool trim_by_stick;
 	int mouse_dx, mouse_dy;
 
 	// happened once: stay set until the camera handles them
-	bool camera_cycle;
-	bool cockpit_toggle;
+	bool cockpit_cycle; // cockpit, then the external cameras of the aircraft
+	bool outside_cycle; // orbit, then chase
 	bool tower_cycle;
 
 	// aircraft control, as long as it's pressed
@@ -74,6 +80,8 @@ struct Events {
 	bool rudder_left;
 	bool throttle_increase;
 	bool throttle_decrease;
+	bool trim_up;
+	bool trim_down;
 
 	// camera control, as long as it's pressed
 	bool camera_tracking_up;
@@ -85,8 +93,6 @@ struct Events {
 	bool camera_flying_right;
 	bool camera_flying_left;
 	bool camera_flying_rotate_enabled;
-
-	bool mouse_plane_control_enabled;
 
 	glm::ivec2 mouse_pos;
 

@@ -32,7 +32,6 @@ struct Settings {
 		bool fog_enabled = false;
 		float fog_density = 0.0001f;
 		glm::vec3 fog_color {0.247f, 0.329f, 0.475f}; // (63, 84, 121)
-
 	} rendering;
 
 	struct {
@@ -82,6 +81,9 @@ constexpr float PROPOLLER_MAX_ANGLE_SPEED = 10 * RADIANS_MAX;
 constexpr float AFTERBURNER_THROTTLE_THRESHOLD = 0.80f;
 
 constexpr float THROTTLE_SPEED = 1.0f;
+
+constexpr float TRIM_SPEED = 0.2f; // of its whole travel to one side in a second
+constexpr float FLAP_STEP = 0.25f; // of its whole travel by a key press
 
 constexpr float ENGINE_PROPELLERS_RESISTENCE = 5.0f; // seconds that an engine takes from idle to full power
 

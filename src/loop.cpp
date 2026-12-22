@@ -66,6 +66,8 @@ static void _sim_step(World& world) {
 
 	auto& events = world.events;
 	events.afterburner_toggle = events.brake = events.landing_gear_toggle = false;
+	events.flap_toggle = events.flap_step_up = events.flap_step_down = events.bomb_bay_toggle = events.reverser_toggle = false;
+	events.nozzle_to_cruise = events.nozzle_to_vertical = events.rudder_center = events.trim_by_stick = false;
 	events.mouse_dx = events.mouse_dy = 0;
 
 	world.sim.time += SIM_DT;

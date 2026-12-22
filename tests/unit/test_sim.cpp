@@ -74,7 +74,6 @@ TEST_SUITE(test_sim_one_shot_events_handled_once) {
 
 	// a frame shorter than a step doesn't lose the key press
 	world.events.landing_gear_toggle = true;
-	world.events.mouse_plane_control_enabled = true;
 	world.events.mouse_dx = 10;
 	sim_advance(world, SIM_DT / 4);
 	mu_test(world.events.landing_gear_toggle);

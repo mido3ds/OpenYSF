@@ -25,6 +25,26 @@ void aircraft_controls_advance(AircraftControls& self, float dt) {
 	_control_device_advance(self.bomb_bay,      BOMB_BAY_TRAVEL_SECS,      dt);
 }
 
+// a stick or a pedal that goes back to the center when nobody holds it
+static void _control_surface_advance(float& self, bool negative, bool positive, float mouse) {
+	constexpr float STEP = CTRL_SURFACE_SPEED * SIM_DT;
+
+	self += mouse;
+	if (positive != negative) {
+		self += positive ? STEP : -STEP;
+	} else {
+		self -= glm::sign(self) * STEP;
+		if (std::abs(self) <= 0.1f) {
+			self = 0;
+		}
+	}
+	self = clamp(self, -1.0f, 1.0f);
+}
+
+static void _toggle(ControlDevice& self) {
+	self.command = self.command > 0.5f ? 0.0f : 1.0f;
+}
+
 namespace sys {
 
 	// allow user control over camera tracked aircraft
@@ -34,81 +54,60 @@ namespace sys {
 		if (world.camera.aircraft == nullptr) {
 			return;
 		}
-		auto& self = *world.camera.aircraft;
+		const auto& events = world.events;
+		auto& controls = world.camera.aircraft->controls;
 
-		if (world.events.mouse_plane_control_enabled) {
-			self.controls.elevator += -world.events.mouse_dy * MOUSE_SENSITIVITY;
-			self.controls.elevator -= glm::sign(self.controls.elevator) * CTRL_SURFACE_SPEED * SIM_DT;
-			if (std::abs(self.controls.elevator) <= 0.1f) {
-				self.controls.elevator = 0;
-			}
-			self.controls.elevator = glm::clamp(self.controls.elevator, -1.0f, 1.0f);
-
-			self.controls.aileron += world.events.mouse_dx * MOUSE_SENSITIVITY;
-			self.controls.aileron -= glm::sign(self.controls.aileron) * CTRL_SURFACE_SPEED * SIM_DT;
-			if (std::abs(self.controls.aileron) <= 0.1f) {
-				self.controls.aileron = 0;
-			}
-			self.controls.aileron = glm::clamp(self.controls.aileron, -1.0f, 1.0f);
-		} else {
-			if (world.events.stick_front) {
-				self.controls.elevator += CTRL_SURFACE_SPEED * SIM_DT;
-			} else if (world.events.stick_back) {
-				self.controls.elevator -= CTRL_SURFACE_SPEED * SIM_DT;
-			} else {
-				self.controls.elevator -= glm::sign(self.controls.elevator) * CTRL_SURFACE_SPEED * SIM_DT;
-				if (std::abs(self.controls.elevator) <= 0.1f) {
-					self.controls.elevator = 0;
-				}
-			}
-			self.controls.elevator = glm::clamp(self.controls.elevator, -1.0f, 1.0f);
-
-			if (world.events.stick_right) {
-				self.controls.aileron += CTRL_SURFACE_SPEED * SIM_DT;
-			} else if (world.events.stick_left) {
-				self.controls.aileron -= CTRL_SURFACE_SPEED * SIM_DT;
-			} else {
-				self.controls.aileron -= glm::sign(self.controls.aileron) * CTRL_SURFACE_SPEED * SIM_DT;
-				if (std::abs(self.controls.aileron) <= 0.1f) {
-					self.controls.aileron = 0;
-				}
-			}
-			self.controls.aileron = glm::clamp(self.controls.aileron, -1.0f, 1.0f);
+		_control_surface_advance(controls.elevator, events.stick_back, events.stick_front, -events.mouse_dy * MOUSE_SENSITIVITY);
+		_control_surface_advance(controls.aileron, events.stick_left, events.stick_right, events.mouse_dx * MOUSE_SENSITIVITY);
+		_control_surface_advance(controls.rudder, events.rudder_left, events.rudder_right, 0);
+		if (events.rudder_center) {
+			controls.rudder = 0;
 		}
 
-		if (world.events.rudder_right) {
-			self.controls.rudder += CTRL_SURFACE_SPEED * SIM_DT;
-		} else if (world.events.rudder_left) {
-			self.controls.rudder -= CTRL_SURFACE_SPEED * SIM_DT;
-		} else {
-			self.controls.rudder -= glm::sign(self.controls.rudder) * CTRL_SURFACE_SPEED * SIM_DT;
-			if (std::abs(self.controls.rudder) <= 0.1f) {
-				self.controls.rudder = 0;
-			}
+		if (events.trim_by_stick) {
+			controls.trim += controls.elevator;
 		}
-		self.controls.rudder = glm::clamp(self.controls.rudder, -1.0f, 1.0f);
+		controls.trim += (events.trim_down - events.trim_up) * TRIM_SPEED * (float) SIM_DT;
+		controls.trim = clamp(controls.trim, -1.0f, 1.0f);
 
-		if (world.events.afterburner_toggle) {
-			self.controls.afterburner = ! self.controls.afterburner;
+		if (events.afterburner_toggle && world.camera.aircraft->engine.thrust_abrn > 0) {
+			controls.afterburner = !controls.afterburner;
 		}
-		if (self.controls.afterburner && self.controls.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
-			self.controls.throttle = AFTERBURNER_THROTTLE_THRESHOLD;
+		if (controls.afterburner && controls.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
+			controls.throttle = AFTERBURNER_THROTTLE_THRESHOLD;
 		}
 
-		if (world.events.throttle_increase) {
-			self.controls.throttle += THROTTLE_SPEED * SIM_DT;
+		if (events.throttle_increase) {
+			controls.throttle += THROTTLE_SPEED * SIM_DT;
 		}
-		if (world.events.throttle_decrease) {
-			self.controls.throttle -= THROTTLE_SPEED * SIM_DT;
-		}
-
-		if (world.events.brake) {
-			self.controls.wheel_brake = !self.controls.wheel_brake;
+		if (events.throttle_decrease) {
+			controls.throttle -= THROTTLE_SPEED * SIM_DT;
 		}
 
-		if (world.events.landing_gear_toggle) {
-			self.controls.gear.command = self.controls.gear.command > 0.5f ? 0.0f : 1.0f;
+		if (events.brake) {
+			controls.wheel_brake = !controls.wheel_brake;
+			controls.spoiler.command = controls.wheel_brake;
 		}
+		if (events.landing_gear_toggle) {
+			_toggle(controls.gear);
+		}
+		if (events.bomb_bay_toggle) {
+			_toggle(controls.bomb_bay);
+		}
+		if (events.reverser_toggle) {
+			_toggle(controls.reverser);
+		}
+		if (events.nozzle_to_cruise) {
+			controls.nozzle.command = 0;
+		}
+		if (events.nozzle_to_vertical) {
+			controls.nozzle.command = 1;
+		}
+		if (events.flap_toggle) {
+			_toggle(controls.flap);
+		}
+		controls.flap.command += (events.flap_step_down - events.flap_step_up) * FLAP_STEP;
+		controls.flap.command = clamp(controls.flap.command, 0.0f, 1.0f);
 	}
 
 } // namespace sys

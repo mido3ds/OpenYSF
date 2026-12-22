@@ -11,8 +11,8 @@ def fly(game, pause=0):
     states = []
     for commands in (
         ["set aircraft.0.wheel_brake 0", "key down Q", "step 90", "key up Q"],
-        ["key press Tab", "key down Space", "key down Down", "step 300"],
-        ["key up Down", "key down Left", "step 60", "key up Left", "key up Space"],
+        ["key press Tab", "key down Down", "step 300"],
+        ["key up Down", "key down Left", "step 60", "key up Left", "key press F"],
         ["key press G", "mouse move 12 -20", "step 45", "mouse move -30 4", "step 100 0.05"],
         ["spawn TEST_PLANE_LIGHT", "camera tower", "load-scenery TEST_FIELD_AIR", "step 200 0.007"],
     ):

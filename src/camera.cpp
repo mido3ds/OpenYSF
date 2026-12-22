@@ -39,13 +39,18 @@ namespace sys {
 		auto dy = self.aircraft->initial_aabb.max.y - self.aircraft->initial_aabb.min.y;
 		auto dist_from_model = self.zoom_multiplier * dy;
 
-		auto model_transformation = local_euler_angles_matrix(aircraft_angles(*self.aircraft), self.aircraft->translation);
+		// chase stays level behind the aircraft, orbit turns with it
+		const auto angles = aircraft_angles(*self.aircraft);
+		const bool chase = self.mode == CameraMode::Chase;
+		auto model_transformation = chase
+			? transformation_matrix(self.aircraft->translation, {-std::atan2(angles.front.x, angles.front.z), 0, 0})
+			: local_euler_angles_matrix(angles, self.aircraft->translation);
 		model_transformation = glm::rotate(model_transformation, self.pitch, glm::vec3{0, -1, 0});
 		model_transformation = glm::rotate(model_transformation, self.yaw, glm::vec3{-1, 0, 0});
 		self.position = model_transformation * glm::vec4{0, 0, -dist_from_model, 1};
 
 		self.target_pos = self.aircraft->translation;
-		self.up = aircraft_angles(*self.aircraft).up;
+		self.up = chase ? self.world_up : angles.up;
 	}
 
 	void _camera_update_excamera_mode(World& world) {
@@ -136,28 +141,21 @@ namespace sys {
 	void camera_update(World& world) {
 		DEF_SYSTEM
 
-		if (world.events.camera_cycle && world.camera.aircraft) {
+		if (world.events.cockpit_cycle && world.camera.aircraft) {
 			auto& cam = world.camera;
-			if (cam.mode == CameraMode::EXCAMERA) {
-				cam.camera_index++;
-				if (cam.camera_index >= (int)cam.aircraft->excameras.size()) {
-					cam.camera_index = -1;
-					cam.mode = CameraMode::Orbit;
-				}
-			} else if (!cam.aircraft->excameras.empty()) {
-				cam.camera_index = 0;
+			const int excameras = cam.aircraft->excameras.size();
+			cam.camera_index = cam.mode == CameraMode::EXCAMERA ? cam.camera_index + 1 : 0;
+			if (cam.mode != CameraMode::Orbit && cam.mode != CameraMode::Chase && cam.mode != CameraMode::Tower && cam.camera_index < excameras) {
 				cam.mode = CameraMode::EXCAMERA;
-			}
-		}
-
-		if (world.events.cockpit_toggle && world.camera.aircraft) {
-			auto& cam = world.camera;
-			if (cam.mode == CameraMode::Cockpit) {
-				cam.mode = CameraMode::Orbit;
 			} else {
 				cam.mode = CameraMode::Cockpit;
 				cam.camera_index = -1;
 			}
+		}
+
+		if (world.events.outside_cycle && world.camera.aircraft) {
+			world.camera.mode = world.camera.mode == CameraMode::Orbit ? CameraMode::Chase : CameraMode::Orbit;
+			world.camera.camera_index = -1;
 		}
 
 		if (world.events.tower_cycle && world.camera.aircraft && !world.camera.tower_viewpoints.empty()) {
@@ -197,7 +195,7 @@ namespace sys {
 			_camera_update_flying_mode(world);
 		}
 
-		world.events.camera_cycle = world.events.cockpit_toggle = world.events.tower_cycle = false;
+		world.events.cockpit_cycle = world.events.outside_cycle = world.events.tower_cycle = false;
 	}
 
 	void projection_update(World& world) {
