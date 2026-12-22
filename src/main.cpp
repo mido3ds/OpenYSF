@@ -64,6 +64,7 @@ int main(int argc, char* argv[]) {
 
 		sys::aircrafts_update(world);
 		sys::aircrafts_prepare_render(world);
+		sys::hud_prepare_render(world);
 
 		sys::ground_objs_update(world);
 		sys::ground_objs_prepare_render(world);

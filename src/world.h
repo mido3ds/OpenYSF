@@ -198,8 +198,12 @@ namespace sys {
 	void aircrafts_free(World& world);
 	void _aircrafts_apply_user_controls(World& world);
 	void _aircrafts_apply_physics(World& world);
+	void _aircrafts_animate(World& world);
+	void _aircrafts_update_audio(World& world);
 	void aircrafts_update(World& world);
 	void aircrafts_prepare_render(World& world);
+
+	void hud_prepare_render(World& world);
 
 	void ground_objs_init(World& world);
 	void ground_objs_free(World& world);
