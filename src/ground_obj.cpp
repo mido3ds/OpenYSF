@@ -2,6 +2,7 @@
 
 GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, const glm::mat4& transformation) {
 	return GroundObj {
+		.id = object_id_next(),
 		.ground_obj_template = ground_obj_template,
 		.translation = glm::vec3(transformation[3]),
 		.angles = local_euler_angles_from_mat(transformation),
