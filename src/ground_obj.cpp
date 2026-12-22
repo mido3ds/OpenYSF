@@ -145,7 +145,7 @@ namespace sys {
 		}
 	}
 
-	void ground_objs_update(World& world) {
+	void ground_objs_load(World& world) {
 		DEF_SYSTEM
 
 		if (signal_handle(world.signals.scenery_loaded)) {
@@ -174,6 +174,10 @@ namespace sys {
 
 		_ground_objs_reload(world);
 		_ground_objs_autoremove(world);
+	}
+
+	void ground_objs_update(World& world) {
+		DEF_SYSTEM
 
 		_ground_objs_apply_physics(world);
 	}

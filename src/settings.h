@@ -15,6 +15,7 @@ struct Settings {
 	float current_angle_max = DEGREES_MAX;
 	bool handle_collision = true;
 	float brake_coeff = 1.0f;
+	bool debug_ui = true; // draw the debug windows, force vectors and world axis
 
 	struct {
 		bool smooth_lines = true;

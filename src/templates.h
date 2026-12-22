@@ -2,6 +2,16 @@
 
 #include <mu/utils.h>
 
+// What to start with: the preferred one, or the first by name if the user doesn't have it, nullptr if there is none.
+template<typename T>
+const T* templates_default(const mu::Map<mu::Str, T>& templates, const mu::Str& preferred) {
+	if (const auto it = templates.find(preferred); it != templates.end()) {
+		return &it->second;
+	}
+	const auto first = std::min_element(templates.begin(), templates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	return first == templates.end() ? nullptr : &first->second;
+}
+
 // paths of files of one single aircraft
 struct AircraftTemplate {
 	mu::Str short_name; // a4.dat -> a4

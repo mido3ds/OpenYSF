@@ -535,9 +535,8 @@ namespace sys {
 		DEF_SYSTEM
 
 		if (signal_handle(world.signals.wnd_configs_changed)) {
-			int w, h;
-			SDL_GL_GetDrawableSize(world.sdl_window, &w, &h);
-			glViewport(0, 0, w, h);
+			const auto size = window_drawable_size(world);
+			glViewport(0, 0, size.x, size.y);
 		}
 
 		// Everything is drawn from both sides. Cockpits are seen from inside, and other models
@@ -568,12 +567,42 @@ namespace sys {
 		glPolygonMode(GL_FRONT_AND_BACK, world.settings.rendering.polygon_mode);
 	}
 
+	static bool _screenshot_save(const World& world) {
+		const auto size = window_drawable_size(world);
+		auto surface = SDL_CreateRGBSurfaceWithFormat(0, size.x, size.y, 24, SDL_PIXELFORMAT_RGB24);
+		if (surface == nullptr) {
+			mu::log_error("failed to create a surface for the screenshot: {}", SDL_GetError());
+			return false;
+		}
+		mu_defer(SDL_FreeSurface(surface));
+
+		// OpenGL has the bottom row first
+		glPixelStorei(GL_PACK_ALIGNMENT, 1);
+		for (int y = 0; y < size.y; y++) {
+			glReadPixels(0, size.y-1-y, size.x, 1, GL_RGB, GL_UNSIGNED_BYTE, (uint8_t*) surface->pixels + y * surface->pitch);
+		}
+
+		if (IMG_SavePNG(surface, world.screenshot_path.c_str()) != 0) {
+			mu::log_error("failed to save the screenshot to '{}': {}", world.screenshot_path, IMG_GetError());
+			return false;
+		}
+		return true;
+	}
+
 	void canvas_rendering_end(World& world) {
 		DEF_SYSTEM
 
 		auto& self = world.canvas;
 
-		SDL_GL_SwapWindow(world.sdl_window);
+		if (!world.screenshot_path.empty() && _screenshot_save(world)) {
+			world.screenshot_path.clear();
+		}
+
+		if (world.headless) {
+			glFlush(); // nobody sees the window
+		} else {
+			SDL_GL_SwapWindow(world.sdl_window);
+		}
 		gl_process_errors();
 
 		self.arena = {};
@@ -707,7 +736,7 @@ namespace sys {
 			glEnable(GL_DEPTH_TEST);
 		}
 
-		if (world.settings.world_axis.enabled) {
+		if (world.settings.world_axis.enabled && world.settings.debug_ui) {
 			gl_program_use(world.canvas.meshes.program);
 			gl_program_uniform_set(world.canvas.meshes.program, "lighting_enabled", false);
 			gl_program_uniform_set(world.canvas.meshes.program, "fog_enabled", false);
@@ -788,8 +817,7 @@ namespace sys {
 
 		gl_program_use(world.canvas.text.program);
 
-		int wnd_width, wnd_height;
-		SDL_GL_GetDrawableSize(world.sdl_window, &wnd_width, &wnd_height);
+		const int wnd_width = window_drawable_size(world).x, wnd_height = window_drawable_size(world).y;
 		gl_program_uniform_set(world.canvas.text.program, "projection_view", glm::ortho(0.0f, float(wnd_width), 0.0f, float(wnd_height)));
 
 		glBindVertexArray(world.canvas.text.gl_buf.vao);
@@ -854,8 +882,7 @@ namespace sys {
 			glm::vec4 color;
 		};
 
-		int wnd_width, wnd_height;
-		SDL_GL_GetDrawableSize(world.sdl_window, &wnd_width, &wnd_height);
+		const int wnd_width = window_drawable_size(world).x, wnd_height = window_drawable_size(world).y;
 
 		gl_program_use(self.program);
 		gl_program_uniform_set(self.program, "projection_view",

@@ -1,6 +1,6 @@
 #include "world.h"
 
-Scenery scenery_new(SceneryTemplate& scenery_template) {
+Scenery scenery_new(const SceneryTemplate& scenery_template) {
 	return Scenery {
 		.scenery_template = scenery_template,
 		.should_be_loaded = true
@@ -35,7 +35,11 @@ namespace sys {
 		DEF_SYSTEM
 
 		world.scenery_templates = scenery_templates_from_dir(assets_path("scenery"));
-		world.scenery = scenery_new(world.scenery_templates["SMALL_MAP"]);
+		if (const auto* scenery_template = templates_default(world.scenery_templates, "SMALL_MAP")) {
+			world.scenery = scenery_new(*scenery_template);
+		} else {
+			mu::log_error("no scenery in '{}'", assets_path("scenery"));
+		}
 	}
 
 	void scenery_free(World& world) {

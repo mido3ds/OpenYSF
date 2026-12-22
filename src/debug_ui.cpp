@@ -49,6 +49,13 @@ namespace sys {
 
 		ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();
+		if (world.headless) {
+			// the hidden window has another size, and no real mouse over it
+			auto& io = ImGui::GetIO();
+			io.DisplaySize = ImVec2(world.headless_size.x, world.headless_size.y);
+			io.DisplayFramebufferScale = {1, 1};
+			io.MousePos = ImVec2(world.events.mouse_pos.x, world.events.mouse_pos.y);
+		}
         ImGui::NewFrame();
 	}
 
@@ -123,7 +130,6 @@ namespace sys {
 			for (const auto& line : world.text_overlay_list) {
 				ImGui::TextWrapped("%s", mu::str_tmpf("> {}", line).c_str());
 			}
-			world.text_overlay_list = mu::Vec<mu::Str>(mu::memory::tmp());
 		}
 		ImGui::End();
 	}
@@ -183,13 +189,7 @@ namespace sys {
 					world.camera = { .aircraft=world.camera.aircraft };
 				}
 
-				int tracked_model_index = -1;
-				for (int i = 0; i < world.aircrafts.size(); i++) {
-					if (world.camera.aircraft == &world.aircrafts[i]) {
-						tracked_model_index = i;
-						break;
-					}
-				}
+				const int tracked_model_index = player_index(world);
 				if (ImGui::BeginCombo("Tracked Model", world.camera.aircraft ? mu::str_tmpf("Model[{}]", tracked_model_index).c_str() : "-NULL-")) {
 					if (ImGui::Selectable("-NULL-", world.camera.aircraft == nullptr)) {
 						world.camera.aircraft = nullptr;
@@ -558,19 +558,7 @@ namespace sys {
 				}
 				ImGui::SameLine();
 				if (ImGui::Button("Add##aircraft")) {
-					int tracked_model_index = -1;
-					for (int i = 0; i < world.aircrafts.size(); i++) {
-						if (world.camera.aircraft == &world.aircrafts[i]) {
-							tracked_model_index = i;
-							break;
-						}
-					}
-
-					world.aircrafts.push_back(aircraft_new(world.aircraft_templates[aircraft_to_add]));
-
-					if (tracked_model_index != -1) {
-						world.camera.aircraft = &world.aircrafts[tracked_model_index];
-					}
+					aircraft_add(world, world.aircraft_templates[aircraft_to_add]);
 				}
 			}
 

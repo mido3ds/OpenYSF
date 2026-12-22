@@ -32,6 +32,12 @@ float aircraft_mass_total(const Aircraft& self) {
 	return (self.mass.clean + self.mass.fuel + self.mass.load) * 1e6;
 }
 
+float aircraft_load_factor(const Aircraft& self, float ground_y) {
+	// forces.weight can't be used, it's 0 near the ground
+	const float lift_g = self.forces.airlift / (aircraft_mass_total(self) * 9.86f);
+	return aircraft_on_ground(self, ground_y) ? std::max(lift_g, 1.0f) : lift_g;
+}
+
 glm::vec3 aircraft_forces_total(const Aircraft& self) {
 	return aircraft_weight(self)+ aircraft_airlift(self) + aircraft_drag(self) + aircraft_thrust(self);
 }

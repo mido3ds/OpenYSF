@@ -18,6 +18,7 @@
 #include "aircraft.h"
 #include "audio.h"
 
+// prints to stderr only, stdout belongs to the replies of control_loop()
 struct ImGuiWindowLogger : public mu::ILogger {
 	mu::memory::Arena _arena;
 	mu::Vec<mu::Str> logs;
@@ -28,24 +29,24 @@ struct ImGuiWindowLogger : public mu::ILogger {
 
 	virtual void log_debug(mu::StrView str) override {
 		logs.push_back(mu::str_format(&_arena, "> {}\n", str));
-		fmt::print("[debug] {}\n", str);
+		fmt::print(stderr, "[debug] {}\n", str);
 	}
 
 	virtual void log_info(mu::StrView str) override {
 		auto formatted = mu::str_format(&_arena, "[info] {}\n", str);
-		fmt::vprint(stdout, formatted, {});
+		fmt::print(stderr, "{}", formatted);
 		logs.push_back(std::move(formatted));
 	}
 
 	virtual void log_warning(mu::StrView str) override {
 		auto formatted = mu::str_format(&_arena, "[warning] {}\n", str);
-		fmt::vprint(stdout, formatted, {});
+		fmt::print(stderr, "{}", formatted);
 		logs.push_back(std::move(formatted));
 	}
 
 	virtual void log_error(mu::StrView str) override {
 		auto formatted = mu::str_format(&_arena, "[error] {}\n", str);
-		fmt::vprint(stderr, formatted, {});
+		fmt::print(stderr, "{}", formatted);
 		logs.push_back(std::move(formatted));
 	}
 };
@@ -87,6 +88,8 @@ struct Events {
 	bool mouse_plane_control_enabled;
 
 	glm::ivec2 mouse_pos;
+
+	bool keys_down[SDL_NUM_SCANCODES]; // what the keyboard looks like now, all the levels above come from it
 };
 
 struct Signal {
@@ -148,8 +151,12 @@ struct Collision {
 };
 
 struct World {
-	// hidden window that leaves the desktop, mouse and saved UI layout alone, set it before game_init()
+	// Hidden window that leaves the desktop, mouse, speakers and saved UI layout alone, and draws to an off-screen
+	// framebuffer of headless_size pixels. Set them before game_init().
 	bool headless;
+	glm::ivec2 headless_size {1028, 680};
+
+	bool controlled; // control_loop() runs, its commands are the only input
 
 	SDL_Window* sdl_window;
 	SDL_GLContext sdl_gl_context;
@@ -189,6 +196,9 @@ struct World {
 
 	Canvas canvas;
 
+	// if not empty, render_frame() saves the frame to this .png and clears the path, it stays set if that failed
+	mu::Str screenshot_path;
+
 	SysMon sysmon;
 };
 
@@ -197,6 +207,13 @@ struct World {
 // Open the window and load everything. The first simulation step is done, so the world can be rendered.
 void game_init(World& world);
 void game_free(World& world);
+
+// Size of the picture in pixels. Not of the window, which has fewer on high DPI screens and isn't used when headless.
+glm::ivec2 window_drawable_size(const World& world);
+
+// Load, place and remove all that is marked to be (should_be_loaded, should_be_removed), takes no simulated time.
+// Every simulation step starts with it.
+void sim_load(World& world);
 
 // Advance the whole world by dt seconds without drawing or playing sounds.
 // Runs whole steps of SIM_DT and keeps the rest of dt for the next call. Never touches OpenGL except to load
@@ -207,6 +224,16 @@ void sim_advance(World& world, double dt);
 // Move the camera and draw the world as it is now, it doesn't change the simulation.
 // Resets mu::memory::tmp().
 void render_frame(World& world);
+
+// Add an aircraft and keep the camera on the same one as before.
+Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template);
+
+// index of the aircraft that the user flies and the camera follows, -1 if none
+int player_index(const World& world);
+
+// Obey the commands that come from stdin and reply on stdout, until `quit` or the end of stdin.
+// See control.cpp for the protocol.
+void control_loop(World& world);
 
 // Forward declarations for sys functions defined in separate .cpp files
 namespace sys {
@@ -238,6 +265,7 @@ namespace sys {
 	void _aircrafts_apply_user_controls(World& world);
 	void _aircrafts_apply_physics(World& world);
 	void _aircrafts_animate(World& world);
+	void aircrafts_load(World& world);
 	void aircrafts_update(World& world);
 	void aircrafts_update_audio(World& world);
 	void aircrafts_prepare_render(World& world);
@@ -247,6 +275,7 @@ namespace sys {
 	void ground_objs_init(World& world);
 	void ground_objs_free(World& world);
 	void _ground_objs_apply_physics(World& world);
+	void ground_objs_load(World& world);
 	void ground_objs_update(World& world);
 	void ground_objs_prepare_render(World& world);
 

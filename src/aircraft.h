@@ -150,6 +150,9 @@ bool aircraft_on_ground(const Aircraft& self, float ground_y);
 
 float aircraft_mass_total(const Aircraft& self);
 
+// what the pilot feels, in g: lift over weight in the air, and at least 1 on the wheels
+float aircraft_load_factor(const Aircraft& self, float ground_y);
+
 inline glm::vec3 aircraft_thrust(const Aircraft& self)   { return aircraft_angles(self).front * self.forces.thrust; }
 inline glm::vec3 aircraft_drag(const Aircraft& self)     { return -aircraft_angles(self).front * self.forces.drag;  }
 inline glm::vec3 aircraft_airlift(const Aircraft& self)  { return aircraft_angles(self).up * self.forces.airlift;   }

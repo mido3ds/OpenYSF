@@ -164,6 +164,26 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.controls.gear.command = self.controls.gear.actual = start_info.landing_gear_is_out? 1.0f : 0.0f;
 	self.controls.throttle = start_info.throttle;
 	self.engine.speed_percent = start_info.throttle;
+	self.velocity = ang.front * start_info.speed;
+	self.angular_velocity = {};
+}
+
+Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template) {
+	const int tracked_index = player_index(world);
+	world.aircrafts.push_back(aircraft_new(aircraft_template)); // may move all of them
+	if (tracked_index != -1) {
+		world.camera.aircraft = &world.aircrafts[tracked_index];
+	}
+	return world.aircrafts.back();
+}
+
+int player_index(const World& world) {
+	for (int i = 0; i < world.aircrafts.size(); i++) {
+		if (world.camera.aircraft == &world.aircrafts[i]) {
+			return i;
+		}
+	}
+	return -1;
 }
 
 namespace sys {
@@ -190,13 +210,7 @@ namespace sys {
 					world.aircrafts[i].audio_playback_id = 0;
 				}
 
-				int tracked_model_index = -1;
-				for (int j = 0; j < world.aircrafts.size(); j++) {
-					if (world.camera.aircraft == &world.aircrafts[j]) {
-						tracked_model_index = j;
-						break;
-					}
-				}
+				const int tracked_model_index = player_index(world);
 
 				aircraft_unload(world.aircrafts[i]);
 				world.aircrafts.erase(world.aircrafts.begin()+i);
@@ -237,10 +251,11 @@ namespace sys {
 
 		world.aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
 
-		auto ys11 = aircraft_new(world.aircraft_templates["YS-11"]);
-		world.aircrafts.push_back(ys11);
-
-		world.camera.aircraft = &world.aircrafts[0];
+		if (const auto* aircraft_template = templates_default(world.aircraft_templates, "YS-11")) {
+			world.camera.aircraft = &aircraft_add(world, *aircraft_template);
+		} else {
+			mu::log_error("no aircraft in '{}'", assets_path("aircraft"));
+		}
 	}
 
 	void aircrafts_free(World& world) {
@@ -255,7 +270,7 @@ namespace sys {
 		}
 	}
 
-	void aircrafts_update(World& world) {
+	void aircrafts_load(World& world) {
 		DEF_SYSTEM
 
 		if (signal_handle(world.signals.scenery_loaded)) {
@@ -271,6 +286,11 @@ namespace sys {
 		_aircrafts_reload(world);
 		_aircrafts_remove(world);
 		_aircrafts_update_cl_function(world);
+	}
+
+	void aircrafts_update(World& world) {
+		DEF_SYSTEM
+
 		_aircrafts_apply_user_controls(world);
 		_aircrafts_apply_physics(world);
 		_aircrafts_animate(world);

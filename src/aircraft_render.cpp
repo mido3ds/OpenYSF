@@ -48,7 +48,7 @@ namespace sys {
 				});
 			}
 
-			if (aircraft.render_total_force) {
+			if (aircraft.render_total_force && world.settings.debug_ui) {
 				auto total = aircraft_forces_total(aircraft);
 				auto total_mag = glm::length(total);
 				canvas_add(world.canvas, canvas::Vector {

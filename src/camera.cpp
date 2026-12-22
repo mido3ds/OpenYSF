@@ -176,6 +176,14 @@ namespace sys {
 
 		if (world.camera.aircraft) {
 			auto& cam = world.camera;
+
+			// another aircraft or scenery may have fewer places to look from
+			const int places = cam.mode == CameraMode::EXCAMERA ? cam.aircraft->excameras.size() : cam.tower_viewpoints.size();
+			if ((cam.mode == CameraMode::EXCAMERA || cam.mode == CameraMode::Tower) && cam.camera_index >= places) {
+				cam.camera_index = -1;
+				cam.mode = CameraMode::Orbit;
+			}
+
 			if (cam.mode == CameraMode::Cockpit) {
 				_camera_update_cockpit_mode(world);
 			} else if (cam.mode == CameraMode::EXCAMERA) {
@@ -198,9 +206,8 @@ namespace sys {
 		auto& self = world.projection;
 
 		if (signal_handle(world.signals.wnd_configs_changed) && !world.settings.custom_aspect_ratio) {
-			int w, h;
-			SDL_GL_GetDrawableSize(world.sdl_window, &w, &h);
-			self.aspect = (float) w / h;
+			const auto size = window_drawable_size(world);
+			self.aspect = (float) size.x / size.y;
 		}
 	}
 

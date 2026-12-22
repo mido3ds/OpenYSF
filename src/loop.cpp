@@ -36,6 +36,7 @@ void game_init(World& world) {
 
 	sim_advance(world, SIM_DT); // loads scenery, aircrafts and ground objects
 
+	signal_fire(world.signals.wnd_configs_changed); // the window may not have the size that was asked for
 	world.loop_timer._last_time_millis = time_now_millis();
 }
 
@@ -49,8 +50,16 @@ void game_free(World& world) {
 	sys::sdl_free(world);
 }
 
-static void _sim_step(World& world) {
+void sim_load(World& world) {
 	sys::scenery_update(world);
+	sys::aircrafts_load(world);
+	sys::ground_objs_load(world);
+
+	world.collisions.clear(); // has indices of what may be gone
+}
+
+static void _sim_step(World& world) {
+	sim_load(world);
 	sys::aircrafts_update(world);
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
@@ -102,12 +111,15 @@ void render_frame(World& world) {
 	sys::canvas_render_hud_geoms(world);
 
 	sys::imgui_rendering_begin(world);
-	sys::imgui_debug_window(world);
-	sys::imgui_logs_window(world);
-	sys::imgui_overlay_text(world);
+	if (world.settings.debug_ui) {
+		sys::imgui_debug_window(world);
+		sys::imgui_logs_window(world);
+		sys::imgui_overlay_text(world);
+	}
 	sys::imgui_rendering_end(world);
 
 	sys::canvas_rendering_end(world);
 
+	world.text_overlay_list = mu::Vec<mu::Str>(mu::memory::tmp());
 	mu::memory::reset_tmp();
 }

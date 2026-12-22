@@ -12,7 +12,7 @@ struct Scenery {
 	bool should_be_loaded;
 };
 
-Scenery scenery_new(SceneryTemplate& scenery_template);
+Scenery scenery_new(const SceneryTemplate& scenery_template);
 
 void scenery_load(Scenery& self);
 
