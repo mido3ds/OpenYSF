@@ -169,12 +169,10 @@ TEST_SUITE(test_scenery_malformed_files) {
 		}
 	}
 
+	// a terrain bigger than its file
 	auto parser = parser_from_str(
-		"FIELD\nGND 0 0 0\nSKY 0 0 0\nPCK \"a.ter\" 9\nTerrMesh\nNBL 99999999 99999999\nTMS 1 1\n");
-	try {
-		_field_from_fld_str(parser);
-		mu_test(!"a terrain bigger than its file");
-	} catch (const ParserError&) {}
+		"FIELD\nGND 0 0 0\nSKY 0 0 0\nPCK \"a.ter\" 9\nTerrMesh\nNBL 99999999 99999999\nTMS 1 1\nEND\n\nTER\nFIL \"a.ter\"\nPOS 0 0 0 0 0 0\nID 0\nEND\n");
+	mu_test(_field_from_fld_str(parser).terr_meshes.empty());
 }
 
 // starts.stp has one start

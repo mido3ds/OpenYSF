@@ -173,6 +173,7 @@ enum class FieldID {
 	ENEMY_TANK_GENERATOR=6,
 	FRIENDLY_TANK_GENERATOR=7,
 	TOWER=10, // ???? not sure (from small.fld)
+	FIX=11, // of an air route, by tag
 	VIEW_POINT=20,
 };
 
@@ -192,6 +193,7 @@ namespace fmt {
 			case FieldID::ENEMY_TANK_GENERATOR:    return fmt::format_to(ctx.out(), "FieldID::ENEMY_TANK_GENERATOR");
 			case FieldID::FRIENDLY_TANK_GENERATOR: return fmt::format_to(ctx.out(), "FieldID::FRIENDLY_TANK_GENERATOR");
 			case FieldID::TOWER:                   return fmt::format_to(ctx.out(), "FieldID::TOWER");
+			case FieldID::FIX:                     return fmt::format_to(ctx.out(), "FieldID::FIX");
 			case FieldID::VIEW_POINT:              return fmt::format_to(ctx.out(), "FieldID::VIEW_POINT");
 			default: mu::log_error("found unknown ID = {}", (int) v);
 			}
