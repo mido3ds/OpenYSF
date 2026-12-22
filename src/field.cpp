@@ -1,5 +1,6 @@
 #include "field.h"
 
+#include <cfloat>
 #include <limits>
 
 #include <SDL_image.h>
@@ -96,6 +97,12 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 	float range_x = max_x - min_x;
 	float range_z = max_z - min_z;
 
+	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
+	for (const auto& s : buffer) {
+		self.bounds.min = glm::min(self.bounds.min, s.vertex);
+		self.bounds.max = glm::max(self.bounds.max, s.vertex);
+	}
+
 	for (size_t i = 0; i < buffer.size(); i += 3) {
 		glm::vec3 v0 = buffer[i+0].vertex;
 		glm::vec3 v1 = buffer[i+1].vertex;
@@ -122,6 +129,25 @@ void terr_mesh_unload_from_gpu(TerrMesh& self) {
 }
 
 void primitive2d_load_to_gpu(Primitive2D& self) {
+	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
+	for (const auto& vertex : self.vertices) {
+		const glm::vec3 position {vertex.x, 0, vertex.y};
+		self.bounds.min = glm::min(self.bounds.min, position);
+		self.bounds.max = glm::max(self.bounds.max, position);
+	}
+
+	if (self.kind == Primitive2D::Kind::POINTS) {
+		struct Light {
+			glm::vec3 position, color;
+		};
+		mu::Vec<Light> lights(mu::memory::tmp());
+		for (const auto& vertex : self.vertices) {
+			lights.push_back(Light { .position = {vertex.x, 0, vertex.y}, .color = self.color });
+		}
+		self.gl_buf = gl_buf_new<glm::vec3, glm::vec3>(lights);
+		return;
+	}
+
 	struct Stride {
 		glm::vec2 position;
 		glm::vec2 uv;
@@ -141,8 +167,11 @@ void primitive2d_unload_from_gpu(Primitive2D& self) {
 }
 
 void picture2d_load_to_gpu(Picture2D& self) {
+	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
 	for (auto& primitive : self.primitives) {
 		primitive2d_load_to_gpu(primitive);
+		self.bounds.min = glm::min(self.bounds.min, primitive.bounds.min);
+		self.bounds.max = glm::max(self.bounds.max, primitive.bounds.max);
 	}
 }
 
@@ -517,10 +546,10 @@ Field _field_from_fld_str(Parser& parser) {
 					continue;
 				}
 
+				// heathrow.fld writes 2000 for the marks on taxiways, and 7000 for the grass around them
 				if (parser_accept(parser, "DST ")) {
-					// TODO
-					mu::log_warning("{}: found DST, doesn't understand it, skip for now", parser.curr_line+1);
-					parser_skip_after(parser, '\n');
+					primitive.max_distance = parser_token_float(parser);
+					parser_expect(parser, '\n');
 				}
 
 				parser_expect(parser, "COL ");
@@ -950,6 +979,7 @@ void field_load_to_gpu(Field& self) {
 	for (auto& pict : self.pictures) {
 		picture2d_load_to_gpu(pict);
 	}
+	meshes_find_twins(self.meshes);
 	for (auto& mesh : self.meshes) {
 		mesh_load_to_gpu(mesh);
 	}

@@ -1,6 +1,6 @@
 #include "graphics.h"
 
-void gl_process_errors() {
+void gl_process_errors([[maybe_unused]] const char* where) {
 	#ifndef NDEBUG
 		GLenum err_code;
 		int errors = 0;
@@ -17,15 +17,9 @@ void gl_process_errors() {
 			errors++;
 		}
 		if (errors > 0) {
-			mu::panic("found {} opengl error(s)", errors);
+			mu::panic("found {} opengl error(s) in {}", errors, where);
 		}
 	#endif
-}
-
-GLfloat gl_get_float(GLenum e) {
-	GLfloat out;
-	glGetFloatv(e, &out);
-	return out;
 }
 
 GLProgram gl_program_new(const char* vertex_shader_src, const char* fragment_shader_src) {

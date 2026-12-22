@@ -157,6 +157,13 @@ struct Collision {
 	bool other_is_aircraft;
 };
 
+// Time of day and weather. Whoever simulates weather writes it, rendering reads it.
+struct Environment {
+	bool night;
+	float visibility = 20000; // metres, 5% of the colour of a thing is left there. The default of config/flight.cfg
+	mu::Vec<CloudLayer> clouds;
+};
+
 struct World {
 	// Hidden window that leaves the desktop, mouse, speakers and saved UI layout alone, and draws to an off-screen
 	// framebuffer of headless_size pixels. Set them before game_init().
@@ -190,6 +197,7 @@ struct World {
 	mu::Vec<Aircraft> aircrafts;
 	mu::Vec<GroundObj> ground_objs;
 	Scenery scenery;
+	Environment environment;
 
 	mu::Vec<Collision> collisions; // of the last simulation step
 
@@ -231,6 +239,13 @@ void sim_advance(World& world, double dt);
 // Move the camera and draw the world as it is now, it doesn't change the simulation.
 // Frees what is in mu::memory::tmp().
 void render_frame(World& world);
+
+// Frames are drawn between two simulation steps, otherwise motion is uneven on screens that aren't at 60 Hz.
+// How much of the last step is shown, 0..1. Always all of it when headless or controlled.
+float sim_step_shown(const World& world);
+
+// where to draw the aircraft now, cameras must follow this one and not Aircraft::translation
+Pose aircraft_pose_shown(const World& world, const Aircraft& self);
 
 // Add an aircraft and keep the camera on the same one as before.
 Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template);
@@ -298,10 +313,15 @@ namespace sys {
 	void canvas_free(World& world);
 	void canvas_rendering_begin(World& world);
 	void canvas_rendering_end(World& world);
+	void canvas_resolve(World& world);
 	void canvas_render_ground(World& world);
 	void canvas_render_gnd_pictures(World& world);
 	void canvas_render_zlpoints(World& world);
+	void canvas_render_scenery(World& world);
 	void canvas_render_meshes(World& world);
+	void canvas_render_transparent(World& world);
+	void canvas_render_shadows(World& world);
+	void canvas_render_clouds(World& world);
 	void canvas_render_axes(World& world);
 	void canvas_render_text(World& world);
 	void canvas_render_hud_text(World& world);

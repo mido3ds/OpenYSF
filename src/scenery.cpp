@@ -119,18 +119,36 @@ namespace sys {
 				}
 
 				const auto model_transformation = fld->transformation * transformation_matrix(picture.translation, picture.rotation);
+				const auto projection_view_model = canvas_projection_view_model(world, model_transformation);
+				if (canvas_size_on_screen(world, projection_view_model, picture.bounds) < TINY_MODEL_SIZE) {
+					continue;
+				}
+
+				// where the camera is in the picture, matrices of fields only move and turn
+				const auto camera_pos = glm::transpose(glm::mat3(model_transformation)) * (world.camera.position - glm::vec3(model_transformation[3]));
 
 				auto gnd_pic = canvas::GndPic {
-					.projection_view_model = world.mats.projection_view * model_transformation,
+					.projection_view_model = projection_view_model,
+					.model = model_transformation,
+					.on_terrain = std::abs(model_transformation[3].y) > 0.01f || model_transformation[1].y < 0.9999f,
 					.list_primitives = mu::Vec<canvas::GndPic::Primitive>(&world.canvas.arena),
 				};
 
 				for (const auto& primitive : picture.primitives) {
+					if (primitive.max_distance > 0
+						&& glm::distance(camera_pos, glm::clamp(camera_pos, primitive.bounds.min, primitive.bounds.max)) > primitive.max_distance) {
+						continue;
+					}
+
 					GLenum gl_primitive_type;
 					switch (primitive.kind) {
 					case Primitive2D::Kind::POINTS:
-						gl_primitive_type = GL_POINTS;
-						break;
+						canvas_add(world.canvas, canvas::Lights {
+							.vao = primitive.gl_buf.vao,
+							.buf_len = primitive.gl_buf.len,
+							.projection_view_model = projection_view_model,
+						});
+						continue;
 					case Primitive2D::Kind::LINES:
 						gl_primitive_type = GL_LINES;
 						break;
@@ -158,7 +176,6 @@ namespace sys {
 					};
 
 					if (primitive.tex_name.size() > 0 && fld->textures.contains(primitive.tex_name)) {
-						cp.tex_enabled = true;
 						cp.texture_id = fld->textures.at(primitive.tex_name);
 					}
 
@@ -175,13 +192,17 @@ namespace sys {
 				}
 
 				const auto model_transformation = fld->transformation * transformation_matrix(terr_mesh.translation, terr_mesh.rotation);
+				const auto projection_view_model = canvas_projection_view_model(world, model_transformation);
+				if (canvas_size_on_screen(world, projection_view_model, terr_mesh.bounds) < TINY_MODEL_SIZE) {
+					continue;
+				}
 
 				if (terr_mesh.gradient.enabled) {
 					canvas_add(world.canvas, canvas::GradientMesh {
 						.vao = terr_mesh.gl_buf.vao,
 						.buf_len = terr_mesh.gl_buf.len,
-						.projection_view_model = world.mats.projection_view * model_transformation,
-						.model_normal = glm::transpose(glm::inverse(glm::mat3(model_transformation))),
+						.projection_view_model = projection_view_model,
+						.model_normal = glm::mat3(model_transformation),
 
 						.gradient_bottom_y = terr_mesh.gradient.bottom_y,
 						.gradient_top_y = terr_mesh.gradient.top_y,
@@ -192,19 +213,18 @@ namespace sys {
 					auto mesh = canvas::Mesh {
 						.vao = terr_mesh.gl_buf.vao,
 						.buf_len = terr_mesh.gl_buf.len,
-						.projection_view_model = world.mats.projection_view * model_transformation,
-						.model_normal = glm::transpose(glm::inverse(glm::mat3(model_transformation)))
+						.projection_view_model = projection_view_model,
+						.model_normal = glm::mat3(model_transformation),
 					};
 
 					if (!terr_mesh.tex_name.empty()) {
 						auto it = fld->textures.find(terr_mesh.tex_name);
 						if (it != fld->textures.end()) {
 							mesh.texture_id = it->second;
-							mesh.tex_enabled = true;
 						}
 					}
 
-					canvas_add(world.canvas, std::move(mesh));
+					world.canvas.meshes.list_scenery.push_back(std::move(mesh));
 				}
 			}
 
@@ -222,14 +242,8 @@ namespace sys {
 					canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 				}
 
-				canvas_add(world.canvas, canvas::Mesh {
-					.vao = mesh.gl_buf.vao,
-					.buf_len = mesh.gl_buf.len,
-					// mesh.transformation has the one of its field already
-					.projection_view_model = world.mats.projection_view * mesh.transformation,
-					.model_normal = glm::transpose(glm::inverse(glm::mat3(mesh.transformation)))
-				});
-
+				// mesh.transformation has the one of its field already
+				canvas_add_mesh(world, mesh, canvas_around_camera(world, mesh.transformation), { .kind = CanvasMeshOptions::Kind::SCENERY });
 				return true;
 			});
 		}

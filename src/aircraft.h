@@ -44,10 +44,16 @@ struct AircraftControls {
 // move every device towards its command for dt seconds
 void aircraft_controls_advance(AircraftControls& self, float dt);
 
+struct Pose {
+	glm::vec3 translation;
+	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
 struct Aircraft {
 	AircraftTemplate aircraft_template;
 	Model model;
 	Model cockpit_model;
+	Model coarse_model; // drawn from far away, optional
 	DATMap dat;
 	AudioBuffer* engine_sound;
 	uint64_t audio_playback_id = 0;
@@ -58,6 +64,7 @@ struct Aircraft {
 
 	glm::vec3 translation;
 	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+	Pose previous_pose; // before the last simulation step, only to draw what is between them
 	glm::vec3 angular_velocity{0.0f}; // radians/s around right, down and front, +ve -> nose up, nose right, right wing down
 	float wheelbase = 5.0f;                       // nose→main gear Z-distance, computed from DAT
 	bool visible = true;

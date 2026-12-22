@@ -73,6 +73,14 @@ void aircraft_load(Aircraft& self) {
 		mesh_load_to_gpu(mesh);
 	}
 
+	if (!self.aircraft_template.coarse.empty()) {
+		const auto& coarse = self.aircraft_template.coarse;
+		self.coarse_model = coarse.ends_with(".srf") ? model_from_srf_file(coarse) : model_from_dnm_file(coarse);
+		for (auto& mesh : self.coarse_model.meshes) {
+			mesh_load_to_gpu(mesh);
+		}
+	}
+
 	self.has_propellers = self.has_afterburner = self.has_high_throttle_mesh = false;
 	meshes_foreach(self.model.meshes, [&self](Mesh& mesh) {
 		switch (mesh.animation_type) {
@@ -227,6 +235,9 @@ void aircraft_unload(Aircraft& self) {
 		mesh_unload_from_gpu(mesh);
 	}
 	for (auto& mesh : self.cockpit_model.meshes) {
+		mesh_unload_from_gpu(mesh);
+	}
+	for (auto& mesh : self.coarse_model.meshes) {
 		mesh_unload_from_gpu(mesh);
 	}
 }

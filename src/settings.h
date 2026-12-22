@@ -18,20 +18,18 @@ struct Settings {
 	bool debug_ui = true; // draw the debug windows, force vectors and world axis
 
 	struct {
-		bool smooth_lines = true;
-		GLfloat line_width = 3.0f;
-		GLfloat point_size = 3.0f;
+		int samples = 4; // of each pixel for anti-aliasing, 0 turns it off
+		GLfloat hud_line_width = 1.5f; // pixels
 
 		GLenum primitives_type = GL_TRIANGLES;
 		GLenum polygon_mode    = GL_FILL;
 
 		bool lighting = true;
-		glm::vec3 ambient_color {0.784f, 0.784f, 0.784f}; // RGB(200,200,200) / 255
-		glm::vec3 light_dir {0.577f, 0.577f, 0.577f}; // normalize(1,1,1)
+		bool shadows = true; // of aircraft on the ground
+		glm::vec3 ambient_color {0.4f, 0.4f, 0.4f};
+		glm::vec3 light_dir {0.0f, -0.866025f, -0.5f}; // to the sun, the default of LIGHTSRCD in config/flight.cfg
 
-		bool fog_enabled = false;
-		float fog_density = 0.0001f;
-		glm::vec3 fog_color {0.247f, 0.329f, 0.475f}; // (63, 84, 121)
+		bool fog_enabled = true; // see Environment::visibility
 	} rendering;
 
 	struct {
@@ -93,8 +91,17 @@ constexpr float ADVERSE_YAW_COEFF  = 0.2f; // sideslip by a full aileron, of MXI
 // ground handling
 constexpr float MAX_WHEEL_STEER_ANGLE = 0.5f;   // ~30° max nose-wheel deflection
 
-// 2D sprite scaling
-constexpr float ZL_SCALE = 0.151f;
+// lights
+constexpr float LIGHT_RADIUS = 0.2f; // metres
+constexpr float LIGHT_MIN_PIXELS = 3.0f; // width of a light that is far away
+
+// models smaller than this part of the height of the picture are drawn by their coarse one
+constexpr float COARSE_MODEL_SIZE = 0.05f;
+// and not at all below this one, which is about half a pixel
+constexpr float TINY_MODEL_SIZE = 0.0007f;
+
+// shadows fade with the altitude of the aircraft and are gone at this one, in metres
+constexpr float SHADOW_ALTITUDE_MAX = 600.0f;
 
 // mouse plane control sensitivity (pixels → control surface percentage)
 constexpr float MOUSE_SENSITIVITY = 0.05f;

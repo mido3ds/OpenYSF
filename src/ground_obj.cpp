@@ -9,16 +9,19 @@ GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, const glm::mat4&
 	};
 }
 
-void ground_obj_load(GroundObj& self) {
-	auto& main = self.ground_obj_template.main;
-	if (main.ends_with(".srf")) {
-		self.model = model_from_srf_file(self.ground_obj_template.main);
-	} else {
-		self.model = model_from_dnm_file(self.ground_obj_template.main);
-	}
-
-	for (auto& mesh : self.model.meshes) {
+static Model _model_load(const mu::Str& path) {
+	auto model = path.ends_with(".srf") ? model_from_srf_file(path) : model_from_dnm_file(path);
+	for (auto& mesh : model.meshes) {
 		mesh_load_to_gpu(mesh);
+	}
+	return model;
+}
+
+void ground_obj_load(GroundObj& self) {
+	const auto& paths = self.ground_obj_template;
+	self.model = _model_load(paths.main);
+	if (!paths.coarse_srf.empty() && paths.coarse_srf != paths.main) {
+		self.coarse_model = _model_load(paths.coarse_srf);
 	}
 
 	self.current_aabb = self.initial_aabb = aabb_from_meshes(self.model.meshes);
@@ -29,8 +32,10 @@ void ground_obj_load(GroundObj& self) {
 }
 
 void ground_obj_unload(GroundObj& self) {
-	for (auto& mesh : self.model.meshes) {
-		mesh_unload_from_gpu(mesh);
+	for (auto* model : {&self.model, &self.coarse_model}) {
+		for (auto& mesh : model->meshes) {
+			mesh_unload_from_gpu(mesh);
+		}
 	}
 }
 
@@ -135,8 +140,18 @@ namespace sys {
 				continue;
 			}
 
+			const auto translation = glm::mix(gro.previous_translation, gro.translation, sim_step_shown(world));
+			const auto placed = canvas_around_camera(world, local_euler_angles_matrix(gro.angles, translation));
+			const float size = canvas_size_on_screen(world, world.mats.projection_rotation * placed, gro.initial_aabb);
+			if (size < TINY_MODEL_SIZE) {
+				continue;
+			}
 
-			meshes_foreach(gro.model.meshes, [&](const Mesh& mesh) {
+			// the coarse one isn't placed by the simulation
+			const bool coarse = size < COARSE_MODEL_SIZE && !gro.coarse_model.meshes.empty();
+			const auto moved = glm::translate(glm::identity<glm::mat4>(), translation - gro.translation - world.camera.position);
+
+			meshes_foreach(coarse ? gro.coarse_model.meshes : gro.model.meshes, [&](const Mesh& mesh) {
 				if (!mesh.visible) {
 					return false;
 				}
@@ -149,13 +164,7 @@ namespace sys {
 					canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 				}
 
-				canvas_add(world.canvas, canvas::Mesh {
-					.vao = mesh.gl_buf.vao,
-					.buf_len = mesh.gl_buf.len,
-					.projection_view_model = world.mats.projection_view * mesh.transformation,
-					.model_normal = glm::transpose(glm::inverse(glm::mat3(mesh.transformation)))
-				});
-
+				canvas_add_mesh(world, mesh, (coarse ? placed : moved) * mesh.transformation);
 				return true;
 			});
 		}

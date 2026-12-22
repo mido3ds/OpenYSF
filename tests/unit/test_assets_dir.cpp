@@ -15,7 +15,7 @@ TEST_SUITE(test_assets_dir) {
 	mu_defer(std::filesystem::remove_all(dir));
 
 	assets_dir_set(dir.string());
-	mu_test(assets_path("misc/rwlight.png") == mu::Str(dir.string()) + "/misc/rwlight.png");
+	mu_test(assets_path("misc/groundtile.png") == mu::Str(dir.string()) + "/misc/groundtile.png");
 
 	// the message names the directory and both ways to choose another
 	auto message = assets_missing_message();
@@ -33,7 +33,7 @@ TEST_SUITE(test_assets_dir) {
 	std::filesystem::create_directories(dir / "sound");
 	mu_test(assets_missing_message().find("misc/groundtile.png") != mu::Str::npos);
 
-	mu::Vec<mu::Str> files {"misc/groundtile.png", "misc/rwlight.png", "sound/burner.wav"};
+	mu::Vec<mu::Str> files {"misc/groundtile.png", "sound/burner.wav"};
 	for (int i = 0; i < 10; i++) {
 		files.push_back(mu::str_format("sound/engine{}.wav", i));
 		files.push_back(mu::str_format("sound/prop{}.wav", i));

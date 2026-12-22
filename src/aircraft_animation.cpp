@@ -38,7 +38,7 @@ namespace sys {
 
 			// shortcut: arrester hooks, turrets, wheels and vectored nozzles stand still, add them with their controls
 			const auto& controls = aircraft.controls;
-			meshes_foreach(aircraft.model.meshes, [&](Mesh& mesh) {
+			const auto animate = [&](Mesh& mesh) {
 				switch (mesh.animation_type) {
 				// a third STA is there sometimes, always the same as one of these two
 				case AnimationClass::AIRCRAFT_LANDING_GEAR:
@@ -71,9 +71,12 @@ namespace sys {
 					break;
 				}
 				return true;
-			});
+			};
 
-			meshes_transform(aircraft.model.meshes, local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation));
+			for (auto* model : {&aircraft.model, &aircraft.coarse_model}) {
+				meshes_foreach(model->meshes, animate);
+				meshes_transform(model->meshes, local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation));
+			}
 		}
 	}
 

@@ -61,4 +61,5 @@ struct CachedMatrices {
 	glm::mat4 projection_inverse;
 
 	glm::mat4 projection_view;
+	glm::mat4 projection_rotation; // projection_view without the position of the camera
 };

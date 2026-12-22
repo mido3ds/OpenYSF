@@ -20,17 +20,23 @@ TEST_SUITE(test_render_cockpit_of_the_player_only) {
 	sim_load(world);
 
 	const auto& meshes = world.canvas.meshes;
+	sys::camera_update(world); // what the camera doesn't see isn't drawn
+	sys::cached_matrices_recalc(world);
 	sys::aircrafts_prepare_render(world);
 	mu_test(meshes.list_cockpit.empty());
 	mu_test(meshes.list_regular.size() == 3 * 2); // body and gear of each
 
 	world.canvas.meshes.list_regular.clear();
 	world.camera.mode = CameraMode::Cockpit;
-	world.mats.projection_view = glm::mat4{1};
+	world.aircrafts[0].cockpit_pos = {1, -2, 3};
+	world.aircrafts[1].translation = world.aircrafts[0].translation + glm::vec3{0, 0, 50};
+	sys::camera_update(world);
+	sys::cached_matrices_recalc(world);
 	sys::aircrafts_prepare_render(world);
 	mu_test(meshes.list_cockpit.size() == 1);
-	mu_test(glm::vec3(meshes.list_cockpit[0].projection_view_model[3]) == world.aircrafts[0].translation); // not at the eye
-	mu_test(meshes.list_regular.size() == 2 * 2);
+	const auto eye = glm::inverse(world.mats.projection_rotation) * meshes.list_cockpit[0].projection_view_model * glm::vec4{1, -2, 3, 1};
+	mu_test(glm::length(glm::vec3(eye)) < 0.001f); // COCKPITP of the cockpit is where the camera is
+	mu_test(meshes.list_regular.size() == 2 * 2); // the others
 	world.text_overlay_list.clear();
 }
 

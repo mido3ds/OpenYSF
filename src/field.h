@@ -33,6 +33,7 @@ struct TerrMesh {
 	glm::vec4 top_side_color, bottom_side_color, right_side_color, left_side_color;
 
 	GLBuf gl_buf;
+	AABB bounds; // set by terr_mesh_load_to_gpu()
 
 	mu::Str tex_name;
 
@@ -66,7 +67,11 @@ struct Primitive2D {
 	mu::Str tex_name;
 	mu::Vec<glm::vec2> tex_coords; // one per vertex, same order as vertices
 
+	float max_distance; // metres to the camera, not drawn from farther away. 0 -> always drawn
+
+	// set by primitive2d_load_to_gpu(). POINTS are lights and have {position, color} of canvas.zlpoints, others have {position, uv}
 	GLBuf gl_buf;
+	AABB bounds;
 };
 
 void primitive2d_load_to_gpu(Primitive2D& self);
@@ -78,6 +83,7 @@ struct Picture2D {
 	FieldID id;
 
 	mu::Vec<Primitive2D> primitives;
+	AABB bounds; // set by picture2d_load_to_gpu()
 
 	glm::vec3 translation;
 	glm::vec3 rotation; // heading, pitch, bank. See transformation_matrix()

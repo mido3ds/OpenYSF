@@ -5,9 +5,8 @@
 #include <glm/gtc/type_ptr.hpp> // glm::value_ptr
 #include <mu/utils.h>
 
-void gl_process_errors();
-
-GLfloat gl_get_float(GLenum e);
+// Panics in debug builds if anything went wrong in OpenGL since the last call, where: function that did it.
+void gl_process_errors(const char* where);
 
 struct GLProgram {
 	GLuint id;

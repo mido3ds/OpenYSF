@@ -40,16 +40,17 @@ namespace sys {
 		auto dist_from_model = self.zoom_multiplier * dy;
 
 		// chase stays level behind the aircraft, orbit turns with it
-		const auto angles = aircraft_angles(*self.aircraft);
+		const auto pose = aircraft_pose_shown(world, *self.aircraft);
+		const auto angles = local_euler_angles_from_quat(pose.orientation);
 		const bool chase = self.mode == CameraMode::Chase;
 		auto model_transformation = chase
-			? transformation_matrix(self.aircraft->translation, {-std::atan2(angles.front.x, angles.front.z), 0, 0})
-			: local_euler_angles_matrix(angles, self.aircraft->translation);
+			? transformation_matrix(pose.translation, {-std::atan2(angles.front.x, angles.front.z), 0, 0})
+			: local_euler_angles_matrix(angles, pose.translation);
 		model_transformation = glm::rotate(model_transformation, self.pitch, glm::vec3{0, -1, 0});
 		model_transformation = glm::rotate(model_transformation, self.yaw, glm::vec3{-1, 0, 0});
 		self.position = model_transformation * glm::vec4{0, 0, -dist_from_model, 1};
 
-		self.target_pos = self.aircraft->translation;
+		self.target_pos = pose.translation;
 		self.up = chase ? self.world_up : angles.up;
 	}
 
@@ -59,9 +60,10 @@ namespace sys {
 		auto& self = world.camera;
 		auto& ac = *self.aircraft;
 		auto& excamera = ac.excameras[self.camera_index];
+		const auto pose = aircraft_pose_shown(world, ac);
 
-		auto ang = local_euler_angles_from_mat(glm::mat4_cast(ac.orientation) * transformation_matrix({}, excamera.angles));
-		self.position = ac.translation + ac.orientation * excamera.pos;
+		auto ang = local_euler_angles_from_mat(glm::mat4_cast(pose.orientation) * transformation_matrix({}, excamera.angles));
+		self.position = pose.translation + pose.orientation * excamera.pos;
 		self.front = ang.front;
 		self.target_pos = self.position + self.front;
 		self.up = ang.up;
@@ -71,9 +73,10 @@ namespace sys {
 		DEF_SYSTEM
 
 		auto& ac = *world.camera.aircraft;
-		auto ang = aircraft_angles(ac);
+		const auto pose = aircraft_pose_shown(world, ac);
+		auto ang = local_euler_angles_from_quat(pose.orientation);
 
-		world.camera.position = ac.translation + ac.orientation * ac.cockpit_pos;
+		world.camera.position = pose.translation + pose.orientation * ac.cockpit_pos;
 		world.camera.front = ang.front;
 		world.camera.target_pos = world.camera.position + world.camera.front;
 		world.camera.up = ang.up;
@@ -83,12 +86,12 @@ namespace sys {
 		DEF_SYSTEM
 
 		auto& self = world.camera;
-		auto& ac = *self.aircraft;
+		const auto pose = aircraft_pose_shown(world, *self.aircraft);
 		auto& pos = self.tower_viewpoints[self.camera_index];
 
 		self.position = pos;
-		self.front = glm::normalize(ac.translation - pos);
-		self.target_pos = ac.translation;
+		self.front = glm::normalize(pose.translation - pos);
+		self.target_pos = pose.translation;
 		self.up = self.world_up;
 	}
 
@@ -223,6 +226,7 @@ namespace sys {
 		self.projection_inverse = glm::inverse(self.projection);
 
 		self.projection_view = self.projection * self.view;
+		self.projection_rotation = self.projection * glm::mat4(glm::mat3(self.view));
 	}
 
 }

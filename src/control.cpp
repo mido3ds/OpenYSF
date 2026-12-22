@@ -228,9 +228,16 @@ static const Property PROPERTIES[] = {
 	{"camera.yaw",                1, -89, 89,    WORLD_SETTER(world.camera.yaw = glm::radians(v[0]))},   // up and down
 	{"camera.pitch",              1, -360, 360,  WORLD_SETTER(world.camera.pitch = glm::radians(v[0]))}, // around
 
+	{"environment.night",         1,  0, 1, WORLD_SETTER(world.environment.night = v[0] != 0)},
+	{"environment.visibility",    1,  1, 1e6, WORLD_SETTER(world.environment.visibility = v[0])}, // metres
+	{"environment.clouds",        3,  0, 1e5, WORLD_SETTER((world.environment.clouds = {CloudLayer { v[0], v[1], v[2] }}))}, // coverage 0..1, bottom and top in metres
+
 	{"settings.debug_ui",         1,  0, 1, WORLD_SETTER(world.settings.debug_ui = v[0] != 0)},
 	{"settings.hud",              1,  0, 1, WORLD_SETTER(world.settings.hud.enabled = v[0] != 0)},
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
+	{"settings.antialiasing",     1,  0, 16, WORLD_SETTER(world.settings.rendering.samples = v[0])}, // samples of each pixel
+	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
+	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
 };
 

@@ -81,7 +81,7 @@ class Start(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             assets = Path(directory) / "assets"
             shutil.copytree(harness.FIXTURES, assets)
-            for file in ("misc/groundtile.png", "misc/rwlight.png", "sound/prop0.wav", "sound/engine0.wav",
+            for file in ("misc/groundtile.png", "sound/prop0.wav", "sound/engine0.wav",
                          "aircraft/plane.dnm", "aircraft/tetra.srf", "scenery/field.fld", "scenery/starts.stp", "ground/tank.dat"):
                 (assets / file).write_bytes(b"\x00garbage 1 2 3\n" * 5)
             with harness.fixture_game(assets=assets) as game:

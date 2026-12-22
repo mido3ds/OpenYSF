@@ -10,6 +10,7 @@
 struct GroundObj {
 	GroundObjTemplate ground_obj_template;
 	Model model;
+	Model coarse_model; // drawn from far away, optional
 	DATMap dat;
 
 	AABB initial_aabb;
@@ -17,6 +18,7 @@ struct GroundObj {
 	bool render_aabb;
 
 	glm::vec3 translation;
+	glm::vec3 previous_translation; // before the last simulation step
 	LocalEulerAngles angles;
 	bool visible = true;
 	float speed;
