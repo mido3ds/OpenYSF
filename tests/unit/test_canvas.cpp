@@ -327,7 +327,7 @@ TEST_SUITE(test_canvas_draws_between_steps) {
 	const auto translation = plane.translation;
 	const auto transformation = plane.model.meshes[0].transformation;
 	mu_test(_is_near(sim_step_shown(world), 0.25f, 0.001f));
-	mu_test(almost_equal(plane.previous_pose.translation, glm::vec3(0, -1000, 0)));
+	mu_test(almost_equal(plane.step_start.translation, glm::vec3(0, -1000, 0)));
 	mu_test(_is_near(aircraft_pose_shown(world, plane).translation.z, 0.25f * translation.z, 0.001f));
 	mu_test(translation.z > 0.9f);
 

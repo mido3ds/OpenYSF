@@ -264,10 +264,6 @@ namespace sys {
 			for (auto& turret : aircraft.turrets) {
 				turret_advance(turret, SIM_DT);
 			}
-			const float ground_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y;
-			if (aircraft_on_ground(aircraft, ground_y)) {
-				aircraft.wheel_distance += glm::dot(aircraft.velocity, aircraft_angles(aircraft).front) * (float) SIM_DT;
-			}
 		}
 	}
 

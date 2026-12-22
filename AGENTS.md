@@ -32,7 +32,9 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/aircraft_render.cpp`, `src/hud.cpp` | Push aircraft and HUD to the canvas |
 | `src/ground_obj.{h,cpp}`, `src/ground_obj_animation.cpp` | Ground objects, all systems |
 | `src/scenery.{h,cpp}` | `Scenery`, `scenery_surface_at`, load, place and draw fields |
-| `src/collision.cpp` | AABB tests to `World::collisions`, draw boxes |
+| `src/collision.cpp` | Who touches whom to `World::collisions`, decks of ground objects, `world_segment_hit`, draw boxes |
+| `src/collision_model.{h,cpp}` | Triangles of a collision model, do two of them touch on their way, segment against one |
+| `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
 | `src/camera.{h,cpp}` | Camera modes, projection, cached matrices |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
 | `src/canvas_shaders.h` | All GLSL |
@@ -107,6 +109,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `key` and `mouse` push SDL events that `sys::events_collect` handles as if they were real, at the next `step`.
   `key press` counts as held for one frame. `joystick` moves a virtual joystick or game controller of SDL, real ones are
   ignored when the game is headless or controlled.
+- `damage <index> <points>` damages an aircraft, `respawn <index>` begins again with a new one at its last start. `state` has
+  `damage` of each aircraft: `taken`, `strength`, `destroyed` and `cause`.
+- `set settings.mid_air_collision`, `no_tail_strike`, `can_land_anywhere` and `overstress` are the rules of crashes,
+  `set settings.collision 0` turns all of them off.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
 - `environment.night`, `environment.visibility` and `environment.clouds` (coverage 0..1, bottom and top in metres) change light and
@@ -121,15 +127,22 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   HUD read `actual`. `aircraft_controls_advance` and `turret_advance` move `actual`.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
   the commands to the rest in every step, so pilots don't have to ask.
-- **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway or taxiway).
-  Nothing else may assume a flat ground at y=0. Terrains are solid, decks of carriers and other ground objects aren't yet.
+- **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
+  taxiway or airport). Nothing else may assume a flat ground at y=0. Aircraft use `world_surface_at(world, pos)`, which adds the
+  decks of ships, bridges and islands (`CARRIER` in the `.dat`).
 - **Pictures**: `Picture2D`s lie flat on the ground, or on a terrain of the same height. They cover each other in the order of
   the file, and have no depth of their own, see `_pictures_prepare_render` before moving them.
 - **Wheels**: the origin of an aircraft isn't at its wheels. `aircraft_park(aircraft, ground)` puts it on them, `sim_load` does it
-  for `should_be_parked`, `aircraft_on_ground(aircraft, ground_y)` tells if one touches, `forces.ground` how strong all are pressed.
-  The flight model survives any landing, whoever decides that it was a crash reads these.
+  for `should_be_parked`. `forces.ground` tells how strong all are pressed, and `aircraft_on_ground(aircraft)` if one is. The flight
+  model survives any landing, `aircrafts_handle_crashes` decides that it was a crash.
 - **Wind**: `World::wind` moves the air. `velocity` is over the ground, `aircraft_airspeed()` and `aircraft_angle_of_attack()` are to
   the air.
+- **Damage**: only `aircraft_damage` and `ground_obj_damage` change `damage`. Both add to `World::damage_events` (hit, destroyed,
+  wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
+  `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it.
+- **Weapons**: `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the way of a bullet in one step.
+- **step_start** of aircraft and ground objects is the pose when the step began, after loading. Collisions are searched on the
+  way from there, so nothing is too fast for them, and moving something by hand between two steps is never a collision.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
   `loop_timer.delta_time`, and never draw, play sounds, or push to canvas or `TEXT_OVERLAY`. As long as `World::sim.paused`
   it only loads.
@@ -195,6 +208,7 @@ struct World {
   mu::Vec<GroundObj>                       // active ground objects
   Scenery scenery                          // current loaded scenery
   mu::Vec<Collision> collisions            // of the last simulation step
+  mu::Vec<DamageEvent> damage_events       // read them after each sim_advance
 
   Camera                                   // Tracking (orbit) or Flying (FPS)
   PerspectiveProjection                    // near=0.01, far=100000, fovy=45°, center (SCRNCNTR)
@@ -293,7 +307,8 @@ Aircraft {                                // per-instance
   Engine { speed_percent, thrust_mili, thrust_abrn, propeller_power, propellers, nozzle_dirs, fuel_mili, ... }
   mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side, ground }
   excameras, cockpit_pos, cockpit_angles, screen_center
-  previous_pose                            // before the last step, for aircraft_pose_shown()
+  collision_model, Damage damage, crash, StartInfo start
+  step_start                               // pose before the last step, for collisions and aircraft_pose_shown()
 }
 
 Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo>; SceneryGround ground }
@@ -314,9 +329,11 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
     scenery_update        load, place fields, fire `scenery_loaded`
     aircrafts_load        start positions, reload, remove
     ground_objs_load      spawn from Field.gobs, reload, remove
+  collisions_begin_step   remember where everything is, in step_start
   aircrafts_update        controls, physics, animation
   ground_objs_update      move
-  models_handle_collision AABB pairs to World::collisions
+  models_handle_collision who touched whom to World::collisions, damage
+  aircrafts_handle_crashes damage by the ground
 render_frame
   projection_update, camera_update, cached_matrices_recalc
   scenery/aircrafts/hud/ground_objs/collisions _prepare_render
@@ -385,6 +402,8 @@ Don't add a factor to make something feel right: the numbers of the `.dat` files
 - `MXIPTAOA`, `MXIPTSSA`, `MXIPTROL`, `MANESPD1`, `MANESPD2`, `CPITMANE`, `CPITSTAB`, `CYAWMANE`, `CYAWSTAB`, `CROLLMAN` → turning
 - `PSTMPTCH`, `PSTMYAW_`, `PSTMROLL`, `PSTMSPD1`, `PSTMSPD2`, `PSTMPWR1`, `PSTMPWR2` → turning by thrust where the air is too slow
 - `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR` → wheels and how the parked aircraft stands on them
+- `STRENGTH`, `HTRADIUS`, `CATEGORY`, `MAXSPEED` → damage it survives, sphere around it, g and speed it survives
+- of ground objects: `STRENGTH`, `HTRADIUS`, `MINIDAMG` (weaker hits do nothing), `CARRIER` (`.acp`, its first line is the deck)
 - `COCKPITP`, `EXCAMERA` → places in the aircraft
 - `COCKPITA`, `SCRNCNTR` → where the pilot looks to, and where that is in the picture
 - `RETRGEAR`, `HASSPOIL`, `VARGEOMW`, `TRSTVCTR`, `VRGMNOSE`, `THRSTREV`, `BOMINBAY` → `Aircraft::has`
@@ -529,11 +548,15 @@ OpenGL wrappers (graphics.h):
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu.
 - Shadows fall on one plane, the ground under the aircraft, and ground objects have none (`NOSHADOW`).
-- `SPEC` and `GNDSPECULAR` of `.fld` files are read but nothing shines, and nothing reads `config/flight.cfg`.
-- Aircraft survive any landing, and only their wheels, their middle and one point at the end without a wheel touch the ground.
+- `SPEC` and `GNDSPECULAR` of `.fld` files are read but nothing shines.
+- Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
+  model decides about crashes.
 - The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
 - `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,
   `LOWFUEL`. They are read into fields with a comment that says so.
+- Only the deck is read from `.acp` files, arresting wires, catapults and the ILS of ships do nothing.
+- Destroyed ground objects are still drawn, and `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the
+  shipped one.
 - Helicopters have no rotor model, their thrust lifts them.
 - Weapons, radar, menus and views without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.
 - Travel times, blink periods and the speed that blurs propellers are guessed.

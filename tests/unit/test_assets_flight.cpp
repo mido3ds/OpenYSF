@@ -186,7 +186,7 @@ TEST_SUITE(test_assets_flight_landing) {
 
 		float touch_down = 0, bounce = 0, max_g = 0, seconds = 0;
 		for (; seconds < 200 && glm::length(self.velocity) > 0; seconds += 0.1f) {
-			if (aircraft_on_ground(self, 0) && touch_down == 0) {
+			if (aircraft_on_ground(self) && touch_down == 0) {
 				touch_down = self.translation.z;
 			}
 			if (touch_down > 0) {
@@ -199,7 +199,7 @@ TEST_SUITE(test_assets_flight_landing) {
 				bounce = std::max(bounce, -lowest_wheel);
 			}
 			_advance(world, 0.1f);
-			max_g = std::max(max_g, aircraft_load_factor(self, 0));
+			max_g = std::max(max_g, aircraft_load_factor(self));
 		}
 
 		const float distance = self.translation.z - touch_down;

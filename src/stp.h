@@ -15,7 +15,7 @@ struct StartInfo {
 
 	// P CARRIER, tag of the ground object that it stands on, or empty. Position and attitude are where that is
 	// before it moves.
-	// shortcut: nobody reads it, decks aren't solid and ships don't move yet
+	// shortcut: nobody reads it, change that when ships move
 	mu::Str carrier;
 	glm::vec3 carrier_position; // from the origin of the carrier, which may be turned
 	glm::vec3 carrier_attitude;

@@ -374,6 +374,10 @@ namespace sys {
 
 			if (ImGui::TreeNode("Physics")) {
 				ImGui::Checkbox("Handle Collision", &world.settings.handle_collision);
+				ImGui::Checkbox("Mid Air Collision", &world.settings.mid_air_collision);
+				ImGui::Checkbox("No Tail Strike Accident", &world.settings.no_tail_strike);
+				ImGui::Checkbox("Can Land Anywhere", &world.settings.can_land_anywhere);
+				ImGui::Checkbox("Break By Overstress", &world.settings.overstress);
 				ImGui::SliderFloat("Brake Coeff", &world.settings.brake_coeff, 0.0f, 1.0f);
 				ImGui::TreePop();
 			}
@@ -585,6 +589,11 @@ namespace sys {
 					if (ImGui::Button("Remove")) {
 						aircraft.should_be_removed = true;
 					}
+					if (ImGui::Button("Respawn")) {
+						aircraft_respawn(world, i);
+					}
+					ImGui::BulletText("%s", mu::str_tmpf("Damage: {} of {}, cause: {}", aircraft.damage.taken,
+						aircraft.damage.strength, damage_cause_name(aircraft.damage.cause)).c_str());
 
 					if (const auto* start = _start_info_combo(world)) {
 						aircraft_set_start(aircraft, *start);

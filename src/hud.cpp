@@ -12,7 +12,7 @@ namespace sys {
 		const Aircraft& aircraft = *world.camera.aircraft;
 
 		float airspeed_kt = aircraft_airspeed(aircraft) * 1.94384f;
-		const float ground_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y;
+		const float ground_y = world_surface_at(world, aircraft.translation).y;
 		float altitude_ft = aircraft_altitude(aircraft, ground_y) * 3.28084f;
 
 		canvas_add(world.canvas, canvas::hud::Text {

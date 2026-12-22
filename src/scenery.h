@@ -12,7 +12,7 @@ struct SceneryGround {
 	};
 	mu::Vec<Terrain> terrains;
 
-	// runways and taxiways
+	// runways, taxiways and airports
 	struct Region {
 		FieldID id;
 		glm::vec2 min, max; // (X,Z) in the coordinates of the region
@@ -49,7 +49,7 @@ struct GroundSurface {
 	float y;          // world height, +y is down, so hills are negative
 	glm::vec3 normal; // unit length, points away from the ground
 	AreaKind area;    // water or land, NOAREA if the scenery doesn't say, which is dry too
-	FieldID region;   // RUNWAY, TAXIWAY or NONE
+	FieldID region;   // RUNWAY, TAXIWAY, AIRPORT_AREA or NONE
 };
 
 // Ground at world x,z. The only place that knows the shape of the ground:

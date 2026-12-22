@@ -359,7 +359,9 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 			while (parser_accept(parser, ' ')) {
 				auto id = parser_token_u64(parser);
 				if (id >= mesh.faces.size()) {
-					parser_panic(parser, "'{}': out of range faceid={}, range={}", name, id, mesh.faces.size());
+					// ground/elvrw1000x60_{coll,deck}.srf, groups only matter to editors
+					mu::log_warning("'{}': skip out of range faceid={} of GF, range={}", name, id, mesh.faces.size());
+					continue;
 				}
 				mesh.gfs.push_back(id);
 			}

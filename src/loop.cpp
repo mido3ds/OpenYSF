@@ -56,24 +56,18 @@ void sim_load(World& world) {
 	sys::scenery_update(world);
 	sys::aircrafts_load(world);
 	sys::ground_objs_load(world);
+	sys::aircrafts_park(world); // on decks too
 
 	world.collisions.clear(); // has indices of what may be gone
 }
 
 static void _sim_step(World& world) {
 	sim_load(world);
-
-	// for render_frame()
-	for (auto& aircraft : world.aircrafts) {
-		aircraft.previous_pose = {aircraft.translation, aircraft.orientation};
-	}
-	for (auto& gro : world.ground_objs) {
-		gro.previous_translation = gro.translation;
-	}
-
+	sys::collisions_begin_step(world);
 	sys::aircrafts_update(world);
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
+	sys::aircrafts_handle_crashes(world);
 
 	events_clear_once(world.events);
 
@@ -84,18 +78,23 @@ void sim_advance(World& world, double dt) {
 	// sums of dt like 1.0/144 aren't exact, don't miss a step because of that
 	constexpr double EPSILON = 1e-9;
 
+	// everybody saw them after the last call
+	auto& events = world.damage_events;
+	auto& seen = world.sim._damage_events_seen;
+	events.erase(events.begin(), events.begin() + std::min(seen, events.size()));
+
 	if (world.sim.paused) {
 		sim_load(world);
 		events_clear_once(world.events); // must not happen all at once when the pause ends
-		return;
+	} else {
+		auto& remaining = world.sim._time_remaining;
+		remaining += dt;
+		while (remaining > SIM_DT - EPSILON) {
+			_sim_step(world);
+			remaining -= SIM_DT;
+		}
 	}
-
-	auto& remaining = world.sim._time_remaining;
-	remaining += dt;
-	while (remaining > SIM_DT - EPSILON) {
-		_sim_step(world);
-		remaining -= SIM_DT;
-	}
+	seen = events.size();
 }
 
 void render_frame(World& world) {

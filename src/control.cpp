@@ -251,6 +251,10 @@ static const Property PROPERTIES[] = {
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
 	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
+	{"settings.mid_air_collision", 1, 0, 1, WORLD_SETTER(world.settings.mid_air_collision = v[0] != 0)},
+	{"settings.no_tail_strike",   1,  0, 1, WORLD_SETTER(world.settings.no_tail_strike = v[0] != 0)},
+	{"settings.can_land_anywhere", 1, 0, 1, WORLD_SETTER(world.settings.can_land_anywhere = v[0] != 0)},
+	{"settings.overstress",       1,  0, 1, WORLD_SETTER(world.settings.overstress = v[0] != 0)},
 };
 
 static mu::Str _cmd_set(World& world, const Args& args, mu::Str&) {
@@ -314,7 +318,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	for (const auto& aircraft : world.aircrafts) {
 		const auto& controls = aircraft.controls;
 		const auto attitude = _attitude_from_orientation(aircraft);
-		const float ground_y = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y;
+		const float ground_y = world_surface_at(world, aircraft.translation).y;
 
 		_open(out, "", '{');
 		_put(out, "name", aircraft.aircraft_template.short_name);
@@ -366,9 +370,14 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "airspeed", aircraft_airspeed(aircraft));
 		_put(out, "altitude", aircraft_altitude(aircraft, ground_y));
 		_put(out, "aoa", aircraft_angle_of_attack(aircraft));
-		_put(out, "g", aircraft_load_factor(aircraft, ground_y));
-		_put(out, "on_ground", aircraft_on_ground(aircraft, ground_y));
-		_put(out, "damage", nullptr); // shortcut: always null, fill it when aircraft can be damaged
+		_put(out, "g", aircraft_load_factor(aircraft));
+		_put(out, "on_ground", aircraft_on_ground(aircraft));
+		_open(out, "damage", '{');
+			_put(out, "taken", aircraft.damage.taken);
+			_put(out, "strength", aircraft.damage.strength);
+			_put(out, "destroyed", aircraft.damage.destroyed);
+			_put(out, "cause", damage_cause_name(aircraft.damage.cause)); // of the last damage
+		out += '}';
 		_put(out, "visible", aircraft.visible);
 		out += '}';
 	}
@@ -715,10 +724,12 @@ static const Command COMMANDS[] = {
 				}
 			}
 			const auto ground = scenery_surface_at(world.scenery, pos[0], pos[1]);
+			const auto region = ground.region;
 			_put(out, "y", ground.y);
 			_put(out, "normal", ground.normal);
 			_put(out, "area", ground.area == AreaKind::LAND ? "land" : ground.area == AreaKind::WATER ? "water" : "none");
-			_put(out, "region", ground.region == FieldID::RUNWAY ? "runway" : ground.region == FieldID::TAXIWAY ? "taxiway" : "none");
+			_put(out, "region", region == FieldID::RUNWAY ? "runway" : region == FieldID::TAXIWAY ? "taxiway"
+				: region == FieldID::AIRPORT_AREA ? "airport" : "none");
 			return {};
 		}},
 
@@ -760,6 +771,31 @@ static const Command COMMANDS[] = {
 				return err;
 			}
 			world.aircrafts[index].should_be_removed = true;
+			sim_load(world);
+			return {};
+		}},
+
+	{"damage", "<index> <points>", 2, 2, "damage an aircraft, `state` tells how much it can take",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+				return err;
+			}
+			double points;
+			if (auto err = _parse_num(args[1], 0, 1e6, points); !err.empty()) {
+				return err;
+			}
+			aircraft_damage(world, index, points, DamageCause::WEAPON, world.aircrafts[index].translation);
+			return {};
+		}},
+
+	{"respawn", "<index>", 1, 1, "begin again with a new aircraft of the same kind, at the last start of this one",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+				return err;
+			}
+			aircraft_respawn(world, index);
 			sim_load(world);
 			return {};
 		}},

@@ -28,6 +28,8 @@ void ground_obj_load(GroundObj& self) {
 
 	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
+	ground_obj_load_crash(self);
+
 	self.should_be_loaded = false;
 }
 
@@ -91,7 +93,9 @@ namespace sys {
 				continue;
 			}
 
-			gro.translation += ((float)SIM_DT * gro.speed) * gro.angles.front;
+			if (!gro.damage.destroyed) {
+				gro.translation += ((float)SIM_DT * gro.speed) * gro.angles.front;
+			}
 
 			const auto model_transformation = local_euler_angles_matrix(gro.angles, gro.translation);
 			gro.current_aabb = aabb_transform(gro.initial_aabb, model_transformation);
@@ -142,7 +146,7 @@ namespace sys {
 				continue;
 			}
 
-			const auto translation = glm::mix(gro.previous_translation, gro.translation, sim_step_shown(world));
+			const auto translation = glm::mix(gro.step_start.translation, gro.translation, sim_step_shown(world));
 			const auto placed = canvas_around_camera(world, local_euler_angles_matrix(gro.angles, translation));
 			const float size = canvas_size_on_screen(world, world.mats.projection_rotation * placed, gro.initial_aabb);
 			if (size < TINY_MODEL_SIZE) {

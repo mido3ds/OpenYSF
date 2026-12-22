@@ -26,10 +26,6 @@ static Aircraft& _cruising(World& world) {
 	return plane;
 }
 
-static float _ground_y(const World& world, const Aircraft& plane) {
-	return scenery_surface_at(world.scenery, plane.translation.x, plane.translation.z).y;
-}
-
 // slower than sound and far from the ground
 static float _drag_coeff(const Aircraft& plane, float angle_of_attack) {
 	return aircraft_calc_drag_coeff(plane, angle_of_attack, 0, 1000);
@@ -46,8 +42,8 @@ TEST_SUITE(test_physics_parked) {
 		mu_test(_is_finite(plane));
 		mu_test(plane.velocity == glm::vec3(0, 0, 0));
 		mu_test(plane.translation == start);
-		mu_test(aircraft_on_ground(plane, _ground_y(world, plane)));
-		mu_test(almost_equal(aircraft_load_factor(plane, _ground_y(world, plane)), 1));
+		mu_test(aircraft_on_ground(plane));
+		mu_test(almost_equal(aircraft_load_factor(plane), 1));
 	}
 
 	// no brakes, no engine: still nothing that moves it
@@ -96,12 +92,12 @@ TEST_SUITE(test_physics_take_off) {
 		sim_advance(world, 1);
 	}
 	mu_test(seconds > 10 && seconds < 40);
-	mu_test(aircraft_on_ground(plane, _ground_y(world, plane)));
+	mu_test(aircraft_on_ground(plane));
 	mu_test(almost_equal(aircraft_angles(plane).front, glm::vec3(0, 0, 1)));
 
 	plane.controls.elevator = -0.6f;
 	sim_advance(world, 5);
-	mu_test(aircraft_on_ground(plane, _ground_y(world, plane)) == false);
+	mu_test(aircraft_on_ground(plane) == false);
 	mu_test(plane.velocity.y < -1);
 	mu_test(aircraft_angle_of_attack(plane) > 8 && aircraft_angle_of_attack(plane) < 13);
 }
@@ -112,7 +108,7 @@ TEST_SUITE(test_physics_level_flight) {
 
 	for (int i = 0; i < 20; i++) {
 		sim_advance(world, 1);
-		mu_test(std::abs(aircraft_load_factor(plane, _ground_y(world, plane)) - 1) < 0.05f);
+		mu_test(std::abs(aircraft_load_factor(plane) - 1) < 0.05f);
 		mu_test(std::abs(aircraft_angle_of_attack(plane)) < 0.5f);
 	}
 	mu_test(std::abs(plane.translation.y - -5000) < 50);

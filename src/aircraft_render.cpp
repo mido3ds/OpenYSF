@@ -1,8 +1,8 @@
 #include "world.h"
 
 float sim_step_shown(const World& world) {
-	if (world.headless || world.controlled) {
-		return 1; // pictures show exactly what `state` says
+	if (world.headless || world.controlled || world.sim.paused) {
+		return 1; // pictures show exactly what `state` says, and somebody may move things in a pause
 	}
 	return world.sim._time_remaining / SIM_DT;
 }
@@ -10,8 +10,8 @@ float sim_step_shown(const World& world) {
 Pose aircraft_pose_shown(const World& world, const Aircraft& self) {
 	const float alpha = sim_step_shown(world);
 	return alpha == 1 ? Pose { self.translation, self.orientation } : Pose {
-		.translation = glm::mix(self.previous_pose.translation, self.translation, alpha),
-		.orientation = glm::slerp(self.previous_pose.orientation, self.orientation, alpha),
+		.translation = glm::mix(self.step_start.translation, self.translation, alpha),
+		.orientation = glm::slerp(self.step_start.orientation, self.orientation, alpha),
 	};
 }
 
@@ -21,7 +21,7 @@ Pose aircraft_pose_shown(const World& world, const Aircraft& self) {
 static bool _shadow_matrix(const World& world, const glm::vec3& translation, glm::mat4& out, float& strength) {
 	const auto& to_sun = world.canvas.atmosphere.sun_dir;
 
-	auto surface = scenery_surface_at(world.scenery, translation.x, translation.z);
+	auto surface = world_surface_at(world, translation);
 	strength = world.canvas.atmosphere.shadow_strength * (1 - (surface.y - translation.y) / SHADOW_ALTITUDE_MAX);
 	if (!world.settings.rendering.shadows || strength <= 0.01f || glm::dot(surface.normal, to_sun) < 0.1f) {
 		return false;
@@ -31,7 +31,7 @@ static bool _shadow_matrix(const World& world, const glm::vec3& translation, glm
 	// the light may reach the ground at another height
 	glm::vec3 point {translation.x, surface.y, translation.z};
 	point = translation - to_sun * glm::dot(surface.normal, translation - point) / glm::dot(surface.normal, to_sun);
-	surface = scenery_surface_at(world.scenery, point.x, point.z);
+	surface = world_surface_at(world, {point.x, translation.y, point.z});
 	point.y = surface.y;
 	const auto& normal = surface.normal;
 	const float slope = glm::dot(normal, to_sun);

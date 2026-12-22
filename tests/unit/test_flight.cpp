@@ -154,6 +154,7 @@ TEST_SUITE(test_flight_touch_down) {
 		for (const float sink : {0.5f, 2.0f, 20.0f}) {
 			World world {};
 			auto& self = _flying(world, 0, 0, dat);
+			world.settings.handle_collision = sink <= 2; // more breaks it
 			self.controls.gear = {1, 1};
 			self.orientation = glm::angleAxis(self.landing_gear.rest_pitch, glm::vec3{1, 0, 0});
 			self.translation.y = -self.landing_gear.rest_height - 0.2f;
@@ -169,6 +170,7 @@ TEST_SUITE(test_flight_touch_down) {
 			mu_test(deepest < 0.5f + sink * SIM_DT); // TRAVEL of the suspension, and what a step moves
 			mu_test(sink > 2 || bounce < 0.1f);
 			mu_test(bounce < 1);
+			mu_test(self.damage.taken == 0);
 			mu_test(self.velocity == glm::vec3{});
 			mu_test(std::abs(_lowest_wheel(self)) < 0.01f);
 		}
@@ -182,6 +184,7 @@ TEST_SUITE(test_flight_falls_on_wheels) {
 			for (const float bank : {-20.0f, 0.0f, 20.0f}) {
 				World world {};
 				auto& self = _flying(world, 3, 0, dat);
+				world.settings.handle_collision = false; // some of these break it
 				self.controls.gear = {1, 1};
 				self.orientation = glm::angleAxis(pitch * DEGREE, glm::vec3{1, 0, 0}) * glm::angleAxis(bank * DEGREE, glm::vec3{0, 0, 1});
 				sim_advance(world, 30);
@@ -198,6 +201,7 @@ TEST_SUITE(test_flight_crash) {
 	for (const glm::vec3 degrees : {glm::vec3{0, 0, 180}, {0, -80, 0}, {30, -30, 90}, {0, 80, 0}, {0, -20, 150}}) {
 		World world {};
 		auto& self = _flying(world, 100, 0);
+		world.settings.handle_collision = false;
 		self.orientation = glm::quat_cast(transformation_matrix({}, degrees * DEGREE));
 		self.velocity = {0, 60, 100};
 		for (int i = 0; i < 90; i++) {

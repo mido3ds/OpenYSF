@@ -114,7 +114,7 @@ namespace sys {
 
 			for (auto* model : {&aircraft.model, &aircraft.coarse_model}) {
 				meshes_foreach(model->meshes, animate);
-				meshes_transform(model->meshes, local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation));
+				meshes_transform(model->meshes, aircraft_transformation(aircraft));
 			}
 		}
 	}

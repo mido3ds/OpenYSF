@@ -8,6 +8,8 @@
 
 #include "math.h"
 #include "audio.h"
+#include "collision_model.h"
+#include "damage.h"
 #include "dat.h"
 #include "model.h"
 #include "propeller.h"
@@ -86,7 +88,6 @@ struct Aircraft {
 
 	glm::vec3 translation;
 	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
-	Pose previous_pose; // before the last simulation step, only to draw what is between them
 	glm::vec3 angular_velocity{0.0f}; // radians/s around right, down and front, +ve -> nose up, nose right, right wing down
 	bool visible = true;
 
@@ -204,13 +205,34 @@ struct Aircraft {
 	bool has_propellers;
 	bool has_afterburner;
 	bool has_low_throttle_mesh, has_high_throttle_mesh;
-	bool has_start; // aircraft_set_start() gave it a gear and a throttle, so aircraft_load() must not
+	bool has_start; // see Aircraft::start. It gave a gear and a throttle, so aircraft_load() must not
 
 	mu::Vec<ExternalCameraLocation> excameras;
 
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
 	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}
 	glm::vec2 screen_center; // where that is in the picture, see PerspectiveProjection::center
+
+	CollisionModel collision_model;
+	Damage damage;
+
+	// When the last simulation step began. What moves from there to here may touch something on the way, and frames are
+	// drawn between both.
+	struct {
+		glm::vec3 translation, velocity;
+		glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+	} step_start;
+
+	// see damage.cpp
+	struct {
+		float body_depth;              // m, the body may be that much lower than the wheels
+		float load_min, load_max;      // g that break it
+		mu::Vec<glm::vec3> points;     // vertices of collision_model, each of them once
+		float speed_max;               // m/s through the air that breaks it
+		bool was_on_ground;            // at the end of the last step, for a wreck too
+	} crash;
+
+	StartInfo start; // where aircraft_set_start() put it last, to begin again from there
 };
 
 struct GroundSurface; // scenery.h
@@ -226,6 +248,12 @@ LocalEulerAngles aircraft_angles(const Aircraft& self);
 
 // m/s through the air, which may move
 inline float aircraft_airspeed(const Aircraft& self) { return glm::length(self.velocity - self.wind); }
+
+// what it takes to crash: collision model and strength. The model, the .dat and the wheels must be there already.
+void aircraft_load_crash(Aircraft& self);
+
+// from the coordinates of the aircraft to the ones of the world
+glm::mat4 aircraft_transformation(const Aircraft& self);
 
 // degrees between the nose and where the air comes from, +ve -> air comes from below, 0 if it stands still
 float aircraft_angle_of_attack(const Aircraft& self);
@@ -245,18 +273,17 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info);
 // stand on the wheels, with the same heading. ground: what is under the aircraft
 void aircraft_park(Aircraft& self, const GroundSurface& ground);
 
-// ground_y: GroundSurface::y under the aircraft
-// at least one wheel touches it, or the belly if the wheels are up
-bool aircraft_on_ground(const Aircraft& self, float ground_y);
+// at least one wheel pressed on the ground or a deck in the last simulation step, or the belly if the wheels are up
+inline bool aircraft_on_ground(const Aircraft& self) { return self.forces.ground > 0; }
 
-// metres above the ground
+// metres above the ground, ground_y: GroundSurface::y under the aircraft
 inline float aircraft_altitude(const Aircraft& self, float ground_y) { return ground_y - self.translation.y; }
 
 // kg
 float aircraft_mass_total(const Aircraft& self);
 
 // what the pilot feels, in g: lift and what the wheels carry over weight, and at least 1 on the wheels
-float aircraft_load_factor(const Aircraft& self, float ground_y);
+float aircraft_load_factor(const Aircraft& self);
 
 // world vectors of Aircraft::forces
 glm::vec3 aircraft_thrust(const Aircraft& self);

@@ -103,22 +103,13 @@ static glm::vec3 _wheel(const Aircraft& self, int index) {
 	return wheel;
 }
 
-bool aircraft_on_ground(const Aircraft& self, float ground_y) {
-	for (int i = 0; i < 5; i++) {
-		if (self.translation.y + (self.orientation * _wheel(self, i)).y > ground_y - SUSPENSION_DEFLECTION) {
-			return true;
-		}
-	}
-	return false;
-}
-
 float aircraft_mass_total(const Aircraft& self) {
 	return self.mass.clean + self.mass.fuel + self.mass.load;
 }
 
-float aircraft_load_factor(const Aircraft& self, float ground_y) {
+float aircraft_load_factor(const Aircraft& self) {
 	const float g = (self.forces.airlift + self.forces.ground) / (aircraft_mass_total(self) * GRAVITY);
-	return aircraft_on_ground(self, ground_y) ? std::max(g, 1.0f) : g;
+	return aircraft_on_ground(self) ? std::max(g, 1.0f) : g;
 }
 
 glm::vec3 aircraft_thrust(const Aircraft& self) {
@@ -194,7 +185,7 @@ struct GroundContact {
 // Springs with dampers push the aircraft away from the ground.
 // shortcut: they are as strong as the weight needs, so a loaded aircraft doesn't sit deeper, and brakes and turns don't
 // tilt it. Add moments of the friction when somebody misses that.
-static GroundContact _ground_contact(Aircraft& self, const Scenery& scenery) {
+static GroundContact _ground_contact(Aircraft& self, const World& world) {
 	constexpr float STIFFNESS = GRAVITY / SUSPENSION_DEFLECTION;
 	const float damping = 2 * SUSPENSION_DAMPING * std::sqrt(STIFFNESS);
 	const auto& gear = self.landing_gear;
@@ -207,7 +198,7 @@ static GroundContact _ground_contact(Aircraft& self, const Scenery& scenery) {
 	// the suspension is at its end, the aircraft can't go deeper
 	for (int i = 0; i < 5; i++) {
 		const auto wheel = self.translation + self.orientation * _wheel(self, i);
-		const auto ground = scenery_surface_at(scenery, wheel.x, wheel.z);
+		const auto ground = world_surface_at(world, wheel);
 		const float too_deep = depth_of(wheel, ground) - SUSPENSION_TRAVEL;
 		if (too_deep > 0) {
 			self.translation += too_deep * ground.normal;
@@ -220,7 +211,7 @@ static GroundContact _ground_contact(Aircraft& self, const Scenery& scenery) {
 	for (int i = 0; i < 5; i++) {
 		const auto arm = self.orientation * (_wheel(self, i) - gear.mass_center);
 		const auto wheel = self.translation + self.orientation * _wheel(self, i);
-		const auto ground = scenery_surface_at(scenery, wheel.x, wheel.z);
+		const auto ground = world_surface_at(world, wheel);
 		const float bent = depth_of(wheel, ground) + SUSPENSION_DEFLECTION;
 		if (bent <= 0) {
 			continue;
@@ -353,6 +344,10 @@ namespace sys {
 			if (!aircraft.visible) {
 				continue;
 			}
+			if (aircraft.damage.destroyed) {
+				aircraft_wreck_advance(world, &aircraft - world.aircrafts.data());
+				continue;
+			}
 
 			aircraft.wind = world.wind;
 			if (aircraft.auto_variable_wing) {
@@ -362,8 +357,8 @@ namespace sys {
 			aircraft_controls_advance(aircraft.controls, SIM_DT);
 			_engine_advance(aircraft);
 
-			const auto contact = _ground_contact(aircraft, world.scenery);
-			_forces_update(aircraft, scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y);
+			const auto contact = _ground_contact(aircraft, world);
+			_forces_update(aircraft, world_surface_at(world, aircraft.translation).y);
 			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
 
 			aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft)
@@ -373,6 +368,7 @@ namespace sys {
 			if (contact.normal_accel > 0) {
 				_friction_apply(aircraft, contact, world.settings.brake_coeff, previous_velocity);
 				aircraft.acceleration = (aircraft.velocity - previous_velocity) / (float) SIM_DT;
+				aircraft.wheel_distance += glm::dot(aircraft.velocity, aircraft_angles(aircraft).front) * (float) SIM_DT;
 			}
 
 			const auto position = aircraft.translation;
@@ -389,8 +385,7 @@ namespace sys {
 				aircraft.orientation = orientation;
 			}
 
-			aircraft.current_aabb = aabb_transform(aircraft.initial_aabb,
-				local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation));
+			aircraft.current_aabb = aabb_transform(aircraft.initial_aabb, aircraft_transformation(aircraft));
 		}
 	}
 

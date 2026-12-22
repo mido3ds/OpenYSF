@@ -90,7 +90,7 @@ static void _ground_add(SceneryGround& self, const Field& field) {
 	}
 
 	for (const auto& region : field.regions) {
-		if (region.id == FieldID::RUNWAY || region.id == FieldID::TAXIWAY) {
+		if (region.id == FieldID::RUNWAY || region.id == FieldID::TAXIWAY || region.id == FieldID::AIRPORT_AREA) {
 			self.regions.push_back(SceneryGround::Region {
 				.id = region.id,
 				.min = glm::min(region.min, region.max),
@@ -131,12 +131,17 @@ GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 		}
 	}
 
-	// slapstick.fld has runways that float on water
 	for (const auto& region : self.ground.regions) {
+		const bool is_airport = region.id == FieldID::AIRPORT_AREA; // a runway or taxiway in it says more
+		if (out.region == FieldID::RUNWAY || (is_airport && out.region != FieldID::NONE)) {
+			continue;
+		}
 		const auto p = region.inverse * glm::vec4{x, 0, z, 1};
-		if (out.region != FieldID::RUNWAY && _box_has(region.min, region.max, {p.x, p.z})) {
+		if (_box_has(region.min, region.max, {p.x, p.z})) {
 			out.region = region.id;
-			out.area = AreaKind::LAND;
+			if (!is_airport) { // slapstick.fld has runways that float on water
+				out.area = AreaKind::LAND;
+			}
 		}
 	}
 

@@ -183,6 +183,17 @@ struct Collision {
 	int aircraft; // index in World::aircrafts
 	int other;    // index in World::aircrafts or World::ground_objs
 	bool other_is_aircraft;
+	bool began;      // didn't touch at the start of the step. False for what was put into something else.
+	glm::vec3 point; // where they touch
+	float speed;     // m/s, of one seen from the other
+};
+
+// what a bullet hits
+struct SegmentHit {
+	float t;                 // 0 at the start of the segment, 1 at its end
+	glm::vec3 point, normal; // normal points to where the segment comes from
+	bool is_aircraft;
+	int index;               // in World::aircrafts or World::ground_objs
 };
 
 // Time of day and weather. Whoever simulates weather writes it, rendering reads it.
@@ -213,6 +224,7 @@ struct World {
 		double time;            // simulated seconds so far
 		bool paused;            // time stands still, see sim_advance()
 		double _time_remaining; // given to sim_advance() but shorter than a step, so not simulated yet
+		size_t _damage_events_seen; // that many at the start of damage_events are removed by the next sim_advance()
 	} sim;
 
 	// name -> templates
@@ -230,6 +242,7 @@ struct World {
 	Environment environment;
 
 	mu::Vec<Collision> collisions; // of the last simulation step
+	mu::Vec<DamageEvent> damage_events; // since the last but one sim_advance(), read them after each sim_advance()
 
 	Camera camera;
 	PerspectiveProjection projection;
@@ -282,6 +295,26 @@ Pose aircraft_pose_shown(const World& world, const Aircraft& self);
 // Add an aircraft and keep the camera on the same one as before.
 Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template);
 
+// Damage it, and make a wreck of it when that was too much. Anybody may call it during a simulation step, or between two.
+// position: where it was hit, in the world
+void aircraft_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position);
+void ground_obj_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position);
+
+// Begin again with a new aircraft of the same kind, at the last start of this one. World::aircrafts stays in its order.
+void aircraft_respawn(World& world, int index);
+
+// Move a destroyed aircraft by one simulation step: it falls, slides and stays there.
+void aircraft_wreck_advance(World& world, int index);
+
+// The ground, or the deck of a ground object that is higher, under a point of the world. Decks are where YSFLIGHT lets
+// aircraft stand on ships, bridges and islands. Up to 1 m above the point is still under it, because wheels sink in.
+GroundSurface world_surface_at(const World& world, const glm::vec3& pos);
+
+// The first aircraft or ground object, that isn't destroyed, on the way of something that was at `from` when the current
+// simulation step began and is at `to` now. Both fast bullets and fast targets are seen.
+// ignored_aircraft: index of the one that shot, or -1
+bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit);
+
 // index of the aircraft that the user flies and the camera follows, -1 if none
 int player_index(const World& world);
 
@@ -324,6 +357,7 @@ namespace sys {
 	void _aircrafts_apply_physics(World& world);
 	void _aircrafts_animate(World& world);
 	void aircrafts_load(World& world);
+	void aircrafts_park(World& world);
 	void aircrafts_update(World& world);
 	void aircrafts_update_audio(World& world);
 	void aircrafts_prepare_render(World& world);
@@ -343,7 +377,9 @@ namespace sys {
 	void scenery_update(World& world);
 	void scenery_prepare_render(World& world);
 
+	void collisions_begin_step(World& world);
 	void models_handle_collision(World& world);
+	void aircrafts_handle_crashes(World& world);
 	void collisions_prepare_render(World& world);
 
 	void canvas_init(World& world);

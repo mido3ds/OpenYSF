@@ -480,11 +480,17 @@ void aircraft_load(Aircraft& self) {
 
 	self.excameras = datmap_get_excameras(self.dat);
 
+	aircraft_load_crash(self);
+
 	self.should_be_loaded = false;
 }
 
 LocalEulerAngles aircraft_angles(const Aircraft& self) {
 	return local_euler_angles_from_quat(self.orientation);
+}
+
+glm::mat4 aircraft_transformation(const Aircraft& self) {
+	return local_euler_angles_matrix(aircraft_angles(self), self.translation);
 }
 
 void aircraft_unload(Aircraft& self) {
@@ -500,15 +506,21 @@ void aircraft_unload(Aircraft& self) {
 }
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
+	self.start = start_info;
+	self.has_start = true;
+	self.damage.taken = 0;
+	self.damage.destroyed = false;
+	self.damage.cause = DamageCause::NONE;
+
 	self.translation = start_info.position;
 	self.orientation = glm::quat_cast(transformation_matrix({}, start_info.attitude));
 	const bool gear_is_out = start_info.landing_gear_is_out || !self.has.retractable_gear;
 	self.controls.gear.command = self.controls.gear.actual = gear_is_out ? 1.0f : 0.0f;
 	self.controls.throttle = start_info.throttle;
-	self.has_start = true;
 	self.engine.speed_percent = start_info.throttle;
 	self.velocity = aircraft_angles(self).front * start_info.speed;
 	self.angular_velocity = {};
+	self.forces.ground = 0;
 	self.should_be_parked = start_info.landing_gear_is_out && start_info.speed == 0;
 }
 
@@ -522,6 +534,7 @@ void aircraft_park(Aircraft& self, const GroundSurface& ground) {
 	self.orientation = glm::normalize(glm::quat_cast(level) * glm::angleAxis(self.landing_gear.rest_pitch, glm::vec3{1, 0, 0}));
 	self.translation.y = ground.y + self.landing_gear.rest_height / ground.normal.y; // normal.y is negative
 	self.velocity = self.angular_velocity = {};
+	self.forces.ground = aircraft_mass_total(self) * GRAVITY;
 }
 
 Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template) {
@@ -623,13 +636,17 @@ namespace sys {
 
 		_aircrafts_reload(world);
 		_aircrafts_remove(world);
+	}
+
+	void aircrafts_park(World& world) {
+		DEF_SYSTEM
 
 		// files put starts somewhere near the ground, whatever the size of the aircraft
 		constexpr float NEAR = 1;
 		for (auto& aircraft : world.aircrafts) {
 			if (aircraft.should_be_parked) {
 				aircraft.should_be_parked = false;
-				const auto ground = scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z);
+				const auto ground = world_surface_at(world, aircraft.translation);
 				if (aircraft_altitude(aircraft, ground.y) < aircraft.landing_gear.rest_height + NEAR) {
 					aircraft_park(aircraft, ground);
 				}
