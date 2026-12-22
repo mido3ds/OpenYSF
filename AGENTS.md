@@ -308,7 +308,7 @@ _aircrafts_apply_physics:
       AoA     = angle between velocity and nose, 0 if it doesn't move
       thrust  = aircraft_calc_thrust: jet force, or propeller power * efficiency / speed; less in thin air, along the nozzle.
                 REALPROP: propeller_calc_thrust, blades are small wings
-      airlift = Cl(AoA) * density * v^2 / 2 * wing_area, across the velocity. A stalled wing is a flat plate
+      airlift = Cl(AoA) * density * v^2 / 2 * wing_area, across the velocity. None after a stall
       drag    = Cd(AoA) * density * v^2 / 2 * wing_area. Less near the ground, more from CRITSPED to MAXSPEED, where it's
                 what the engine can do at most
       side    = against sideslip
