@@ -343,6 +343,53 @@ TEST_SUITE(test_polygons_always_whole_triangles) {
 	mu_test(polygons_to_triangles(vertices, {0, 0, 0, 0, 0, 0, 0}, {}).size() % 3 == 0);
 }
 
+static double _area(const mu::Vec<glm::vec2>& vertices, const mu::Vec<uint32_t>& triangles) {
+	double area = 0;
+	for (size_t i = 0; i < triangles.size(); i += 3) {
+		const auto ab = vertices[triangles[i+1]] - vertices[triangles[i]], ac = vertices[triangles[i+2]] - vertices[triangles[i]];
+		area += std::abs(ab.x * ac.y - ab.y * ac.x) / 2;
+	}
+	return area;
+}
+
+TEST_SUITE(test_polygons2d_to_triangles) {
+	const struct { mu::Vec<glm::vec2> vertices; double area; } cases[] = {
+		{{{0, 0}, {4, 0}, {4, 4}, {0, 4}}, 16},
+		{{{0, 4}, {4, 4}, {4, 0}, {0, 0}}, 16}, // the other way around
+		{{{0, 0}, {2, 0}, {4, 0}, {4, 4}, {4, 4}, {0, 4}, {0, 0}}, 16}, // repeated and straight ones
+		{{{0, 0}, {4, 0}, {4, 1}, {1, 1}, {1, 3}, {4, 3}, {4, 4}, {0, 4}}, 10}, // C
+		{{{0, 0}, {9, 0}, {9, 9}, {0, 9}, {0, 0}, {3, 3}, {3, 6}, {6, 6}, {6, 3}, {3, 3}}, 72}, // hole
+		{{{0, 0}, {2, -1}, {2, 1}, {0, 0}, {-3, -1}, {-3, 1}}, 5}, // two triangles that touch
+		{{{0, 0}, {5, 5}}, 0},
+		{{{1, 1}, {1, 1}, {1, 1}, {1, 1}}, 0},
+		{{{0, 0}, {5, 5}, {9, 9}, {3, 3}}, 0},
+		{{}, 0},
+	};
+	for (const auto& c : cases) {
+		const auto triangles = polygons2d_to_triangles(c.vertices);
+		mu_test(triangles.size() % 3 == 0);
+		mu_test(triangles.empty() == (c.area == 0));
+		mu_test(almost_equal((float) _area(c.vertices, triangles), (float) c.area));
+	}
+
+	// a star with many corners
+	mu::Vec<glm::vec2> star;
+	double area = 0;
+	for (int i = 0; i < 400; i++) {
+		const float angle = RADIANS_MAX * i / 400, radius = i % 2 ? 100 : 10 + i % 7;
+		star.push_back({radius * std::cos(angle), radius * std::sin(angle)});
+		if (i > 1) {
+			const auto ab = star[i-1] - star[0], ac = star[i] - star[0];
+			area += (ab.x * ac.y - ab.y * ac.x) / 2;
+		}
+	}
+	mu_test(std::abs(_area(star, polygons2d_to_triangles(star)) - area) < 0.01 * area);
+
+	// crosses itself, rough but whole triangles
+	const mu::Vec<glm::vec2> bow {{0, 0}, {4, 4}, {4, 0}, {0, 4}};
+	mu_test(polygons2d_to_triangles(bow).size() == 6 || polygons2d_to_triangles(bow).size() == 3);
+}
+
 TEST_SUITE(test_line_segments_to_lines) {
 	mu_test_suite("test_line_segments_to_lines");
 
