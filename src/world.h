@@ -77,6 +77,8 @@ struct Events {
 	bool turret_center;
 	int turret_mouse_dx, turret_mouse_dy;
 	bool respawn; // the player, if it's destroyed
+	bool select_weapon, fire_aam, fire_agm, fire_rocket, drop_bomb, dispense_flare;
+	bool radar_range_cycle, radar_range_up, radar_range_down;
 	bool pause_toggle; // the only one that events_collect() handles itself, because nothing else runs in a pause
 
 	// a lever of the joystick has moved to there: stay set until the next simulation step handles them, 0..1
@@ -108,6 +110,7 @@ struct Events {
 	bool trim_up;
 	bool trim_down;
 	bool turret_left, turret_right, turret_up, turret_down;
+	bool fire_weapon, fire_gun, smoke;
 
 	// where the joystick is now, -1..1, empty if none has that function. +ve is to the right or back
 	std::optional<float> aileron_axis, elevator_axis, rudder_axis, turret_heading_axis, turret_pitch_axis;
@@ -233,6 +236,7 @@ struct World {
 		bool paused;            // time stands still, see sim_advance()
 		double _time_remaining; // given to sim_advance() but shorter than a step, so not simulated yet
 		size_t _damage_events_seen; // that many at the start of damage_events are removed by the next sim_advance()
+		size_t _weapon_events_seen; // same
 	} sim;
 
 	// name -> templates
@@ -251,6 +255,10 @@ struct World {
 
 	mu::Vec<Collision> collisions; // of the last simulation step
 	mu::Vec<DamageEvent> damage_events; // since the last but one sim_advance(), read them after each sim_advance()
+
+	mu::Vec<Projectile> projectiles;
+	mu::Vec<WeaponEvent> weapon_events; // same as damage_events
+	mu::Map<mu::Str, Model> weapon_models; // .srf file -> model, only rendering uses and fills it
 
 	Camera camera;
 	PerspectiveProjection projection;
@@ -305,8 +313,9 @@ Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template);
 
 // Damage it, and make a wreck of it when that was too much. Anybody may call it during a simulation step, or between two.
 // position: where it was hit, in the world
-void aircraft_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position);
-void ground_obj_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position);
+// attacker: who gets the kill, if anybody shot
+void aircraft_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position, ObjectId attacker = 0);
+void ground_obj_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position, ObjectId attacker = 0);
 
 // Begin again with a new aircraft of the same kind, at the last start of this one. World::aircrafts stays in its order.
 // It's loaded and stands there when this returns.
@@ -321,8 +330,9 @@ GroundSurface world_surface_at(const World& world, const glm::vec3& pos);
 
 // The first aircraft or ground object, that isn't destroyed, on the way of something that was at `from` when the current
 // simulation step began and is at `to` now. Both fast bullets and fast targets are seen.
-// ignored_aircraft: index of the one that shot, or -1
-bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit);
+// ignored_aircraft, ignored_ground_obj: index of the one that shot, or -1
+bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit,
+	int ignored_ground_obj = -1);
 
 // index of the aircraft that the user flies and the camera follows, -1 if none
 int player_index(const World& world);
@@ -370,6 +380,12 @@ namespace sys {
 	void aircrafts_park(World& world);
 	void aircrafts_update(World& world);
 	void aircrafts_prepare_render(World& world);
+
+	void _weapons_apply_user_controls(World& world);
+	void projectiles_update(World& world);
+	void weapons_update(World& world);
+	void weapons_prepare_render(World& world);
+	void weapons_free(World& world);
 
 	void hud_prepare_render(World& world);
 

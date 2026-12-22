@@ -26,6 +26,11 @@ constexpr float WRECK_SPEED_MAX = 100;
 constexpr float WRECK_FRICTION  = 0.6f;
 constexpr float WRECK_FALL_OVER_SPEED = 2; // radians/s, less the flatter it lies
 
+ObjectId object_id_next() {
+	static ObjectId last;
+	return ++last;
+}
+
 mu::StrView damage_cause_name(DamageCause cause) {
 	switch (cause) {
 	case DamageCause::NONE:          return "none";
@@ -155,13 +160,21 @@ static bool _damage_add(World& world, Damage& self, DamageEvent event) {
 	event.kind = self.destroyed ? DamageEventKind::DESTROYED : DamageEventKind::HIT;
 	event.time = world.sim.time;
 	world.damage_events.push_back(event);
+	if (self.destroyed) {
+		const int attacker = world_find_aircraft(world, event.attacker);
+		if (attacker != -1 && !(event.is_aircraft && event.index == attacker)) { // not by its own bomb
+			auto& kills = world.aircrafts[attacker].weapons.kills;
+			(event.is_aircraft ? kills.aircraft : kills.ground_objs)++;
+		}
+	}
 	return self.destroyed;
 }
 
-void aircraft_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position) {
+void aircraft_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position, ObjectId attacker) {
 	auto& self = world.aircrafts[index];
 	const bool destroyed = _damage_add(world, self.damage, DamageEvent {
 		.cause = cause, .is_aircraft = true, .index = index, .position = position, .velocity = self.velocity, .damage = damage,
+		.attacker = attacker,
 	});
 	if (destroyed) {
 		mu::log_info("'{}' is destroyed, cause: {}", self.aircraft_template.short_name, damage_cause_name(cause));
@@ -175,7 +188,7 @@ void aircraft_damage(World& world, int index, float damage, DamageCause cause, c
 	}
 }
 
-void ground_obj_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position) {
+void ground_obj_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position, ObjectId attacker) {
 	auto& self = world.ground_objs[index];
 	// "GUN has no effect against a huge target like bridges and aircraft carriers", they have MINIDAMG 1,
 	// "except the gun loaded on A-10A", it has GUNPOWER 5
@@ -184,7 +197,7 @@ void ground_obj_damage(World& world, int index, float damage, DamageCause cause,
 	}
 	const bool destroyed = _damage_add(world, self.damage, DamageEvent {
 		.cause = cause, .is_aircraft = false, .index = index, .position = position,
-		.velocity = self.angles.front * self.speed, .damage = damage,
+		.velocity = self.angles.front * self.speed, .damage = damage, .attacker = attacker,
 	});
 	if (destroyed) {
 		mu::log_info("'{}' is destroyed, cause: {}", self.ground_obj_template.short_name, damage_cause_name(cause));
@@ -202,6 +215,7 @@ void aircraft_respawn(World& world, int index) {
 	} else if (!world.scenery.start_infos.empty()) {
 		aircraft_set_start(fresh, world.scenery.start_infos[0]);
 	}
+	fresh.weapons.kills = self.weapons.kills;
 	self = std::move(fresh);
 
 	// now, because a frame may be drawn before the next step
