@@ -178,7 +178,7 @@ namespace canvas {
 		};
 	}
 
-	// Light and air of a frame. fog_density: what is d metres away keeps exp(-(d*fog_density)^2) of its colour, and
+	// Light and air of a frame. fog_density: what is d metres away keeps exp(-(d*fog_density)^2) of its color, and
 	// has haze_color for the rest.
 	struct Atmosphere {
 		glm::vec3 sky_color, haze_color;

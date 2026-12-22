@@ -160,7 +160,7 @@ struct Collision {
 // Time of day and weather. Whoever simulates weather writes it, rendering reads it.
 struct Environment {
 	bool night;
-	float visibility = 20000; // metres, 5% of the colour of a thing is left there. The default of config/flight.cfg
+	float visibility = 20000; // metres, 5% of the color of a thing is left there. The default of config/flight.cfg
 	mu::Vec<CloudLayer> clouds;
 };
 

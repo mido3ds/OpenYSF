@@ -358,3 +358,58 @@ TEST_SUITE(test_canvas_draws_between_steps) {
 	mu_test(plane.translation == translation && plane.model.meshes[0].transformation == transformation);
 	world.text_overlay_list.clear();
 }
+
+// a red square and two yellow lights at (0, 500), the same square on a hill, and one that is only drawn from near
+TEST_SUITE(test_canvas_pictures) {
+	auto parser = parser_from_str(
+		"FIELD\nGND 0 128 0\nSKY 0 0 255\n"
+		"PCK \"a.pc2\" 14\nPict2\n"
+		"PLG\nCOL 255 0 0\nVER -10 -10\nVER 10 -10\nVER 10 10\nVER -10 10\nENDO\n"
+		"PST\nCOL 255 255 0\nVER 0 0\nVER 30 40\nENDO\n"
+		"ENDPICT\n\n\n"
+		"PCK \"b.pc2\" 9\nPict2\nPLG\nDST 100\nCOL 0 0 255\nVER -10 -10\nVER 10 -10\nVER 10 10\nENDO\nENDPICT\n\n\n"
+		"PC2\nFIL \"a.pc2\"\nPOS 0 0 500 0 0 0\nID 0\nEND\n"
+		"PC2\nFIL \"b.pc2\"\nPOS 0 60 500 0 0 0\nID 0\nEND\n");
+	World world {};
+	world.scenery.root_fld = _field_from_fld_str(parser);
+	auto& fld = world.scenery.root_fld;
+	fld.transformation = glm::mat4{1};
+	mu_test(fld.pictures.size() == 2);
+	mu_test(fld.pictures[0].primitives[0].max_distance == 0);
+	mu_test(fld.pictures[1].primitives[0].max_distance == 100);
+	field_load_to_gpu(fld);
+	mu_test(fld.pictures[0].bounds.min == glm::vec3(-10, 0, -10));
+	mu_test(fld.pictures[0].bounds.max == glm::vec3(30, 0, 40));
+
+	const auto prepare_at = [&](glm::vec3 position) -> const mu::Vec<canvas::GndPic>& {
+		_world_init(world);
+		world.camera.position = position;
+		world.camera.target_pos = {0, 0, 500};
+		world.camera.front = glm::normalize(world.camera.target_pos - position);
+		sys::cached_matrices_recalc(world);
+		world.canvas.gnd_pics.list.clear();
+		world.canvas.zlpoints.list_lights.clear();
+		sys::scenery_prepare_render(world);
+		return world.canvas.gnd_pics.list;
+	};
+
+	const auto& pictures = prepare_at({0, -100, 0});
+	mu_test(world.canvas.ground.last_gnd.color == fld.ground_color);
+	mu_test(pictures.size() == 2);
+	mu_test(pictures[0].list_primitives.size() == 1); // points aren't in it
+	mu_test(!pictures[0].on_terrain && pictures[1].on_terrain);
+	mu_test(pictures[1].list_primitives.empty()); // too far
+	mu_test(world.canvas.zlpoints.list_lights.size() == 1);
+
+	prepare_at({0, -100, 420});
+	mu_test(pictures.at(1).list_primitives.size() == 1);
+
+	prepare_at({0, -100, 1000});
+	mu_test(pictures.size() == 2); // from the other side
+	world.camera.target_pos = {0, 0, 2000};
+	sys::cached_matrices_recalc(world);
+	world.canvas.gnd_pics.list.clear();
+	world.canvas.zlpoints.list_lights.clear();
+	sys::scenery_prepare_render(world);
+	mu_test(pictures.empty() && world.canvas.zlpoints.list_lights.empty()); // behind the camera
+}
