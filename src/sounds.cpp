@@ -6,11 +6,11 @@
 constexpr const char* SOUNDS_BY_POWER[] = {"engine", "prop"};
 constexpr const char* SOUNDS[] = {
 	"burner", "touchdwn", "extendldg", "retractldg", "stallhorn", "gearhorn", "hit", "damage", "blast", "blast2",
-	"gun", "missile", "rocket", "bombsaway", "bang",
+	"gun", "missile", "rocket", "bombsaway", "bang", "warning",
 };
 
 // loops of an aircraft, AudioLoop::key is made of one of them and the index of the aircraft
-enum class LoopKind { ENGINE, BURNER, MOTOR, STALL_HORN, GEAR_HORN, WIND, COUNT };
+enum class LoopKind { ENGINE, BURNER, MOTOR, STALL_HORN, GEAR_HORN, MISSILE_WARNING, WIND, COUNT };
 
 static uint64_t _loop_key(LoopKind kind, int index) {
 	return 1 + (uint64_t) index * (uint64_t) LoopKind::COUNT + (uint64_t) kind;
@@ -53,6 +53,11 @@ static bool _gear_horn_is_on(const World& world, const Aircraft& self) {
 		&& aircraft_altitude(self, world_surface_at(world, self.translation).y) < ALTITUDE;
 }
 
+// a missile follows it
+static bool _missile_warning_is_on(const World& world, const Aircraft& self) {
+	return std::any_of(world.projectiles.begin(), world.projectiles.end(), [&](const auto& projectile) { return projectile.target == self.id; });
+}
+
 static void _aircraft_loops(const World& world, int index, mu::Vec<AudioLoop>& loops) {
 	const auto& self = world.aircrafts[index];
 	const auto add = [&](LoopKind kind, mu::StrView name, const AudioSource& source) {
@@ -87,6 +92,9 @@ static void _aircraft_loops(const World& world, int index, mu::Vec<AudioLoop>& l
 		}
 		if (_gear_horn_is_on(world, self)) {
 			add(LoopKind::GEAR_HORN, "gearhorn", { .gain = HORN_GAIN });
+		}
+		if (_missile_warning_is_on(world, self)) {
+			add(LoopKind::MISSILE_WARNING, "warning", { .gain = HORN_GAIN });
 		}
 	}
 }

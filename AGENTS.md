@@ -590,8 +590,8 @@ OpenGL wrappers (graphics.h):
   shipped one.
 - Helicopters have no rotor model, their thrust lifts them.
 - Weapons, radar and menus without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.
-- `warning.wav` and `notice.wav` aren't played, `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the
-  sub window has, when the gear horn sounds and how loud everything is are guessed.
+- `notice.wav` isn't played, `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the
+  sub window has, when the gear horn and `warning.wav` sound and how loud everything is are guessed.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.

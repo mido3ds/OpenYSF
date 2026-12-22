@@ -21,7 +21,7 @@ static Aircraft& _sounds_world(World& world, int others = 0) {
 	}
 	for (const char* name : {
 		"burner", "touchdwn", "extendldg", "retractldg", "stallhorn", "gearhorn", "hit", "damage", "blast", "blast2", "wind", "motor",
-		"gun", "missile", "rocket", "bombsaway", "bang",
+		"gun", "missile", "rocket", "bombsaway", "bang", "warning",
 	}) {
 		world.audio_buffers[name] = AudioBuffer { .samples = mu::Vec<float>(1000, 0.1f) };
 	}
@@ -270,6 +270,14 @@ TEST_SUITE(test_sounds_weapons) {
 	mu_test(heard(fired, WeaponKind::B500) == "bombsaway" && heard(exploded, WeaponKind::B500HD) == "blast2");
 	mu_test(heard(fired, WeaponKind::FLR) == "" && heard(fired, WeaponKind::FUEL) == "" && heard(exploded, WeaponKind::FUEL) == "");
 	mu_test(heard(fired, WeaponKind::SMOKE) == "");
+
+	// a missile that follows the player, until it's fooled by a flare
+	world.projectiles.push_back(Projectile { .id = object_id_next(), .kind = WeaponKind::AIM9, .target = object_id_next() });
+	mu_test(_count_after_frame(world, "warning") == 0);
+	world.projectiles.back().target = plane.id;
+	mu_test(_count_after_frame(world, "warning") == 1);
+	world.projectiles.back().target = 0;
+	mu_test(_count_after_frame(world, "warning") == 0);
 }
 
 TEST_SUITE(test_sounds_wind) {
