@@ -152,6 +152,14 @@ namespace canvas {
 			glm::vec4 color;
 		};
 
+		// Letters made of lines, for any size and direction, see stroke_font.h.
+		struct StrokeText {
+			mu::Str text;
+			glm::vec2 p;         // left end of the base line
+			glm::vec2 right, up; // as long as the letters are high
+			glm::vec4 color;
+		};
+
 		struct Circle {
 			glm::vec2 center;
 			float radius;
@@ -291,6 +299,7 @@ struct Canvas {
 		mu::Vec<canvas::hud::LineStrip> list_line_strips;
 		mu::Vec<canvas::hud::FilledArc> list_filled_arcs;
 		mu::Vec<canvas::hud::FilledTriangle> list_filled_triangles;
+		mu::Vec<canvas::hud::StrokeText> list_texts;
 	} hud_geoms;
 };
 
@@ -339,6 +348,10 @@ inline void canvas_add(Canvas& self, canvas::hud::FilledArc&& a) {
 
 inline void canvas_add(Canvas& self, canvas::hud::FilledTriangle&& t) {
 	self.hud_geoms.list_filled_triangles.push_back(std::move(t));
+}
+
+inline void canvas_add(Canvas& self, canvas::hud::StrokeText&& t) {
+	self.hud_geoms.list_texts.push_back(std::move(t));
 }
 
 inline void canvas_add(Canvas& self, canvas::Axis&& a) {
