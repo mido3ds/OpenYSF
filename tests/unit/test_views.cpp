@@ -323,3 +323,104 @@ TEST_SUITE(test_views_of_the_dat_file) {
 	mu_test(almost_equal(camera.front, glm::vec3{1, 0, 0}));
 	world.text_overlay_list.clear();
 }
+
+// F4: whatever is fired is faster than a frame, so it's followed from the last step to this one as aircraft are
+TEST_SUITE(test_views_weapon) {
+	World world {};
+	auto& plane = _views_world(world, 1);
+	auto& camera = world.camera;
+	const auto fire = [&](WeaponKind kind, ObjectId shooter, glm::vec3 position) {
+		world.projectiles.push_back(Projectile {
+			.id = object_id_next(), .kind = kind, .position = position, .velocity = {0, 0, 500}, .step_start = position, .shooter = shooter,
+		});
+		return world.projectiles.back().id;
+	};
+	const auto follows = [&](glm::vec3 position) {
+		sys::camera_update(world);
+		return almost_equal(camera.target_pos, position) && camera.position.z < position.z && camera.position.y < position.y
+			&& glm::distance(camera.position, position) < 20;
+	};
+
+	// there is nothing of the player: rounds and flares don't count
+	fire(WeaponKind::AIM9, world.aircrafts[1].id, {0, -2000, 0});
+	fire(WeaponKind::GUN, plane.id, {0, -2000, 0});
+	fire(WeaponKind::FLR, plane.id, {0, -2000, 0});
+	_press(world, &Events::weapon_view);
+	mu_test(camera.mode == CameraMode::Weapon && camera.target_pos == plane.translation && camera.position.z < plane.translation.z);
+
+	fire(WeaponKind::AIM9, plane.id, {10, -1000, 500});
+	mu_test(follows({10, -1000, 500}) && camera.velocity.z == 500);
+	fire(WeaponKind::B500, plane.id, {20, -900, 0});
+	mu_test(follows({10, -1000, 500})); // as long as it flies
+	_press(world, &Events::weapon_view);
+	mu_test(follows({20, -900, 0})); // now the last one
+
+	// what it hit stays in the picture until there is something else to see
+	world.projectiles.pop_back();
+	world.projectiles.pop_back();
+	const auto place = camera.position;
+	plane.translation.z += 1000;
+	mu_test(follows({20, -900, 0}) && camera.position == place && camera.velocity == glm::vec3(0, 0, 0));
+	fire(WeaponKind::RKT, plane.id, {30, -800, 100});
+	mu_test(follows({30, -800, 100}));
+
+	// something that doesn't move
+	world.projectiles.back().velocity = {};
+	mu_test(follows({30, -800, 100}));
+}
+
+TEST_SUITE(test_views_sub_window) {
+	World world {};
+	auto& plane = _views_world(world, 2);
+	auto& sub = world.sub_window;
+	const auto key = [&](SDL_Keycode code) {
+		const bool taken = sub_window_menu_key(world, code);
+		sys::camera_update(world);
+		return taken;
+	};
+	const auto texts = [&] {
+		sys::sub_window_prepare_render(world);
+		const int count = world.canvas.text.list_hud.size();
+		world.canvas.text.list_hud.clear();
+		return count;
+	};
+
+	mu_test(!key(SDLK_1) && !sub.is_open && texts() == 0); // digits have other jobs
+	_press(world, &Events::sub_window_menu);
+	mu_test(sub.menu_is_open && !sub.is_open && texts() > 5);
+	mu_test(!key(SDLK_g) && key(SDLK_9) && sub.menu_is_open && !sub.is_open);
+	mu_test(key(SDLK_3) && !sub.menu_is_open && sub.is_open);
+	mu_test(sub.camera.mode == CameraMode::Computer && sub.camera.view_target == 1);
+	mu_test(world.camera.mode == CameraMode::Orbit && world.camera.view_target == -1);
+	mu_test(sub.camera.target_pos == plane.translation && sub.camera.position != world.camera.position);
+	mu_test(!key(SDLK_1));
+
+	// once more is the next one
+	_press(world, &Events::sub_window_menu);
+	mu_test(key(SDLK_KP_3) && sub.camera.view_target == 2);
+
+	// it follows the player, whatever happens to the others
+	world.aircrafts[1].should_be_removed = true;
+	aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
+	sim_load(world);
+	sys::camera_update(world);
+	mu_test(sub.camera.aircraft == &world.aircrafts[0] && sub.camera.view_target == 1);
+	mu_test(sub.camera.mode == CameraMode::Computer);
+
+	// the keys of the big picture leave it alone
+	_press(world, &Events::cockpit_cycle);
+	mu_test(world.camera.mode == CameraMode::Cockpit && sub.camera.mode == CameraMode::Computer);
+
+	_press(world, &Events::sub_window_menu);
+	mu_test(key(SDLK_ESCAPE) && !sub.menu_is_open && sub.is_open);
+	mu_test(!key(SDLK_ESCAPE));
+	_press(world, &Events::sub_window_menu);
+	mu_test(key(SDLK_0) && !sub.menu_is_open && !sub.is_open);
+
+	// without a player it has nothing to show
+	_press(world, &Events::sub_window_menu);
+	mu_test(key(SDLK_2) && sub.camera.mode == CameraMode::Chase);
+	world.camera.aircraft = nullptr;
+	sys::camera_update(world);
+	mu_test(!sub_window_is_shown(world));
+}

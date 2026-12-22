@@ -6,6 +6,7 @@
 #include <glm/gtc/matrix_transform.hpp> // glm::perspective, glm::lookAt
 #include <glm/gtx/transform.hpp> // glm::translate, glm::scale of a vector
 
+#include "damage.h"
 #include "math.h"
 
 // forward declarations to avoid circular dependencies
@@ -24,7 +25,7 @@ enum class CameraMode {
 	FixedPoint,    // F2 again: the aircraft flies by
 	VariablePoint, // F2 again: the same, but the camera goes to another point ahead whenever the aircraft has passed
 	Computer,      // F3: from another aircraft to the player
-	Weapon,        // F4: behind what the player fired last
+	Weapon,        // F4: behind what the player fired last, or behind the player until there is something
 	ILS,           // F8 after the towers, F6 in old ctlassign.cfg
 	BombingAim,    // F1 after EXCAMERA, as long as there are bombs: down to where one would fall
 	Observer,      // F10: stands where the last view was, and flies by stick and trigger
@@ -72,6 +73,8 @@ struct Camera {
 	glm::ivec2 last_mouse_pos;
 
 	bool enable_rotating_around;
+
+	ObjectId weapon; // Weapon: the projectile that it follows, or followed until it hit something. 0 if there was none yet
 
 	CameraMode _placed_mode = CameraMode::Orbit; // of the last frame
 	glm::vec3 _fixed_point;  // FixedPoint and VariablePoint: where it stands

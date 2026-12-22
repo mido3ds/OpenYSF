@@ -97,11 +97,8 @@ void sim_advance(World& world, double dt) {
 	seen = events.size();
 }
 
-void render_frame(World& world) {
-	TEXT_OVERLAY("fps: {:.2f}", 1.0f/world.loop_timer.delta_time);
-
-	sys::projection_update(world);
-	sys::camera_update(world);
+// what World::camera sees, to the lists of the canvas
+static void _view_prepare(World& world) {
 	sys::cached_matrices_recalc(world);
 	world.canvas.atmosphere = canvas_atmosphere(world);
 
@@ -109,11 +106,14 @@ void render_frame(World& world) {
 	sys::aircrafts_prepare_render(world);
 	sys::hud_prepare_render(world);
 	sys::input_prepare_render(world);
+	sys::sub_window_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::hud_geoms_demo(world);
+}
 
-	sys::canvas_rendering_begin(world);
+// same, to the picture
+static void _view_draw(World& world) {
 	sys::canvas_render_ground(world);
 	sys::canvas_render_gnd_pictures(world);
 	sys::canvas_render_scenery(world);
@@ -125,8 +125,46 @@ void render_frame(World& world) {
 	sys::canvas_render_axes(world);
 	sys::canvas_render_lines(world);
 	sys::canvas_render_text(world);
+}
+
+// again from the camera of the sub window, in a corner and without a HUD
+static void _sub_window_draw(World& world) {
+	auto& self = world.sub_window;
+	const auto projection = world.projection;
+	const auto mats = world.mats;
+	const auto atmosphere = world.canvas.atmosphere;
+	const auto texts = world.text_overlay_list.size();
+	std::swap(world.camera, self.camera);
+	const auto size = glm::max(window_drawable_size(world) / 3, glm::ivec2{1, 1});
+	world.projection.aspect = (float) size.x / size.y;
+
+	sys::canvas_lists_clear(world);
+	_view_prepare(world);
+	sys::canvas_sub_window_begin(world, size);
+	_view_draw(world);
+	sys::canvas_sub_window_end(world);
+
+	std::swap(world.camera, self.camera);
+	world.projection = projection;
+	world.mats = mats;
+	world.canvas.atmosphere = atmosphere;
+	world.text_overlay_list.resize(texts); // it's about the big picture
+}
+
+void render_frame(World& world) {
+	TEXT_OVERLAY("fps: {:.2f}", 1.0f/world.loop_timer.delta_time);
+
+	sys::projection_update(world);
+	sys::camera_update(world);
+
+	_view_prepare(world);
+	sys::canvas_rendering_begin(world);
+	_view_draw(world);
 	sys::canvas_render_hud_geoms(world);
 	sys::canvas_render_hud_text(world);
+	if (sub_window_is_shown(world)) {
+		_sub_window_draw(world);
+	}
 	sys::canvas_resolve(world);
 
 	sys::imgui_rendering_begin(world);

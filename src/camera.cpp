@@ -64,8 +64,23 @@ int camera_ils_count(const World& world) {
 }
 
 void camera_aircraft_removed(World& world, int index) {
-	auto& target = world.camera.view_target;
-	target = target == index ? -1 : target > index ? target - 1 : target;
+	for (int* target : {&world.camera.view_target, &world.sub_window.camera.view_target}) {
+		*target = *target == index ? -1 : *target > index ? *target - 1 : *target;
+	}
+}
+
+// index in World::projectiles of the last thing that the player fired or dropped, -1 if none is on its way
+static int _last_weapon(const World& world, const Camera& self) {
+	int last = -1;
+	for (int i = 0; i < (int) world.projectiles.size(); i++) {
+		const auto& projectile = world.projectiles[i];
+		const auto kind = projectile.kind;
+		const bool is_seen = weapon_is_aam(kind) || weapon_is_bomb(kind) || kind == WeaponKind::AGM65 || kind == WeaponKind::RKT;
+		if (is_seen && projectile.shooter == self.aircraft->id && (last == -1 || projectile.id > world.projectiles[last].id)) {
+			last = i;
+		}
+	}
+	return last;
 }
 
 ///////////////////////////// keys /////////////////////////////
@@ -184,6 +199,11 @@ static void _apply_keys(const World& world, Camera& self, const Events& events) 
 	if (events.view_target_cycle) {
 		_view_target_cycle(world, self, step, self.mode != CameraMode::Computer);
 	}
+	if (events.weapon_view) {
+		const int last = _last_weapon(world, self);
+		self.weapon = last != -1 ? world.projectiles[last].id : 0;
+		_mode_set(self, CameraMode::Weapon);
+	}
 	if (events.observer_view) {
 		_mode_set(self, CameraMode::Observer);
 	}
@@ -259,7 +279,7 @@ static void _place_around(const World& world, Camera& self, const Events& events
 	const auto angles = local_euler_angles_from_quat(pose.orientation);
 	const bool turns_with_aircraft = self.mode == CameraMode::Orbit;
 	auto transformation = turns_with_aircraft ? local_euler_angles_matrix(angles, pose.translation)
-		: transformation_matrix(pose.translation, {self.mode == CameraMode::Chase ? -_heading(angles.front) : 0, 0, 0});
+		: transformation_matrix(pose.translation, {self.mode == CameraMode::FixedAngle ? 0 : -_heading(angles.front), 0, 0});
 	transformation = glm::rotate(transformation, self.pitch, glm::vec3{0, -1, 0});
 	transformation = glm::rotate(transformation, self.yaw, glm::vec3{-1, 0, 0});
 	self.position = transformation * glm::vec4{0, 0, -distance, 1};
@@ -303,6 +323,25 @@ static void _place_at_computer(const World& world, Camera& self) {
 	self.target_pos = aircraft_pose_shown(world, *self.aircraft).translation;
 	self.position = pose.translation - normalize_or_zero(self.target_pos - pose.translation) * distance + self.world_up * 0.3f * distance;
 	self.velocity = computer.velocity;
+}
+
+// it stays where it was when the weapon hit something, until there is another one
+static void _place_at_weapon(const World& world, Camera& self) {
+	int index = world_find_projectile(world, self.weapon);
+	if (index == -1) {
+		index = _last_weapon(world, self);
+		if (index == -1) {
+			return;
+		}
+		self.weapon = world.projectiles[index].id;
+	}
+
+	constexpr float BEHIND = 12, ABOVE = 2; // m
+	const auto& projectile = world.projectiles[index];
+	const auto direction = glm::length(projectile.velocity) > 1 ? glm::normalize(projectile.velocity) : projectile.orientation * glm::vec3{0, 0, 1};
+	self.target_pos = glm::mix(projectile.step_start, projectile.position, sim_step_shown(world));
+	self.position = self.target_pos - direction * BEHIND + self.world_up * ABOVE;
+	self.velocity = projectile.velocity;
 }
 
 static void _place_at_ils(const World& world, Camera& self, const Aircraft& aircraft) {
@@ -399,6 +438,8 @@ static void _place(const World& world, Camera& self, const Events& events, bool 
 		_place_at_fixed_point(world, self, is_new);
 	} else if (self.mode == CameraMode::Computer) {
 		_place_at_computer(world, self);
+	} else if (self.mode == CameraMode::Weapon && (self.weapon != 0 || _last_weapon(world, self) != -1)) {
+		_place_at_weapon(world, self);
 	} else if (self.mode == CameraMode::Observer) {
 		_place_observer(world, self, events);
 	} else {
@@ -423,6 +464,16 @@ static void _place(const World& world, Camera& self, const Events& events, bool 
 	}
 }
 
+static void _move(const World& world, Camera& self, Events& events) {
+	if (self.aircraft) {
+		_apply_keys(world, self, events);
+		_leave_missing_place(world, self);
+	}
+	_place(world, self, events, self.mode != self._placed_mode);
+	self._placed_mode = self.mode;
+	events_clear_once_camera(events);
+}
+
 namespace sys {
 
 	void projection_init(World& world) {
@@ -434,15 +485,16 @@ namespace sys {
 	void camera_update(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.camera;
-		if (self.aircraft) {
-			_apply_keys(world, self, world.events);
-			_leave_missing_place(world, self);
+		if (world.events.sub_window_menu) {
+			world.sub_window.menu_is_open = !world.sub_window.menu_is_open;
 		}
-		_place(world, self, world.events, self.mode != self._placed_mode);
-		self._placed_mode = self.mode;
+		_move(world, world.camera, world.events);
 
-		events_clear_once_camera(world.events);
+		if (auto& self = world.sub_window; self.is_open) {
+			self.camera.aircraft = world.camera.aircraft;
+			self.camera.tower_viewpoints = world.camera.tower_viewpoints;
+			_move(world, self.camera, self.events);
+		}
 	}
 
 	void projection_update(World& world) {

@@ -396,7 +396,8 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "zoom", world.camera.zoom_multiplier);
 		_put(out, "magnification", camera_magnification(world.camera));
 		_put(out, "view_target", world.camera.view_target); // index of the aircraft that F9 chose, -1 is the player
-		_put(out, "yaw", glm::degrees(world.camera.yaw));
+		_put(out, "sub_window", world.sub_window.is_open ? CAMERA_MODES[(int) world.sub_window.camera.mode] : "closed");
+	_put(out, "yaw", glm::degrees(world.camera.yaw));
 		_put(out, "pitch", glm::degrees(world.camera.pitch));
 	out += '}';
 

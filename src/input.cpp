@@ -326,6 +326,9 @@ namespace sys {
 			} else if (event.type == SDL_KEYDOWN && !event.key.repeat && !ImGui::GetIO().WantTextInput) {
 				const auto key = event.key.keysym.sym;
 				self.keys_down[event.key.keysym.scancode] = tapped[event.key.keysym.scancode] = true;
+				if (sub_window_menu_key(world, key)) {
+					continue;
+				}
 				_button_changed(world, INPUT_KEYBOARD, key, true);
 
 				if (key == SDLK_ESCAPE && input.quit_armed) {
