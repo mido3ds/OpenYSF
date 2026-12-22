@@ -20,6 +20,8 @@ struct Settings {
 	bool no_tail_strike = true;
 	bool can_land_anywhere = true;
 
+	bool traffic = true; // aircraft of the scenery, from the next one that is loaded on
+
 	// Aircraft break by too many g and too much speed. Off, because the manual only knows of black-outs.
 	bool overstress = false;
 

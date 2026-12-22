@@ -114,9 +114,10 @@ static bool _deck_under(const GroundObj& self, const glm::vec3& pos, float& y, g
 
 GroundSurface world_surface_at(const World& world, const glm::vec3& pos) {
 	auto surface = scenery_surface_at(world.scenery, pos.x, pos.z);
-	for (const auto& ground_obj : world.ground_objs) {
-		if (_deck_under(ground_obj, pos, surface.y, surface.normal)) {
+	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
+		if (_deck_under(world.ground_objs[i], pos, surface.y, surface.normal)) {
 			surface.area = AreaKind::LAND;
+			surface.deck = i;
 		}
 	}
 	return surface;

@@ -153,7 +153,6 @@ struct GroundObjSpawn {
 };
 
 // AOB: aircraft of the computer
-// shortcut: nobody spawns them, that needs an autopilot that can do FLYAIRROUTE and CIRCLE
 struct AircraftSpawn {
 	mu::Str name;
 	glm::vec3 pos, rotation; // see transformation_matrix()

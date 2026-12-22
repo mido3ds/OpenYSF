@@ -18,6 +18,8 @@
 #include "scenery.h"
 #include "ground_obj.h"
 #include "aircraft.h"
+#include "airport.h"
+#include "pilot.h"
 #include "audio.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
@@ -239,6 +241,7 @@ struct World {
 	mu::Vec<Aircraft> aircrafts;
 	mu::Vec<GroundObj> ground_objs;
 	Scenery scenery;
+	Airports airports;
 	glm::vec3 wind; // m/s, where the air goes to, the same everywhere
 	Environment environment;
 
@@ -355,6 +358,7 @@ namespace sys {
 	void aircrafts_init(World& world);
 	void aircrafts_free(World& world);
 	void _aircrafts_apply_user_controls(World& world);
+	void pilots_update(World& world);
 	void _aircrafts_update_systems(World& world);
 	void _aircrafts_apply_physics(World& world);
 	void _aircrafts_animate(World& world);
@@ -371,6 +375,7 @@ namespace sys {
 	void _ground_objs_animate(World& world);
 	void _ground_objs_apply_physics(World& world);
 	void ground_objs_load(World& world);
+	void airports_load(World& world);
 	void ground_objs_update(World& world);
 	void ground_objs_prepare_render(World& world);
 

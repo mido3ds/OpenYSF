@@ -3,7 +3,9 @@
 #include "world.h"
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template) {
+	static uint64_t last_id;
 	return Aircraft {
+		.id = ++last_id,
 		.aircraft_template = aircraft_template,
 		.should_be_loaded = true,
 		.should_be_parked = true,
@@ -521,6 +523,8 @@ void aircraft_unload(Aircraft& self) {
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.start = start_info;
+	self.deck = -1;
+	self.deck_velocity = {};
 	self.has_start = true;
 	self.damage.taken = 0;
 	self.damage.destroyed = false;
@@ -646,6 +650,9 @@ namespace sys {
 
 		if (signal_handle(world.signals.scenery_loaded)) {
 			for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+				if (world.aircrafts[i].is_traffic) {
+					continue; // airports_load() removes it
+				}
 				if (i < (int) world.scenery.start_infos.size()) {
 					aircraft_set_start(world.aircrafts[i], world.scenery.start_infos[i]);
 				} else {
@@ -658,6 +665,22 @@ namespace sys {
 		_aircrafts_remove(world);
 	}
 
+	// a start on a ship is where the ship is now
+	static void _go_to_carrier(const World& world, Aircraft& self) {
+		if (!self.has_start || self.start.carrier.empty()) {
+			return;
+		}
+		for (const auto& ground_obj : world.ground_objs) {
+			if (ground_obj.spawn.tag == self.start.carrier) {
+				const auto pose = local_euler_angles_matrix(ground_obj.angles, ground_obj.translation)
+					* transformation_matrix(self.start.carrier_position, self.start.carrier_attitude);
+				self.translation = glm::vec3(pose[3]);
+				self.orientation = glm::quat_cast(glm::mat3(pose));
+				return;
+			}
+		}
+	}
+
 	void aircrafts_park(World& world) {
 		DEF_SYSTEM
 
@@ -666,9 +689,15 @@ namespace sys {
 		for (auto& aircraft : world.aircrafts) {
 			if (aircraft.should_be_parked) {
 				aircraft.should_be_parked = false;
+				_go_to_carrier(world, aircraft);
 				const auto ground = world_surface_at(world, aircraft.translation);
 				if (aircraft_altitude(aircraft, ground.y) < aircraft.landing_gear.rest_height + NEAR) {
 					aircraft_park(aircraft, ground);
+					aircraft.deck = ground.deck;
+					if (ground.deck != -1) {
+						aircraft.velocity = aircraft.deck_velocity
+							= ground_obj_velocity_at(world.ground_objs[ground.deck], aircraft.translation);
+					}
 				}
 			}
 		}
@@ -678,6 +707,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		_aircrafts_apply_user_controls(world);
+		pilots_update(world);
 		_aircrafts_update_systems(world);
 		_aircrafts_apply_physics(world);
 		_aircrafts_animate(world);

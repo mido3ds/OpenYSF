@@ -12,6 +12,7 @@
 #include "damage.h"
 #include "dat.h"
 #include "model.h"
+#include "pilot.h"
 #include "propeller.h"
 #include "stp.h"
 #include "templates.h"
@@ -77,6 +78,14 @@ struct Pose {
 };
 
 struct Aircraft {
+	// Never the same for two of them, it stays after aircraft_respawn(). For who has to find it again later, because
+	// aircraft move in World::aircrafts. See aircraft_index()
+	uint64_t id;
+	int iff;     // team, 0 to 3, the others are enemies
+	mu::Str tag; // how missions call it, may be empty
+	Pilot pilot; // the computer that flies it, if any
+	bool is_traffic; // came with the scenery and goes with it
+
 	AircraftTemplate aircraft_template;
 	Model model;
 	Model cockpit_model;
@@ -236,6 +245,10 @@ struct Aircraft {
 		bool was_on_ground;            // at the end of the last step, for a wreck too
 	} crash;
 
+	// the ship or bridge that the wheels are on, -1 if they are on the ground or in the air, see GroundSurface::deck
+	int deck = -1;
+	glm::vec3 deck_velocity; // m/s where the aircraft is, zero if the wheels are on the ground or in the air
+
 	StartInfo start; // where aircraft_set_start() put it last, to begin again from there
 };
 
@@ -266,6 +279,9 @@ float aircraft_angle_of_attack(const Aircraft& self);
 float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude);
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack);
+
+// m/s through the air, slower than that the wings can't carry the aircraft with the weight and the flaps that it has now
+float aircraft_stall_speed(const Aircraft& self, float air_density);
 
 // newtons, throttle: 0..1 of what the engine can do. Negative if a slow propeller holds the aircraft back
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density);

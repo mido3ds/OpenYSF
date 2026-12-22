@@ -50,6 +50,7 @@ struct GroundSurface {
 	glm::vec3 normal; // unit length, points away from the ground
 	AreaKind area;    // water or land, NOAREA if the scenery doesn't say, which is dry too
 	FieldID region;   // RUNWAY, TAXIWAY, AIRPORT_AREA or NONE
+	int deck = -1;    // index in World::ground_objs if it is the deck of one, see world_surface_at()
 };
 
 // Ground at world x,z. The only place that knows the shape of the ground:

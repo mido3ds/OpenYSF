@@ -56,6 +56,7 @@ void sim_load(World& world) {
 	sys::scenery_update(world);
 	sys::aircrafts_load(world);
 	sys::ground_objs_load(world);
+	sys::airports_load(world);
 	sys::aircrafts_park(world); // on decks too
 
 	world.collisions.clear(); // has indices of what may be gone

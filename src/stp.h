@@ -14,8 +14,7 @@ struct StartInfo {
 	int iff = -1; // P IFF, only for this team. -1 is for everybody
 
 	// P CARRIER, tag of the ground object that it stands on, or empty. Position and attitude are where that is
-	// before it moves.
-	// shortcut: nobody reads it, change that when ships move
+	// before it moves, sys::aircrafts_park() puts the aircraft to where it is now.
 	mu::Str carrier;
 	glm::vec3 carrier_position; // from the origin of the carrier, which may be turned
 	glm::vec3 carrier_attitude;

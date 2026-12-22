@@ -1,0 +1,515 @@
+#include "world.h"
+#include "pilot_tasks.h"
+
+#include <algorithm>
+
+constexpr struct { PilotTask task; mu::StrView name; } TASK_NAMES[] = {
+	{PilotTask::NONE, "none"}, {PilotTask::CIRCLE, "circle"}, {PilotTask::STRAIGHT, "straight"},
+	{PilotTask::HEADING, "heading"}, {PilotTask::GO_TO, "go-to"}, {PilotTask::ROUTE, "route"},
+	{PilotTask::LAND, "land"}, {PilotTask::FORMATION, "formation"}, {PilotTask::DOGFIGHT, "dogfight"},
+	{PilotTask::COVER, "cover"}, {PilotTask::GROUND_ATTACK, "ground-attack"}, {PilotTask::BOMBING, "bombing"},
+};
+
+mu::StrView pilot_task_name(PilotTask task) {
+	for (const auto& pair : TASK_NAMES) {
+		if (pair.task == task) {
+			return pair.name;
+		}
+	}
+	mu_unreachable();
+}
+
+PilotTask pilot_task_from_name(mu::StrView name) {
+	for (const auto& pair : TASK_NAMES) {
+		if (pair.name == name) {
+			return pair.task;
+		}
+	}
+	return PilotTask::NONE;
+}
+
+mu::StrView pilot_phase_name(PilotPhase phase) {
+	switch (phase) {
+	case PilotPhase::FLY:       return "fly";
+	case PilotPhase::PARKED:    return "parked";
+	case PilotPhase::TAXI_OUT:  return "taxi out";
+	case PilotPhase::TAKE_OFF:  return "take off";
+	case PilotPhase::CLIMB_OUT: return "climb out";
+	case PilotPhase::APPROACH:  return "approach";
+	case PilotPhase::FINAL:     return "final";
+	case PilotPhase::ROLL_OUT:  return "roll out";
+	case PilotPhase::TAXI_IN:   return "taxi in";
+	case PilotPhase::ARRIVED:   return "arrived";
+	}
+	mu_unreachable();
+}
+
+Pilot pilot_new(const PilotOrder& order) {
+	return Pilot { .order = order };
+}
+
+void pilot_set_phase(Pilot& self, PilotPhase phase) {
+	self.phase = phase;
+	self.phase_time = 0;
+}
+
+static bool _is_going_to_fly(PilotPhase phase) {
+	return phase == PilotPhase::PARKED || phase == PilotPhase::TAXI_OUT || phase == PilotPhase::TAKE_OFF || phase == PilotPhase::CLIMB_OUT;
+}
+
+void pilot_command(Aircraft& self, const PilotOrder& order) {
+	auto& pilot = self.pilot;
+	const bool goes_on = pilot.order.task != PilotTask::NONE && _is_going_to_fly(pilot.phase) && order.task != PilotTask::NONE;
+	pilot.order = order;
+	pilot.lands_by_order = false;
+	pilot.is_leaving = false;
+	pilot.enemy = 0;
+	pilot.enemy_time = 0;
+	pilot.look_time = 0;
+	pilot.goes_around_terrain = false;
+	pilot.climb_needed = 0;
+	pilot.route_next = -1;
+	pilot.altitude = order.altitude > 0 ? order.altitude : -self.translation.y;
+	pilot.speed = order.speed > 0 ? order.speed : aircraft_airspeed(self);
+	pilot.heading = order.task == PilotTask::HEADING ? order.heading : heading_of(aircraft_angles(self).front);
+	pilot.turns_left = true;
+	if (order.task == PilotTask::GO_TO) {
+		pilot.center = order.position;
+	} else {
+		const auto front = heading_dir(pilot.heading);
+		pilot.center = self.translation + glm::vec3{-front.z, 0, front.x} * pilot_turn_radius(std::max(pilot.speed, 50.0f), HOLDING_BANK);
+	}
+	if (!goes_on) {
+		pilot_set_phase(pilot, PilotPhase::FLY);
+	}
+}
+
+void pilot_disengage(Aircraft& self) {
+	auto& controls = self.controls;
+	controls.trim = clamp(controls.trim + controls.elevator, -1.0f, 1.0f);
+	controls.elevator = controls.aileron = controls.rudder = 0;
+	self.pilot = pilot_new({});
+}
+
+int aircraft_index(const World& world, uint64_t id) {
+	for (int i = 0; id != 0 && i < (int) world.aircrafts.size(); i++) {
+		if (world.aircrafts[i].id == id) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+int ground_obj_index(const World& world, uint64_t id) {
+	for (int i = 0; id != 0 && i < (int) world.ground_objs.size(); i++) {
+		if (world.ground_objs[i].id == id) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+mu::StrView pilot_why_not(const World& world, const Aircraft& self, PilotTask task) {
+	if (self.damage.destroyed) {
+		return "destroyed";
+	}
+	// shortcut: only wings, change it when helicopters get a rotor model
+	if (self.maneuver.pitch_input_max <= 0 || self.cl_consts.slope <= 0) {
+		return "no wings";
+	}
+	if (task == PilotTask::LAND) {
+		Runway runway;
+		if (!runway_find_nearest(world, self.translation, AUTOLAND_RUNWAY_MIN, true, runway)) {
+			return "no ILS and long runway";
+		}
+		if (glm::length(world.wind) > AUTOLAND_WIND_MAX) {
+			return "too much wind";
+		}
+	}
+	return "";
+}
+
+float pilot_cruise_speed(const Pilot& self, const FlightState& state) {
+	const float speed = self.cruise_speed * std::sqrt(air_density_at(0) / state.air_density);
+	return std::max(speed, 1.5f * state.stall_speed);
+}
+
+// what the .dat file says, once
+static void _prepare(const Aircraft& self, Pilot& pilot) {
+	if (pilot.fuel_capacity > 0) {
+		return;
+	}
+	// REFVCRUS 480kt, REFACRUS 10000m
+	float speed = 0, altitude = 0;
+	datmap_get_floats(self.dat, "REFVCRUS", {&speed});
+	datmap_get_floats(self.dat, "REFACRUS", {&altitude});
+	pilot.cruise_speed = speed * std::sqrt(air_density_at(altitude) / air_density_at(0));
+	// REFVLAND 100kt
+	datmap_get_floats(self.dat, "REFVLAND", {&pilot.landing_speed});
+	pilot.fuel_capacity = std::max(self.mass.fuel, 1.0f);
+	datmap_get_floats(self.dat, "WEIGFUEL", {&pilot.fuel_capacity});
+	if (pilot.altitude == 0 && pilot.speed == 0) {
+		pilot_command(const_cast<Aircraft&>(self), pilot.order);
+	}
+}
+
+// slope that brings it `margin` metres over all that is to that heading
+static float _climb_needed(const World& world, const Aircraft& self, float heading, float speed, float margin) {
+	float slope = -INFINITY;
+	for (const float seconds : {2, 5, 10, 16, 24, 35}) {
+		const float distance = seconds * speed;
+		const auto pos = self.translation + distance * heading_dir(heading);
+		const float ground = -scenery_surface_at(world.scenery, pos.x, pos.z).y;
+		slope = std::max(slope, (ground + margin + self.translation.y) / distance);
+	}
+	return slope;
+}
+
+void pilot_avoid_terrain(const World& world, Aircraft& self, const FlightState& state, Course& course, float margin) {
+	auto& pilot = self.pilot;
+	constexpr float PERIOD = 0.8f; // the ground costs time
+	if (world.sim.time >= pilot.look_time) {
+		pilot.look_time = world.sim.time + PERIOD;
+		const float speed = std::max(state.ground_speed, 30.0f);
+		// what it can climb for half a minute without getting too slow
+		const float can = clamp(state.excess, 0.03f, 0.3f);
+
+		pilot.climb_needed = std::max(_climb_needed(world, self, state.track, speed, margin),
+			_climb_needed(world, self, course.track, speed, margin));
+		pilot.goes_around_terrain = pilot.climb_needed > can;
+		if (pilot.goes_around_terrain) {
+			float best = INFINITY;
+			// the side that it turns to already is better, so it doesn't change its mind all the time
+			for (const float turn : {0.0f, 0.4f, -0.4f, 0.8f, -0.8f, 1.3f, -1.3f, 2.0f, -2.0f, 3.1f}) {
+				const float heading = state.track + turn;
+				const float slope = std::max(_climb_needed(world, self, heading, speed, margin), can)
+					+ 0.02f * std::abs(turn) + 0.01f * std::abs(heading_turn(heading, course.track));
+				if (slope < best) {
+					best = slope;
+					pilot.detour_heading = heading;
+				}
+			}
+			pilot.climb_needed = can;
+		}
+	}
+	if (pilot.goes_around_terrain) {
+		course.track = pilot.detour_heading;
+		course.turn = 0;
+		course.bank_max = std::max(course.bank_max, 0.8f);
+		course.may_use_afterburner = true;
+	}
+	if (pilot.climb_needed > 0) {
+		const float climb_max = pilot_climb_to(state, INFINITY, std::min(course.speed, state.airspeed));
+		course.climb = std::max(course.climb, std::min(pilot.climb_needed * state.ground_speed, climb_max));
+	}
+}
+
+// Go over or under who comes too near. by_plan: id of one that it wants to be near
+static void _avoid_aircraft(const World& world, int index, Course& course, uint64_t by_plan) {
+	const auto& self = world.aircrafts[index];
+	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+		const auto& other = world.aircrafts[i];
+		if (i == index || other.id == by_plan || other.pilot.order.target == self.id || !other.visible || aircraft_on_ground(other)) {
+			continue;
+		}
+		constexpr float SECONDS = 12, DISTANCE = 80;
+		const auto way = other.translation - self.translation;
+		const auto velocity = other.velocity - self.velocity;
+		const float closing = -glm::dot(way, velocity);
+		if (closing <= 0) {
+			continue;
+		}
+		const float time = closing / glm::length2(velocity);
+		if (time < SECONDS && glm::length(way + time * velocity) < DISTANCE) {
+			const bool goes_up = way.y > 0 || (way.y == 0 && self.id > other.id); // y is down
+			course.climb = goes_up ? std::max(course.climb, 0.0f) + 6 : std::min(course.climb, 0.0f) - 6;
+			course.track += 0.4f;
+			course.bank_max = 0.8f;
+		}
+	}
+}
+
+void pilot_follow_safely(World& world, int index, const FlightState& state, Course course, float terrain_margin, uint64_t by_plan) {
+	auto& self = world.aircrafts[index];
+	_avoid_aircraft(world, index, course, by_plan);
+	pilot_avoid_terrain(world, self, state, course, terrain_margin);
+	pilot_follow(self, state, course);
+}
+
+void pilot_hold(World& world, int index, const FlightState& state, const glm::vec3& center, float altitude, float speed) {
+	const auto& self = world.aircrafts[index];
+	Course course { .speed = speed };
+	const float radius = 1.1f * pilot_turn_radius(std::max(speed, state.ground_speed), HOLDING_BANK);
+	course.track = pilot_circle_track(state, self.translation, center, radius, self.pilot.turns_left, course.turn);
+	course.climb = pilot_climb_to(state, altitude, speed);
+	pilot_follow_safely(world, index, state, course, TERRAIN_MARGIN);
+}
+
+// 0 at the first point of the route if there is none better
+static int _route_begin(const World& world, const Aircraft& self, const AirRoute& route) {
+	int nearest = 0;
+	float best = INFINITY;
+	for (int i = 0; i < (int) route.points.size(); i++) {
+		glm::vec3 pos;
+		if (airport_place_find(world, route.points[i].label, pos) && glm::distance2(pos, self.translation) < best) {
+			best = glm::distance2(pos, self.translation);
+			nearest = i;
+		}
+	}
+	return nearest;
+}
+
+const AirRoute* pilot_air_route(const World& world, const Pilot& self) {
+	for (const auto& route : world.scenery.root_fld.air_routes) {
+		if (route.name == self.order.name && !route.points.empty()) {
+			return &route;
+		}
+	}
+	return nullptr;
+}
+
+static bool _is_place_to_land(const AirRoute::Point& point) {
+	return point.kind == AirRoute::Point::Kind::AIRPORT || point.kind == AirRoute::Point::Kind::CARRIER;
+}
+
+void pilot_route_advance(const World& world, Aircraft& self) {
+	const auto* route = pilot_air_route(world, self.pilot);
+	if (route) {
+		self.pilot.route_next = (std::max(self.pilot.route_next, 0) + 1) % (int) route->points.size();
+	}
+}
+
+// the best runway of an airport, or the deck of a ship
+static bool _route_runway(const World& world, int index, const AirRoute::Point& point, Runway& out) {
+	if (point.kind == AirRoute::Point::Kind::CARRIER) {
+		return runway_find(world, point.label, out);
+	}
+	float best = INFINITY;
+	for (const auto& name : point.ils) {
+		Runway runway;
+		if (runway_find(world, name, runway)) {
+			if (const float cost = pilot_runway_cost(world, index, runway, point.approach_distance); cost < best) {
+				best = cost;
+				out = runway;
+			}
+		}
+	}
+	return best < INFINITY;
+}
+
+static void _fly_route(World& world, int index, const FlightState& state) {
+	auto& self = world.aircrafts[index];
+	auto& pilot = self.pilot;
+	const auto* route = pilot_air_route(world, pilot);
+	if (!route) {
+		mu::log_warning("'{}' has no air route '{}', '{}' circles", world.scenery.scenery_template.name, pilot.order.name, self.aircraft_template.short_name);
+		pilot_command(self, {.task = PilotTask::CIRCLE});
+		return;
+	}
+	if (pilot.route_next < 0 || pilot.route_next >= (int) route->points.size()) {
+		pilot.route_next = _route_begin(world, self, *route);
+	}
+	const auto& point = route->points[pilot.route_next];
+
+	glm::vec3 pos;
+	if (!airport_place_find(world, point.label, pos)) {
+		pilot_route_advance(world, self); // shortcut: nothing to see if no point of the route is there, it goes straight then
+		pilot_follow_safely(world, index, state, {.track = pilot.heading, .climb = pilot_climb_to(state, pilot.altitude, pilot.speed), .speed = pilot_cruise_speed(pilot, state)}, TERRAIN_MARGIN);
+		return;
+	}
+
+	const auto way = pos - self.translation;
+	const float distance = glm::length(glm::vec2(way.x, way.z));
+	// 250 kt, as below 10000 ft
+	constexpr float SPEED_MAX = 129;
+	const float speed = std::max(std::min(pilot.cruise_speed, SPEED_MAX) * std::sqrt(air_density_at(0) / state.air_density), 1.5f * state.stall_speed);
+	pilot.speed = speed;
+	if (Runway runway; _is_place_to_land(point) && distance < point.approach_distance + 20000 && _route_runway(world, index, point, runway)) {
+		pilot.runway = runway;
+		pilot_begin_approach(world, index, state, point.approach_distance);
+		return;
+	}
+	if (distance < std::max(1.2f * pilot_turn_radius(state.ground_speed, HOLDING_BANK), 500.0f)) {
+		pilot_route_advance(world, self);
+	}
+	pilot_follow_safely(world, index, state, {
+		.track = heading_of(way), .climb = pilot_climb_to(state, point.altitude, speed), .speed = speed,
+	}, TERRAIN_MARGIN);
+}
+
+static void _fly_formation(World& world, int index, const FlightState& state) {
+	auto& self = world.aircrafts[index];
+	auto& pilot = self.pilot;
+	const int leader_index = aircraft_index(world, pilot.order.target);
+	if (leader_index == -1 || leader_index == index || world.aircrafts[leader_index].damage.destroyed) {
+		pilot_hold(world, index, state, pilot.center, std::max(state.altitude, 300.0f), pilot_cruise_speed(pilot, state));
+		return;
+	}
+	const auto& leader = world.aircrafts[leader_index];
+	const float leader_speed = aircraft_airspeed(leader);
+	if (aircraft_on_ground(leader) || leader_speed < 1.1f * state.stall_speed) {
+		const float ground = -world_surface_at(world, leader.translation).y;
+		pilot_hold(world, index, state, leader.translation, ground + 600, 0.7f * pilot_cruise_speed(pilot, state));
+		return;
+	}
+	pilot.center = self.translation; // where it circles when the leader is gone
+
+	const auto front = heading_dir(heading_of(leader.velocity));
+	const auto right = glm::vec3{front.z, 0, -front.x};
+	const auto offset = pilot.order.position.x * right + pilot.order.position.y * glm::vec3{0, 1, 0} + pilot.order.position.z * front;
+	const auto way = leader.translation + offset - self.translation;
+	const float distance = glm::length(way);
+
+	constexpr float NEAR = 800;
+	if (distance > NEAR) {
+		// fly to where it will be, but not faster than it can slow down again
+		const float speed = std::min(leader_speed + 0.05f * distance, std::max(1.6f * leader_speed, pilot_cruise_speed(pilot, state)));
+		const auto to = way + leader.velocity * std::min(distance / std::max(speed, 1.0f), 30.0f);
+		pilot_follow_safely(world, index, state, {
+			.track = heading_of(to), .climb = pilot_climb_to(state, state.altitude - way.y, speed), .speed = speed,
+			.bank_max = 0.9f, .may_use_afterburner = true,
+		}, 60, leader.id);
+		return;
+	}
+	constexpr float SPRING = 0.08f, DAMPER = 0.5f; // 1/s^2, 1/s
+	auto accel = glm::clamp(SPRING * way, -6.0f, 6.0f) + DAMPER * (leader.velocity - self.velocity) + leader.acceleration;
+	const float ahead = glm::dot(way, state.air_dir);
+	const float limit = 0.7f * state.load_max * GRAVITY;
+	accel = glm::clamp(accel, -limit, limit);
+
+	// the ground, by the same look ahead as others
+	Course course { .track = state.track, .climb = state.climb, .speed = leader_speed };
+	pilot_avoid_terrain(world, self, state, course, 30);
+	if (course.climb > state.climb + 1) {
+		pilot_follow(self, state, course);
+		return;
+	}
+	pilot_steer(self, state, accel);
+	pilot_hold_speed(self, state, leader_speed + clamp(0.12f * ahead, -0.25f * leader_speed, 0.25f * leader_speed), true);
+}
+
+// Fuel or weapons run out. The autopilot of a human doesn't care, as the manual says nothing about it.
+static bool _has_to_return(const World& world, int index) {
+	const auto& self = world.aircrafts[index];
+	const auto& pilot = self.pilot;
+	constexpr float FUEL_LOW = 0.2f; // RTBFUELTHR of the missions
+	if (!pilot.returns_to_base || pilot.lands_by_order || pilot.order.task == PilotTask::LAND || index == player_index(world)) {
+		return false;
+	}
+	return self.mass.fuel < FUEL_LOW * pilot.fuel_capacity;
+}
+
+void pilot_return_to_base(World& world, int index) {
+	auto& self = world.aircrafts[index];
+	mu::log_info("'{}' returns to base", self.aircraft_template.short_name);
+	pilot_command(self, {.task = PilotTask::LAND});
+	self.pilot.lands_by_order = true;
+}
+
+static void _fly(World& world, int index, const FlightState& state) {
+	auto& self = world.aircrafts[index];
+	auto& pilot = self.pilot;
+	if (_has_to_return(world, index)) {
+		pilot_return_to_base(world, index);
+	}
+
+	const float speed_min = 1.25f * state.stall_speed;
+	const float speed = std::max(pilot.speed, speed_min);
+	switch (pilot.order.task) {
+	case PilotTask::NONE:
+		break;
+
+	case PilotTask::CIRCLE:
+	case PilotTask::GO_TO:
+		pilot_hold(world, index, state, pilot.center, pilot.altitude,
+			pilot.order.task == PilotTask::GO_TO && pilot.order.speed <= 0 ? pilot_cruise_speed(pilot, state) : speed);
+		break;
+
+	case PilotTask::STRAIGHT:
+	case PilotTask::HEADING: {
+		// the nose is at the heading, wind moves the aircraft to the side
+		const auto velocity = heading_dir(pilot.heading) * state.airspeed + self.wind;
+		pilot_follow_safely(world, index, state, {
+			.track = heading_of(velocity), .climb = pilot_climb_to(state, pilot.altitude, speed), .speed = speed,
+		}, TERRAIN_MARGIN);
+		break;
+	}
+
+	case PilotTask::ROUTE:
+		_fly_route(world, index, state);
+		break;
+
+	case PilotTask::LAND: {
+		Runway runway;
+		const bool by_autopilot = index == player_index(world);
+		const float length = by_autopilot ? AUTOLAND_RUNWAY_MIN : pilot_landing_distance(state);
+		if (runway_find(world, pilot.order.name, runway)
+			|| runway_find_nearest(world, self.translation, length, by_autopilot, runway)
+			|| (!by_autopilot && runway_find_nearest(world, self.translation, 0, false, runway))) {
+			pilot.runway = runway;
+			pilot_begin_approach(world, index, state, 0);
+		} else {
+			pilot_hold(world, index, state, pilot.center, pilot.altitude, speed);
+		}
+		break;
+	}
+
+	case PilotTask::FORMATION:
+		_fly_formation(world, index, state);
+		break;
+
+	case PilotTask::DOGFIGHT:
+	case PilotTask::COVER:
+	case PilotTask::GROUND_ATTACK:
+	case PilotTask::BOMBING:
+		if (!pilot_fight(world, index, state)) {
+			if (pilot.order.task == PilotTask::COVER) {
+				_fly_formation(world, index, state);
+			} else {
+				pilot_hold(world, index, state, pilot.center, std::max(pilot.altitude, 1000.0f), pilot_cruise_speed(pilot, state));
+			}
+		}
+		break;
+	}
+}
+
+// the human grabs the stick
+static bool _is_overridden(const Events& events) {
+	constexpr float MIN = 0.3f;
+	const auto moved = [](const std::optional<float>& axis) { return std::abs(axis.value_or(0)) > MIN; };
+	return events.stick_back || events.stick_front || events.stick_left || events.stick_right
+		|| moved(events.aileron_axis) || moved(events.elevator_axis);
+}
+
+namespace sys {
+
+	void pilots_update(World& world) {
+		DEF_SYSTEM
+
+		const int player = player_index(world);
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+			auto& self = world.aircrafts[i];
+			auto& pilot = self.pilot;
+			if (pilot.order.task == PilotTask::NONE || !self.visible || self.damage.destroyed) {
+				continue;
+			}
+			if (i == player && _is_overridden(world.events)) {
+				pilot_disengage(self);
+				continue;
+			}
+			if (!pilot_why_not(world, self, PilotTask::NONE).empty()) {
+				continue;
+			}
+
+			_prepare(self, pilot);
+			pilot.phase_time += SIM_DT;
+			const auto state = pilot_flight_state(world, self);
+			if (pilot.phase == PilotPhase::FLY && !aircraft_on_ground(self)) {
+				_fly(world, i, state);
+			} else {
+				pilot_use_runway(world, i, state);
+			}
+		}
+	}
+
+} // namespace sys
