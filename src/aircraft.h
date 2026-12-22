@@ -99,7 +99,7 @@ struct Aircraft {
 	bool visible = true;
 
 	glm::vec3 acceleration, velocity; // of the mass center, over the ground
-	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, same as World::wind
+	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, see wind_at()
 
 	float wing_area; // m^2
 	float half_span; // m, 0 if unknown

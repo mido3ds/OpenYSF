@@ -244,6 +244,7 @@ static const Property PROPERTIES[] = {
 
 	{"environment.night",         1,  0, 1, WORLD_SETTER(world.environment.night = v[0] != 0)},
 	{"environment.visibility",    1,  1, 1e6, WORLD_SETTER(world.environment.visibility = v[0])}, // metres
+	{"environment.turbulence",    1,  0, 30, WORLD_SETTER(world.environment.turbulence = v[0])}, // m/s
 	{"environment.clouds",        3,  0, 1e5, WORLD_SETTER((world.environment.clouds = {CloudLayer { v[0], v[1], v[2] }}))}, // coverage 0..1, bottom and top in metres
 
 	{"settings.debug_ui",         1,  0, 1, WORLD_SETTER(world.settings.debug_ui = v[0] != 0)},
@@ -251,6 +252,8 @@ static const Property PROPERTIES[] = {
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
 	{"settings.antialiasing",     1,  0, 16, WORLD_SETTER(world.settings.rendering.samples = v[0])}, // samples of each pixel
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
+	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun, +y is down
+	{"settings.solid_clouds",     1,  0, 1, WORLD_SETTER(world.settings.rendering.solid_clouds = v[0] != 0)},
 	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
 	{"settings.mid_air_collision", 1, 0, 1, WORLD_SETTER(world.settings.mid_air_collision = v[0] != 0)},

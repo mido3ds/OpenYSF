@@ -35,6 +35,7 @@ struct Settings {
 
 		bool lighting = true;
 		bool shadows = true; // on the ground
+		bool solid_clouds = true; // CLOUDTYPE SOLID of config/flight.cfg, else they are flat
 		float smoke_secs = 30; // SMOKETIME, how long the smoke stays that pilots draw in the sky
 		int smoke_steps = 4;   // SMOKESTEP, less makes smooth curves of it, but the budget of trails is gone sooner
 		glm::vec3 ambient_color {0.4f, 0.4f, 0.4f};

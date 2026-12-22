@@ -204,6 +204,7 @@ struct Environment {
 	bool night;
 	float visibility = 20000; // metres, 5% of the color of a thing is left there. The default of config/flight.cfg
 	mu::Vec<CloudLayer> clouds;
+	float turbulence; // m/s, the wind changes by about that much from place to place, more in clouds
 };
 
 struct World {
@@ -241,7 +242,7 @@ struct World {
 	mu::Vec<Aircraft> aircrafts;
 	mu::Vec<GroundObj> ground_objs;
 	Scenery scenery;
-	glm::vec3 wind; // m/s, where the air goes to, the same everywhere
+	glm::vec3 wind; // m/s, where the air goes to, without turbulence, see wind_at()
 	Environment environment;
 
 	mu::Vec<Collision> collisions; // of the last simulation step
@@ -310,6 +311,12 @@ void aircraft_respawn(World& world, int index);
 
 // Move a destroyed aircraft by one simulation step: it falls, slides and stays there.
 void aircraft_wreck_advance(World& world, int index);
+
+// m/s, where the air goes to at a point of the world, with turbulence. What flies must use it and not World::wind.
+glm::vec3 wind_at(const World& world, const glm::vec3& pos);
+
+// How much of the view the clouds around a point hide, 0..1. Clouds go with the wind.
+float cloud_density_at(const World& world, const glm::vec3& pos);
 
 // The ground, or the deck of a ground object that is higher, under a point of the world. Decks are where YSFLIGHT lets
 // aircraft stand on ships, bridges and islands. Up to 1 m above the point is still under it, because wheels sink in.
@@ -389,6 +396,7 @@ namespace sys {
 
 	void effects_update(World& world);
 	void effects_prepare_render(World& world);
+	void clouds_prepare_render(World& world);
 
 	void canvas_init(World& world);
 	void canvas_free(World& world);

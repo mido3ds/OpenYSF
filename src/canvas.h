@@ -23,6 +23,7 @@ struct CloudLayer {
 	float coverage; // of the sky, 0..1, nobody sees anything inside an overcast one (1)
 	float bottom, top;
 };
+constexpr float CLOUDS_OVERCAST = 0.9f; // coverage from which on a layer has no holes, else it consists of single clouds
 
 namespace canvas {
 	// all state of loaded glyph using FreeType

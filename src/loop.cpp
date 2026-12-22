@@ -113,6 +113,7 @@ void render_frame(World& world) {
 	sys::ground_objs_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::effects_prepare_render(world);
+	sys::clouds_prepare_render(world);
 	sys::hud_geoms_demo(world);
 
 	sys::canvas_rendering_begin(world);

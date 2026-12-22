@@ -175,12 +175,14 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 		if (altitude < layer.bottom) {
 			self.sunlight *= 1 - 0.7f * coverage;
 			self.shadow_strength *= 1 - coverage;
-		} else if (altitude < layer.top && coverage > 0.9f) {
-			// shortcut: only overcast clouds hide what is around the camera, sample the noise of the shader here when
-			// it must happen inside every single cloud
-			constexpr float VISIBILITY_IN_CLOUDS = 80; // metres
-			self.haze_density = self.fog_density = FIVE_PERCENT / VISIBILITY_IN_CLOUDS;
 		}
+	}
+
+	constexpr float VISIBILITY_IN_CLOUDS = 80; // metres
+	if (const float density = cloud_density_at(world, world.camera.position); density > 0) {
+		// from kilometres to metres over the edge of the cloud, evenly to the eye
+		self.haze_density *= std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / self.haze_density, density);
+		self.fog_density = self.haze_density;
 	}
 	return self;
 }
@@ -1062,7 +1064,7 @@ namespace sys {
 		};
 		mu::Vec<Side> sides(mu::memory::tmp());
 		for (const auto& layer : world.environment.clouds) {
-			if (layer.coverage > 0) {
+			if (layer.coverage > (world.settings.rendering.solid_clouds ? CLOUDS_OVERCAST : 0)) { // see clouds_prepare_render()
 				sides.push_back(Side { -layer.bottom, std::min(layer.coverage, 1.0f) });
 				sides.push_back(Side { -layer.top,    std::min(layer.coverage, 1.0f) });
 			}

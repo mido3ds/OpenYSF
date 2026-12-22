@@ -370,7 +370,7 @@ namespace sys {
 				continue;
 			}
 
-			aircraft.wind = world.wind;
+			aircraft.wind = wind_at(world, aircraft.translation);
 			if (aircraft.auto_variable_wing) {
 				const auto speeds = aircraft.variable_wing_speeds;
 				aircraft.controls.variable_wing.command = 1 - _ramp(aircraft_airspeed(aircraft), speeds[0], speeds[1]);
