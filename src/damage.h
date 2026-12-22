@@ -32,7 +32,7 @@ enum class DamageEventKind {
 	WRECK_LANDED, // hits the ground after it was destroyed in the air
 };
 
-// For effects and sounds. World::damage_events has the ones of the last sim_advance().
+// For effects and sounds, which read World::damage_events after each sim_advance().
 struct DamageEvent {
 	DamageEventKind kind;
 	DamageCause cause;
