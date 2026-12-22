@@ -101,9 +101,10 @@ void audio_device_init(AudioDevice* self) {
 	};
 
 	self->id = SDL_OpenAudioDevice(nullptr, false, &spec, nullptr, 0);
-    if (self->id == 0) {
-        mu::panic("failed to open audio device: {}", SDL_GetError());
-    }
+	if (self->id == 0) {
+		mu::log_warning("no sound, failed to open the audio device: {}", SDL_GetError());
+		return;
+	}
 
 	self->playbacks.reserve(32);
 	self->looped_playbacks.reserve(32);
@@ -125,7 +126,7 @@ void audio_device_free(AudioDevice& self) {
 }
 
 void audio_device_play(AudioDevice& self, const AudioBuffer& audio) {
-	if (audio.len == 0) {
+	if (audio.len == 0 || self.id == 0) {
 		return;
 	}
 	SDL_LockAudioDevice(self.id);
@@ -134,7 +135,7 @@ void audio_device_play(AudioDevice& self, const AudioBuffer& audio) {
 }
 
 uint64_t audio_device_play_looped(AudioDevice& self, const AudioBuffer& audio) {
-	if (audio.len == 0) {
+	if (audio.len == 0 || self.id == 0) {
 		return 0;
 	}
 	SDL_LockAudioDevice(self.id);
