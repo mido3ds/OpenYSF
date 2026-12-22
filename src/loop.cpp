@@ -60,9 +60,11 @@ void sim_load(World& world) {
 
 static void _sim_step(World& world) {
 	sim_load(world);
+	sys::collisions_begin_step(world);
 	sys::aircrafts_update(world);
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
+	sys::aircrafts_handle_crashes(world);
 
 	auto& events = world.events;
 	events.afterburner_toggle = events.brake = events.landing_gear_toggle = false;
@@ -77,12 +79,18 @@ void sim_advance(World& world, double dt) {
 	// sums of dt like 1.0/144 aren't exact, don't miss a step because of that
 	constexpr double EPSILON = 1e-9;
 
+	// everybody saw them after the last call
+	auto& events = world.damage_events;
+	auto& seen = world.sim._damage_events_seen;
+	events.erase(events.begin(), events.begin() + std::min(seen, events.size()));
+
 	auto& remaining = world.sim._time_remaining;
 	remaining += dt;
 	while (remaining > SIM_DT - EPSILON) {
 		_sim_step(world);
 		remaining -= SIM_DT;
 	}
+	seen = events.size();
 }
 
 // shortcut: draws the last simulation step as is, interpolate between the last two if motion looks uneven

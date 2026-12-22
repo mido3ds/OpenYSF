@@ -25,6 +25,8 @@ void ground_obj_load(GroundObj& self) {
 
 	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
+	ground_obj_load_crash(self);
+
 	self.should_be_loaded = false;
 }
 
@@ -86,7 +88,9 @@ namespace sys {
 				continue;
 			}
 
-			gro.translation += ((float)SIM_DT * gro.speed) * gro.angles.front;
+			if (!gro.damage.destroyed) {
+				gro.translation += ((float)SIM_DT * gro.speed) * gro.angles.front;
+			}
 
 			const auto model_transformation = local_euler_angles_matrix(gro.angles, gro.translation);
 			gro.current_aabb = aabb_transform(gro.initial_aabb, model_transformation);

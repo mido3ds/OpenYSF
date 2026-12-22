@@ -8,6 +8,8 @@
 
 #include "math.h"
 #include "audio.h"
+#include "collision_model.h"
+#include "damage.h"
 #include "dat.h"
 #include "model.h"
 #include "stp.h"
@@ -143,13 +145,41 @@ struct Aircraft {
 	mu::Vec<ExternalCameraLocation> excameras;
 
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
+
+	CollisionModel collision_model;
+	Damage damage;
+
+	// when the current simulation step began, what moves from there to here may touch something on the way
+	struct {
+		glm::vec3 translation, velocity;
+		glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+	} step_start;
+
+	// see damage.cpp
+	struct {
+		glm::vec3 wheels[3];           // WHELGEAR, LEFTGEAR and RIGHGEAR, in the aircraft
+		float body_depth;              // m, the body may be that much lower than the wheels
+		float load_min, load_max;      // g that break it
+		mu::Vec<glm::vec3> points;     // vertices of collision_model, each of them once
+		bool gear_is_fixed;
+		bool was_on_ground;            // at the end of the last step, for a wreck too
+	} crash;
+
+	StartInfo start; // where aircraft_set_start() put it last, to begin again from there
+	bool has_start;
 };
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template);
 
 void aircraft_load(Aircraft& self);
 
+// what it takes to crash: collision model, strength and wheels. The model and the .dat must be there already.
+void aircraft_load_crash(Aircraft& self);
+
 LocalEulerAngles aircraft_angles(const Aircraft& self);
+
+// from the coordinates of the aircraft to the ones of the world
+glm::mat4 aircraft_transformation(const Aircraft& self);
 
 // degrees between the nose and where the air comes from, +ve -> air comes from below, 0 if it stands still
 float aircraft_angle_of_attack(const Aircraft& self);

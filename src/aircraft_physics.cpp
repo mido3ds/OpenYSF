@@ -229,6 +229,10 @@ namespace sys {
 			if (!aircraft.visible) {
 				continue;
 			}
+			if (aircraft.damage.destroyed) {
+				aircraft_wreck_advance(world, &aircraft - world.aircrafts.data());
+				continue;
+			}
 
 			if (aircraft.auto_variable_wing) {
 				const auto speeds = aircraft.variable_wing_speeds;
@@ -243,10 +247,11 @@ namespace sys {
 
 			// the ground carries what the wings don't
 			const auto stand_y = [&] {
-				return scenery_surface_at(world.scenery, aircraft.translation.x, aircraft.translation.z).y - AIRCRAFT_STAND_HEIGHT;
+				return world_surface_at(world, aircraft.translation).y - AIRCRAFT_STAND_HEIGHT;
 			};
 			bool on_ground = aircraft.translation.y + aircraft.velocity.y * (float) SIM_DT >= stand_y();
 			if (on_ground) {
+				aircraft.translation.y = stand_y();
 				_wheels_apply(aircraft, world.settings.brake_coeff, std::max(aircraft.acceleration.y, 0.0f));
 				aircraft.velocity.y = std::min(aircraft.velocity.y, 0.0f);
 				aircraft.acceleration.y = std::min(aircraft.acceleration.y, 0.0f);
@@ -259,8 +264,8 @@ namespace sys {
 			}
 
 			aircraft.translation += (float) SIM_DT * aircraft.velocity;
-			if (on_ground) {
-				aircraft.translation.y = stand_y();
+			if (const float y = stand_y(); on_ground && y - aircraft.translation.y < 1) { // more is the edge of a deck
+				aircraft.translation.y = y;
 			}
 
 			_turn(aircraft, on_ground);

@@ -1,6 +1,175 @@
 #include "world.h"
 
+// m/s, slower things only stop each other
+constexpr float TOUCH_SPEED_HARMLESS = 1;
+
+// shortcut: damage by each m/s above it, guessed so that all but slow taxiing destroys an aircraft (most have STRENGTH 10),
+// change when compared to YSFLIGHT
+constexpr float TOUCH_DAMAGE = 1;
+
+// an aircraft or a ground object, from the start to the end of the simulation step
+struct Body {
+	const CollisionModel* model;
+	glm::mat4 from, to; // from its own coordinates to the ones of the world
+	glm::vec3 velocity;
+};
+
+static Body _body(const Aircraft& self) {
+	return Body {
+		.model = &self.collision_model,
+		.from = local_euler_angles_matrix(local_euler_angles_from_quat(self.step_start.orientation), self.step_start.translation),
+		.to = aircraft_transformation(self),
+		.velocity = self.velocity,
+	};
+}
+
+static Body _body(const GroundObj& self) {
+	return Body {
+		.model = &self.collision_model,
+		.from = local_euler_angles_matrix(self.step_start.angles, self.step_start.translation),
+		.to = local_euler_angles_matrix(self.angles, self.translation),
+		.velocity = self.angles.front * self.speed,
+	};
+}
+
+template<typename T>
+static bool _can_touch(const T& self) {
+	return self.visible && !self.damage.destroyed;
+}
+
+// how close the segment comes to the origin
+static float _distance_to_origin(const glm::vec3& from, const glm::vec3& to) {
+	const auto way = to - from;
+	const float length2 = glm::length2(way);
+	return glm::length(length2 > 0 ? from + way * clamp(-glm::dot(from, way) / length2, 0.0f, 1.0f) : from);
+}
+
+// the spheres around both, on their whole way
+template<typename A, typename B>
+static bool _spheres_touch(const A& a, const B& b) {
+	return _distance_to_origin(a.step_start.translation - b.step_start.translation, a.translation - b.translation)
+		<= a.collision_model.radius + b.collision_model.radius;
+}
+
+static bool _bodies_touch(const Body& a, const Body& b, Collision& collision) {
+	const auto from = glm::inverse(b.from) * a.from, to = glm::inverse(b.to) * a.to;
+	glm::vec3 point;
+	if (!collision_models_touch(*a.model, *b.model, from, to, point)) {
+		return false;
+	}
+	collision.point = glm::vec3(b.to * glm::vec4(point, 1));
+	collision.speed = glm::length(a.velocity - b.velocity);
+	collision.began = !collision_models_touch(*a.model, *b.model, from, from, point);
+	return true;
+}
+
+// go on from where the step began, together with what it hit
+static void _aircraft_bounce(Aircraft& self, const glm::vec3& velocity) {
+	self.velocity = velocity;
+	self.orientation = self.step_start.orientation;
+	self.translation = self.step_start.translation + velocity * (float) SIM_DT;
+}
+
+static void _handle_collision(World& world, const Collision& collision) {
+	if (!collision.began) {
+		return;
+	}
+	const float damage = (collision.speed - TOUCH_SPEED_HARMLESS) * TOUCH_DAMAGE;
+	auto& a = world.aircrafts[collision.aircraft];
+
+	if (collision.other_is_aircraft) {
+		auto& b = world.aircrafts[collision.other];
+		const float mass_a = aircraft_mass_total(a), mass_b = aircraft_mass_total(b);
+		aircraft_damage(world, collision.aircraft, damage, DamageCause::AIRCRAFT, collision.point);
+		aircraft_damage(world, collision.other, damage, DamageCause::AIRCRAFT, collision.point);
+		const auto velocity = (a.velocity * mass_a + b.velocity * mass_b) / (mass_a + mass_b);
+		_aircraft_bounce(a, velocity);
+		_aircraft_bounce(b, velocity);
+	} else {
+		// shortcut: the ground object stays as it is, the manual only says what happens to aircraft
+		const auto& b = world.ground_objs[collision.other];
+		aircraft_damage(world, collision.aircraft, damage, DamageCause::GROUND_OBJECT, collision.point);
+		_aircraft_bounce(a, b.angles.front * b.speed);
+	}
+}
+
+// the deck of the ground object under pos if it is above y, which becomes its height then
+static bool _deck_under(const GroundObj& self, const glm::vec3& pos, float& y, glm::vec3& normal) {
+	constexpr float STEP = 1;
+	if (self.deck.vertices.empty() || !_can_touch(self) || y <= pos.y - STEP
+		|| glm::length(glm::vec2(pos.x - self.translation.x, pos.z - self.translation.z)) > self.deck.radius) {
+		return false;
+	}
+	const auto transformation = local_euler_angles_matrix(self.angles, self.translation);
+	const auto inverse = glm::inverse(transformation);
+	const glm::vec3 from {pos.x, pos.y - STEP, pos.z}, to {pos.x, y, pos.z};
+	float t;
+	if (!collision_model_segment_hit(self.deck, glm::vec3(inverse * glm::vec4(from, 1)), glm::vec3(inverse * glm::vec4(to, 1)), t, normal)) {
+		return false;
+	}
+	y = glm::mix(from.y, to.y, t);
+	normal = glm::mat3(transformation) * normal;
+	return true;
+}
+
+GroundSurface world_surface_at(const World& world, const glm::vec3& pos) {
+	auto surface = scenery_surface_at(world.scenery, pos.x, pos.z);
+	for (const auto& ground_obj : world.ground_objs) {
+		if (_deck_under(ground_obj, pos, surface.y, surface.normal)) {
+			surface.area = AreaKind::LAND;
+		}
+	}
+	return surface;
+}
+
+bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit) {
+	bool found = false;
+	const auto test = [&](const auto& target, bool is_aircraft, int index) {
+		if (!_can_touch(target)
+			|| _distance_to_origin(from - target.step_start.translation, to - target.translation) > target.collision_model.radius) {
+			return;
+		}
+		// as the target sees it
+		const auto body = _body(target);
+		const auto local_from = glm::vec3(glm::inverse(body.from) * glm::vec4(from, 1));
+		const auto local_to = glm::vec3(glm::inverse(body.to) * glm::vec4(to, 1));
+		float t;
+		glm::vec3 normal;
+		if (collision_model_segment_hit(*body.model, local_from, local_to, t, normal) && (!found || t < hit.t)) {
+			found = true;
+			hit = SegmentHit {
+				.t = t,
+				.point = glm::mix(from, to, t),
+				.normal = glm::mat3(body.to) * normal,
+				.is_aircraft = is_aircraft,
+				.index = index,
+			};
+		}
+	};
+	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+		if (i != ignored_aircraft) {
+			test(world.aircrafts[i], true, i);
+		}
+	}
+	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
+		test(world.ground_objs[i], false, i);
+	}
+	return found;
+}
+
 namespace sys {
+
+	// after everything is loaded and put in its place, before anything moves
+	void collisions_begin_step(World& world) {
+		DEF_SYSTEM
+
+		for (auto& a : world.aircrafts) {
+			a.step_start = { .translation = a.translation, .velocity = a.velocity, .orientation = a.orientation };
+		}
+		for (auto& g : world.ground_objs) {
+			g.step_start = { .translation = g.translation, .angles = g.angles };
+		}
+	}
 
 	void models_handle_collision(World& world) {
 		DEF_SYSTEM
@@ -11,49 +180,33 @@ namespace sys {
 			return;
 		}
 
-		// adhoc entity query
-		struct Entity {
-			AABB* aabb;
-			int index;
-			bool visible, is_aircraft;
-		};
-		mu::Vec<Entity> e;
-		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
-			auto& a = world.aircrafts[i];
-			e.push_back(Entity {
-				.aabb = &a.current_aabb,
-				.index = i,
-				.visible = a.visible,
-				.is_aircraft = true,
-			});
-		}
-		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
-			auto& g = world.ground_objs[i];
-			e.push_back(Entity {
-				.aabb = &g.current_aabb,
-				.index = i,
-				.visible = g.visible,
-				.is_aircraft = false,
-			});
-		}
-
-		// test collision
-		for (uint32_t i = 0; e.size() > 1 && i < e.size()-1 && e[i].is_aircraft; i++) {
-			if (e[i].visible == false) {
-				continue;
+		const auto test = [&world](int i, const auto& other, bool other_is_aircraft, int j) {
+			const auto& aircraft = world.aircrafts[i];
+			if (!_can_touch(aircraft) || !_can_touch(other) || !_spheres_touch(aircraft, other)) {
+				return;
 			}
-
-			for (uint32_t j = i+1; j < e.size(); j++) {
-				if (e[j].visible && aabbs_intersect(*e[i].aabb, *e[j].aabb)) {
-					world.collisions.push_back(Collision {
-						.aircraft = e[i].index,
-						.other = e[j].index,
-						.other_is_aircraft = e[j].is_aircraft,
-					});
+			Collision collision { .aircraft = i, .other = j, .other_is_aircraft = other_is_aircraft };
+			auto other_body = _body(other);
+			if constexpr (std::is_same_v<decltype(other), const GroundObj&>) {
+				float y = aircraft.translation.y + aircraft.collision_model.radius;
+				glm::vec3 normal;
+				if (_deck_under(other, aircraft.translation, y, normal)) {
+					other_body.model = &other.obstacles; // wheels and aircrafts_handle_crashes() take care of the deck
 				}
 			}
+			if (_bodies_touch(_body(aircraft), other_body, collision)) {
+				world.collisions.push_back(collision);
+				_handle_collision(world, collision);
+			}
+		};
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+			for (int j = i+1; j < (int) world.aircrafts.size() && world.settings.mid_air_collision; j++) {
+				test(i, world.aircrafts[j], true, j);
+			}
+			for (int j = 0; j < (int) world.ground_objs.size(); j++) {
+				test(i, world.ground_objs[j], false, j);
+			}
 		}
-
 	}
 
 	void collisions_prepare_render(World& world) {

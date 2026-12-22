@@ -215,11 +215,17 @@ void aircraft_load(Aircraft& self) {
 
 	self.excameras = datmap_get_excameras(self.dat);
 
+	aircraft_load_crash(self);
+
 	self.should_be_loaded = false;
 }
 
 LocalEulerAngles aircraft_angles(const Aircraft& self) {
 	return local_euler_angles_from_quat(self.orientation);
+}
+
+glm::mat4 aircraft_transformation(const Aircraft& self) {
+	return local_euler_angles_matrix(aircraft_angles(self), self.translation);
 }
 
 void aircraft_unload(Aircraft& self) {
@@ -232,6 +238,12 @@ void aircraft_unload(Aircraft& self) {
 }
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
+	self.start = start_info;
+	self.has_start = true;
+	self.damage.taken = 0;
+	self.damage.destroyed = false;
+	self.damage.cause = DamageCause::NONE;
+
 	self.translation = start_info.position;
 	self.orientation = glm::quat_cast(transformation_matrix({}, start_info.attitude));
 	self.controls.gear.command = self.controls.gear.actual = start_info.landing_gear_is_out? 1.0f : 0.0f;

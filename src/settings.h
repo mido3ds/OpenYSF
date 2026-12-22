@@ -13,7 +13,17 @@ struct Settings {
 	int fps_limit = 60;
 	bool custom_aspect_ratio = false;
 	float current_angle_max = DEGREES_MAX;
-	bool handle_collision = true;
+	bool handle_collision = true; // without it nothing crashes
+
+	// "Game" options of the manual, same defaults as the flight.cfg that comes with YSFLIGHT
+	bool mid_air_collision = true;
+	bool no_tail_strike = true;
+	bool can_land_anywhere = true;
+
+	// Aircraft break by too many g and too much speed. Off, because the manual only knows of black-outs, and keys pull
+	// the stick all the way, which is much more than any wing holds at high speed.
+	bool overstress = false;
+
 	float brake_coeff = 0.5f; // friction of a braked wheel on a dry runway
 	bool debug_ui = true; // draw the debug windows, force vectors and world axis
 

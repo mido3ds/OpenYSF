@@ -1,0 +1,5 @@
+REM a made up wall without any thickness, not from YSFLIGHT
+IDENTIFY TEST_WALL
+STRENGTH 5
+MINIDAMG 1
+HTRADIUS 10m
