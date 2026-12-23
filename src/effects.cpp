@@ -11,7 +11,7 @@ constexpr glm::vec3 DUST {0.55f, 0.48f, 0.38f};
 constexpr TrailStyle VAPOR_TRAIL  { .life = 1.5f, .radius = 0.08f, .growth = 0.25f, .steps = 2 };
 constexpr TrailStyle CONTRAIL     { .life = 40,   .radius = 0.6f,  .growth = 0.15f, .steps = 8 };
 constexpr TrailStyle DAMAGE_TRAIL { .life = 8,    .radius = 0.5f,  .growth = 0.8f,  .steps = 4 };
-constexpr TrailStyle WRECK_TRAIL  { .life = 12,   .radius = 1.2f,  .growth = 1.2f,  .steps = 4 };
+constexpr TrailStyle WRECK_TRAIL  { .life = 12,   .radius = 1.2f,  .growth = 1.2f,  .steps = 4, .fade_in = 1 };
 constexpr TrailStyle MISSILE_TRAIL { .life = 7,   .radius = 0.25f, .growth = 0.5f,  .steps = 4 };
 constexpr TrailStyle FLARE_TRAIL  { .life = 3,    .radius = 0.2f,  .growth = 0.6f,  .steps = 4 };
 
@@ -119,7 +119,7 @@ void effects_trail(World& world, uint32_t& end, const TrailStyle& style, const g
 	const TrailPoint here {
 		.born = _now(world), .life = style.life, .position = position, .source_velocity = velocity,
 		.air = world.wind + _random_in_sphere(world) * SPREAD,
-		.radius = style.radius, .growth = style.growth, .color = color,
+		.radius = style.radius, .growth = style.growth, .fade_in = style.fade_in, .color = color,
 	};
 
 	auto* last = const_cast<TrailPoint*>(_trail_point(world.effects, end));
@@ -484,10 +484,13 @@ static TrailEnd _trail_point_at(const World& world, const TrailPoint& point, dou
 	// both ends are thin, else they look cut off. The newer one is at its source, until that stops.
 	const bool has_ended = point.next == 0 && age > 2 * SIM_DT;
 	const float end = has_ended ? 0 : clamp(point.distance / (6 * radius), 0.0f, 1.0f);
+	const float begin = point.fade_in > 0 ? glm::smoothstep(0.0f, point.fade_in, age) : 1;
+	const auto position = point.position + (age < 0 ? point.source_velocity : point.air) * age - world.camera.position;
+	const float near = std::min(glm::length(position) / radius, 1.0f); // the camera flies through it like through particles
 	return TrailEnd {
-		.position = point.position + (age < 0 ? point.source_velocity : point.air) * age - world.camera.position,
+		.position = position,
 		.radius = radius,
-		.alpha = point.color.a * clamp(1 - age / point.life, 0.0f, 1.0f) * end,
+		.alpha = point.color.a * clamp(1 - age / point.life, 0.0f, 1.0f) * end * begin * near,
 	};
 }
 

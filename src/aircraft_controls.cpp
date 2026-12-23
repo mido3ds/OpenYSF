@@ -132,6 +132,44 @@ static void _apply_stick(const Events& events, Input& input, AircraftControls& c
 	controls.trim = clamp(events.trim_lever.value_or(controls.trim), -1.0f, 1.0f);
 }
 
+// With the stick in the middle an aircraft flies straight on, whatever happens to its speed. The keys of the trim end that until the
+// next start.
+static void _trim_follow(const Events& events, Aircraft& self, float air_density) {
+	const auto& maneuver = self.maneuver;
+	auto& controls = self.controls;
+	auto& held = self.climb_held;
+	if (events.trim_up || events.trim_down || events.trim_by_stick || events.trim_lever) {
+		self.trims_itself = false;
+	}
+	constexpr float MIDDLE = 0.02f; // of the stick
+	if (!self.trims_itself || self.pilot.order.task != PilotTask::NONE || std::abs(controls.elevator) > MIDDLE || !(maneuver.pitch_input_max > 0)) {
+		held.reset();
+		return;
+	}
+
+	float trim = 0;
+	const float speed = aircraft_airspeed(self);
+	if (aircraft_on_ground(self) || speed < maneuver.speed_min) {
+		held.reset();
+	} else {
+		constexpr float NEAR = 1;       // degrees, the wings still pull after the stick is released
+		constexpr float SECONDS = 6;    // until it climbs as before, airliners need some of them to turn the nose
+		constexpr float LOAD_MAX = 0.5f; // g
+		const float level_aoa = aircraft_level_aoa(self, air_density);
+		const float climb = -self.velocity.y / speed;
+		if (!held && std::abs(aircraft_angle_of_attack(self) - level_aoa) < NEAR) {
+			held = climb;
+		} else if (held && level_aoa > TRIM_MAX * maneuver.pitch_input_max) {
+			held = std::min(*held, std::max(climb, 0.0f)); // too steep for the engine
+		}
+		const float upright = -(self.orientation * glm::vec3{0, -1, 0}).y;
+		const float load = held ? upright * clamp((*held - climb) * speed / (GRAVITY * SECONDS), -LOAD_MAX, LOAD_MAX) : 0;
+		trim = aircraft_trim_for_aoa(self, aircraft_level_aoa(self, air_density, load));
+	}
+	constexpr float STEP = 0.5f * SIM_DT; // half of its travel in a second
+	controls.trim += clamp(trim - controls.trim, -STEP, STEP);
+}
+
 static void _apply_engine_controls(const Events& events, Aircraft& aircraft) {
 	auto& controls = aircraft.controls;
 
@@ -256,7 +294,9 @@ namespace sys {
 			return;
 		}
 		auto& aircraft = *world.camera.aircraft;
-		_apply_stick(world.camera.mode == CameraMode::Observer ? Events{} : events, world.input, aircraft.controls); // it turns the camera then
+		const auto stick_events = world.camera.mode == CameraMode::Observer ? Events{} : events; // it turns the camera then
+		_apply_stick(stick_events, world.input, aircraft.controls);
+		_trim_follow(stick_events, aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 		_apply_engine_controls(events, aircraft);
 		_apply_brakes_and_wings(events, aircraft);
 		_apply_doors_and_lights(events, aircraft.controls);

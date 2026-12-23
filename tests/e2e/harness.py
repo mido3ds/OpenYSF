@@ -20,6 +20,8 @@ EXE = os.environ.get("OPENYSF_EXE") or str(DEFAULT_EXE)
 FIXTURES = ROOT / "tests/fixtures"
 EXIT_SKIPPED = 77  # SKIP_RETURN_CODE in CMakeLists.txt
 
+os.environ.pop("OPENYSF_CONFIG_DIR", None)  # the options of the user stay out of the tests, and what tests set out of them
+
 
 def fixture_game(**kwargs):
     """the game with the made up data of tests/fixtures"""

@@ -235,11 +235,13 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   mission gives its orders by `pilot_command()`, and leaves a pilot alone who got another one. What it allows and loads is on
   the aircraft, so nobody has to ask it. It ends when anything else loads a scenery. `mission_from_world()` and `mission_save()`
   save a flight, with a mission or without: what is left of it, with everything where it is now. Ask `mission_why_not_saved()`
-  before, a game mode with waves, a clock or gates has no place in a `.yfs` file.
+  before, a game mode with waves, a clock or gates has no place in a `.yfs` file. A free flight is saved without a title, so it
+  gets no goal when it's loaded, and a flight in the air with the direction of flight as its attitude, see Starts.
 - **Result**: `World::flight_result` is the only place that says how a flight ended, for missions and game modes. Who judges it calls
   `flight_finish(world, outcome, reason)` once, that tells the player and all others in a network game. The menus show it some seconds
   later. `flight_score()` has the points for kills of both. Only kills of enemies count. A mission without goals is won when no enemy is
-  left, and with `CANCONTI TRUE` who lost his aircraft gets another one.
+  left, and with `CANCONTI TRUE` who lost his aircraft gets another one. Without that any mission is lost with it,
+  `mission_may_respawn(world)` knows.
 - **Replay**: `replay_record` is the last system of a step. A replay puts the recorded state in the real aircraft and ground
   objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
   visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. What isn't in
@@ -255,7 +257,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   once and is in `ModeRun::error`. `sys::mode_update` runs after all that damages, and only reads `World::damage_events`
   to count. The guns on the ground of the player's own team are silent, else a base wins without him. Whoever loads another scenery ends
   the mode. `World::mode` is for reading, `mode_start` with `World::mode.settings`
-  tries again.
+  tries again. Ground-to-air has nobody for escorts to fight with: they cover the bombers, nobody has to stop them
+  (`Opponent::only_escorts`), and they leave when the bombers are gone.
 - **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
   `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
   place of its ground path. `vehicle_place(world, name, near)` adds one on dry, level and free land and gets in.
@@ -290,6 +293,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   Ctrl changes in a flight is only for that one, `quick_settings_end()` takes it back.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
   and after a key it goes back to the center.
+- **Trim**: when the player lets go of the stick `_trim_follow()` moves `controls.trim` so that the aircraft goes on climbing or
+  sinking as it does (`Aircraft::climb_held`), whatever its speed does. The keys and axes of the trim end that until the next start
+  (`Aircraft::trims_itself`), and so does `set aircraft.trim`. Pilots and other aircraft don't have it.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
   the commands to the rest in every step, so pilots don't have to ask.
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
@@ -299,6 +305,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   the file, and have no depth of their own, see `_pictures_prepare_render` before moving them.
 - **Starts**: `aircraft_set_start()` puts it somewhere, and the next `sim_load()` does the rest: on its wheels (`should_be_parked`), or in
   the air trimmed for level flight and not faster than `MAXSPEED` (`should_be_trimmed`), because `INITSPED` is made for jets.
+  In the air the attitude is where it flies to, `aircraft_begin_in_the_air()` adds the angle of attack, and the speed is through the
+  air. Helicopters, and Harriers that are too slow for their wings, begin in a hover with that speed over the ground.
 - **Wheels**: the origin of an aircraft isn't at its wheels. `aircraft_park(aircraft, ground)` puts it on them, `sim_load` does it
   for `should_be_parked`. `forces.ground` tells how strong all are pressed, and `aircraft_on_ground(aircraft)` if one is. The flight
   model survives any landing, `aircrafts_handle_crashes` decides that it was a crash.

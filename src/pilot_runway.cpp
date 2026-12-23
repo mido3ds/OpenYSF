@@ -747,13 +747,12 @@ void pilot_use_runway(World& world, int index, const FlightState& state) {
 		}
 		if (_plan_departure(world, index, state)) {
 			pilot_set_phase(pilot, PilotPhase::TAXI_OUT);
-		} else if (carrier_bring_to_take_off(world, self)) {
-			pilot.phase_time = 0; // the deck was too short from where it stood
-		} else {
-			pilot.phase_time = PILOT_WAITS; // look again later
-			if (index == player_index(world)) {
-				message_show(world, "AUTOPILOT: NO RUNWAY HERE IS LONG ENOUGH");
-			}
+			break;
+		}
+		const auto place = carrier_bring_to_take_off(world, self); // the deck may be too short only from where it stands
+		pilot.phase_time = place == DeckPlace::THERE ? 0 : PILOT_WAITS; // look again later
+		if (place == DeckPlace::NONE && index == player_index(world)) {
+			message_show(world, "AUTOPILOT: NO RUNWAY HERE IS LONG ENOUGH");
 		}
 		break;
 	}

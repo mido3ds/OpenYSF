@@ -7,7 +7,7 @@ struct StartInfo {
 	mu::Str name;
 	glm::vec3 position;
 	glm::vec3 attitude; // radians: heading, pitch, bank. See transformation_matrix()
-	float speed;
+	float speed; // m/s through the air, or over the ground for what hovers
 	float throttle;
 	bool landing_gear_is_out = true;
 

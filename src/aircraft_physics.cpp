@@ -118,6 +118,33 @@ float aircraft_stall_speed(const Aircraft& self, float air_density) {
 	return lift_coeff > 0 ? std::sqrt(2 * aircraft_mass_total(self) * GRAVITY / (air_density * self.wing_area * lift_coeff)) : 0;
 }
 
+float aircraft_level_aoa(const Aircraft& self, float air_density, float load) {
+	const auto way = self.velocity - self.wind;
+	const float speed = glm::length(way);
+	const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
+	const float at_0 = aircraft_calc_lift_coeff(self, 0);
+	const float by_degree = aircraft_calc_lift_coeff(self, 1) - at_0;
+	const float across = speed > 0 ? glm::length(glm::vec2(way.x, way.z)) / speed : 1; // what the wings carry of the weight, in a climb too
+	const float lift = (across + load) * aircraft_mass_total(self) * GRAVITY
+		- glm::dot(aircraft_thrust(self), self.orientation * glm::vec3{0, -1, 0});
+	const float aoa = (lift / dynamic_force - at_0) / by_degree; // maybe not a number, see is_lost
+	return dynamic_force * by_degree > 0 && std::isfinite(aoa) ? aoa : INFINITY;
+}
+
+// for angles up or down
+static float _stick_range(const Aircraft& self, bool up) {
+	return up ? self.maneuver.pitch_input_max : std::min(self.maneuver.pitch_input_max, -self.cl_consts.aoa_crit_neg);
+}
+
+float aircraft_stick_aoa(const Aircraft& self, float stick_back) {
+	return stick_back * _stick_range(self, stick_back > 0);
+}
+
+float aircraft_trim_for_aoa(const Aircraft& self, float aoa) {
+	const float range = _stick_range(self, aoa > 0);
+	return range > 0 ? -clamp(aoa / range, -TRIM_MAX, TRIM_MAX) : 0;
+}
+
 // See Aircraft::landing_gear, or the belly without the gear.
 static glm::vec3 _wheel(const Aircraft& self, int index) {
 	auto wheel = self.landing_gear.wheels[index];
@@ -182,16 +209,52 @@ static void _engine_advance(Aircraft& self) {
 	self.engine.speed_percent += clamp(target - self.engine.speed_percent, -MAX_STEP, MAX_STEP);
 }
 
+static bool _points_down(const glm::vec3& nozzle_dir) {
+	return -normalize_or_zero(nozzle_dir).y >= 0.7f;
+}
+
 // 1 -> it stands on its nozzles as a Harrier does when it lands, and flies as a helicopter: see hover_steer().
 // 0 -> it needs its wings, or the nozzles don't point down.
 static float _hovers(const Aircraft& self) {
 	const auto dir = glm::mix(self.engine.nozzle_dirs[0], self.engine.nozzle_dirs[1], self.controls.nozzle.actual);
-	if (!self.has.nozzle || -normalize_or_zero(dir).y < 0.7f || !(self.forces.weight > 0)) {
+	if (!self.has.nozzle || !_points_down(dir) || !(self.forces.weight > 0)) {
 		return 0;
 	}
 	const auto& maneuver = self.maneuver;
 	const float on_thrust = clamp(-aircraft_thrust(self).y / self.forces.weight, 0.0f, 1.0f);
 	return on_thrust * (1 - _ramp(aircraft_airspeed(self), maneuver.speed_min, maneuver.speed_full));
+}
+
+void aircraft_begin_in_the_air(Aircraft& self, float air_density) {
+	auto& controls = self.controls;
+	const auto set_throttle = [&self](float throttle) { self.controls.throttle = self.engine.speed_percent = clamp(throttle, 0.0f, 1.0f); };
+	if (self.rotor.exists) {
+		set_throttle(self.rotor.hover_throttle);
+		return;
+	}
+	const float aoa_max = self.maneuver.pitch_input_max;
+	const auto over_ground = self.velocity;
+	self.velocity += self.wind;
+	if (self.has.nozzle && _points_down(self.engine.nozzle_dirs[1]) && !(aircraft_level_aoa(self, air_density) < aoa_max)) {
+		self.velocity = over_ground;
+		controls.nozzle = {1, 1};
+		set_throttle(aircraft_mass_total(self) * GRAVITY / aircraft_calc_thrust(self, 1, false, aircraft_airspeed(self), air_density));
+		return;
+	}
+
+	// the starts of a scenery are for jets
+	float speed_max = 0;
+	datmap_get_floats(self.dat, "MAXSPEED", {&speed_max});
+	if (const float speed = aircraft_airspeed(self); speed_max > 0 && speed > speed_max) {
+		self.velocity = self.wind + (self.velocity - self.wind) * (speed_max / speed);
+	}
+	if (const float level_aoa = aircraft_level_aoa(self, air_density); aoa_max > 0 && std::isfinite(level_aoa)) {
+		controls.trim = aircraft_trim_for_aoa(self, level_aoa);
+		const float aoa = aircraft_stick_aoa(self, -controls.trim);
+		// airliners need some seconds until the nose is there
+		self.orientation *= glm::angleAxis(glm::radians(aoa) - glm::radians(aircraft_angle_of_attack(self)), glm::vec3{1, 0, 0});
+	}
+	self.step_start = {self.translation, self.velocity, self.orientation};
 }
 
 // aircraft_controls_advance(), but the nozzles of who hovers turn back only as fast as the wings take over. A key turns them all
@@ -201,7 +264,7 @@ static void _controls_advance(Aircraft& self, float air_density) {
 	aircraft_controls_advance(self.controls, SIM_DT);
 	constexpr float SINK = 1; // m/s, a second later
 	if (self.controls.nozzle.actual < nozzle && self.velocity.y + self.acceleration.y > SINK && !aircraft_on_ground(self)
-		&& aircraft_airspeed(self) < aircraft_stall_speed(self, air_density)) {
+		&& aircraft_level_aoa(self, air_density) > TRIM_MAX * self.maneuver.pitch_input_max) {
 		self.controls.nozzle.actual = nozzle;
 	}
 }
@@ -381,9 +444,10 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	}
 
 	const float stick_back = clamp(-(controls.elevator + controls.trim), -1.0f, 1.0f);
+	// what holds the wings level would turn it forever where only the thrust does
+	const float thrust_back = self.trims_itself && !self.rotor.exists && self.pilot.order.task == PilotTask::NONE ? -controls.elevator : stick_back;
 	const auto aoa_limits = _aoa_limits(self);
-	const float aoa_target = clamp(stick_back * (stick_back > 0 ? maneuver.pitch_input_max
-		: std::min(maneuver.pitch_input_max, -c.aoa_crit_neg)), aoa_limits[0], aoa_limits[1]);
+	const float aoa_target = clamp(aircraft_stick_aoa(self, stick_back), aoa_limits[0], aoa_limits[1]);
 	// the wing that goes down has less drag, so a roll to the right pulls the nose to the left
 	const float sideslip_target = (ADVERSE_YAW_COEFF * aileron - controls.rudder) * maneuver.yaw_input_max;
 
@@ -396,9 +460,9 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	constexpr float ROLL_STOPS = 3; // times as quick
 	const float roll_damper = maneuver.roll_damper * (aileron == 0 && !on_ground ? glm::mix(1.0f, ROLL_STOPS, effect) : 1);
 
-	auto hover_omega = glm::vec3{stick_back, controls.rudder, aileron} * maneuver.hover_omega;
+	auto hover_omega = glm::vec3{thrust_back, controls.rudder, aileron} * maneuver.hover_omega;
 	if (const float hovers = self.rotor.exists ? 1 : _hovers(self); hovers > 0 && !on_ground) {
-		hover_omega = glm::mix(hover_omega, hover_steer(self, {-stick_back, aileron}, controls.rudder, self.velocity - ground_velocity), hovers);
+		hover_omega = glm::mix(hover_omega, hover_steer(self, {-thrust_back, aileron}, controls.rudder, self.velocity - ground_velocity), hovers);
 	} else if (self.rotor.exists) {
 		hover_omega = {}; // on its wheels
 	}

@@ -435,7 +435,7 @@ void net_client_update(World& world) {
 
 void net_chat_send(World& world, mu::StrView text) {
 	auto& net = world.network;
-	const NetChat chat { .from = net_is_server(net) ? net.options.name : mu::Str(), .text = net_text_clean(text, NET_CHAT_MAX) };
+	const NetChat chat { .from = net_is_server(net) ? net.options.name : mu::Str(), .text = net_text_clean(text_to_ascii(text), NET_CHAT_MAX) };
 	if (chat.text.empty()) {
 		return;
 	}

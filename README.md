@@ -49,9 +49,9 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 | Q, A, axis 3 of a joystick | Throttle up, down |
 | Tab | Afterburner |
 | G | Landing gear |
-| B | Brakes and spoilers |
+| B | Brakes and spoilers, and the hook that catches the wires of a carrier: brake before you touch the deck |
 | F, W, S | Flaps: toggle, up a step, down a step |
-| Insert, Delete, T | Trim: nose down, nose up, as the stick is now |
+| Insert, Delete, T | Trim: nose down, nose up, as the stick is now. Until you use them, the aircraft goes on as it flies when you let go of the stick |
 | Space | Fire or drop what is selected |
 | 2 | Next weapon |
 | 3 | Range of the radar |

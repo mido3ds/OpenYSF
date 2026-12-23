@@ -38,6 +38,7 @@ struct TrailPoint {
 	glm::vec3 position;       // when it was born
 	glm::vec3 source_velocity, air; // m/s, before and after that
 	float radius, growth;
+	float fade_in;            // see TrailStyle
 	float distance;           // m along the trail
 	glm::vec4 color;
 };
@@ -46,6 +47,7 @@ struct TrailStyle {
 	float life;               // seconds
 	float radius, growth;     // m, m/s
 	int steps;                // simulation steps from one point to the next, less is smoother
+	float fade_in;            // seconds until it's as thick as its color says. Its pieces would cut hard edges into flames
 };
 
 // All that can be seen in the air and doesn't touch anything.

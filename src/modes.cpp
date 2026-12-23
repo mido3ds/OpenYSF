@@ -298,12 +298,21 @@ static void _wave_of_aircraft(World& world) {
 			.target = at_player ? self.player : _next_target(world), .speed = 0.8f * _speed(self, name),
 		});
 	}
-	for (int i = 0; i < (settings.attackers.escort ? 2 : 0); i++) {
+	const int escorts = settings.attackers.escort ? 2 : 0;
+	const auto first = self.opponents[self.opponents.size() - settings.opponents].id;
+	for (int i = 0; i < escorts; i++) {
 		const auto name = _pick(self, {"FIGHTER", "WW2FIGHTER"});
-		_opponent_add(world, name, _in_the_air(place(-1 - i), inbound, _speed(self, name)), {.task = PilotTask::DOGFIGHT, .target = self.player});
+		const auto start = _in_the_air(place(-1 - i), inbound, _speed(self, name));
+		if (from_ground) { // nobody to fight with
+			_opponent_add(world, name, start, {.task = PilotTask::COVER, .target = first, .position = {i == 0 ? -60 : 60, -20, -60}});
+			self.opponents.back().only_escorts = true;
+		} else {
+			_opponent_add(world, name, start, {.task = PilotTask::DOGFIGHT, .target = self.player});
+		}
 	}
-	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} ATTACKER{} FROM {:03}", self.wave, settings.waves,
-		settings.opponents, settings.opponents == 1 ? "" : "S", nav_compass_degrees(world, side)), 12);
+	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} ATTACKER{}{} FROM {:03}", self.wave, settings.waves,
+		settings.opponents, settings.opponents == 1 ? "" : "S", escorts ? mu::str_tmpf(" AND {} ESCORTS", escorts) : mu::str_tmpf(""),
+		nav_compass_degrees(world, side)), 12);
 }
 
 // Is all of the way there on land?
@@ -534,7 +543,7 @@ static void _place_all(World& world) {
 int mode_opponents_left(const World& world) {
 	int left = 0;
 	for (const auto& opponent : world.mode.opponents) {
-		left += opponent.gone_time == 0;
+		left += opponent.gone_time == 0 && !opponent.only_escorts;
 	}
 	return left;
 }
@@ -585,7 +594,9 @@ static void _opponents_update(World& world) {
 		}
 		auto& aircraft = world.aircrafts[i];
 		constexpr float FAR = 30000;
-		if (!opponent.is_armed || _ground_weapons(aircraft) > 0) {
+		const bool goes = aircraft.pilot.order.task == PilotTask::GO_TO
+			|| (opponent.only_escorts ? mode_opponents_left(world) == 0 : opponent.is_armed && _ground_weapons(aircraft) == 0);
+		if (!goes) {
 			continue;
 		}
 		if (aircraft.pilot.order.task != PilotTask::GO_TO) {

@@ -181,7 +181,7 @@ static const Property PROPERTIES[] = {
 	{"aircraft.elevator",         1, -1, 1, AIRCRAFT_SETTER(self.controls.elevator = v[0])},
 	{"aircraft.aileron",          1, -1, 1, AIRCRAFT_SETTER(self.controls.aileron = v[0])},
 	{"aircraft.rudder",           1, -1, 1, AIRCRAFT_SETTER(self.controls.rudder = v[0])},
-	{"aircraft.trim",             1, -1, 1, AIRCRAFT_SETTER(self.controls.trim = v[0])},
+	{"aircraft.trim",             1, -1, 1, AIRCRAFT_SETTER((self.controls.trim = v[0], self.trims_itself = false))},
 	{"aircraft.wheel_brake",      1,  0, 1, AIRCRAFT_SETTER(self.controls.wheel_brake = v[0] != 0)},
 	// at once, without the time that they take to travel
 	{"aircraft.gear",             1,  0, 1, AIRCRAFT_SETTER((self.controls.gear = {v[0], v[0]}))},
@@ -1079,10 +1079,14 @@ static mu::Str _cmd_net(World& world, const Args& args, mu::Str& out) {
 }
 
 static mu::Str _cmd_text(World&, const Args& args, mu::Str&) {
-	for (size_t i = 0; i < args[0].size(); i++) {
+	const auto is_rest = [](char c) { return (c & 0xC0) == 0x80; }; // of a letter in UTF-8
+	for (size_t i = 0; i < args[0].size();) {
 		SDL_Event event {};
 		event.type = SDL_TEXTINPUT;
-		event.text.text[0] = args[0][i];
+		size_t length = 0;
+		do {
+			event.text.text[length++] = args[0][i++];
+		} while (i < args[0].size() && is_rest(args[0][i]) && length < 4);
 		if (auto err = _event_push(event); !err.empty()) {
 			return err;
 		}

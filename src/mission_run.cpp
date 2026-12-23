@@ -185,6 +185,11 @@ void mission_aircraft_respawned(World& world, ObjectId from, ObjectId to) {
 	}
 }
 
+bool mission_may_respawn(const World& world) {
+	const auto& self = world.mission;
+	return !self.is_running || self.data.can_continue || (world.flight_result.outcome != FlightOutcome::NONE && !self.player_is_lost);
+}
+
 bool mission_supply(World& world, int index) {
 	const auto& self = world.mission;
 	for (size_t i = 0; self.is_running && i < self.crews.size(); i++) {
@@ -634,6 +639,7 @@ static MissionGoalState _judge(const World& world, const MissionGoal& goal, int 
 	return {}; // it does nothing in a Release build
 }
 
+// or the end of a flight without goals, which can only be lost
 static void _goals_update(World& world) {
 	auto& self = world.mission;
 	const auto& goals = self.data.goals;
@@ -675,10 +681,11 @@ static void _goals_update(World& world) {
 	}
 
 	const int index = player == -1 ? -1 : world_find_aircraft(world, self.crews[player].id);
-	if (!is_pending(is_not_landing) && !is_pending(_is_landing)) {
+	if (!goals.empty() && !is_pending(is_not_landing) && !is_pending(_is_landing)) {
 		flight_finish(world, FlightOutcome::SUCCESS, {});
 	} else if (player != -1 && (index == -1 || world.aircrafts[index].damage.destroyed) && !self.data.can_continue) {
 		const bool by_weapon = index != -1 && world.aircrafts[index].damage.cause == DamageCause::WEAPON;
+		self.player_is_lost = true;
 		flight_finish(world, FlightOutcome::FAILURE, by_weapon ? "YOU WERE SHOT DOWN" : "YOU CRASHED");
 	} else if (had_to_do && !is_pending(is_not_landing)) {
 		for (const auto& goal : goals) {
@@ -752,8 +759,8 @@ namespace sys {
 				mu::log_warning("mission '{}' has no '{}'", mission.title, goal.tag);
 			}
 		}
-		// a dogfight that says nothing about goals is won like the others
-		if (const int player = player_index(world); mission.goals.empty() && player != -1) {
+		// A dogfight that says nothing about goals is won like the others. A free flight that was saved has no title and still no end.
+		if (const int player = player_index(world); mission.goals.empty() && !mission.title.empty() && player != -1) {
 			const int iff = world.aircrafts[player].iff;
 			for (size_t i = 0; self.data.goals.empty() && i < self.crews.size(); i++) {
 				if (self.crews[i].id != 0 && mission.aircrafts[i].iff != iff) {
@@ -790,7 +797,7 @@ namespace sys {
 
 		constexpr int STEPS = 15; // the goals have time
 		const bool looks_now = (int64_t) std::llround(world.sim.time / SIM_DT) % STEPS == 0;
-		if (looks_now && !self.data.goals.empty() && result.outcome == FlightOutcome::NONE) {
+		if (looks_now && result.outcome == FlightOutcome::NONE) {
 			_goals_update(world);
 		}
 	}
@@ -803,6 +810,22 @@ namespace sys {
 static glm::vec3 _rotation_of(const glm::quat& orientation) {
 	const auto attitude = attitude_from_orientation(orientation);
 	return glm::radians(glm::vec3{-attitude.heading, attitude.pitch, -attitude.bank});
+}
+
+// A start is where the aircraft flies to, the nose gets its angle of attack when it's loaded, see aircraft_begin_in_the_air().
+static void _save_flight_direction(const Aircraft& self, MissionAircraft& out) {
+	const bool hovers = self.rotor.exists || (self.has.nozzle && self.controls.nozzle.actual > 0.5f);
+	const auto velocity = hovers ? self.velocity : self.velocity - self.wind;
+	const auto front = aircraft_angles(self).front;
+	const float ahead = aircraft_on_ground(self) ? 0 : glm::dot(velocity, front);
+	constexpr float NEAR = 0.5f, SPEED_MIN = 10; // cosine, m/s: else it hovers, stands or falls somehow
+	if (const float speed = glm::length(velocity); speed > SPEED_MIN && ahead > NEAR * speed) {
+		out.speed = speed;
+		out.attitude = _rotation_of(glm::normalize(glm::quat(front, velocity / speed) * self.orientation));
+	} else {
+		out.speed = std::max(ahead, 0.0f);
+		out.attitude = _rotation_of(self.orientation);
+	}
 }
 
 // What a pilot does now, for one without an intention of the mission. saved: of all aircraft of the file, in their order
@@ -1000,8 +1023,7 @@ Mission mission_from_world(const World& world) {
 		saved.iff = aircraft.iff;
 		saved.tag = aircraft.tag;
 		saved.position = aircraft.translation;
-		saved.attitude = _rotation_of(aircraft.orientation);
-		saved.speed = aircraft_on_ground(aircraft) ? 0 : glm::length(aircraft.velocity);
+		_save_flight_direction(aircraft, saved);
 		saved.landing_gear_is_out = aircraft.controls.gear.command > 0.5f;
 		saved.start.clear();
 		if (aircraft.deck != -1 && !aircraft.start.carrier.empty()) { // this place goes with the ship

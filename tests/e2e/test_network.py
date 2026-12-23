@@ -84,12 +84,12 @@ class Party(unittest.TestCase):
         # by the keyboard
         self.anna.key("press", "F12")
         self.anna.step(1)
-        self.anna.command("text", "hello G")  # G doesn't touch the gear
+        self.anna.command("text", "hell\u00f6 G")  # G doesn't touch the gear
         gear = self.own(self.anna)["controls"]["gear"]["command"]
         self.anna.key("press", "G")
         self.anna.step(1)
         self.assertEqual(self.own(self.anna)["controls"]["gear"]["command"], gear)
-        self.assertEqual(self.net(self.anna)["chat_line"], "hello G")
+        self.assertEqual(self.net(self.anna)["chat_line"], "hello G")  # the HUD has no letters with accents
         self.anna.key("press", "Return")
         self.wait(lambda: all("Anna: hello G" in self.net(game)["chat"] for game in self.games))
         self.assertEqual(self.net(self.anna)["chat_line"], "")

@@ -96,6 +96,7 @@ constexpr float AFTERBURNER_THROTTLE_THRESHOLD = 0.80f;
 constexpr float THROTTLE_SPEED = 1.0f;
 
 constexpr float TRIM_SPEED = 0.2f; // of its whole travel to one side in a second
+constexpr float TRIM_MAX = 0.8f;   // that the game sets by itself, so that the stick can still pull where it's too slow to fly
 
 constexpr float ENGINE_PROPELLERS_RESISTENCE = 5.0f; // seconds that an engine takes from idle to full power
 

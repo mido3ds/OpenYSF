@@ -29,15 +29,20 @@ struct CarrierPull {
 	ObjectId ship;  // GroundObj::id
 	float accel;    // m/s^2, along the nose, or against the way that it rolls
 	bool was_ready; // it stood on the catapult in the last step
+	bool was_over_wires; // it rolled over them in the last step
 };
 
 // Does it stand on a catapult and look to where that goes?
 bool carrier_on_catapult(const World& world, const Aircraft& self);
 
 // The crew of the deck brings an aircraft that stands on it to a free place on the catapult, or to the runway of an island.
-// False if there is none.
 // shortcut: at once, let it taxi when somebody can see it
-bool carrier_bring_to_take_off(World& world, Aircraft& self);
+enum class DeckPlace {
+	NONE,     // the deck has no better one than where it stands
+	OCCUPIED, // for now
+	THERE,    // it was brought to it
+};
+DeckPlace carrier_bring_to_take_off(World& world, Aircraft& self);
 
 // m/s^2 that a ship adds in this step
 glm::vec3 carrier_pull(World& world, Aircraft& self);

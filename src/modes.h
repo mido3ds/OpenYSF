@@ -64,6 +64,7 @@ struct ModeRun {
 		ObjectId id;        // of an aircraft, or of a tank
 		double gone_time;   // when it was destroyed, 0 before
 		bool is_armed;      // had something to attack the ground with, and goes away without it
+		bool only_escorts;  // stays with those who attack and goes away after them, nobody has to stop it. Where the player has no aircraft
 	};
 	mu::Vec<Opponent> opponents;
 	int spawned;            // so far
@@ -91,7 +92,7 @@ void mode_judge_combat(World& world, const mu::Vec<ObjectId>& opponents);
 // The flight goes on, but nobody judges it.
 void mode_end(World& world);
 
-int mode_opponents_left(const World& world);
+int mode_opponents_left(const World& world); // that the player has to stop
 float mode_seconds_left(const World& world); // of those with a time limit
 
 // One line of what the player has to know, empty without a mode.

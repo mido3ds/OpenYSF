@@ -69,7 +69,8 @@ void net_sync_enum(NetStream& s, E& v, E last) {
 	v = (E) number;
 }
 
-// Only printable ASCII is left, without spaces at both ends, and `fallback` if that is nothing.
+// Only printable ASCII is left, without spaces at both ends, and `fallback` if that is nothing. What the user typed
+// goes through text_to_ascii() before, or it loses its letters with accents.
 mu::Str net_text_clean(mu::StrView str, size_t max, mu::StrView fallback = "");
 
 ///////////////////////////// messages /////////////////////////////
