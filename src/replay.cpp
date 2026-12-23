@@ -7,6 +7,18 @@
 
 ///////////////////////////// one frame /////////////////////////////
 
+static void _turrets_store(const mu::Vec<Turret>& turrets, glm::vec2 (&out)[REPLAY_TURRETS_MAX]) {
+	for (size_t i = 0; i < std::min(turrets.size(), std::size(out)); i++) {
+		out[i] = turrets[i].actual;
+	}
+}
+
+static void _turrets_apply(const glm::vec2 (&angles)[REPLAY_TURRETS_MAX], mu::Vec<Turret>& turrets) {
+	for (size_t i = 0; i < std::min(turrets.size(), std::size(angles)); i++) {
+		turrets[i].actual = angles[i];
+	}
+}
+
 static ReplayAircraft _state_of(const Aircraft& self) {
 	ReplayAircraft out;
 	std::memset((void*) &out, 0, sizeof(out)); // what is between the members is compared too
@@ -24,6 +36,8 @@ static ReplayAircraft _state_of(const Aircraft& self) {
 	out.fuel = self.mass.fuel;
 	out.forces = self.forces;
 	out.damage = self.damage;
+	out.carrier_pull = self.carrier_pull;
+	_turrets_store(self.turrets, out.turrets);
 	out.burning = self.effects.burning;
 	out.gun_rounds = self.weapons.gun_rounds;
 	out.is_in_water = self.effects.is_in_water;
@@ -47,6 +61,8 @@ static void _apply(const ReplayAircraft& state, Aircraft& self) {
 	self.mass.fuel = state.fuel;
 	self.forces = state.forces;
 	self.damage = state.damage;
+	self.carrier_pull = state.carrier_pull;
+	_turrets_apply(state.turrets, self.turrets);
 	self.effects.burning = state.burning;
 	self.weapons.gun_rounds = state.gun_rounds;
 	self.effects.is_in_water = state.is_in_water;
@@ -64,6 +80,7 @@ static ReplayGroundObj _state_of(const GroundObj& self) {
 	out.wheel_distance = self.wheel_distance;
 	out.burning = self.burning;
 	out.damage = self.damage;
+	_turrets_store(self.turrets, out.turrets);
 	out.visible = self.visible;
 	return out;
 }
@@ -75,6 +92,7 @@ static void _apply(const ReplayGroundObj& state, GroundObj& self) {
 	self.wheel_distance = state.wheel_distance;
 	self.burning = state.burning;
 	self.damage = state.damage;
+	_turrets_apply(state.turrets, self.turrets);
 	self.visible = state.visible;
 }
 
@@ -235,6 +253,11 @@ static void _record_frame(World& world, double time) {
 	if (self.players.empty() || self.players.back().id != player_id) {
 		self.players.push_back({time, player_id});
 	}
+	const auto& vehicle = world.vehicle;
+	if (const auto* last = self.drivers.empty() ? nullptr : &self.drivers.back().vehicle;
+		last == nullptr || last->id != vehicle.id || last->aim != vehicle.aim || last->selected != vehicle.selected) {
+		self.drivers.push_back({time, vehicle});
+	}
 }
 
 // the older half
@@ -287,10 +310,11 @@ static void _show_weather(World& world, const ReplayWeather& weather) {
 	world.wind = weather.wind;
 }
 
+// 0 -> none, who drives a vehicle has none
 static void _view_aircraft(World& world, ObjectId id) {
 	const int index = world_find_aircraft(world, id);
-	if (index != -1) {
-		world.camera.aircraft = &world.aircrafts[index];
+	if (index != -1 || id == 0) {
+		world.camera.aircraft = id == 0 ? nullptr : &world.aircrafts[index];
 	}
 }
 
@@ -352,6 +376,9 @@ static void _show(World& world, double time) {
 	}
 	if (self.viewed == 0 && !self.players.empty()) {
 		_view_aircraft(world, _last_before(self.players, time)->id);
+	}
+	if (const auto* driver = _last_before(self.drivers, time)) {
+		world.vehicle = driver->vehicle;
 	}
 	self.time = world.sim.time = time;
 }
@@ -427,14 +454,15 @@ void replay_advance(World& world) {
 
 bool replay_start(World& world) {
 	auto& self = world.replay;
-	if (self.is_on || self.begin < 0) {
+	if (self.is_on || self.begin < 0 || world.network.role != NetRole::NONE) {
 		return false;
 	}
 	_record_frame(world, world.sim.time);
 
 	auto& live = self.live;
 	const int player = player_index(world);
-	live = {.paused = world.sim.paused, .time = world.sim.time, .player = player == -1 ? 0 : world.aircrafts[player].id};
+	live = {.paused = world.sim.paused, .time = world.sim.time, .player = player == -1 ? 0 : world.aircrafts[player].id,
+		.vehicle = world.vehicle};
 	for (const auto& aircraft : world.aircrafts) {
 		auto& track = live.aircrafts.emplace_back();
 		track.id = aircraft.id;
@@ -502,6 +530,7 @@ void replay_stop(World& world) {
 	}
 	_show_weather(world, live.weather[0]);
 	_view_aircraft(world, live.player);
+	world.vehicle = live.vehicle;
 	for (const ObjectId id : self.added) {
 		if (const int index = world_find_aircraft(world, id); index != -1) {
 			world.aircrafts[index].visible = false;

@@ -210,3 +210,37 @@ TEST_SUITE(test_replay_ends_when_another_flight_begins) {
 	sim_advance(world, 2 * SIM_DT);
 	mu_test(!world.replay.is_on && world.replay.end - world.replay.begin < 0.1);
 }
+
+TEST_SUITE(test_replay_of_turrets_and_vehicles) {
+	World world {};
+	_flight_init(world);
+	auto& tank = world.ground_objs[0];
+	tank.turrets.resize(1);
+	auto& turret = world.aircrafts[0].turrets.emplace_back();
+	const auto player = world.camera.aircraft->id;
+	double time_in_tank = 0;
+	for (int i = 0; i < 240; i++) { // both turn, and after 2 s the player gets into the tank
+		tank.turrets[0].actual = turret.actual = {i / 240.0f, 0};
+		if (i == 120) {
+			world.vehicle = {.id = tank.id, .aim = {1, 0.5f}};
+			world.camera.aircraft = nullptr;
+			time_in_tank = world.sim.time;
+		}
+		sim_advance(world, SIM_DT);
+	}
+	const float angle = world.aircrafts[0].turrets[0].actual.x, tank_angle = world.ground_objs[0].turrets[0].actual.x;
+
+	mu_test(replay_start(world));
+	mu_test(world.vehicle.id == 0 && world.camera.aircraft->id == player);
+	mu_test(world.aircrafts[0].turrets[0].actual.x < 0.05f && world.ground_objs[0].turrets[0].actual.x < 0.05f);
+	sim_advance(world, time_in_tank - world.sim.time + 1);
+	mu_test(world.vehicle.id == world.ground_objs[0].id && world.vehicle.aim.x == 1 && world.camera.aircraft == nullptr);
+	mu_test(world.ground_objs[0].turrets[0].actual.x > 0.6f);
+
+	replay_command(world, ReplayCommand::REWIND);
+	sim_advance(world, 3);
+	mu_test(world.vehicle.id == 0 && world.camera.aircraft != nullptr);
+	replay_stop(world);
+	mu_test(world.vehicle.id == world.ground_objs[0].id && world.camera.aircraft == nullptr);
+	mu_test(world.aircrafts[0].turrets[0].actual.x == angle && world.ground_objs[0].turrets[0].actual.x == tank_angle);
+}

@@ -11,6 +11,7 @@
 #include "canvas.h"
 #include "damage.h"
 #include "ground_obj.h"
+#include "vehicle.h"
 #include "weapons.h"
 
 struct World;
@@ -19,6 +20,8 @@ struct World;
 // Nothing is simulated meanwhile, and replay_stop() goes on with the flight where it was.
 
 constexpr int REPLAY_STEPS = 3; // simulation steps from one frame of the recording to the next, 0.05 s as the manual says
+
+constexpr int REPLAY_TURRETS_MAX = 8; // of one object, no original has more
 
 // All of an aircraft that a replay changes, so that the same puts it back at the end.
 struct ReplayAircraft {
@@ -29,18 +32,20 @@ struct ReplayAircraft {
 	float engine_speed, wheel_distance, load, fuel;
 	decltype(Aircraft::forces) forces;
 	Damage damage;
+	CarrierPull carrier_pull;
+	glm::vec2 turrets[REPLAY_TURRETS_MAX]; // Turret::actual
 	float burning;
 	int gun_rounds;
 	bool is_in_water, smoke_on, visible;
 };
 
 // same of a ground object
-// shortcut: turrets aren't recorded, they stay where they aim at the end. Add their angles if that looks odd.
 struct ReplayGroundObj {
 	glm::vec3 translation;
 	LocalEulerAngles angles;
 	float speed, wheel_distance, burning;
 	Damage damage;
+	glm::vec2 turrets[REPLAY_TURRETS_MAX];
 	bool visible;
 };
 
@@ -94,6 +99,8 @@ struct Replay {
 	mu::Vec<ReplayWeather> weather;   // whenever it changes
 	struct Player { double time; ObjectId id; };
 	mu::Vec<Player> players;          // whenever it's another aircraft
+	struct Driver { double time; Vehicle vehicle; };
+	mu::Vec<Driver> drivers;          // World::vehicle, whenever it's another one or aims at something else
 	struct DamageRecord { DamageEvent event; ObjectId id; }; // of what was hit
 	mu::Vec<DamageRecord> damage_events;
 	mu::Vec<WeaponEvent> weapon_events;
@@ -110,6 +117,7 @@ struct Replay {
 		bool paused;
 		double time;
 		ObjectId player;
+		Vehicle vehicle;
 		mu::Vec<ReplayAircraftTrack> aircrafts; // each with one frame
 		mu::Vec<ReplayTrack<ReplayGroundObj>> ground_objs;
 		mu::Vec<Projectile> projectiles;
@@ -119,7 +127,8 @@ struct Replay {
 
 enum class ReplayCommand { PLAY, PAUSE, REWIND, FAST_REWIND, FAST_FORWARD, VERY_FAST_FORWARD, TO_BEGIN, TO_END, NEXT_AIRCRAFT };
 
-// Show the flight from its beginning. False if there is nothing recorded, or if it's shown already.
+// Show the flight from its beginning. False if there is nothing recorded, if it's shown already, and in a network game, where the
+// others don't wait.
 bool replay_start(World& world);
 
 // Go on with the flight.
