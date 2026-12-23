@@ -213,18 +213,27 @@ static void _point_nose(Aircraft& self, const FlightState& state, const glm::vec
 	pilot_steer(self, state, accel);
 }
 
-// Two that fly at each other don't have to die. True if it gets out of the way.
-static bool _avoid_collision(Aircraft& self, const FlightState& state, const glm::vec3& way, const glm::vec3& velocity) {
+// Two that fly at each other don't have to die. True if it gets out of the way of the first one that it would hit.
+static bool _avoid_collision(const World& world, Aircraft& self, const FlightState& state) {
 	constexpr float SECONDS = 2.5f, DISTANCE = 45;
-	const float closing = -glm::dot(way, velocity);
-	const float time = closing / std::max(glm::length2(velocity), 1.0f);
-	const auto miss = way + time * velocity;
-	if (closing <= 0 || time > SECONDS || glm::length(miss) > DISTANCE) {
+	float soonest = SECONDS;
+	glm::vec3 miss {};
+	for (const auto& other : world.aircrafts) {
+		const auto way = other.translation - self.translation, velocity = other.velocity - self.velocity;
+		const float time = -glm::dot(way, velocity) / std::max(glm::length2(velocity), 1.0f);
+		if (other.id != self.id && other.visible && time > 0 && time < soonest && glm::length(way + time * velocity) < DISTANCE) {
+			soonest = time;
+			miss = way + time * velocity;
+		}
+	}
+	if (soonest == SECONDS) {
 		return false;
 	}
+	// The other one does the same to the other side. To the right if it would hit the middle, as in 14 CFR 91.113.
 	auto away = -(miss - glm::dot(miss, state.air_dir) * state.air_dir);
-	away = glm::length(away) > 1 ? glm::normalize(away) : state.up;
-	pilot_steer(self, state, away * _load_limit(self, state) * GRAVITY);
+	const auto right = glm::cross(state.air_dir, glm::vec3{0, -1, 0});
+	away = glm::length(away) > 5 ? away : glm::length(right) > 0.1f ? right : state.up;
+	pilot_steer(self, state, glm::normalize(away) * _load_limit(self, state) * GRAVITY);
 	pilot_hold_speed(self, state, state.airspeed, false);
 	return true;
 }
@@ -265,9 +274,6 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 	const float enemy_speed = glm::length(enemy.velocity);
 
 	self.weapons.wanted_target = pilot.enemy;
-	if (_avoid_collision(self, state, way, velocity)) {
-		return;
-	}
 
 	constexpr float GUN_DISTANCE = 1000, SHORT_RANGE = 4000;
 	const auto short_range = _has(self, WeaponKind::AIM9X) ? WeaponKind::AIM9X : WeaponKind::AIM9;
@@ -470,7 +476,7 @@ bool pilot_fight(World& world, int index, const FlightState& state) {
 	if (_stay_above_ground(world, self, state, at_ground ? 60 : 150)) {
 		return true;
 	}
-	if (_evade_missile(world, self, state)) {
+	if (_avoid_collision(world, self, state) || _evade_missile(world, self, state)) {
 		return true;
 	}
 	if (at_ground) {
