@@ -310,13 +310,12 @@ static bool _fly_formation(World& world, const MissionIntention& self, MissionRu
 static bool _dogfight(World& world, const MissionIntention& self, MissionRun::Crew& crew, Aircraft& aircraft) {
 	const auto& options = self.dogfight;
 	float distance;
-	int target = _nearest_enemy(world, aircraft.translation, aircraft.iff, distance);
-	if (!self.target.empty()) {
-		target = _find_by_tag(world, self.target);
-		if (target == -1 && crew.has_begun) {
-			return true; // shot down
-		}
-		distance = target == -1 ? INFINITY : glm::distance(world.aircrafts[target].translation, aircraft.translation);
+	_nearest_enemy(world, aircraft.translation, aircraft.iff, distance);
+	const int target = self.target.empty() ? -1 : _find_by_tag(world, self.target); // -1 -> whoever is near
+	if (target != -1) {
+		distance = glm::distance(world.aircrafts[target].translation, aircraft.translation);
+	} else if (!self.target.empty() && crew.has_begun) {
+		return true; // shot down, maybe by somebody else before this one began
 	}
 
 	if (!crew.has_begun) {
@@ -331,7 +330,7 @@ static bool _dogfight(World& world, const MissionIntention& self, MissionRun::Cr
 			}
 			return false;
 		}
-		_give_order(self, crew, aircraft, {.task = PilotTask::DOGFIGHT, .target = self.target.empty() ? 0 : world.aircrafts[target].id});
+		_give_order(self, crew, aircraft, {.task = PilotTask::DOGFIGHT, .target = target == -1 ? 0 : world.aircrafts[target].id});
 	}
 	if (options.give_up_distance > 0 && crew.order.target != 0 && distance > options.give_up_distance) {
 		aircraft.pilot.order.target = crew.order.target = 0; // whoever is near

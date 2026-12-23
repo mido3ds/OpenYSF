@@ -133,6 +133,12 @@ file(GLOB OPENYSF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES})
 
+# a bad index stops a debug build, and any test, instead of reading what is there (libc++ and libstdc++, MSVC does it by itself)
+target_compile_definitions(open-ysf-lib PUBLIC
+	$<$<CONFIG:Debug>:_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST>
+	$<$<CONFIG:Debug>:_GLIBCXX_ASSERTIONS>
+)
+
 target_link_libraries(open-ysf-lib
 	PUBLIC
 		mido3ds::mu

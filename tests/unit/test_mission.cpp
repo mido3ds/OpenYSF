@@ -514,6 +514,36 @@ TEST_SUITE(test_mission_dogfight_waits) {
 }
 
 TEST_SUITE(test_mission_ground_attack_takes_the_next_target) {
+// somebody else shot down the one that it waits for
+TEST_SUITE(test_mission_dogfight_with_a_target_that_is_gone) {
+	World world {};
+	_world_init(world);
+	auto mission = _mission_new();
+	mission.aircrafts.push_back(_aircraft_new("TARGET", 0, {4000, -1500, 0}));
+	mission.aircrafts.push_back(_aircraft_new("HUNTER", 1, {0, -1500, 30000}));
+	mission.aircrafts[2].intentions = {
+		{.kind = MissionIntentionKind::GO_TO, .points = {{0, -1500, 40000}}},
+		{.kind = MissionIntentionKind::DOGFIGHT, .target = "TARGET", .dogfight = {.give_up_distance = 9000}},
+		{.kind = MissionIntentionKind::GO_TO, .points = {{0, -2000, 90000}}},
+	};
+	_start(world, mission);
+	sim_advance(world, 0.5);
+	mu_test(world.mission.crews[2].intention == 0);
+	_destroy_aircraft(world, 1);
+	const auto& hunter = world.aircrafts[2].pilot;
+	bool fought = false;
+	for (int i = 0; i < 90 * 60 && world.mission.crews[2].intention < 2; i++) {
+		sim_advance(world, SIM_DT);
+		if (hunter.order.task == PilotTask::DOGFIGHT) {
+			fought = true;
+			mu_test(hunter.order.target == 0); // whoever is near
+		}
+	}
+	sim_advance(world, 0.1);
+	mu_test(fought);
+	mu_test(world.mission.crews[2].intention == 2 && hunter.order.task == PilotTask::GO_TO && hunter.order.position.z == 90000);
+}
+
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
