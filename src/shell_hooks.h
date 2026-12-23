@@ -2,6 +2,8 @@
 
 #include <mu/utils.h>
 
+#include "supply.h"
+
 struct FlightSetup;
 struct World;
 
@@ -20,11 +22,7 @@ mu::Str hook_replay_begin(World& world); // of the flight that has just ended
 void hook_flight_end(World& world);
 
 // What the player can get where he is, some trucks have only fuel.
-struct SupplyHook {
-	mu::Str why_not; // empty if he gets something
-	bool fuel, weapons;
-};
-SupplyHook hook_supply(const World& world);
+SupplyOffer hook_supply(const World& world);
 
 struct NetworkForm {
 	mu::Str user_name = "Pilot";

@@ -285,6 +285,14 @@ TEST_SUITE(test_shell_supply) {
 	player.mass.fuel = 10;
 	world.events.supply = true;
 	shell_update(world);
+	mu_test(test.screen() == ShellScreen::NONE); // nobody is there who has some
+	auto truck = world.ground_obj_templates["TEST_TANK"];
+	truck.dat = fixture_path("modes/fuel_truck.dat");
+	world.ground_objs.push_back(ground_obj_new(truck, transformation_matrix(player.translation, {})));
+	world.ground_objs.back().spawn.iff = player.iff;
+	sim_load(world);
+	world.events.supply = true;
+	shell_update(world);
 	mu_test(test.screen() == ShellScreen::SUPPLY);
 	mu_test(world.sim.paused);
 	mu_test(test.act("Fuel", "50").empty());

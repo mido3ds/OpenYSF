@@ -31,7 +31,8 @@ void aircraft_controls_advance(AircraftControls& self, float dt) {
 	_control_device_advance(self.right_door,    DOOR_TRAVEL_SECS,          dt);
 	_control_device_advance(self.rear_door,     DOOR_TRAVEL_SECS,          dt);
 
-	// shortcut: YSFLIGHT has no key for the hook and calls its animation "brake", change it when carriers can catch aircraft
+	// shortcut: YSFLIGHT has no key for the hook and calls its animation "brake", so who wants to catch a wire brakes before
+	// he touches the deck. Change it if somebody finds out how it is.
 	self.arrester.command = self.wheel_brake;
 	_control_device_advance(self.arrester,      ARRESTER_TRAVEL_SECS,      dt);
 }

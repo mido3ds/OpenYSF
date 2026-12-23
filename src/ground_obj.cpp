@@ -51,11 +51,21 @@ void ground_obj_load(GroundObj& self) {
 
 	ground_obj_load_crash(self);
 	ground_obj_load_weapons(self);
+	// RACECHKP TRUE                 of a gate, HTRADIUS is its size
+	self.race_gate_radius = 0;
+	if (datmap_get_bool(self.dat, "RACECHKP", false)) {
+		datmap_get_floats(self.dat, "HTRADIUS", {&self.race_gate_radius});
+		self.collision_model = {};
+	}
 	self.nav_aid = nav_aid_from_dat(self.dat);
 	self.burning = 0;
 	// NOSHADOW TRUE
 	self.has_shadow = !datmap_get_bool(self.dat, "NOSHADOW", false);
 	self.glide_slope = glide_slope_from_nav_aid(self.nav_aid, self.deck);
+	self.carrier = carrier_gear_from_dat(self.dat);
+	// SPLYFUEL TRUE
+	// SPLYAMMO TRUE
+	self.supplies = {datmap_get_bool(self.dat, "SPLYFUEL", false), datmap_get_bool(self.dat, "SPLYAMMO", false)};
 	_motion_load(self);
 
 	self.should_be_loaded = false;
@@ -254,7 +264,9 @@ namespace sys {
 			}
 
 			const auto from = local_euler_angles_matrix(gro.angles, gro.translation);
-			if (!gro.damage.destroyed) {
+			if (!gro.damage.destroyed && gro.id == world.vehicle.id) {
+				vehicle_advance(world, gro);
+			} else if (!gro.damage.destroyed) {
 				ground_obj_advance(gro, world.scenery);
 			}
 
@@ -308,7 +320,7 @@ namespace sys {
 		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			GroundObj& gro = world.ground_objs[i];
 
-			if (!gro.visible) {
+			if (!gro.visible || (gro.id == world.vehicle.id && world.camera.mode == CameraMode::Cockpit)) { // seen from the inside
 				continue;
 			}
 

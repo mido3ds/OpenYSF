@@ -1,0 +1,7 @@
+modes/gate.dat aircraft/tetra.srf
+modes/house.dat aircraft/tetra.srf aircraft/tetra.srf
+modes/tank.dat aircraft/tetra.srf aircraft/tetra.srf
+modes/flak.dat aircraft/tetra.srf aircraft/tetra.srf
+modes/fuel_truck.dat aircraft/tetra.srf aircraft/tetra.srf
+modes/carrier.dat crash/ship.srf crash/ship.srf
+pilots/ils.dat aircraft/tetra.srf

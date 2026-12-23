@@ -22,17 +22,9 @@ mu::Str hook_replay_begin(World&) {
 
 void hook_flight_end(World&) {} // mission_end(), mode_end() and net_leave()
 
-SupplyHook hook_supply(const World& world) {
-	// shortcut: anywhere on the ground, the game modes know about supply trucks and carriers
-	constexpr float STANDS_STILL = 1; // m/s
+SupplyOffer hook_supply(const World& world) {
 	const auto* player = world.camera.aircraft;
-	if (player == nullptr || player->damage.destroyed) {
-		return {"There is no aircraft to refuel"};
-	}
-	if (!aircraft_on_ground(*player) || glm::distance(player->velocity, player->deck_velocity) > STANDS_STILL) {
-		return {"Land and stop to get fuel and weapons"};
-	}
-	return {.fuel = true, .weapons = true};
+	return player ? supply_offer(world, *player) : SupplyOffer { .why_not = "There is no aircraft to refuel" };
 }
 
 mu::Str hook_network_host(World&, const NetworkForm&) {

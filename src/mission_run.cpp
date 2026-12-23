@@ -186,6 +186,12 @@ bool mission_supply(World& world, int index) {
 	return false;
 }
 
+void mission_rules_apply(const World& world, Aircraft& aircraft) {
+	if (world.mission.is_running) {
+		_load(world.mission.data, {}, aircraft);
+	}
+}
+
 ///////////////////////////// computer pilots /////////////////////////////
 
 static bool _is_enemy_in_the_air(const World& world, const Aircraft& self, int iff) {

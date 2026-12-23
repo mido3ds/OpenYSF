@@ -5,7 +5,7 @@
 
 constexpr struct { PilotTask task; mu::StrView name; } TASK_NAMES[] = {
 	{PilotTask::NONE, "none"}, {PilotTask::CIRCLE, "circle"}, {PilotTask::STRAIGHT, "straight"},
-	{PilotTask::HEADING, "heading"}, {PilotTask::GO_TO, "go-to"}, {PilotTask::ROUTE, "route"},
+	{PilotTask::HEADING, "heading"}, {PilotTask::GO_TO, "go-to"}, {PilotTask::FLY_OVER, "fly-over"}, {PilotTask::ROUTE, "route"},
 	{PilotTask::LAND, "land"}, {PilotTask::FORMATION, "formation"}, {PilotTask::DOGFIGHT, "dogfight"},
 	{PilotTask::COVER, "cover"}, {PilotTask::GROUND_ATTACK, "ground-attack"}, {PilotTask::BOMBING, "bombing"},
 };
@@ -435,6 +435,21 @@ static void _fly(World& world, int index, const FlightState& state) {
 		pilot_hold(world, index, state, pilot.center, pilot.altitude,
 			pilot.order.task == PilotTask::GO_TO && pilot.order.speed <= 0 ? pilot_cruise_speed(pilot, state) : speed);
 		break;
+
+	case PilotTask::FLY_OVER: {
+		constexpr float BANK = 1.1f;
+		const float fast = pilot.order.speed > 0 ? speed : pilot_cruise_speed(pilot, state);
+		const auto way = pilot.order.position - self.translation;
+		// inside of its turn it would circle around the place forever, so it goes away first
+		const float off = std::abs(angle_between(state.track, heading_of(way)));
+		const float diameter = 2.2f * pilot_turn_radius(std::max(state.ground_speed, 30.0f), BANK);
+		const bool is_inside = glm::length(glm::vec2(way.x, way.z)) < diameter * std::sin(std::min(off, RADIANS_MAX / 4));
+		pilot_follow_safely(world, index, state, {
+			.track = is_inside ? state.track : heading_of(way), .climb = pilot_climb_to(state, pilot.altitude, fast), .speed = fast,
+			.bank_max = BANK, .may_use_afterburner = true,
+		}, 60);
+		break;
+	}
 
 	case PilotTask::STRAIGHT:
 	case PilotTask::HEADING: {

@@ -369,10 +369,13 @@ TEST_SUITE(test_assets_flight_vertical_take_off) {
 		const float pitch = glm::degrees(std::asin(-aircraft_angles(self).front.y));
 		for (int i = 0; i < 30; i++) {
 			_advance(world, 1);
-			mu_test(std::abs(glm::degrees(std::asin(-aircraft_angles(self).front.y)) - pitch) < 3);
+			// it stands with its nose up, and levels to hover on the spot
+			const float now = glm::degrees(std::asin(-aircraft_angles(self).front.y));
+			mu_test(now > std::min(pitch, 0.0f) - 3 && now < std::max(pitch, 0.0f) + 3);
 		}
 		fmt::print(stderr, "vertical {:24} {:4.0f} m high after 30 s\n", self.aircraft_template.short_name, -self.translation.y);
 		mu_test(self.translation.y < -50);
+		mu_test(glm::length(glm::vec2(self.velocity.x, self.velocity.z)) < 1);
 	});
 	mu_test(count > 0);
 }

@@ -65,14 +65,18 @@ void game_free(World& world) {
 }
 
 void sim_load(World& world) {
-	if (world.replay.is_on && world.scenery.should_be_loaded) {
-		replay_stop(world); // another flight begins
+	if (world.scenery.should_be_loaded) { // another flight begins
+		replay_stop(world);
+		if (!world.mode.should_be_placed) {
+			mode_end(world);
+		}
 	}
 	sys::scenery_update(world);
 	sys::aircrafts_load(world);
 	sys::ground_objs_load(world);
 	sys::mission_load(world); // before the traffic, so its aircraft are the first ones
 	sys::airports_load(world);
+	sys::mode_load(world);
 	sys::aircrafts_park(world); // on decks too
 
 	world.collisions.clear(); // has indices of what may be gone
@@ -83,11 +87,13 @@ static void _sim_step(World& world) {
 	sys::collisions_begin_step(world);
 	sys::mission_update(world);
 	sys::aircrafts_update(world);
+	sys::vehicle_update(world);
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
 	sys::aircrafts_handle_crashes(world);
 	sys::projectiles_update(world);
 	sys::weapons_update(world);
+	sys::mode_update(world); // after all that damages
 	sys::instruments_update(world);
 	sys::effects_update(world);
 	sys::replay_record(world);
@@ -132,6 +138,7 @@ static void _view_prepare(World& world) {
 	sys::aircrafts_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
 	sys::weapons_prepare_render(world);
+	sys::carriers_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::effects_prepare_render(world);
 	sys::clouds_prepare_render(world);

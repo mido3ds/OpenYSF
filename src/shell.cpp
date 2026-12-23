@@ -296,8 +296,12 @@ static void _prepare(World& world, ShellScreen screen) {
 		self.file_name = world.scenery.scenery_template.name;
 		break;
 	case ShellScreen::SUPPLY:
-		self.supply = world.camera.aircraft ? flight_loadout_of(*world.camera.aircraft) : FlightLoadout {};
-		self.supply.fuel = hook_supply(world).fuel ? 100 : self.supply.fuel;
+		if (self.setup_is_flown && self.setup.player.loadout.is_custom) {
+			self.supply = self.setup.player.loadout; // as he took off
+			self.supply.fuel = 100;
+		} else if (const int player = player_index(world); player != -1) {
+			self.supply = supply_usual(world, player);
+		}
 		break;
 	case ShellScreen::CONTROLS:
 		self.assignment = world.input.assignment;

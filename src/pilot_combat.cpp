@@ -147,7 +147,7 @@ static float _corner_speed(const Aircraft& self, const FlightState& state) {
 static float _load_limit(const Aircraft& self, const FlightState& state) {
 	const float slow = 1.4f * state.stall_speed, fast = std::max(0.75f * _corner_speed(self, state), 1.1f * slow);
 	const float energy = clamp((state.airspeed - slow) / (fast - slow), 0.3f, 1.0f);
-	return std::max(1.2f + (0.95f * state.load_max - 1.2f) * energy, 1.1f);
+	return std::max(1.2f + (0.95f * self.pilot.skill * state.load_max - 1.2f) * energy, 1.1f);
 }
 
 // Pull up if the ground comes too near, whatever else it wants. True if it does.
@@ -322,7 +322,8 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 		// behind the enemy: come closer, but don't overtake
 		speed = std::max(enemy_speed + clamp(0.12f * (distance - (has_missiles ? 700 : 250)), -40.0f, 120.0f), 1.3f * state.stall_speed);
 	} else if (distance < 3000) {
-		speed = 1.1f * corner;
+		// it would never catch one that circles faster, and who fights back comes by himself
+		speed = _attacks(enemy, self) ? 1.1f * corner : std::max(1.1f * corner, enemy_speed + 20);
 	}
 	pilot_hold_speed(self, state, std::min(speed, 0.9f * self.crash.speed_max), true);
 }

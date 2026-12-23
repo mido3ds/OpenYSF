@@ -1,0 +1,161 @@
+#include "tests/airfield.h"
+#include "tests/test.h"
+
+// a ship that sails north with catapult and wires, and a jet at `z` on its deck. Returns the index of the ship.
+static int _carrier_world_init(World& world, float z) {
+	airfield_world_init(world);
+	auto& ground_obj_template = world.ground_obj_templates["TEST_CARRIER"];
+	ground_obj_template.short_name = "TEST_CARRIER";
+	ground_obj_template.dat = fixture_path("modes/carrier.dat");
+	ground_obj_template.main = ground_obj_template.coll_srf = fixture_path("crash/ship.srf");
+	world.ground_objs.push_back(ground_obj_new(ground_obj_template, transformation_matrix({-6000, 0, 0}, {})));
+	const int ship = world.ground_objs.size() - 1;
+	world.ground_objs[ship].speed = 8;
+
+	auto& self = world.aircrafts[0];
+	self.aircraft_template.dat = fixture_path("aircraft/jet.dat");
+	self.should_be_loaded = true;
+	sim_load(world);
+	self.hook = {0, 2, -4};
+	self.translation = {-6000, -22, z};
+	self.orientation = {1, 0, 0, 0};
+	self.should_be_parked = true;
+	sim_advance(world, SIM_DT);
+	return ship;
+}
+
+static bool _was_told(const World& world, mu::StrView text) {
+	for (const auto& message : world.instruments.messages) {
+		if (message.text.find(text) != mu::Str::npos) {
+			return true;
+		}
+	}
+	return false;
+}
+
+TEST_SUITE(test_carrier_catapult) {
+	World world {};
+	const int ship = _carrier_world_init(world, 15);
+	auto& self = world.aircrafts[0];
+	mu_test(self.deck == ship && carrier_on_catapult(world, self));
+	mu_test(!world.ground_objs[ship].carrier.shown.empty());
+	mu_test(_was_told(world, "ON THE CATAPULT"));
+
+	// it waits for the pilot, and goes with the ship
+	self.controls.throttle = 1;
+	sim_advance(world, 8);
+	mu_test(self.deck == ship && self.carrier_pull.kind == CarrierPull::Kind::NONE);
+	mu_test(glm::length(self.velocity - self.deck_velocity) < 0.1f);
+
+	self.controls.wheel_brake = false;
+	sim_advance(world, 0.1f);
+	mu_test(self.carrier_pull.kind == CarrierPull::Kind::CATAPULT);
+	float seconds = 0;
+	for (; seconds < 10 && self.deck == ship; seconds += SIM_DT) {
+		sim_advance(world, SIM_DT);
+	}
+	fmt::print(stderr, "launched in {} s with {} m/s, stalls at {}\n", seconds, aircraft_airspeed(self), aircraft_stall_speed(self, air_density_at(0)));
+	mu_test(seconds < 6);
+	mu_test(aircraft_airspeed(self) > 1.2f * aircraft_stall_speed(self, air_density_at(0)));
+
+	// fast enough to fly away with some care
+	world.camera.aircraft = nullptr; // keys would move the stick back
+	float lowest = 100;
+	for (int i = 0; i < 60 * 15; i++) {
+		self.controls.elevator = clamp(-0.1f * self.velocity.y - 0.2f, -0.6f, 0.0f);
+		sim_advance(world, SIM_DT);
+		lowest = std::min(lowest, -self.translation.y);
+	}
+	fmt::print(stderr, "sank to {} m\n", lowest);
+	mu_test(lowest > 5);
+	mu_test(!self.damage.destroyed && self.carrier_pull.kind == CarrierPull::Kind::NONE);
+}
+
+// a computer takes off from it, and comes back to the wires
+TEST_SUITE(test_carrier_pilot) {
+	World world {};
+	const int ship = _carrier_world_init(world, 15);
+	world.camera.aircraft = nullptr;
+	auto& self = world.aircrafts[0];
+	world.ground_objs[ship].spawn.tag = "SHIP";
+	pilot_command(self, {.task = PilotTask::CIRCLE});
+	bool was_launched = false, was_caught = false;
+	for (int i = 0; i < 60 * 90; i++) {
+		sim_advance(world, SIM_DT);
+		was_launched |= self.carrier_pull.kind == CarrierPull::Kind::CATAPULT;
+	}
+	mu_test(was_launched && !self.damage.destroyed && !aircraft_on_ground(self));
+
+	pilot_command(self, {.task = PilotTask::LAND, .name = "SHIP"});
+	for (int i = 0; i < 60 * 900 && self.pilot.phase != PilotPhase::ARRIVED && !self.damage.destroyed; i++) {
+		sim_advance(world, SIM_DT);
+		was_caught |= self.carrier_pull.kind == CarrierPull::Kind::WIRE;
+	}
+	mu_test(was_caught && !self.damage.destroyed);
+	mu_test(self.deck == ship && self.pilot.phase == PilotPhase::ARRIVED);
+}
+
+// who isn't on it, looks elsewhere or has less throttle rolls by himself
+TEST_SUITE(test_carrier_catapult_needs) {
+	for (const int wrong : {0, 1, 2, 3}) {
+		World world {};
+		_carrier_world_init(world, wrong == 0 ? -60 : 15);
+		auto& self = world.aircrafts[0];
+		if (wrong == 1) {
+			self.orientation = glm::angleAxis(1.0f, glm::vec3{0, 1, 0});
+		}
+		self.controls.throttle = self.engine.speed_percent = wrong == 2 ? 0.5f : 1;
+		self.controls.wheel_brake = wrong == 3;
+		for (int i = 0; i < 60; i++) {
+			sim_advance(world, SIM_DT);
+			mu_test(self.carrier_pull.kind == CarrierPull::Kind::NONE);
+		}
+	}
+}
+
+TEST_SUITE(test_carrier_wire) {
+	for (const bool hook : {true, false}) {
+		World world {};
+		const int ship = _carrier_world_init(world, 15);
+		auto& self = world.aircrafts[0];
+		const float speed = 70;
+		self.translation = world.ground_objs[ship].translation + glm::vec3{0, -23, -155};
+		self.velocity = {0, 2.5f, speed};
+		self.controls.throttle = self.engine.speed_percent = 0;
+		self.controls.wheel_brake = hook;
+		self.controls.arrester = {(float) hook, (float) hook};
+		self.brake_coeff = 0.3f;
+		self.deck = -1;
+		sim_advance(world, 1);
+		mu_test((self.carrier_pull.kind == CarrierPull::Kind::WIRE) == hook);
+		sim_advance(world, 7);
+		if (hook) {
+			mu_test(!self.damage.destroyed);
+			mu_test(self.deck == ship && self.carrier_pull.kind == CarrierPull::Kind::NONE);
+			mu_test(glm::length(self.velocity - self.deck_velocity) < 0.1f);
+			mu_test(_was_told(world, "CAUGHT THE WIRE"));
+			sim_advance(world, 20);
+			mu_test(self.deck == ship);
+		} else {
+			mu_test(self.deck == -1); // over the bow
+		}
+	}
+}
+
+// a ship without any of it, and a carrier that is gone while it pulls
+TEST_SUITE(test_carrier_missing) {
+	World world {};
+	const int ship = _carrier_world_init(world, 15);
+	for (const auto& ground_obj : world.ground_objs) {
+		mu_test(ground_obj.ground_obj_template.short_name == "TEST_CARRIER" || (ground_obj.carrier.wires.vertices.empty()
+			&& ground_obj.carrier.catapult.vertices.empty() && ground_obj.carrier.shown.empty()));
+	}
+	auto& self = world.aircrafts[0];
+	self.controls.throttle = self.engine.speed_percent = 1;
+	self.controls.wheel_brake = false;
+	sim_advance(world, 0.1f);
+	mu_test(self.carrier_pull.kind == CarrierPull::Kind::CATAPULT);
+	world.ground_objs[ship].should_be_removed = true;
+	sim_advance(world, 1);
+	mu_test(self.carrier_pull.kind == CarrierPull::Kind::NONE);
+}

@@ -1,4 +1,5 @@
 """The menus as a player uses them: by keys and mouse, and what they write to the directory of the user."""
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -223,7 +224,10 @@ class Menus(unittest.TestCase):
         self.assertEqual(self.value(game, "Flaps"), "-")
 
     def test_supply_and_quick_configuration(self):
-        game = self.game()
+        assets = self.config.parent / "assets"
+        shutil.copytree(harness.FIXTURES, assets)
+        shutil.copy(assets / "modes/ground_modes.lst", assets / "ground")
+        game = self.game(assets=assets)
         self.press(game, "Left Ctrl")
         self.assertEqual(game.state()["menu"]["title"], "QUICK CONFIG")
         self.press(game, "0")
@@ -242,6 +246,11 @@ class Menus(unittest.TestCase):
         game.menu("press", "Fly")
         game.step(60)
         self.assertAlmostEqual(game.state()["aircraft"][0]["fuel"], 200, delta=5)
+        self.press(game, "Home")
+        self.assertEqual(self.screen(game), "none")  # nobody is there who has some
+        self.assertIn("Stop near a supply truck", " ".join(game.state()["instruments"]["messages"]))
+        game.command("spawn-ground", "TEST_FUEL_TRUCK", 15, 0, 0)
+        game.step()
         self.press(game, "Home")
         self.assertEqual(self.screen(game), "supply")
         self.assertEqual(self.value(game, "Fuel"), "100")

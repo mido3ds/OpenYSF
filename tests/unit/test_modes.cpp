@@ -1,0 +1,323 @@
+#include "src/modes.h"
+#include "tests/airfield.h"
+#include "tests/test.h"
+
+// The base of tests/fixtures/modes: a runway from z=-1600 to 1600 with an ILS, 3 houses, a region where tanks come from, and 5 gates.
+static void _init(World& world) {
+	fixture_world_init(world);
+	assets_dir_set(OPENYSF_FIXTURES_DIR);
+	_aircraft_templates_from_lst_file(fixture_path("modes/air_modes.lst"), world.aircraft_templates);
+	_ground_obj_templates_from_lst_file(fixture_path("modes/ground_modes.lst"), world.ground_obj_templates);
+	_scenery_templates_from_lst_file(fixture_path("modes/scenery_modes.lst"), world.scenery_templates);
+}
+
+static void _start(World& world, ModeSettings settings) {
+	_init(world);
+	settings.scenery = "TEST_BASE";
+	settings.aircraft = "TEST_JET";
+	const auto err = mode_start(world, settings);
+	if (!err.empty()) {
+		mu::log_error("{}", err);
+	}
+	mu_test(err.empty());
+	sim_advance(world, SIM_DT);
+	mu_test(world.mode.is_running && !world.mode.should_be_placed);
+	mu_test(world.flight_result.outcome == FlightOutcome::NONE);
+}
+
+static Aircraft& _player(World& world) { return *world.camera.aircraft; }
+
+static void _shoot_down(World& world, ObjectId id) {
+	const auto attacker = world.mode.player;
+	if (const int i = world_find_aircraft(world, id); i != -1) {
+		aircraft_damage(world, i, 1000, DamageCause::WEAPON, {}, attacker);
+	} else {
+		ground_obj_damage(world, world_find_ground_obj(world, id), 1000, DamageCause::WEAPON, {}, attacker);
+	}
+}
+
+static void _shoot_down_all(World& world) {
+	for (const auto opponent : mu::Vec<ModeRun::Opponent>(world.mode.opponents)) {
+		if (opponent.gone_time == 0) {
+			_shoot_down(world, opponent.id);
+		}
+	}
+	sim_advance(world, SIM_DT);
+}
+
+// somewhere safe, whatever happens around it
+static void _hold(World& world) {
+	pilot_command(_player(world), {.task = PilotTask::CIRCLE, .altitude = 1500, .speed = 150});
+}
+
+TEST_SUITE(test_mode_free_flight) {
+	World world {};
+	_start(world, {.kind = ModeKind::FREE_FLIGHT});
+	auto& self = _player(world);
+	mu_test(aircraft_on_ground(self) && self.translation.z < -1400); // the first start
+	sim_advance(world, 3);
+	mu_test(world.mode.is_running); // it stands, but never flew
+	airfield_put_in_air(self, {0, -300, -6000}, 0, 90);
+	sim_advance(world, 1);
+	pilot_command(self, {.task = PilotTask::LAND});
+	for (int i = 0; i < 400 && world.mode.is_running; i++) {
+		sim_advance(world, 1);
+	}
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.reason == "LANDED SAFELY");
+	mu_test(world.flight_result.score > 0 && world.flight_result.time > 20);
+}
+
+TEST_SUITE(test_mode_crash) {
+	World world {};
+	_start(world, {.kind = ModeKind::FREE_FLIGHT, .start = "AIR"});
+	mu_test(!aircraft_on_ground(_player(world)));
+	pilot_disengage(_player(world));
+	airfield_put_in_air(_player(world), {0, -50, 0}, 0, 100);
+	_player(world).velocity = {0, 90, 50};
+	sim_advance(world, 3);
+	mu_test(world.flight_result.outcome == FlightOutcome::FAILURE && world.flight_result.reason == "YOU CRASHED");
+	mu_test(!world.mode.is_running);
+
+	// another try
+	mu_test(mode_start(world, ModeSettings(world.mode.settings)).empty());
+	sim_advance(world, 1);
+	mu_test(world.mode.is_running && world.flight_result.outcome == FlightOutcome::NONE && !_player(world).damage.destroyed);
+	mu_test(world.aircrafts.size() == 1);
+
+	// something else loads a scenery
+	world.scenery.should_be_loaded = true;
+	sim_advance(world, SIM_DT);
+	mu_test(!world.mode.is_running);
+}
+
+TEST_SUITE(test_mode_air_combat) {
+	World world {};
+	_start(world, {.kind = ModeKind::AIR_COMBAT, .opponents = 3, .wingmen = 2, .wingman_level = 5, .opponent_level = 1});
+	mu_test(world.aircrafts.size() == 6 && mode_opponents_left(world) == 3);
+	mu_test(!aircraft_on_ground(_player(world)) && glm::length(_player(world).velocity) > 100);
+	int wingmen = 0;
+	for (const auto& other : world.aircrafts) {
+		const float distance = glm::distance(other.translation, _player(world).translation);
+		if (other.iff == _player(world).iff && other.id != world.mode.player) {
+			wingmen++;
+			mu_test(distance < 200 && other.pilot.order.task == PilotTask::COVER && other.pilot.skill == 1);
+		} else if (other.iff != _player(world).iff) {
+			mu_test(distance > 5000 && other.pilot.order.task == PilotTask::DOGFIGHT && other.pilot.skill < 0.6f);
+			mu_test(glm::dot(other.velocity, _player(world).translation - other.translation) > 0); // they come
+		}
+	}
+	mu_test(wingmen == 2);
+
+	_hold(world);
+	_shoot_down(world, world.mode.opponents[0].id);
+	sim_advance(world, SIM_DT);
+	mu_test(mode_opponents_left(world) == 2 && world.flight_result.kills.aircraft == 1 && world.flight_result.score == 100);
+	_shoot_down_all(world);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 3);
+	mu_test(world.flight_result.score == 800);
+}
+
+// all by computers, against one that shoots back and one that only circles
+TEST_SUITE(test_mode_air_combat_fight) {
+	for (const int rounds : {5000, 0}) {
+		World world {};
+		_start(world, {.kind = ModeKind::AIR_COMBAT, .opponent_level = 1});
+		airfield_load_gun(_player(world), 5000);
+		airfield_load_gun(world.aircrafts.back(), rounds);
+		_player(world).pilot = pilot_new({.task = PilotTask::DOGFIGHT, .target = world.mode.opponents[0].id});
+		for (int i = 0; i < 600 && world.mode.is_running; i++) {
+			sim_advance(world, 1);
+		}
+		mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 1);
+	}
+}
+
+TEST_SUITE(test_mode_endurance) {
+	World world {};
+	_start(world, {.kind = ModeKind::ENDURANCE, .opponents = 2, .minutes = 1});
+	_hold(world);
+	const auto first = world.mode.opponents[0].id;
+	_shoot_down(world, first);
+	sim_advance(world, 2);
+	mu_test(mode_opponents_left(world) == 1);
+	sim_advance(world, 6);
+	mu_test(mode_opponents_left(world) == 2 && world.mode.opponents[0].id != first); // another one
+	mu_test(world.aircrafts.size() == 3);
+	const auto& fresh = world.aircrafts[world_find_aircraft(world, world.mode.opponents[0].id)];
+	mu_test(glm::distance(fresh.translation, _player(world).translation) > 5000 && fresh.iff != _player(world).iff);
+
+	sim_advance(world, 52);
+	mu_test(mode_seconds_left(world) == 0 && world.mode.is_running);
+	_shoot_down_all(world);
+	sim_advance(world, 10);
+	mu_test(mode_opponents_left(world) == 0 && world.mode.is_running); // nobody comes anymore, but it has to land
+	mu_test(mode_status_text(world) == "NOW LAND");
+	pilot_command(_player(world), {.task = PilotTask::LAND});
+	for (int i = 0; i < 900 && world.mode.is_running; i++) {
+		sim_advance(world, 1);
+	}
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 3);
+}
+
+TEST_SUITE(test_mode_intercept) {
+	World world {};
+	_start(world, {.kind = ModeKind::INTERCEPT, .opponents = 2, .attackers = {.bombs = true, .escort = true}, .waves = 2});
+	mu_test(aircraft_on_ground(_player(world)));
+	mu_test(world.mode.facilities.size() == 4); // the houses and the ILS, no gates
+	sim_advance(world, 10);
+	mu_test(world.mode.wave == 1 && mode_opponents_left(world) == 4);
+	int bombers = 0;
+	for (const auto& other : world.aircrafts) {
+		if (other.iff != _player(world).iff) {
+			mu_test(glm::distance(other.translation, world.mode.base) > 20000);
+			bombers += other.pilot.order.task == PilotTask::BOMBING;
+		}
+	}
+	mu_test(bombers == 2);
+
+	_shoot_down_all(world);
+	mu_test(world.mode.is_running);
+	sim_advance(world, 10);
+	mu_test(world.mode.wave == 2 && mode_opponents_left(world) == 4 && world.aircrafts.size() == 5); // without the wrecks
+	_shoot_down_all(world);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 8);
+}
+
+TEST_SUITE(test_mode_intercept_ends) {
+	World world {};
+	_start(world, {.kind = ModeKind::INTERCEPT});
+	const auto facilities = world.mode.facilities;
+	_shoot_down(world, facilities[0]);
+	_shoot_down(world, facilities[1]);
+	sim_advance(world, SIM_DT);
+	mu_test(world.mode.is_running && world.mode.facilities_lost == 2);
+	_shoot_down(world, facilities[2]);
+	sim_advance(world, SIM_DT);
+	mu_test(world.flight_result.outcome == FlightOutcome::FAILURE);
+	mu_test(world.flight_result.reason == "TOO MUCH OF THE BASE IS DESTROYED");
+
+	World quiet {};
+	_start(quiet, {.kind = ModeKind::INTERCEPT, .minutes = 0.2f});
+	sim_advance(quiet, 13);
+	mu_test(quiet.flight_result.outcome == FlightOutcome::SUCCESS && quiet.flight_result.reason == "THE BASE IS SAFE");
+
+	// guns of the base are silent, the player has to do it
+	World guarded {};
+	_init(guarded);
+	guarded.ground_obj_templates["TEST_HOUSE"].dat = fixture_path("modes/flak.dat");
+	mu_test(mode_start(guarded, {.kind = ModeKind::INTERCEPT, .scenery = "TEST_BASE", .aircraft = "TEST_JET"}).empty());
+	sim_advance(guarded, SIM_DT);
+	int guns = 0;
+	for (const auto& ground_obj : guarded.ground_objs) {
+		for (const auto& turret : ground_obj.turrets) {
+			guns++;
+			mu_test(turret.weapon.rounds == 0);
+		}
+	}
+	mu_test(guns == 3);
+}
+
+TEST_SUITE(test_mode_close_air_support) {
+	World world {};
+	_start(world, {.kind = ModeKind::CLOSE_AIR_SUPPORT, .opponents = 2, .waves = 1});
+	_hold(world);
+	sim_advance(world, 30);
+	mu_test(mode_opponents_left(world) == 2);
+	const int tank = world_find_ground_obj(world, world.mode.opponents[0].id);
+	const float distance = glm::distance(world.ground_objs[tank].translation, world.mode.base);
+	mu_test(world.ground_objs[tank].translation.x > 1500 && distance < 2300); // from the region, 20 m/s
+	_shoot_down_all(world);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.ground_objs == 2);
+
+	World lost {};
+	_start(lost, {.kind = ModeKind::CLOSE_AIR_SUPPORT});
+	_hold(lost);
+	sim_advance(lost, 135);
+	mu_test(lost.flight_result.outcome == FlightOutcome::FAILURE && lost.flight_result.reason == "TANKS ARE IN THE BASE");
+}
+
+TEST_SUITE(test_mode_ground_to_air) {
+	World world {};
+	_start(world, {.kind = ModeKind::GROUND_TO_AIR, .opponents = 2, .waves = 1});
+	mu_test(world.camera.aircraft == nullptr && world.aircrafts.empty());
+	const int vehicle = vehicle_index(world);
+	mu_test(vehicle != -1 && world.ground_objs[vehicle].ground_obj_template.short_name == "TEST_FLAK");
+	sim_advance(world, 10);
+	mu_test(mode_opponents_left(world) == 2);
+	mu_test(world.aircrafts[0].pilot.order.target == world.vehicle.id); // the first one comes for the player
+	_shoot_down_all(world);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 2);
+
+	World lost {};
+	_start(lost, {.kind = ModeKind::GROUND_TO_AIR});
+	ground_obj_damage(lost, vehicle_index(lost), 100, DamageCause::WEAPON, {});
+	sim_advance(lost, SIM_DT);
+	mu_test(lost.flight_result.outcome == FlightOutcome::FAILURE && lost.flight_result.reason == "YOUR VEHICLE IS DESTROYED");
+}
+
+// the computer flies for the player, straight to the next gate
+TEST_SUITE(test_mode_race) {
+	World world {};
+	_start(world, {.kind = ModeKind::RACE, .start = "AIR", .opponents = 1, .laps = 2});
+	const auto& race = world.mode.race;
+	mu_test(race.gates.size() == 5 && race.racers.size() == 2);
+	const glm::vec2 COURSE[] {{0, 4500}, {3500, 8000}, {8000, 8000}, {11000, 4000}, {7000, 500}};
+	for (int i = 0; i < 5; i++) {
+		mu_test(glm::distance(glm::vec2(race.gates[i].pos.x, race.gates[i].pos.z), COURSE[i]) < 1);
+	}
+
+	int passed = -1;
+	for (int i = 0; i < 60 * 60 * 15 && world.mode.is_running; i++) {
+		if (race.racers[0].passed != passed) {
+			passed = race.racers[0].passed;
+			pilot_command(_player(world), {.task = PilotTask::FLY_OVER, .position = race_next_gate(race, race.racers[0]).pos, .altitude = 200, .speed = 130});
+		}
+		sim_advance(world, SIM_DT);
+	}
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && race.racers[0].finished && race.racers[0].passed == 11);
+	const float lap = race.racers[0].best_lap;
+	mu_test(lap > 24000 / 200 && lap < 24000 / 60 && std::abs(race.racers[0].time - lap - race.racers[0].last_lap) < 0.5f * lap);
+	mu_test(world.flight_result.reason.starts_with("2 LAPS IN "));
+	mu_test(race.racers[1].passed > 5); // the computer knows the way too
+}
+
+TEST_SUITE(test_race_gate) {
+	World world {};
+	_start(world, {.kind = ModeKind::RACE, .start = "AIR", .opponents = 0});
+	auto& race = world.mode.race;
+	auto& self = _player(world);
+	const auto fly = [&](glm::vec3 from, glm::vec3 to) {
+		self.step_start.translation = from;
+		self.translation = to;
+		race_update(world, race);
+		return race.racers[0].passed;
+	};
+	mu_test(fly({400, -100, 4000}, {400, -100, 5000}) == 0); // radius 300 m
+	mu_test(fly({0, -700, 4000}, {0, -700, 5000}) == 0); // too high
+	mu_test(fly({3500, -100, 7000}, {3500, -100, 9000}) == 0); // not its turn
+	mu_test(fly({0, -100, 4000}, {0, -100, 5000}) == 1); // in one step
+	mu_test(race_time_text(83.44f) == "1:23.4" && race_time_text(59.96f) == "1:00.0");
+
+	// it's only air
+	SegmentHit hit;
+	mu_test(!world_segment_hit(world, {0, -1, 4400}, {0, -1, 4600}, -1, hit));
+}
+
+TEST_SUITE(test_mode_refused) {
+	World world {};
+	_init(world);
+	sim_advance(world, SIM_DT);
+	mu_test(!mode_start(world, {.kind = ModeKind::FREE_FLIGHT, .scenery = "NOWHERE"}).empty());
+	mu_test(!mode_start(world, {.kind = ModeKind::FREE_FLIGHT, .aircraft = "UFO"}).empty());
+	mu_test(!mode_start(world, {.kind = ModeKind::AIR_COMBAT, .opponent = "UFO"}).empty());
+	mu_test(!mode_start(world, {.kind = ModeKind::GROUND_TO_AIR, .vehicle = "TEST_HOUSE"}).empty());
+	mu_test(!mode_start(world, {.kind = ModeKind::GROUND_TO_AIR, .vehicle = "UFO"}).empty());
+	mu_test(!world.mode.is_running && !world.mode.should_be_placed && world.aircrafts.size() == 1);
+
+	mu_test(mode_start(world, {.kind = ModeKind::RACE}).empty()); // the scenery of the fixtures has no gates
+	sim_advance(world, SIM_DT);
+	mu_test(!world.mode.is_running && !world.aircrafts.empty());
+
+	world.ground_obj_templates.erase("TEST_FAST_TANK");
+	mu_test(!mode_start(world, {.kind = ModeKind::CLOSE_AIR_SUPPORT}).empty());
+}

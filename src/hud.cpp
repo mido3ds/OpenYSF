@@ -454,12 +454,38 @@ static void _menu(const HudPen& pen, const Menu& menu) {
 	}
 }
 
+// the layout is that wide, a narrower picture has a smaller one
+static float _layout_scale(const World& world) {
+	constexpr float WIDTH = 1.27f;
+	return std::min(world.projection.aspect / WIDTH, 1.0f);
+}
+
+constexpr glm::vec4 NOTE_COLOR {1, 1, 1, 0.95f};
+
+// what the player reads whatever he looks at, without an aircraft too
+static void _notes(World& world) {
+	const auto pen = hud_pen_on_picture(world, NOTE_COLOR, _layout_scale(world));
+	float y = 0.83f;
+	for (const auto& message : world.instruments.messages) {
+		pen_text(pen, message.text, {0, y}, 0.045f, PenAlign::CENTER);
+		y -= 0.07f;
+	}
+	mode_draw(world, pen);
+	if (const auto menu = menu_shown(world); !menu.rows.empty()) {
+		_menu(pen, menu);
+	}
+}
+
 namespace sys {
 
 	void hud_prepare_render(World& world) {
 		DEF_SYSTEM
 
 		if (world.camera.aircraft == nullptr) {
+			if (world.vehicle.id != 0 && world.settings.hud.enabled) {
+				vehicle_hud_draw(hud_pen_on_picture(world, {HUD_COLORS[world.instruments.hud_color], 0.9f}, _layout_scale(world)), world);
+			}
+			_notes(world);
 			return;
 		}
 		const Aircraft& aircraft = *world.camera.aircraft;
@@ -471,9 +497,7 @@ namespace sys {
 		const float alpha = 0.9f * (1 - darkness);
 		const glm::vec4 color {HUD_COLORS[instruments.hud_color], alpha};
 
-		// the layout is that wide, a narrower picture has a smaller one
-		constexpr float WIDTH = 1.27f;
-		const float fits = std::min(world.projection.aspect / WIDTH, 1.0f);
+		const float fits = _layout_scale(world);
 		const auto on_picture = hud_pen_on_picture(world, color, fits);
 
 		if (shown.hud || shown.panel) {
@@ -527,20 +551,11 @@ namespace sys {
 		}
 
 		// whatever the player looks at
-		constexpr glm::vec4 TEXT_COLOR {1, 1, 1, 0.95f};
-		const auto pen = pen_with(on_picture, TEXT_COLOR);
 		if (world.settings.hud.enabled && aircraft.visible && aircraft.damage.taken > 0) {
-			pen_text(_warning(pen), mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft.damage.taken / aircraft.damage.strength, 100.0f),
+			pen_text(_warning(pen_with(on_picture, NOTE_COLOR)), mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft.damage.taken / aircraft.damage.strength, 100.0f),
 				damage_cause_name(aircraft.damage.cause)), {0, 0.92f}, 0.045f, PenAlign::CENTER);
 		}
-		float y = 0.83f;
-		for (const auto& message : instruments.messages) {
-			pen_text(pen, message.text, {0, y}, 0.045f, PenAlign::CENTER);
-			y -= 0.07f;
-		}
-		if (const auto menu = menu_shown(world); !menu.rows.empty()) {
-			_menu(pen, menu);
-		}
+		_notes(world);
 	}
 
 } // namespace sys

@@ -234,6 +234,9 @@ Mission mission_from_world(const World& world);
 // Fuel and weapons of RELDCMND for an aircraft that lands to get some. False if the mission doesn't say what.
 bool mission_supply(World& world, int index);
 
+// Take off what the mission doesn't allow, if there is one.
+void mission_rules_apply(const World& world, Aircraft& aircraft);
+
 // "DESTROY ENEMY_CARRIER"
 mu::Str mission_goal_text(const MissionGoal& goal);
 

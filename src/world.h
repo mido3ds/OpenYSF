@@ -28,6 +28,8 @@
 #include "airport.h"
 #include "pilot.h"
 #include "audio.h"
+#include "vehicle.h"
+#include "modes.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
 struct ImGuiWindowLogger : public mu::ILogger {
@@ -297,6 +299,8 @@ struct World {
 	Environment environment;
 	Instruments instruments; // of the player
 	MissionRun mission;
+	ModeRun mode;
+	Vehicle vehicle; // that the user drives in place of an aircraft
 	Replay replay; // the recording of this flight, and how it is shown again
 	FlightResult flight_result;
 
@@ -456,8 +460,11 @@ namespace sys {
 
 	void mission_load(World& world);
 	void mission_update(World& world);
+	void mode_load(World& world);
+	void mode_update(World& world);
 	void replay_record(World& world);
 
+	void vehicle_update(World& world);
 	void instruments_update(World& world);
 	void hud_prepare_render(World& world);
 
@@ -469,6 +476,7 @@ namespace sys {
 	void airports_load(World& world);
 	void ground_objs_update(World& world);
 	void ground_objs_prepare_render(World& world);
+	void carriers_prepare_render(World& world);
 
 	void scenery_init(World& world);
 	void scenery_free(World& world);

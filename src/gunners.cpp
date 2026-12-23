@@ -77,7 +77,7 @@ namespace sys {
 		const bool is_quiet = world.mission.is_running && !world.mission.data.ground_fire;
 		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			auto& self = world.ground_objs[i];
-			if (self.turrets.empty() || self.damage.destroyed || !self.visible || is_quiet) {
+			if (self.turrets.empty() || self.damage.destroyed || !self.visible || is_quiet || self.id == world.vehicle.id) {
 				continue;
 			}
 			for (int t = 0; t < (int) self.turrets.size(); t++) {

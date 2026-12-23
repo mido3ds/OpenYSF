@@ -5,6 +5,7 @@
 #include "aircraft.h"
 #include "math.h"
 #include "airport.h"
+#include "carrier.h"
 #include "collision_model.h"
 #include "damage.h"
 #include "dat.h"
@@ -57,6 +58,10 @@ struct GroundObj {
 	bool can_be_target = true; // GAMEOBJE of .dat, trees aren't
 	bool is_combatant; // tank or warship. Guns on the ground shoot at no others, but for GROUND_OBJ_TARGETS_ANY
 	glm::vec3 aim_at;        // in it, where to shoot at
+	struct {
+		bool fuel, ammo;     // SPLYFUEL and SPLYAMMO of .dat, for who stands next to it or on its deck
+	} supplies;
+	float race_gate_radius; // HTRADIUS of those with RACECHKP, 0 for all others. Everybody flies through it.
 	float min_damage; // MINIDAMG of .dat, hits that aren't stronger do nothing
 
 	// when the current simulation step began, see Aircraft::step_start
@@ -65,6 +70,7 @@ struct GroundObj {
 		LocalEulerAngles angles;
 	} step_start;
 
+	CarrierGear carrier;    // catapult and wires
 	GlideSlope glide_slope; // where aircraft can land on it, or next to it
 	GroundMotion motion;
 

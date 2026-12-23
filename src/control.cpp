@@ -441,6 +441,54 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "duration", std::max(replay.end - replay.begin, 0.0));
 		_put(out, "speed", replay.is_on ? replay.speed : 0);
 	out += '}';
+	if (const auto& mode = world.mode; mode.is_running) {
+		_open(out, "mode", '{');
+			_put(out, "name", mode_name(mode.settings.kind));
+			_put(out, "status", mode_status_text(world));
+			_put(out, "seconds_left", mode_seconds_left(world));
+			_put(out, "wave", mode.wave);
+			_put(out, "opponents_left", mode_opponents_left(world));
+			_put(out, "base", mode.base);
+			_put(out, "facilities", (int) mode.facilities.size());
+			_put(out, "facilities_lost", mode.facilities_lost);
+			_open(out, "opponents", '['); // indices, of tanks in "ground-objects"
+			for (const auto& opponent : mode.opponents) {
+				_put(out, "", std::max(world_find_aircraft(world, opponent.id), world_find_ground_obj(world, opponent.id)));
+			}
+			out += ']';
+			if (!mode.race.racers.empty()) {
+				_open(out, "race", '{');
+					_put(out, "gates", (int) mode.race.gates.size());
+					_open(out, "racers", '['); // the player is the first one
+					for (const auto& racer : mode.race.racers) {
+						_open(out, "", '{');
+							_put(out, "aircraft", world_find_aircraft(world, racer.id));
+							_put(out, "passed", racer.passed);
+							_put(out, "next_gate", race_next_gate(mode.race, racer).pos);
+							_put(out, "time", racer.time);
+							_put(out, "last_lap", racer.last_lap);
+							_put(out, "finished", racer.finished);
+						out += '}';
+					}
+					out += ']';
+				out += '}';
+			}
+		out += '}';
+	}
+
+	if (const int index = vehicle_index(world); index != -1) {
+		const auto& vehicle = world.vehicle;
+		_open(out, "vehicle", '{');
+			_put(out, "ground_obj", index);
+			_put(out, "position", world.ground_objs[index].translation);
+			_put(out, "speed", world.ground_objs[index].speed);
+			_put(out, "throttle", vehicle.throttle);
+			_put(out, "brake", vehicle.brake);
+			_put(out, "reverse", vehicle.reverse);
+			_put(out, "weapon", vehicle.selected == WeaponKind::NONE ? "none" : weapon_spec(vehicle.selected).name);
+			_put(out, "aim", vehicle_aim(world));
+		out += '}';
+	}
 
 	const auto menu = menu_shown(world);
 	_open(out, "menu", '{');
@@ -881,6 +929,65 @@ static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 	return {};
 }
 
+// the third argument, if there is one
+static mu::Str _parse_attacker(const World& world, const Args& args, ObjectId& attacker) {
+	if (args.size() < 3) {
+		return {};
+	}
+	if (args[2] == "vehicle") {
+		attacker = world.vehicle.id;
+		return {};
+	}
+	int index;
+	if (auto err = _parse_index(args[2], world.aircrafts.size(), index); !err.empty()) {
+		return err;
+	}
+	attacker = world.aircrafts[index].id;
+	return {};
+}
+
+static mu::Str _cmd_mode(World& world, const Args& args, mu::Str&) {
+	if (args[0] == "none") {
+		mode_end(world);
+		return {};
+	}
+	ModeSettings settings {};
+	if (!mode_from_name(args[0], settings.kind)) {
+		return mu::str_format("no mode '{}'", args[0]);
+	}
+	for (int i = 1; i < (int) args.size(); i++) {
+		const auto equals = args[i].find('=');
+		const auto key = args[i].substr(0, equals), value = equals == mu::Str::npos ? "" : args[i].substr(equals + 1);
+		const struct { mu::StrView key; mu::Str* str; int* integer; bool* flag; float* number; } KEYS[] = {
+			{.key = "scenery", .str = &settings.scenery}, {.key = "aircraft", .str = &settings.aircraft},
+			{.key = "start", .str = &settings.start}, {.key = "vehicle", .str = &settings.vehicle},
+			{.key = "opponent", .str = &settings.opponent}, {.key = "opponents", .integer = &settings.opponents},
+			{.key = "wingmen", .integer = &settings.wingmen}, {.key = "wingman-level", .integer = &settings.wingman_level},
+			{.key = "opponent-level", .integer = &settings.opponent_level}, {.key = "waves", .integer = &settings.waves},
+			{.key = "laps", .integer = &settings.laps}, {.key = "seed", .integer = &settings.seed},
+			{.key = "missiles", .flag = &settings.missiles}, {.key = "stealth", .flag = &settings.attackers.stealth},
+			{.key = "heavy", .flag = &settings.attackers.heavy_bombers}, {.key = "bombs", .flag = &settings.attackers.bombs},
+			{.key = "escort", .flag = &settings.attackers.escort}, {.key = "minutes", .number = &settings.minutes},
+		};
+		const auto it = std::find_if(std::begin(KEYS), std::end(KEYS), [&key](const auto& pair) { return pair.key == key; });
+		if (it == std::end(KEYS)) {
+			return mu::str_format("no key '{}'", key);
+		}
+		if (it->str) {
+			*it->str = value;
+			continue;
+		}
+		double num;
+		if (auto err = _parse_num(value, 0, 1000, num); !err.empty()) {
+			return err;
+		}
+		if (it->integer) { *it->integer = num; }
+		if (it->flag)    { *it->flag = num != 0; }
+		if (it->number)  { *it->number = num; }
+	}
+	return mode_start(world, settings);
+}
+
 static mu::Str _cmd_pilot(World& world, const Args& args, mu::Str&) {
 	int index;
 	if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
@@ -1001,8 +1108,23 @@ static const Command COMMANDS[] = {
 		"use the menus as a player does, returns the screen and its widgets. The first one gives the Escape key to them", _cmd_menu},
 	{"set", "<path> <value>...", 2, 4, "change something at once", _cmd_set},
 
-	{"pilot", "<index> none|circle|straight|heading|go-to|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
+	{"pilot", "<index> none|circle|straight|heading|go-to|fly-over|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
 		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target)", _cmd_pilot},
+	{"mode", "none|free-flight|air-combat|endurance|intercept|close-air-support|ground-to-air|race [<key>=<value>...]", 1, 12,
+		"begin a game mode, with the next step. Keys: scenery, aircraft, start, vehicle, opponent (names), opponents, wingmen, "
+		"wingman-level, opponent-level, waves, laps, minutes, seed, and 0 or 1 for missiles, stealth, heavy, bombs, escort", _cmd_mode},
+	{"vehicle", "<index>|none", 1, 1, "drive a ground object with the keys in place of an aircraft",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			if (args[0] == "none") {
+				vehicle_leave(world);
+				return {};
+			}
+			int index;
+			if (auto err = _parse_index(args[0], world.ground_objs.size(), index); !err.empty()) {
+				return err;
+			}
+			return vehicle_enter(world, index) ? "" : "nobody can drive this";
+		}},
 	{"ground-objects", "", 0, 0, "all ground objects of the world, in the order of their indices", _cmd_ground},
 	{"runways", "", 0, 0, "all runways, both directions of each, and decks where they are now", _cmd_runways},
 
@@ -1200,7 +1322,7 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
-	{"damage", "<index> <points>", 2, 2, "damage an aircraft, `state` tells how much it can take",
+	{"damage", "<index> <points> [<attacker>]", 2, 3, "damage an aircraft, `state` tells how much it can take. attacker: see damage-ground",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			int index;
 			if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
@@ -1210,7 +1332,11 @@ static const Command COMMANDS[] = {
 			if (auto err = _parse_num(args[1], 0, 1e6, points); !err.empty()) {
 				return err;
 			}
-			aircraft_damage(world, index, points, DamageCause::WEAPON, world.aircrafts[index].translation);
+			ObjectId attacker = 0;
+			if (auto err = _parse_attacker(world, args, attacker); !err.empty()) {
+				return err;
+			}
+			aircraft_damage(world, index, points, DamageCause::WEAPON, world.aircrafts[index].translation, attacker);
 			return {};
 		}},
 
@@ -1261,7 +1387,7 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
-	{"damage-ground", "<index> <points>", 2, 2, "damage a ground object",
+	{"damage-ground", "<index> <points> [<attacker>]", 2, 3, "damage a ground object. attacker: index of an aircraft, or `vehicle`: who gets the kill",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			int index;
 			if (auto err = _parse_index(args[0], world.ground_objs.size(), index); !err.empty()) {
@@ -1271,7 +1397,11 @@ static const Command COMMANDS[] = {
 			if (auto err = _parse_num(args[1], 0, 1e6, points); !err.empty()) {
 				return err;
 			}
-			ground_obj_damage(world, index, points, DamageCause::WEAPON, world.ground_objs[index].translation);
+			ObjectId attacker = 0;
+			if (auto err = _parse_attacker(world, args, attacker); !err.empty()) {
+				return err;
+			}
+			ground_obj_damage(world, index, points, DamageCause::WEAPON, world.ground_objs[index].translation, attacker);
 			return {};
 		}},
 

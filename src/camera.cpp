@@ -433,7 +433,9 @@ static void _place(const World& world, Camera& self, const Events& events, bool 
 	float height = NAN; // y of what must not be below a deck
 	const auto* aircraft = camera_viewed_aircraft(world, self);
 	if (self.aircraft == nullptr) {
-		_place_flying(world, self, events);
+		if (!vehicle_view(world, self.mode == CameraMode::Cockpit, self.position, self.target_pos)) {
+			_place_flying(world, self, events);
+		}
 	} else if (self.mode == CameraMode::Cockpit) {
 		_place_in_aircraft(world, self, events, self.aircraft->cockpit_pos, self.aircraft->cockpit_angles);
 	} else if (self.mode == CameraMode::EXCAMERA) {
@@ -480,6 +482,8 @@ static void _move(const World& world, Camera& self, Events& events) {
 	if (self.aircraft) {
 		_apply_keys(world, self, events);
 		_leave_missing_place(world, self);
+	} else if (world.vehicle.id != 0 && (events.cockpit_cycle || events.outside_cycle || events.outside_angle_toggle)) {
+		_mode_set(self, events.cockpit_cycle ? CameraMode::Cockpit : CameraMode::Chase);
 	}
 	_place(world, self, events, self.mode != self._placed_mode);
 	self._placed_mode = self.mode;

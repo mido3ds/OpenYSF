@@ -1,0 +1,6 @@
+crash/ship_deck.srf
+modes/wires.srf
+modes/catapult.srf
+modes/none.srf
+ILS 0m 20m -130m 180deg 4deg 0deg 10000m
+ARRESTINGWIRE -20m 20.2m -100m 20m 20.2m -100m
