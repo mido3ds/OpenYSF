@@ -449,11 +449,6 @@ static void _crew_update(World& world, int i) {
 		aircraft.pilot.returns_to_base = aircraft_on_ground(aircraft) || !aircraft.pilot.home.empty();
 	}
 
-	if (aircraft.deck != -1 && aircraft.pilot.phase == PilotPhase::PARKED && aircraft.pilot.phase_time < 0) {
-		// the deck is too short from where it stands, and others wait until it's away
-		aircraft.pilot.phase_time = carrier_bring_to_catapult(world, aircraft) ? 0 : PILOT_WAITS;
-	}
-
 	bool is_done = false;
 	switch (self.kind) {
 	case MissionIntentionKind::GO_TO:         is_done = _go_to(world, self, crew, aircraft); break;

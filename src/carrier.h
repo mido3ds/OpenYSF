@@ -34,9 +34,10 @@ struct CarrierPull {
 // Does it stand on a catapult and look to where that goes?
 bool carrier_on_catapult(const World& world, const Aircraft& self);
 
-// The crew of the deck brings an aircraft that stands on it to a free place on the catapult. False if there is none.
+// The crew of the deck brings an aircraft that stands on it to a free place on the catapult, or to the runway of an island.
+// False if there is none.
 // shortcut: at once, let it taxi when somebody can see it
-bool carrier_bring_to_catapult(World& world, Aircraft& self);
+bool carrier_bring_to_take_off(World& world, Aircraft& self);
 
 // m/s^2 that a ship adds in this step
 glm::vec3 carrier_pull(World& world, Aircraft& self);

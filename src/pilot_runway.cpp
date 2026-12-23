@@ -410,6 +410,14 @@ static float _departure_altitude(const World& world, const Aircraft& self) {
 	return altitude;
 }
 
+// some bases are in a cave, the way out is along the deck
+static bool _is_under_roof(const World& world, int index) {
+	constexpr float FROM = 10, TO = 150; // metres above the aircraft
+	const auto& self = world.aircrafts[index];
+	SegmentHit hit;
+	return self.deck != -1 && world_segment_hit(world, self.translation - glm::vec3{0, FROM, 0}, self.translation - glm::vec3{0, TO, 0}, index, hit) && !hit.is_aircraft;
+}
+
 static void _take_off(World& world, int index, const FlightState& state) {
 	auto& self = world.aircrafts[index];
 	auto& pilot = self.pilot;
@@ -433,7 +441,7 @@ static void _take_off(World& world, int index, const FlightState& state) {
 	}
 	// The nose goes up when the wings are strong enough to climb well, or barely fly if the runway ends.
 	const float seconds_left = left / std::max(speed, 1.0f);
-	if (state.airspeed > (seconds_left < 4 ? 1.1f * state.stall_speed : _takeoff_speed(pilot, state))) {
+	if (!_is_under_roof(world, index) && state.airspeed > (seconds_left < 4 ? 1.1f * state.stall_speed : _takeoff_speed(pilot, state))) {
 		const float flaps = controls.throttle;
 		pilot_steer(self, state, {0, -2.5f, 0});
 		controls.throttle = flaps;
@@ -736,8 +744,13 @@ void pilot_use_runway(World& world, int index, const FlightState& state) {
 		}
 		if (_plan_departure(world, index, state)) {
 			pilot_set_phase(pilot, PilotPhase::TAXI_OUT);
+		} else if (carrier_bring_to_take_off(world, self)) {
+			pilot.phase_time = 0; // the deck was too short from where it stood
 		} else {
 			pilot.phase_time = PILOT_WAITS; // look again later
+			if (index == player_index(world)) {
+				message_show(world, "AUTOPILOT: NO RUNWAY HERE IS LONG ENOUGH");
+			}
 		}
 		break;
 	}
