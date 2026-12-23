@@ -53,6 +53,13 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/pilot_combat.cpp` | Dogfight, ground attack, bombing, get out of the way of missiles, the ground and others |
 | `src/menu.{h,cpp}` | Which menu is open, and what gets the number keys |
 | `src/pilot_menu.{h,cpp}` | Autopilot and radio menus |
+| `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race |
+| `src/race.{h,cpp}` | Course, gates, laps and times of the race sceneries |
+| `src/flight_result.h` | `World::flight_result`: outcome, score and kills of the flight, of modes and missions |
+| `src/vehicle.{h,cpp}` | `World::vehicle`: a ground object that the user drives and aims, its view and HUD |
+| `src/supply.{h,cpp}` | Fuel and weapons from supply trucks and carriers (HOME) |
+| `src/carrier.{h,cpp}` | Catapults and arrester wires |
+| `src/helicopter.{h,cpp}` | Lift and turning of helicopters, and of Harriers that hover |
 | `src/gunners.cpp` | Targets of turrets, those of aircraft and those on the ground |
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
 | `src/weapons.{h,cpp}` | What each weapon is like (`weapon_spec`), lock on, aim, fire, the keys |
@@ -123,6 +130,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   The text files are written by hand, `generate.py` writes the images and sounds.
 - `tests/fixtures/instruments/` has radio stations, a scenery with them and an aircraft with a panel, `test_instruments.py` copies
   its `.lst` files into a copy of `tests/fixtures`.
+- `tests/fixtures/modes/` has a base with a race around it, a carrier, a fuel truck, a tank, a gun on wheels and a helicopter.
+  `test_modes.py` plays every mode to its outcome, `test_assets_modes.py` begins them on the original sceneries.
 - `tests/fixtures/weapons/` has a fighter, a bomber, a gunship and an anti-aircraft gun, `tests/weapons.h` puts them in an empty world.
   Guns on the ground and gunners fire by themselves when `iff` differs. `test_assets_weapons` fires all that the original files carry.
 - What is on the HUD is in `tests/unit/test_hud.cpp`: `canvas.hud_geoms.list_texts` and `list_lines`, no window needed.
@@ -155,6 +164,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `ground-objects` what there is to attack. `set aircraft.<index>.iff` (0 to 3) makes enemies of those that have another one.
 - `select-weapon <index> <name>`, `load-weapon <index> <name> <count>` (`none` takes all off but the gun) and `fire <index> [name]` are for
   any aircraft. `state` has `weapons` of each one (selected, counts, locked, kills) and all `projectiles`.
+- `mode <name> [<key>=<value>...]` begins a game mode with the next step, `mode none` ends it. `state` has `mode` (status, wave,
+  opponents, base, race) while it goes on, and `result` (outcome, reason, score, kills) also after that. `damage` and `damage-ground`
+  take who shot as their last argument: the index of an aircraft, or `vehicle`.
+- `vehicle <index>` drives a ground object with the keys, `state` has `vehicle` then, and no player.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
 - `environment.night`, `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
@@ -173,6 +186,23 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Pilots**: `pilot_command(aircraft, order)` lets a computer fly, `pilot_disengage` ends it. Who moves the stick of the player
   ends it too. Pilots only write `controls`, the commands of turrets and `weapons`, never the place or the speed of an aircraft.
   A new task has a case in `sys::pilots_update`, bends the path by `pilot_steer` or `pilot_follow`, and stays away from the ground.
+  `Pilot::skill` (0 to 1) is how much of the allowed g one uses in a fight. `FLY_OVER` passes over a place, `GO_TO` circles there.
+- **Result of a flight**: `World::flight_result` is the only place for outcome, score and kills. Modes and missions write it, menus
+  only read it.
+- **Game modes**: `mode_start(world, settings)` checks the settings and returns what is wrong. The next `sim_load` loads the scenery
+  again and `sys::mode_load` places everybody. `sys::mode_update` runs after all that damages, and only reads `World::damage_events`
+  to count. Whoever loads another scenery ends the mode. `World::mode` is for reading, `mode_start` with `World::mode.settings`
+  tries again.
+- **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
+  `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
+  place of its ground path.
+- **Carriers**: `CarrierGear` is what a ship has, `Aircraft::carrier_pull` what it does to an aircraft now. Full throttle without
+  brakes on the catapult is a launch, the hook goes down with the brake. `carrier_pull()` returns an acceleration, only the physics
+  adds it.
+- **Supply**: `aircraft_supply(world, index)` fills what `supply_offer` says, the aircraft has to stand still.
+- **Helicopters**: `Aircraft::rotor.exists` is for `AIRCLASS HELICOPTER`. The throttle asks for a climb and the stick for a lean, so
+  stall, lift and drag of wings don't apply to it.
+- **Race gates**: `GroundObj::race_gate_radius` isn't 0. One flies through them, so they have no collision model.
 - **Ids**: `Aircraft::id` and `GroundObj::id` name one that may be gone, `world_find_aircraft` and `world_find_ground_obj` find it. Indices
   change when something is removed. A respawned aircraft has a new id, and orders about it follow.
 - **Friend or foe**: `iff` of aircraft and ground objects, two are hostile when it differs. That goes for traffic and the radar too.
@@ -430,14 +460,18 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
     aircrafts_load        start positions, reload, remove
     ground_objs_load      spawn from Field.gobs, reload, remove
     airports_load         runways of a new scenery, its traffic
+    mode_load             everybody that a new game mode brings
     aircrafts_park        put aircraft on their wheels, on the ground or a deck
   collisions_begin_step   remember where everything is, in step_start
   aircrafts_update        user controls, menus, pilots, gunners, physics, animation
+  vehicle_update          keys of the user to World::vehicle
   ground_objs_update      move ships and vehicles, and who stands on them
   models_handle_collision who touched whom to World::collisions, damage
   aircrafts_handle_crashes damage by the ground
   projectiles_update      missiles, rounds and bombs fly and hit
   weapons_update          lock on, fire what the triggers want
+  supply_update           fuel and weapons by HOME
+  mode_update             rules of the game mode: waves, gates, who has won
   instruments_update      keys of receivers, menu, radar and HUD, strain by g, warnings, old messages
   effects_update          smoke, fire and trails of all that happened, after everybody else
 render_frame
@@ -495,6 +529,10 @@ _animate: _aircraft_mesh_animate has every animation class, and says which STA i
 Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are.
 
 **DAT Keys → Aircraft Fields** (`src/aircraft.cpp`, the comments in the files describe them):
+- `CATEGORY`, `RADARCRS`, `PROPELLR` → which opponents a game mode brings
+- `ARRESTER` → hook. Of `.acp` files: line 2 is the area of the wires, line 3 the one of the catapult, `ARRESTINGWIRE` to draw them
+- of ground objects: `SPLYFUEL`, `SPLYAMMO` → supply. `RACECHKP` → a gate, as big as `HTRADIUS`. `USERCTRL` (DRIVE, GUN, SAM),
+  `MAXSPDRV`, `MAXACCEL`, `MAXAXLRV`, `MAXBRAKE`, `MANESPD1` to `MANESPD3`, `COCKPITP`, `AAAGUNNR`, `SAMGUNNR` → `World::vehicle`
 - `HRDPOINT`, `LOADWEPN`, `INIT*`, `MAXN*`, `*SLOT_`, `GUNPOWER`, `GUNINTVL`, `MACHNGUN`, `SMOKEOIL`, `RADARCRS`... → weapons
   (`src/loadout.cpp` describes them all)
 - `WEIGHCLN`, `WEIGFUEL`, `WEIGLOAD`, `INITFUEL`, `INITLOAD` → mass
@@ -697,7 +735,12 @@ OpenGL wrappers (graphics.h):
 - The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
 - `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,
   `LOWFUEL`. They are read into fields with a comment that says so.
-- Only the deck and the ILS are read from `.acp` files, arresting wires and catapults do nothing.
+- Speeds and lengths of catapults and wires are guessed, and so are distances, times and scores of the game modes. The guns and
+  missiles of a base are silent in modes that defend it, else they win without the player.
+- Computers fly over the hills of a race and pass its gates at any height, up to 500 m beside them.
+- Regions of friendly tanks, `CANMOVON` and the outside cameras of ground vehicles do nothing. A vehicle drives over all land, and
+  its weapon helps to aim.
+- There is no refuelling in the air, no file has anything about it.
 - `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the shipped one.
 - How helicopters climb, lean and brake is guessed, no `.dat` file describes a rotor.
 - `LOOKOFST` isn't read, nobody knows what it means. The colors of the HUD, how fast g make the pilot black out and how early the
@@ -706,7 +749,8 @@ OpenGL wrappers (graphics.h):
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
   mountains.
-- Pilots don't fly helicopters, don't use catapults and wires, and don't see ground objects in their way when they taxi.
+- Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. Weak ones like that of the P-51 hardly climb
+  after they took off.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
