@@ -364,7 +364,11 @@ void aircraft_load(Aircraft& self) {
 		return true;
 	});
 
-	self.current_aabb = self.initial_aabb = aabb_from_meshes(self.model.meshes);
+	self.initial_aabb = aabb_from_meshes(self.model.meshes);
+	if (self.initial_aabb.min.x > self.initial_aabb.max.x) { // no model, but there is something that cameras look at and rounds hit
+		self.initial_aabb = AABB { .min = {-1, -1, -1}, .max = {1, 1, 1} };
+	}
+	self.current_aabb = self.initial_aabb;
 
 	self.dat = datmap_from_dat_file(self.aircraft_template.dat);
 

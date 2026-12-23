@@ -278,9 +278,6 @@ AABB aabb_from_meshes(const mu::Vec<Mesh>& meshes) {
 		return true;
 	});
 
-	if (!(aabb.min.x <= aabb.max.x)) { // no model, but there is something that cameras look at and rounds hit
-		return AABB { .min = {-1, -1, -1}, .max = {1, 1, 1} };
-	}
 	return aabb;
 }
 

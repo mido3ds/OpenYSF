@@ -361,7 +361,7 @@ static void _place_at_ils(const World& world, Camera& self, const Aircraft& airc
 	constexpr float ABOVE = 1; // m, the antenna
 	int index = self.camera_index;
 	const auto ils = std::find_if(world.ground_objs.begin(), world.ground_objs.end(), [&](const auto& obj) { return _is_ils(obj) && index-- == 0; });
-	const float height = std::max(-ils->initial_aabb.min.y, 0.0f);
+	const float height = std::max(-ils->initial_aabb.min.y, 0.0f); // the box of an empty model isn't finite
 	self.position = ils->translation + self.world_up * (height + ABOVE);
 	self.target_pos = aircraft_pose_shown(world, aircraft).translation;
 }

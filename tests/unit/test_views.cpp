@@ -525,3 +525,19 @@ TEST_SUITE(test_views_bombing_aim) {
 	sys::bomb_sight_prepare_render(world);
 	mu_test(world.canvas.hud_geoms.list_lines.empty());
 }
+
+TEST_SUITE(test_views_of_an_aircraft_without_a_model) {
+	World world {};
+	fixture_world_init(world);
+	world.headless = true;
+	auto& plane = world.aircrafts[0];
+	plane.aircraft_template.dnm = "";
+	sim_load(world);
+	mu_test(plane.model.meshes.empty());
+	mu_test(plane.initial_aabb.min.x < plane.initial_aabb.max.x && plane.initial_aabb.max.x < 100);
+	for (int mode = 0; mode <= (int) CameraMode::Observer; mode++) {
+		world.camera.mode = (CameraMode) mode;
+		sys::camera_update(world);
+		mu_test(glm::length(world.camera.position - plane.translation) < 1e5f); // and not infinite
+	}
+}
