@@ -35,8 +35,7 @@ struct TerrMesh {
 	// walls on the edges, none if a=0
 	glm::vec4 top_side_color, bottom_side_color, right_side_color, left_side_color;
 
-	// shortcut: SPEC is read but nothing shines yet, use it when the shader of terrains has specular light
-	bool specular;
+	bool specular; // SPEC, not used: only pictures of lakes have TRUE
 
 	GLBuf gl_buf;
 	AABB bounds; // set by terr_mesh_load_to_gpu()
@@ -73,7 +72,7 @@ struct Primitive2D {
 	glm::vec3 gradient_color2; // only for kind=GRADATION_QUAD_STRIPS
 
 	float max_distance; // DST, metres. Not drawn when the camera is farther, 0 is without a limit
-	bool specular;      // SPEC, same shortcut as TerrMesh::specular
+	bool specular;      // SPEC, mirrors the sun
 
 	// (X,Z), y=0. Whole triangles for all kinds but points and lines, none if the shape has no area
 	mu::Vec<glm::vec2> vertices;
@@ -215,7 +214,7 @@ struct Field {
 
 	AreaKind default_area;
 	glm::vec3 ground_color, sky_color;
-	bool ground_specular; // same shortcut as TerrMesh::specular
+	bool ground_specular; // GNDSPECULAR, mirrors the sun
 
 	// Of the whole scenery, so only the ones of the root count. Only race_desert.fld has them, near Reno.
 	float base_elevation;     // BASEELV, metres from the sea up to y=0

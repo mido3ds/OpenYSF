@@ -132,7 +132,9 @@ void ui_panel_begin(ShellUi& self, const char* id, const char* title, glm::vec2 
 		GImGui->NavDisableHighlight = false; // the keyboard works, show where it is
 	}
 	ImGui::PushFont(self.title_font);
+	ImGui::SetWindowFontScale(glm::clamp(ImGui::GetContentRegionAvail().x / ImGui::CalcTextSize(title).x, 0.1f, 1.0f));
 	ImGui::TextUnformatted(title);
+	ImGui::SetWindowFontScale(1);
 	ImGui::PopFont();
 	const auto line = ImGui::GetCursorScreenPos();
 	ImGui::GetWindowDrawList()->AddRectFilled(line, {line.x + 64 * self.scale, line.y + 3 * self.scale}, ImGui::GetColorU32(ACCENT));
@@ -203,7 +205,8 @@ static void _row_label(mu::StrView label, bool enabled) {
 	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(enabled ? ImGuiCol_Text : ImGuiCol_TextDisabled));
 	ImGui::TextUnformatted(label.data(), label.data() + label.size());
 	ImGui::PopStyleColor();
-	ImGui::SameLine(left + width * PART);
+	const float text_width = ImGui::GetItemRectSize().x + ImGui::GetStyle().ItemSpacing.x;
+	ImGui::SameLine(left + std::max(width * PART, text_width));
 	ImGui::SetNextItemWidth(-1);
 }
 

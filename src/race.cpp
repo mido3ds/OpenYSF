@@ -175,8 +175,8 @@ void race_draw(World& world, const Race& self, const HudPen& pen) {
 	pen_arc(ring, {0, 0}, 1);
 
 	// as on a compass, up is ahead
-	constexpr glm::vec2 CENTER {0, 0.68f};
+	constexpr glm::vec2 CENTER {0.6f, 0.7f}; // between the bank scale and the radar
 	constexpr float RADIUS = 0.05f;
 	pen_pointer(pen, CENTER, RADIUS, heading_of(way) - heading_of(world.camera.front));
-	pen_text(pen, mu::str_tmpf("{:.1f} KM", glm::length(way) / 1000), {0, 0.57f}, 0.04f, PenAlign::CENTER);
+	pen_text(pen, mu::str_tmpf("{:.1f} KM", glm::length(way) / 1000), {CENTER.x, CENTER.y - 0.11f}, 0.04f, PenAlign::CENTER);
 }

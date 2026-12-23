@@ -819,7 +819,7 @@ OpenGL wrappers (graphics.h):
 - Shadows fall on one plane, the ground under the aircraft or the ground object. They don't bend over the edge of a hill.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
   ground, clouds have no shadows, and wrecks are the same model, burnt and crushed.
-- `SPEC` and `GNDSPECULAR` of `.fld` files are read but nothing shines.
+- How bright and wide the sun is on water (`GNDSPECULAR`, and `SPEC` of pictures) is guessed. `SPEC` of terrains isn't used, it's always `FALSE`.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
   model decides about crashes.
 - The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
@@ -846,7 +846,7 @@ OpenGL wrappers (graphics.h):
   What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
 - Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. The pictures of a briefing are read and
-  not shown, letters that aren't ASCII are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
+  not shown, letters that aren't ASCII lose their accents or are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
   `READINESS`, the numbers of `LANDING_`, `IDANDTAG` and `STARTPOS` mean, they are read, kept and written.
 - Wingmen may touch each other when mountains push the formation up. Who waits on a ship for
   its catapult is moved there at once, nobody taxis on a deck. Harriers of computers don't use their nozzles, so they can't land on

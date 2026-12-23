@@ -214,6 +214,24 @@ class Rendering(unittest.TestCase):
         blues = [pixel[2] - pixel[0] for pixel in column[:HEIGHT // 2]]
         self.assertLess(max(b - a for a, b in zip(blues, blues[1:])), 15, "no step in the sky")
 
+    def test_water_mirrors_the_sun(self):
+        field = next((self.assets / "scenery").glob("field.fld"))
+        text = field.read_text()
+        middle = {}
+        for specular in ("FALSE", "TRUE"):
+            field.write_text(text.replace("GND ", f"GNDSPECULAR {specular}\nGND ", 1))
+            game = self.game()
+            self.eye_at(game, 500)
+            game.set("aircraft.0.attitude", 0, -45, 0)
+            game.set("settings.light_dir", 0, -0.7, 0.7)
+            game.step()
+            pixels = self.pixels(game)
+            middle[specular] = brightness([self.center(pixels)])
+            game.set("environment.clouds", 1, 1000, 2000)
+            middle[specular + " below clouds"] = brightness([self.center(self.pixels(game))])
+        self.assertGreater(middle["TRUE"], middle["FALSE"] + 30)
+        self.assertLess(abs(middle["TRUE below clouds"] - middle["FALSE below clouds"]), 5)
+
     def test_visibility(self):
         self.add_ground_object("SIGN", srf([quad(RED, half=100, bright=True)]))
         game = self.look_at("SIGN", distance=1000)
@@ -347,6 +365,20 @@ class Rendering(unittest.TestCase):
         self.assertEqual(colors[0], 0)
         self.assertGreater(colors[4], 20)
         self.assertGreater(colors[16], 20)
+
+    def test_ridge_hides_what_is_behind_it(self):
+        # the slope behind a ridge isn't visible, also not in the pixels that both slopes only touch
+        ridge = [(-7, 3, 5), (7, 4, 5)]
+        front = face([(-7, -5, 0), *ridge, (7, -5, 0)], WHITE, (0, 5, -8), bright=True)
+        back = face([(-7, -5, 10), *ridge, (7, -5, 10)], (0, 0, 0), (0, 5, 8), bright=True)
+        self.add_ground_object("RIDGE", srf([front, back]))
+        game = self.look_at("RIDGE")
+        for samples in (0, 4):
+            game.set("settings.antialiasing", samples)
+            pixels = self.pixels(game)
+            self.assertGreater(sum(near(pixel, WHITE, 3) for pixel in pixels), 1000)
+            top = pixels[:WIDTH * HEIGHT // 2]
+            self.assertGreater(min(map(sum, top)) / 3, 100, "the sky and the front are bright")
 
     def test_wide_lines(self):
         # a core profile on macOS draws lines of one pixel, whatever width it is asked for

@@ -89,13 +89,38 @@ FlightData flight_data(const World& world, const Aircraft& self) {
 
 ///////////////////////////// messages /////////////////////////////
 
+// The HUD only has letters of ASCII: others lose their accents, and what isn't there is one question mark and not one for each byte.
+static mu::Str _to_ascii(mu::StrView utf8) {
+	constexpr mu::StrView FROM_C0 = // U+00C0 to U+017F
+		"AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty"
+		"AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlL"
+		"lLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+	static_assert(FROM_C0.size() == 0x180 - 0xC0);
+	mu::Str out;
+	for (size_t i = 0; i < utf8.size(); i++) {
+		const uint8_t c = utf8[i];
+		if (c < 0x80) {
+			out += c;
+		} else if (c >= 0xC0) { // the first byte of a letter
+			const uint32_t code = i + 1 < utf8.size() ? (c & 0x1F) << 6 | (utf8[i+1] & 0x3F) : 0;
+			const auto symbol = utf8.substr(i, 3);
+			out += c < 0xE0 && code >= 0xC0 && code < 0x180 ? FROM_C0[code - 0xC0]
+				: symbol == "\u2018" || symbol == "\u2019" ? '\''
+				: symbol == "\u201C" || symbol == "\u201D" ? '"'
+				: symbol == "\u2013" || symbol == "\u2014" ? '-'
+				: '?';
+		}
+	}
+	return out;
+}
+
 void message_show(World& world, mu::StrView text, double seconds) {
 	constexpr size_t MESSAGES_MAX = 6;
 	auto& messages = world.instruments.messages;
 	if (messages.size() >= MESSAGES_MAX) {
 		messages.erase(messages.begin());
 	}
-	messages.push_back(Message { .text = mu::Str(text), .until = world.sim.time + seconds });
+	messages.push_back(Message { .text = _to_ascii(text), .until = world.sim.time + seconds });
 }
 
 ///////////////////////////// receivers /////////////////////////////

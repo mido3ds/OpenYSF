@@ -301,7 +301,7 @@ static void _target_and_gunsight(const Hud& self, const WeaponsShown& weapons, f
 		constexpr float HALF = 0.045f;
 		pen_rect(self.pen, *p - HALF, *p + HALF);
 		pen_label(self.pen, weapons.target->name, {p->x, p->y - HALF - text * 1.4f}, text, PenAlign::CENTER);
-		pen_label(self.pen, mu::str_tmpf("{:.1f}NM", distance / NAUTICAL_MILE), {p->x, p->y - HALF - text * 2.8f}, text, PenAlign::CENTER);
+		pen_label(self.pen, mu::str_tmpf("{:.1f}NM", distance / NAUTICAL_MILE), {p->x, p->y - HALF - text * 3.0f}, text, PenAlign::CENTER);
 	} else { // which way to turn
 		const auto to = to_aircraft * (weapons.target->pos - eye);
 		const float angle = std::atan2(to.x, -to.y);
@@ -338,6 +338,11 @@ static void _rose(const HudPen& pen, const World& world, const FlightData& data,
 	pen_text(pen, mu::str_tmpf("{:03}", heading ? heading : 360), {0, center.y + radius * 1.2f}, text, PenAlign::CENTER);
 }
 
+// letters of the HUD would cover the gauge
+static bool _is_on_panel(const Hud& self, GaugeKind kind) {
+	return self.has_panel && instrument_panel_has(self.aircraft.panel, kind);
+}
+
 static mu::StrView _device_state(const ControlDevice& device, mu::StrView on, mu::StrView off) {
 	return device.actual >= 1 ? on : device.actual <= 0 ? off : "MOVE";
 }
@@ -368,7 +373,7 @@ static float _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	_bar(pen, {-1.00f, -0.80f}, {-0.94f, -0.42f}, data.fuel, "FUEL", TEXT * 0.8f);
 	pen_text(pen, mu::str_tmpf("{:.0f}%", 100 * data.fuel), {-0.97f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
 	pen_text(pen, controls.afterburner ? "AB" : mu::str_tmpf("{:.0f}%", 100 * data.throttle), {-1.13f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
-	_control_positions(self, {-0.80f, -0.80f}, {-0.54f, -0.54f});
+	_control_positions(self, {-0.89f, -0.79f}, {-0.65f, -0.55f}); // left of panels
 
 	if (!has_panel) {
 		_rose(pen, world, data, {0, -0.72f}, 0.2f, TEXT);
@@ -377,10 +382,14 @@ static float _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	// devices
 	constexpr float RADIO_ALTITUDE_MAX = 2500; // ft, radio altimeters don't measure more
 	if (data.radio_altitude < RADIO_ALTITUDE_MAX) {
-		pen_text(pen, mu::str_tmpf("RA {:.0f}", data.radio_altitude), {0.70f, -0.35f - TEXT * 1.6f}, TEXT);
+		pen_text(pen, mu::str_tmpf("RA {:.0f}", data.radio_altitude), {1.24f, 0.474f}, TEXT, PenAlign::RIGHT); // panels are below the tape, warnings above it
 	}
-	pen_text(pen, mu::str_tmpf("GEAR {}", _device_state(controls.gear, "DOWN", "UP")), {0.54f, -0.52f}, TEXT);
-	pen_text(controls.wheel_brake ? _warning(pen) : pen, controls.wheel_brake ? "BRK ON" : "BRK OFF", {0.54f, -0.60f}, TEXT);
+	if (!_is_on_panel(self, GaugeKind::GEAR)) {
+		pen_text(pen, mu::str_tmpf("GEAR {}", _device_state(controls.gear, "DOWN", "UP")), {0.54f, -0.52f}, TEXT);
+	}
+	if (!_is_on_panel(self, GaugeKind::BRAKE)) {
+		pen_text(controls.wheel_brake ? _warning(pen) : pen, controls.wheel_brake ? "BRK ON" : "BRK OFF", {0.54f, -0.60f}, TEXT);
+	}
 	_bar(pen, {1.02f, -0.64f}, {1.07f, -0.49f}, controls.flap.actual, "FLP", TEXT * 0.8f);
 	_bar(pen, {1.16f, -0.64f}, {1.21f, -0.49f}, controls.spoiler.actual, "SPL", TEXT * 0.8f);
 	return weapons_right;
@@ -391,12 +400,12 @@ static float _simple_hud(const Hud& self, const WeaponsShown& weapons) {
 	const auto& controls = aircraft.controls;
 	constexpr float TEXT = 0.07f;
 
-	const float weapons_right = _ammunition(self, weapons, {-1.22f, 0.88f}, TEXT);
+	const float weapons_right = _ammunition(self, weapons, {-1.22f, 0.90f}, 0.045f); // longer ones would touch the heading and messages
 	_bank_scale(self, {0, -0.1f}, 0.66f);
 	_pitch_ladder(self, TEXT * 0.8f);
 
 	// heading, as "09" for 90 degrees
-	constexpr float HALF = 0.38f, DEGREE = HALF / 15, Y = 0.76f;
+	constexpr float HALF = 0.34f, DEGREE = HALF / 15, Y = 0.64f;
 	pen_line(pen, {-HALF, Y}, {HALF, Y});
 	for (int i = std::ceil((data.heading - 15) / 5); i * 5 <= data.heading + 15; i++) {
 		const float x = (i * 5 - data.heading) * DEGREE;
@@ -422,9 +431,15 @@ static float _simple_hud(const Hud& self, const WeaponsShown& weapons) {
 	_control_positions(self, {-0.90f, -0.76f}, {-0.60f, -0.46f});
 	pen_text(pen, mu::str_tmpf("FUEL:{:.2f}%", 100 * data.fuel), {-1.22f, -0.94f}, TEXT);
 
-	pen_text(pen, mu::str_tmpf("LDG:{}", _device_state(controls.gear, "DWN", "UP")), {0.62f, -0.50f}, TEXT);
-	pen_text(controls.wheel_brake ? _warning(pen) : pen, controls.wheel_brake ? "BRK:ON" : "BRK:OFF", {0.62f, -0.61f}, TEXT);
-	pen_text(pen, mu::str_tmpf("FLP:{:.0f}", 100 * controls.flap.actual), {0.62f, -0.72f}, TEXT);
+	if (!_is_on_panel(self, GaugeKind::GEAR)) {
+		pen_text(pen, mu::str_tmpf("LDG:{}", _device_state(controls.gear, "DWN", "UP")), {0.62f, -0.53f}, TEXT);
+	}
+	if (!_is_on_panel(self, GaugeKind::BRAKE)) {
+		pen_text(controls.wheel_brake ? _warning(pen) : pen, controls.wheel_brake ? "BRK:ON" : "BRK:OFF", {0.62f, -0.63f}, TEXT);
+	}
+	if (!_is_on_panel(self, GaugeKind::FLAP)) {
+		pen_text(pen, mu::str_tmpf("FLP:{:.0f}", 100 * controls.flap.actual), {0.62f, -0.73f}, TEXT);
+	}
 	pen_text(pen, mu::str_tmpf("SPL:{:.0f}", 100 * controls.spoiler.actual), {0.62f, -0.83f}, TEXT);
 	return weapons_right;
 }
@@ -448,14 +463,16 @@ static void _nav_gauges(const HudPen& pen, const World& world, const HudShown& s
 	}
 }
 
+constexpr float WARNINGS_Y = 0.465f, WARNINGS_TEXT = 0.08f;
+
 // Side by side above what the pilot aims at and the menu, and below the messages. null if there is no reason.
 static void _warnings(const HudPen& pen, std::initializer_list<const char*> names) {
-	constexpr float TEXT = 0.08f, SPACE = TEXT;
+	constexpr float TEXT = WARNINGS_TEXT, SPACE = TEXT;
 	float width = -SPACE;
 	for (const auto* name : names) {
 		width += name ? pen_text_width(name, TEXT) + SPACE : 0;
 	}
-	glm::vec2 p {-width / 2, 0.48f};
+	glm::vec2 p {-width / 2, WARNINGS_Y};
 	for (const auto* name : names) {
 		if (name) {
 			pen_label(pen, name, p, TEXT);
@@ -464,13 +481,20 @@ static void _warnings(const HudPen& pen, std::initializer_list<const char*> name
 	}
 }
 
+constexpr float MENU_TOP = 0.42f, MENU_TEXT = 0.05f, MENU_ROW = MENU_TEXT * 1.6f;
+
+float hud_menu_bottom(const World& world) {
+	const auto rows = menu_shown(world).rows.size();
+	return rows == 0 ? MENU_TOP : MENU_TOP - MENU_ROW * (rows + 1) - MENU_TEXT;
+}
+
 static void _menu(const HudPen& pen, const Menu& menu) {
-	constexpr float TEXT = 0.05f, ROW = TEXT * 1.6f, MARGIN = TEXT * 0.8f;
+	constexpr float TEXT = MENU_TEXT, ROW = MENU_ROW, MARGIN = TEXT * 0.8f;
 	float width = pen_text_width(menu.title, TEXT);
 	for (const auto& row : menu.rows) {
 		width = std::max(width, pen_text_width(row, TEXT));
 	}
-	const glm::vec2 top {-width / 2, 0.42f};
+	const glm::vec2 top {-width / 2, MENU_TOP};
 	const float height = ROW * (menu.rows.size() + 1);
 	canvas_hud_layer_begin(*pen.canvas); // above the HUD
 	pen_fill_rect(pen_with(pen, {0, 0, 0, 0.8f}), {top.x - MARGIN, top.y - height - MARGIN / 2}, {-top.x + MARGIN, top.y + MARGIN / 2});
@@ -482,34 +506,62 @@ static void _menu(const HudPen& pen, const Menu& menu) {
 	}
 }
 
-// the layout is that wide, a narrower picture has a smaller one
-static float _layout_scale(const World& world) {
-	constexpr float WIDTH = 1.27f;
-	return std::min(world.projection.aspect / WIDTH, 1.0f);
-}
-
 constexpr glm::vec4 NOTE_COLOR {1, 1, 1, 0.95f};
 
-// What the player reads whatever he looks at, without an aircraft too. Messages stay between left and right, and in the middle if
-// they can.
-static void _notes(World& world, float left, float right) {
-	const auto pen = hud_pen_on_picture(world, NOTE_COLOR, _layout_scale(world));
-	constexpr float TEXT = 0.045f, ROW = 0.065f;
-	float y = 0.81f;
-	for (const auto& message : world.instruments.messages) {
-		for (mu::StrView rest = message.text; !rest.empty(); y -= ROW) {
+// lines of messages from first on, that are not wider than that. A word that is longer has its own
+static mu::Vec<mu::StrView> _message_lines(const mu::Vec<Message>& messages, size_t first, float width, float text) {
+	mu::Vec<mu::StrView> lines(mu::memory::tmp());
+	for (size_t i = first; i < messages.size(); i++) {
+		for (mu::StrView rest = messages[i].text; !rest.empty();) {
 			size_t end = rest.size();
-			while (pen_text_width(rest.substr(0, end), TEXT) > right - left) {
+			while (pen_text_width(rest.substr(0, end), text) > width) {
 				const size_t space = rest.substr(0, end).rfind(' ');
 				if (space == 0 || space == mu::StrView::npos) {
-					break; // one long word
+					break;
 				}
 				end = space;
 			}
-			const float half = pen_text_width(rest.substr(0, end), TEXT) / 2;
-			pen_text(pen, rest.substr(0, end), {std::max(std::min(0.0f, right - half), left + half), y}, TEXT, PenAlign::CENTER);
+			lines.push_back(rest.substr(0, end));
 			rest.remove_prefix(std::min(end + 1, rest.size()));
 		}
+	}
+	return lines;
+}
+
+// What the player reads whatever he looks at, without an aircraft too. Damage and messages stay between left and right, in the middle
+// if they can, and above the warnings: many are smaller, and the oldest ones go if that isn't enough.
+static void _notes(World& world, float left, float right) {
+	const auto pen = hud_pen_on_picture(world, NOTE_COLOR, hud_layout_scale(world));
+	const auto line = [&](const HudPen& pen, mu::StrView line, float y, float text) {
+		const float half = pen_text_width(line, text) / 2;
+		pen_label(pen, line, {std::max(std::min(0.0f, right - half), left + half), y}, text, PenAlign::CENTER, 0.7f);
+	};
+
+	constexpr float DAMAGE_TEXT = 0.045f;
+	if (const auto* aircraft = world.camera.aircraft; aircraft && world.settings.hud.enabled && aircraft->visible && aircraft->damage.taken > 0) {
+		line(_warning(pen), mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft->damage.taken / aircraft->damage.strength, 100.0f),
+			damage_cause_name(aircraft->damage.cause)), 0.88f, DAMAGE_TEXT);
+	}
+
+	constexpr float TOP = 0.855f, BOTTOM = WARNINGS_Y + 1.5f * WARNINGS_TEXT, ROW = 1.45f, SIZES[] {0.045f, 0.038f, 0.032f};
+	const auto& messages = world.instruments.messages;
+	const auto rows_max = [](float text) { return size_t(((TOP - BOTTOM) / text - 1) / ROW) + 1; };
+	mu::Vec<mu::StrView> lines(mu::memory::tmp());
+	float text = 0;
+	for (size_t size = 0, first = 0; first < messages.size();) {
+		text = SIZES[size];
+		lines = _message_lines(messages, first, right - left, text);
+		if (lines.size() <= rows_max(text)) {
+			break;
+		}
+		if (size + 1 < std::size(SIZES)) {
+			size++;
+		} else if (++first == messages.size()) {
+			lines.resize(rows_max(text)); // of the last message
+		}
+	}
+	for (size_t i = 0; i < lines.size(); i++) {
+		line(pen, lines[i], TOP - (1 + i * ROW) * text, text);
 	}
 	mode_draw(world, pen);
 	if (const auto menu = menu_shown(world); !menu.rows.empty()) {
@@ -525,7 +577,7 @@ namespace sys {
 		float notes_left = -1.22f, notes_right = 1.22f;
 		if (world.camera.aircraft == nullptr) {
 			if (world.vehicle.id != 0 && world.settings.hud.enabled) {
-				vehicle_hud_draw(hud_pen_on_picture(world, {HUD_COLORS[world.instruments.hud_color], 0.9f}, _layout_scale(world)), world);
+				vehicle_hud_draw(hud_pen_on_picture(world, {HUD_COLORS[world.instruments.hud_color], 0.9f}, hud_layout_scale(world)), world);
 			}
 			_notes(world, notes_left, notes_right);
 			return;
@@ -539,7 +591,7 @@ namespace sys {
 		const float alpha = 0.9f * (1 - darkness);
 		const glm::vec4 color {HUD_COLORS[instruments.hud_color], alpha};
 
-		const float fits = _layout_scale(world);
+		const float fits = hud_layout_scale(world);
 		const auto on_picture = hud_pen_on_picture(world, color, fits);
 
 		if (shown.hud || shown.panel) {
@@ -568,9 +620,9 @@ namespace sys {
 				_target_and_gunsight(hud, weapons, 0.04f);
 			}
 
-			_nav_gauges(on_picture, world, shown, shown.panel ? -0.05f : -0.84f);
+			_nav_gauges(on_picture, world, shown, shown.panel && !shown.hud ? -0.05f : -0.84f);
 			radar_draw(on_picture, world, aircraft, weapons.radar_mode, {1.02f, 0.74f}, 0.22f);
-			notes_right = 0.78f;
+			notes_right = world.mode.is_running && world.mode.settings.kind == ModeKind::RACE ? 0.45f : 0.78f; // or left of the arrow to the gate
 
 			_warnings(_warning(on_picture), {
 				instruments.stall ? "STALL" : nullptr,
@@ -591,11 +643,6 @@ namespace sys {
 			pen_fill_rect(pen, {-world.projection.aspect, -1}, {world.projection.aspect, 1});
 		}
 
-		// whatever the player looks at
-		if (world.settings.hud.enabled && aircraft.visible && aircraft.damage.taken > 0) {
-			pen_text(_warning(pen_with(on_picture, NOTE_COLOR)), mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft.damage.taken / aircraft.damage.strength, 100.0f),
-				damage_cause_name(aircraft.damage.cause)), {0, 0.88f}, 0.045f, PenAlign::CENTER);
-		}
 		_notes(world, notes_left, notes_right);
 	}
 

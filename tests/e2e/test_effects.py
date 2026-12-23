@@ -18,11 +18,13 @@ def count_fire(pixels):
     return sum(red > 180 and red > blue + 60 for red, _, blue in pixels)
 
 
-def write_gray_png(path, size, value):
+def write_gray_png(path, size, value, rows=None):
+    """rows: only these have that value, the others are black"""
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0))
-                     + chunk(b"IDAT", zlib.compress((b"\0" + bytes([value]) * size) * size)) + chunk(b"IEND", b""))
+                     + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + bytes([value if rows is None or y in rows else 0]) * size
+                                                          for y in range(size)))) + chunk(b"IEND", b""))
 
 
 class Effects(unittest.TestCase):
@@ -96,6 +98,20 @@ class Effects(unittest.TestCase):
             game = self.game(assets=assets)
             self.assertGreater(self.explode(game), 200)
             self.assertIn("particle_tile.png", game.log())
+
+    def test_flames_have_no_outline(self):
+        assets = self.directory / "assets"
+        shutil.copytree(harness.FIXTURES, assets)
+        write_gray_png(assets / "misc/particle_tile.png", 64, 255, rows=range(32, 40))  # the pictures of fire end at their edges
+        game = self.game(assets=assets)
+        index = game.command("spawn-ground", "TEST_TANK", 0, -100, 40)["index"]
+        game.step()
+        game.command("damage-ground", index, 1000)
+        game.step(8)
+        pixels = self.pixels(game)
+        self.assertGreater(count_fire(pixels), 200)
+        jumps = [abs(a[0] - b[0]) for a, b in zip(pixels[:WIDTH * 50], pixels[1:])]  # above the tank
+        self.assertLess(max(jumps), 25)
 
     def test_trail_of_a_damaged_aircraft(self):
         game = self.game()
