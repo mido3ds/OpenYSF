@@ -8,6 +8,8 @@ MISSIONS = (  # (file, runway, ground objects to destroy)
     ("PiratesAttack.yfs", "MAIN_CARRIER", "PIRATE"),
 )
 
+DUELS = ("A6M5vsP51.yfs", "P51vsA6M5.yfs", "SpitfireVsFw190.yfs", "Fw190VsSpitfire.yfs")
+
 
 class Winning(unittest.TestCase):
     def test_missions(self):
@@ -32,6 +34,27 @@ class Winning(unittest.TestCase):
                         break
                 self.assertEqual(state["result"]["outcome"], "success", state["mission"]["goals"])
                 self.assertEqual({goal["state"] for goal in state["mission"]["goals"]}, {"done"})
+
+    def test_duels(self):
+        """missions without goals end when nobody is left to shoot down, and the computer can do that with some lives"""
+        outcomes = {}
+        with harness.original_game(timeout=250) as game:
+            for mission in harness.shard([name for name in DUELS if name in game.names("missions")]):
+                game.command("load-mission", mission)
+                game.step()
+                game.command("pilot", game.state()["player"], "dogfight")
+                for _ in range(60):
+                    game.step(600)
+                    state = game.state()
+                    if state["result"]["outcome"] != "none":
+                        break
+                    if state["aircraft"][state["player"]]["damage"]["destroyed"]:
+                        game.key("press", "return")
+                        game.step(2)
+                        game.command("pilot", game.state()["player"], "dogfight")
+                outcomes[mission] = state["result"]["outcome"]
+        # shortcut: a fight ends in another way after any change of the flight model, of 32 the computer won 30
+        self.assertGreaterEqual(list(outcomes.values()).count("success") * 2, len(outcomes), outcomes)
 
 
 if __name__ == "__main__":
