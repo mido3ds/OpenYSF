@@ -106,6 +106,28 @@ class Start(unittest.TestCase):
                 game.screenshot(Path(directory) / "a.png")
                 self.assertEqual(game.close(), 0)
 
+    def test_any_file_is_missing_or_unreadable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            assets = Path(directory) / "assets"
+            shutil.copytree(harness.FIXTURES, assets)
+            files = [file for name in ("aircraft", "config", "ground", "misc", "scenery", "sound") for file in sorted((assets / name).glob("*.*"))]
+            self.assertGreater(len(files), 10)
+            for file in files:
+                content = file.read_bytes()
+                for what in ("missing", "unreadable"):
+                    with self.subTest(file=file.name, what=what):
+                        file.unlink() if what == "missing" else file.chmod(0)
+                        done = run("--assets", str(assets), "--headless", "--size", "64x48", "--control",
+                                   commands=f"step 5\nscreenshot {directory}/a.png\n")
+                        if done.returncode == 1:  # it can't do anything without that one, and says so
+                            self.assertIn(f"{file.parent.name}/{file.name}".encode(), done.stderr)
+                        else:
+                            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+                            self.assertEqual([json.loads(line)["ok"] for line in done.stdout.splitlines()], [True, True])
+                    if what == "missing":
+                        file.write_bytes(content)
+                file.chmod(0o644)
+
     def test_memory_does_not_grow(self):
         def kilobytes(game):
             return int(subprocess.run(["ps", "-o", "rss=", "-p", str(game.process.pid)], capture_output=True, check=True).stdout)
