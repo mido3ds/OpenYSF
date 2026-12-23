@@ -20,10 +20,11 @@ Or keep them where they are, and tell OpenYSF by one of:
 # Build
 Dependencies:
 - cmake 3.16
-- C++20 compiler. This version was only built by Clang on macOS, see [below](#never-tried)
+- C++20 compiler. This version was built by Clang on macOS and by GCC 13 and Clang 18 on Linux, see [below](#never-tried)
 - OpenGL 3.3
 - Internet, once: cmake downloads the libraries
-- (Linux) Zenity
+- (Linux) Zenity, and the headers of X11, OpenGL and sound. On Ubuntu:
+  `sudo apt install build-essential cmake git zenity libgl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libasound2-dev libpulse-dev`
 - (only for the end-to-end tests and the MCP server) Python 3.8, its standard library is enough
 
 ```sh
@@ -132,7 +133,7 @@ python3 tests/e2e/test_commands.py
 
 Both have their own made up data in `tests/fixtures`. Tests that need the original game files are skipped when the files are missing.
 
-The hidden window still needs OpenGL. On a Linux machine without a display run `xvfb-run ctest --test-dir build`.
+The hidden window still needs OpenGL. On a Linux machine without a display install `xvfb` and `libgl1-mesa-dri` and run `xvfb-run ctest --test-dir build`.
 
 # Multiplayer
 ```sh
@@ -216,9 +217,11 @@ Both variables are optional: the default is the build of this repo, and the file
 what is missing in multiplayer.
 
 ## Never tried
-The tests of this version ran on one Mac, with a hidden window, no sound and simulated input. What they can't tell about:
-- Linux and Windows. There is code for both, but this version was never compiled there
-- a visible window, full screen, and other graphics cards than that of an Apple computer
+The tests of this version ran on one Mac, and on Ubuntu 24.04 (arm64) in a virtual machine of it, with a hidden window, no sound and
+simulated input. What they can't tell about:
+- Windows. There is code for it, but this version was never compiled there
+- Linux on a real computer, on x86-64 or with Wayland
+- a visible window, full screen, and other graphics cards than that of an Apple computer. On Linux Mesa drew without any
 - real joysticks and game controllers
 - how it sounds
 - multiplayer between two computers

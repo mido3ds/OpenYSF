@@ -847,7 +847,7 @@ OpenGL wrappers (graphics.h):
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu, until then sanitizers leave out the check of alignment.
-- What was never tried with this version (Linux, Windows, a visible window, real joysticks, two computers...) is listed in `README.md`.
+- What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
 - Shadows fall on one plane, the ground under the aircraft or the ground object. They don't bend over the edge of a hill.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
   ground, clouds have no shadows, and wrecks are the same model, burnt and crushed.
