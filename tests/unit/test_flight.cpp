@@ -588,6 +588,22 @@ TEST_SUITE(test_flight_fixed_gear) {
 	mu_test(b.controls.gear.actual == 1);
 }
 
+// a fighter doesn't roll on for half a turn after the key is released
+TEST_SUITE(test_flight_roll_stops) {
+	World world {};
+	auto& self = _flying(world, 3000, 150);
+	const auto bank = [&] { return std::abs(attitude_from_orientation(self.orientation).bank); };
+	world.camera.aircraft = &self;
+	world.events.stick_right = true;
+	sim_advance(world, 1);
+	const float released = bank(), rate = std::abs(self.angular_velocity.z);
+	mu_test(released > 20 && rate > 60 * DEGREE);
+	world.events.stick_right = false;
+	sim_advance(world, 0.7f);
+	mu_test(std::abs(self.angular_velocity.z) < 0.1f * rate);
+	mu_test(bank() > released && bank() < released + 25);
+}
+
 // INITSPED, CTLTHROT and CTLLDGEA of .stp
 TEST_SUITE(test_flight_start) {
 	World world {};
