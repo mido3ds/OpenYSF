@@ -589,7 +589,7 @@ int effects_count_trail_points(const World& world) {
 
 // they only matter where the sun doesn't shine
 static void _landing_lights_prepare_render(World& world) {
-	if (!world.environment.night) {
+	if (!environment_is_night(world.environment)) {
 		return;
 	}
 	const auto to_camera = [&](const canvas::Spot& spot) { return glm::length2(spot.position); };

@@ -2,32 +2,58 @@
 #include "world.glsl"
 
 layout(location = 0) in vec3 ray;
-layout(location = 1) in vec3 view_ray;
 
-layout(set = RESOURCE_SET, binding = 0) uniform sampler2D tile_texture;
+TEXTURE(0) sampler2D tile_texture;
 
 UNIFORMS(1, GroundLook, ground);
 
 layout(location = 0) out vec4 out_color;
 
-const float HAZE_TOP = 2000.0; // metres, above is clear air
+float random(vec3 p) {
+	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yxz + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+// each cell of a grid around the camera may have one
+float stars(vec3 dir) {
+	const float CELLS = 90.0;
+	vec3 at = dir * CELLS, cell = floor(at);
+	float chance = random(cell);
+	if (chance < 0.985) {
+		return 0.0;
+	}
+	vec3 star = normalize(cell + 0.25 + 0.5 * vec3(random(cell + 7.0), random(cell + 13.0), random(cell + 29.0)));
+	float size = max(length(fwidth(dir)), 0.0004);
+	return smoothstep(1.2, 0.2, length(dir - star) / size) * (0.08 + 0.92 * pow((chance - 0.985) / 0.015, 6.0));
+}
+
+// the sun or the moon itself, and what the eye sees around it
+vec3 disc(vec3 dir) {
+	float is_sun = float(dot(frame.sun_dir, frame.light_dir) > 0.999);
+	vec3 way = dir - frame.light_dir;
+	float d = length(way) / mix(0.011, 0.0055, is_sun); // radius, bigger than they are, like in the eye of a pilot
+	float edge = fwidth(d);
+	float shape = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, d);
+	vec3 sun = frame.sunlight * (shape * 30.0 + 0.5 * exp(-d * 0.5) + 0.06 * exp(-d * 0.06));
+	vec3 moon = vec3(0.9, 0.95, 1.0) * shape * (0.55 + 0.45 * smoothstep(-0.6, 0.6, sin(way.x * 350.0) * sin(way.y * 250.0 + 1.0)))
+		* step(0.0001, dot(frame.sunlight, vec3(1.0)));
+	return mix(moon, sun, is_sun);
+}
 
 void main() {
 	vec3 dir = normalize(ray);
+	vec3 sky = sky_light(dir) + frame.stars * stars(dir) * smoothstep(0.0, 0.3, -dir.y) + disc(dir);
 
 	// the ground is at y=0, and +y is down
 	float t = dir.y == 0.0 ? 0.0 : -frame.camera_pos.y / dir.y;
-	vec3 pos = frame.camera_pos + dir * max(t, 0.0);
-	vec3 tile = texture(tile_texture, pos.xz / 600.0).rrr; // not in the branch, derivatives are undefined there
-
+	vec3 place = vec3(dir.xz * clamp(t, 0.0, 1e6), -frame.camera_pos.y).xzy;
+	vec3 tile = texture(tile_texture, (frame.camera_pos.xz + place.xz) / 600.0).rrr; // not in the branch, derivatives are undefined there
 	if (t > 0.0) {
-		float d = t * frame.fog_density;
-		vec3 light = frame.ambient + frame.sunlight * -frame.sun_dir.y + spot_light(view_ray * (t / length(ray)));
-		vec3 color = ground.color * light + (ground.specular != 0.0 ? glint(view_ray) : vec3(0.0));
-		out_color = vec4(mix(frame.haze_color, color * tile, exp(-d * d)), 1.0);
+		vec3 light = ground.color * light_on(place, vec3(0.0, -1.0, 0.0), true) + (ground.specular != 0.0 ? glint(place) : vec3(0.0));
+		out_color = vec4(shown(mix(air_light(dir), light * linear(tile), air_left(place))), 1.0);
 	} else {
-		// the lower the sky the longer the way through the haze
-		float d = HAZE_TOP / max(-dir.y, 0.0001) * frame.haze_density;
-		out_color = vec4(mix(frame.haze_color, frame.sky_color, exp(-d * d)), 1.0);
+		// in a cloud there is no sky
+		out_color = vec4(shown(mix(sky, air_light(dir), frame.in_cloud)), 1.0);
 	}
 }

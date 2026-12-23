@@ -266,6 +266,7 @@ struct Mesh {
 	// set by mesh_load_to_gpu()
 	GpuBuf gpu_buf;
 	size_t num_opaque_vertices; // they come first in gpu_buf
+	AABB bounds;                // of the vertices of this mesh, without its children
 	mu::Vec<TransparentFace> transparent_faces;
 	float wheel_radius; // metres, around the x axis through CNT, 0 if it isn't a wheel
 

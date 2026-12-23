@@ -49,7 +49,7 @@ TEST_SUITE(test_render_cockpit_of_the_player_only) {
 	sys::cached_matrices_recalc(world);
 	sys::aircrafts_prepare_render(world);
 	mu_test(meshes.list_cockpit.size() == 1);
-	const auto eye = glm::inverse(world.mats.projection_rotation) * meshes.list_cockpit[0].projection_view_model * glm::vec4{1, -2, 3, 1};
+	const auto eye = meshes.list_cockpit[0].model * glm::vec4{1, -2, 3, 1};
 	mu_test(glm::length(glm::vec3(eye)) < 0.001f); // COCKPITP of the cockpit is where the camera is
 	mu_test(meshes.list_regular.size() == 2 * 2); // the others
 

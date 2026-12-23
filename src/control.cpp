@@ -219,7 +219,8 @@ static const Property PROPERTIES[] = {
 	{"sim.paused",                1,  0, 1, WORLD_SETTER(world.sim.paused = v[0] != 0)},
 	{"replay.megabytes",          1,  0.1, 1e5, WORLD_SETTER(world.replay.bytes_max = v[0] * 1e6)}, // then it forgets the older half
 
-	{"environment.night",         1,  0, 1, WORLD_SETTER(world.environment.night = v[0] != 0)},
+	{"environment.hour",          1,  0, 24, WORLD_SETTER(world.environment.hour = v[0])},
+	{"environment.night",         1,  0, 1, WORLD_SETTER(world.environment.hour = v[0] != 0 ? 0 : 12)}, // midnight or noon
 	{"environment.visibility",    1,  1, 1e6, WORLD_SETTER(world.environment.visibility = v[0])}, // metres
 	{"environment.turbulence",    1,  0, 30, WORLD_SETTER(world.environment.turbulence = v[0])}, // m/s
 	{"environment.clouds",        3,  0, 1e5, WORLD_SETTER((world.environment.clouds = {CloudLayer { v[0], v[1], v[2] }}))}, // coverage 0..1, bottom and top in metres
@@ -235,8 +236,9 @@ static const Property PROPERTIES[] = {
 	{"settings.radar_altitude_min", 1, 0, 1e5, WORLD_SETTER(world.settings.hud.radar_altitude_min = v[0])}, // metres
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
 	{"settings.antialiasing",     1,  0, 16, WORLD_SETTER(world.settings.rendering.samples = v[0])}, // samples of each pixel
+	{"settings.detail",           1,  0, 2, WORLD_SETTER(world.settings.rendering.detail = v[0])}, // low, medium, high
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
-	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun, +y is down
+	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun at noon, +y is down
 	{"settings.solid_clouds",     1,  0, 1, WORLD_SETTER(world.settings.rendering.solid_clouds = v[0] != 0)},
 	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},

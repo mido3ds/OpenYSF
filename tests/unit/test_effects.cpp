@@ -253,7 +253,7 @@ TEST_SUITE(test_effects_ground_object) {
 		mu_test(!world.canvas.meshes.list_regular.empty());
 		const auto mesh = world.canvas.meshes.list_regular.back();
 		world.canvas.meshes.list_regular.clear();
-		return std::pair{mesh.brightness, glm::determinant(mesh.model_normal)};
+		return std::pair{mesh.brightness, glm::determinant(mesh.model)};
 	};
 	world.camera.position = tank.translation + glm::vec3{0, -1, -10};
 	world.camera.front = {0, 0, 1};
@@ -277,14 +277,15 @@ TEST_SUITE(test_effects_ground_object_shadow) {
 		world.camera.target_pos = world.camera.position + world.camera.front;
 		sys::cached_matrices_recalc(world);
 		world.canvas.atmosphere = canvas_atmosphere(world);
+		canvas_shadows_place(world);
 		world.canvas.shadows.list.clear();
 		sys::ground_objs_prepare_render(world);
 		return world.canvas.shadows.list.size();
 	};
 	mu_test(count_shadows() > 0);
-	world.environment.night = true;
+	world.environment.hour = 18.2f; // the sun is gone and the moon isn't there yet
 	mu_test(count_shadows() == 0);
-	world.environment.night = false;
+	world.environment.hour = 12;
 	world.settings.rendering.shadows = false;
 	mu_test(count_shadows() == 0);
 	world.settings.rendering.shadows = true;
@@ -294,40 +295,6 @@ TEST_SUITE(test_effects_ground_object_shadow) {
 	_step(world, 1);
 	mu_test(world.ground_objs[0].damage.strength == 5);
 	mu_test(count_shadows() == 0);
-}
-
-// on the side of a hill
-TEST_SUITE(test_effects_shadow_on_slope) {
-	World world {};
-	airfield_world_init(world);
-	world.headless = true; // draws things where they are, not on the way from the last step
-	const auto surface = scenery_surface_at(world.scenery, 14000, 0);
-	mu_assert(surface.normal.y > -0.995f);
-	const glm::vec3 place {14000, surface.y, 0};
-	world.ground_objs.push_back(ground_obj_new(world.ground_obj_templates["TEST_TRUCK"], transformation_matrix(place, {})));
-	sim_load(world);
-	world.ground_objs.erase(world.ground_objs.begin(), world.ground_objs.end() - 1);
-	const auto shadow_height = [&](glm::vec3 normal) { // of its highest point above that plane
-		world.camera.aircraft = nullptr;
-		world.camera.position = world.ground_objs[0].translation + glm::vec3{0, -1, -10};
-		world.camera.front = {0, 0, 1};
-		world.camera.target_pos = world.camera.position + world.camera.front;
-		sys::cached_matrices_recalc(world);
-		world.canvas.atmosphere = canvas_atmosphere(world);
-		world.canvas.shadows.list.clear();
-		sys::ground_objs_prepare_render(world);
-		mu_assert(world.canvas.shadows.list.size() == 1);
-		const auto to_eye = glm::inverse(world.mats.projection_rotation) * world.canvas.shadows.list[0].projection_view_model;
-		float highest = 0;
-		for (const auto& vertex : world.ground_objs[0].model.meshes[0].vertices) {
-			const auto p = glm::vec3(to_eye * glm::vec4{vertex, 1}) + world.camera.position;
-			highest = std::max(highest, std::abs(glm::dot(p - world.ground_objs[0].translation, normal)));
-		}
-		return highest;
-	};
-	mu_test(shadow_height(surface.normal) < 0.05f);
-	world.ground_objs[0].translation.y -= 20; // on a roof
-	mu_test(shadow_height({0, -1, 0}) < 0.05f);
 }
 
 TEST_SUITE(test_effects_smoke) {

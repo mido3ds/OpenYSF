@@ -47,7 +47,10 @@ struct GpuTexture {
 	SDL_GPUSampler* sampler; // how it's usually read
 };
 
-enum class GpuFilter { NEAREST, LINEAR, MIPMAPS };
+enum class GpuFilter {
+	NEAREST, LINEAR, MIPMAPS,
+	COMPARE, // of a depth texture: how much of it isn't in front of what the shader asks about
+};
 
 struct GpuTextureInfo {
 	SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -61,7 +64,8 @@ struct GpuTextureInfo {
 
 // pixels: of all layers, or null
 GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels = nullptr);
-GpuTexture gpu_texture_from_surface(const SDL_Surface& rgba, GpuFilter filter = GpuFilter::LINEAR);
+// smaller if it's too big for the GPU
+GpuTexture gpu_texture_from_surface(SDL_Surface& rgba, GpuFilter filter = GpuFilter::LINEAR);
 void gpu_texture_free(GpuTexture& self);
 
 // the greatest one that the device has up to `wanted`
@@ -99,7 +103,6 @@ enum class GpuDepth {
 	NONE,
 	TEST,
 	TEST_AND_WRITE,
-	TEST_ONCE, // draws each pixel once and never again until the depth is cleared
 };
 
 struct GpuPipeline {
@@ -108,6 +111,7 @@ struct GpuPipeline {
 	GpuBlend blend = GpuBlend::ALPHA;
 	GpuDepth depth = GpuDepth::TEST_AND_WRITE;
 	bool wireframe = false;
+	bool clamps_depth = false; // what is outside of the depths 0..1 is drawn too
 
 	bool operator==(const GpuPipeline&) const = default;
 };
@@ -127,11 +131,11 @@ SDL_GPUCommandBuffer* gpu_commands(); // for ImGui, outside of a pass
 SDL_GPURenderPass* gpu_pass();        // same, inside of one
 
 struct GpuPass {
-	SDL_GPUTexture* color;
+	SDL_GPUTexture* color; // may be null
 	SDL_GPUTextureFormat color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 	SDL_GPUTexture* resolve; // gets the picture without its samples, and what has them is gone. Null keeps them
 	SDL_GPUTexture* depth;
-	SDL_GPUTextureFormat depth_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
+	bool keeps_depth = false; // for a shader that reads it later
 	int samples = 1;
 	bool clears_color = false, clears_depth = false; // else what is there stays
 	glm::vec4 clear_color {0, 0, 0, 1};

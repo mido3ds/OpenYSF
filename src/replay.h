@@ -93,8 +93,7 @@ struct ReplayProjectileTrack : ReplayTrack<ReplayProjectile> {
 struct ReplayWeather {
 	double time;
 	glm::vec3 wind;
-	bool night;
-	float visibility, turbulence;
+	float hour, visibility, turbulence;
 	mu::Vec<CloudLayer> clouds;
 };
 

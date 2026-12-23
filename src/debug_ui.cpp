@@ -285,17 +285,17 @@ namespace sys {
 				ImGui::DragFloat("HUD Line Width", &world.settings.rendering.hud_line_width, 0.1f, 0.5f, 100);
 
 				ImGui::Separator();
+				ImGui::SliderInt("Detail", &world.settings.rendering.detail, 0, 2);
 				ImGui::Checkbox("Shadows", &world.settings.rendering.shadows);
 				ImGui::Checkbox("Lighting", &world.settings.rendering.lighting);
 				if (world.settings.rendering.lighting) {
-					ImGui::ColorEdit3("Ambient", (float*)&world.settings.rendering.ambient_color);
-					ImGui::DragFloat3("Light Dir", (float*)&world.settings.rendering.light_dir, 0.01f, -1.0f, 1.0f);
+					ImGui::DragFloat3("Light Dir at Noon", (float*)&world.settings.rendering.light_dir, 0.01f, -1.0f, 1.0f);
 				}
 
 			ImGui::Separator();
 			ImGui::Checkbox("Fog", &world.settings.rendering.fog_enabled);
 			ImGui::DragFloat("Visibility (m)", &world.environment.visibility, 100, 50, 100000);
-			ImGui::Checkbox("Night", &world.environment.night);
+			ImGui::SliderFloat("Hour", &world.environment.hour, 0, 24);
 
 			auto& clouds = world.environment.clouds;
 			for (int i = 0; i < (int) clouds.size(); i++) {

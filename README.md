@@ -209,7 +209,7 @@ Both variables are optional: the default is the build of this repo, and the file
 - Multiplayer has its own protocol. OpenYSF and YSFLIGHT can't play with each other.
 - A replay is gone when the next flight begins, there is no file for it.
 - No refuelling in the air, no language but English, no pictures in the briefing of a mission, and no map to choose a start from.
-- Shadows are flat, and some options of old graphics cards in `flight.cfg` do nothing.
+- Light, sky and shadows are made by code for any hour of the day. Some options of old graphics cards in `flight.cfg` do nothing.
 - Computers don't fly helicopters.
 - Paths in the `.lst` and `.dat` files must have the right case where the file system cares, as on Linux. Those of YSFLIGHT itself do.
 

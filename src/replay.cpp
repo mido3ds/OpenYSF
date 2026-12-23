@@ -189,12 +189,12 @@ static bool _is_same(const AircraftWeapons& a, const AircraftWeapons& b) {
 }
 
 static ReplayWeather _weather_of(const World& world) {
-	const auto& [night, visibility, clouds, turbulence] = world.environment;
-	return {.time = world.sim.time, .wind = world.wind, .night = night, .visibility = visibility, .turbulence = turbulence, .clouds = clouds};
+	const auto& [hour, visibility, clouds, turbulence] = world.environment;
+	return {.time = world.sim.time, .wind = world.wind, .hour = hour, .visibility = visibility, .turbulence = turbulence, .clouds = clouds};
 }
 
 static bool _is_same(const ReplayWeather& a, const ReplayWeather& b) {
-	return a.wind == b.wind && a.night == b.night && a.visibility == b.visibility && a.turbulence == b.turbulence
+	return a.wind == b.wind && a.hour == b.hour && a.visibility == b.visibility && a.turbulence == b.turbulence
 		&& std::equal(a.clouds.begin(), a.clouds.end(), b.clouds.begin(), b.clouds.end(),
 			[](const auto& a, const auto& b) { return a.coverage == b.coverage && a.bottom == b.bottom && a.top == b.top; });
 }
@@ -316,7 +316,7 @@ static int _index_of(Track& self, const mu::Vec<Object>& objects) {
 }
 
 static void _show_weather(World& world, const ReplayWeather& weather) {
-	world.environment = {.night = weather.night, .visibility = weather.visibility, .clouds = weather.clouds, .turbulence = weather.turbulence};
+	world.environment = {.hour = weather.hour, .visibility = weather.visibility, .clouds = weather.clouds, .turbulence = weather.turbulence};
 	world.wind = weather.wind;
 }
 

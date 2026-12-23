@@ -94,9 +94,9 @@ TEST_SUITE(test_weather_clouds) {
 
 	// and hide what is around the camera
 	world.camera.position = pos + glm::vec3{3000, 0, 0};
-	const float hazy = canvas_atmosphere(world).fog_density;
+	mu_test(canvas_atmosphere(world).cloud_density > 5 * canvas_atmosphere(world).haze_density);
 	world.camera.position.y = -5000;
-	mu_test(hazy > 5 * canvas_atmosphere(world).fog_density);
+	mu_test(canvas_atmosphere(world).cloud_density == 0);
 }
 
 TEST_SUITE(test_weather_clouds_are_sprites) {

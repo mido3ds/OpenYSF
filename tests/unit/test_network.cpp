@@ -278,16 +278,16 @@ TEST_SUITE(test_network_server_decides_damage) {
 
 TEST_SUITE(test_network_rules_and_weather_of_the_server) {
 	Party party(1);
-	party.server.environment.night = true;
+	party.server.environment.hour = 20.5f;
 	party.server.environment.visibility = 3000;
 	party.server.wind = {5, 0, -3};
 	party.server.settings.mid_air_collision = false;
 	party.run(0.5);
-	mu_test(party.a.environment.night && party.a.environment.visibility == 3000 && party.a.wind == glm::vec3(5, 0, -3));
+	mu_test(party.a.environment.hour == 20.5f && party.a.environment.visibility == 3000 && party.a.wind == glm::vec3(5, 0, -3));
 	mu_test(!party.a.settings.mid_air_collision);
 
 	net_leave(party.a);
-	mu_test(!party.a.environment.night && party.a.settings.mid_air_collision && party.a.network.players.empty());
+	mu_test(party.a.environment.hour == 12 && party.a.settings.mid_air_collision && party.a.network.players.empty());
 	party.run(0.5);
 	mu_test(party.server.network.server.peers.empty() && party.server.aircrafts.size() == 1);
 	mu_test(_has_line(party.server, "Anna left"));

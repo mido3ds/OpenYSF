@@ -333,8 +333,9 @@ namespace sys {
 			const float brightness = gro.damage.destroyed ? BURNT_BRIGHTNESS : 1;
 			const auto rotation = local_euler_angles_matrix(gro.angles, {});
 			const auto placed = glm::translate(translation - world.camera.position) * rotation * shape;
-			const float size = canvas_size_on_screen(world, world.mats.projection_rotation * placed, gro.initial_aabb);
-			if (size < TINY_MODEL_SIZE) {
+			const float size = canvas_size_on_screen(world, placed, gro.initial_aabb);
+			const int shadow = gro.has_shadow ? canvas_shadow_cascades(world, placed, gro.initial_aabb) : 0;
+			if (size < TINY_MODEL_SIZE && shadow == 0) {
 				continue;
 			}
 
@@ -343,18 +344,6 @@ namespace sys {
 			const auto moved = gro.damage.destroyed
 				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
 				: glm::translate(translation - gro.translation - world.camera.position);
-
-			// shortcut: the ground around the object is a plane through its origin, clip it by the terrain when shadows on hills
-			// look wrong
-			glm::mat4 to_ground;
-			bool has_shadow = gro.has_shadow && size > SHADOW_MODEL_SIZE && world.settings.rendering.shadows
-				&& world.canvas.atmosphere.shadow_strength > 0.01f;
-			if (has_shadow) {
-				const auto surface = scenery_surface_at(world.scenery, translation.x, translation.z);
-				const bool stands_on_it = std::abs(surface.y - translation.y) < 3; // and not on a deck or a roof
-				has_shadow = canvas_shadow_matrix(world, translation, stands_on_it ? surface.normal : glm::vec3{0, -1, 0}, to_ground);
-				to_ground = world.mats.projection_rotation * to_ground;
-			}
 
 			meshes_foreach(coarse ? gro.coarse_model.meshes : gro.model.meshes, [&](const Mesh& mesh) {
 				if (!mesh.visible) {
@@ -370,15 +359,10 @@ namespace sys {
 				}
 
 				const auto mesh_placed = (coarse ? placed : moved) * mesh.transformation;
-				canvas_add_mesh(world, mesh, mesh_placed, CanvasMeshKind::MODEL, brightness);
-				if (has_shadow) {
-					canvas_add(world.canvas, canvas::Shadow {
-						.buf = mesh.gpu_buf.handle,
-						.buf_len = mesh.num_opaque_vertices,
-						.projection_view_model = to_ground * mesh_placed,
-						.strength = std::min(world.canvas.atmosphere.shadow_strength, 1.0f),
-					});
+				if (size >= TINY_MODEL_SIZE) {
+					canvas_add_mesh(world, mesh, mesh_placed, CanvasMeshKind::MODEL, brightness);
 				}
+				canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, mesh_placed, shadow });
 				return true;
 			});
 		}

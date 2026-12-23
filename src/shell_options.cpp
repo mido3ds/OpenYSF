@@ -67,7 +67,7 @@ static void _draw_graphics(World& world) {
 	auto& settings = world.settings;
 	auto& rendering = settings.rendering;
 	constexpr struct { const char* name; GraphicsQuality quality; } QUALITIES[] {
-		{"Fast", GraphicsQuality::FAST}, {"Normal", GraphicsQuality::NORMAL}, {"Detailed", GraphicsQuality::DETAILED},
+		{"Low", GraphicsQuality::LOW}, {"Medium", GraphicsQuality::MEDIUM}, {"High", GraphicsQuality::HIGH},
 	};
 	for (const auto& [name, quality] : QUALITIES) {
 		if (ui_button(ui, name, true, 120)) {
@@ -76,6 +76,7 @@ static void _draw_graphics(World& world) {
 		ui_same_line(ui);
 	}
 	ui_gap(ui);
+	ui_choice(ui, "Detail", rendering.detail, {"Low", "Medium", "High"});
 	constexpr int SAMPLES[] {0, 2, 4, 8};
 	int samples = std::min<int>(std::lower_bound(std::begin(SAMPLES), std::end(SAMPLES), rendering.samples) - SAMPLES, std::size(SAMPLES) - 1);
 	if (ui_choice(ui, "Anti-aliasing", samples, {"Off", "2x", "4x", "8x"})) {

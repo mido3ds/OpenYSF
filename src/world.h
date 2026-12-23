@@ -250,11 +250,16 @@ struct SegmentHit {
 
 // Time of day and weather, see wind_at() and canvas_atmosphere()
 struct Environment {
-	bool night;
+	float hour = 12; // 0..24, the sun rises at 6 and sets at 18
 	float visibility = 20000; // metres, 5% of the color of a thing is left there. The default of config/flight.cfg
 	mu::Vec<CloudLayer> clouds;
 	float turbulence; // m/s, the wind changes by about that much from place to place, more in clouds
 };
+
+// lamps are on
+inline bool environment_is_night(const Environment& self) {
+	return self.hour < 5.7f || self.hour > 18.3f;
+}
 
 struct World {
 	// Hidden window that leaves the desktop, mouse, speakers and saved UI layout alone, and draws to an off-screen
@@ -505,7 +510,6 @@ namespace sys {
 	void canvas_render_scenery(World& world);
 	void canvas_render_meshes(World& world);
 	void canvas_render_transparent(World& world);
-	void canvas_render_shadows(World& world);
 	void canvas_render_clouds(World& world);
 	void canvas_render_axes(World& world);
 	void canvas_render_text(World& world);

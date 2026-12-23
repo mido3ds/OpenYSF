@@ -151,8 +151,9 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 	for (unsigned i = 0; i < uniforms.size(); i++) {
 		bind(uniforms[i], i, i, 0);
 	}
-	const auto bind_set = [&](unsigned wanted, size_t& textures, size_t& buffers) {
-		const auto images = of_set(resources.storage_images, wanted), storage = of_set(resources.storage_buffers, wanted);
+	// SDL_GPU reads storage textures as texture2D, and writes them as image2D
+	const auto bind_set = [&](const auto& all_images, unsigned wanted, size_t& textures, size_t& buffers) {
+		const auto images = of_set(all_images, wanted), storage = of_set(resources.storage_buffers, wanted);
 		unsigned expected = of_set(resources.sampled_images, wanted).size();
 		for (const auto& r : images) {
 			bind(r, expected++, 0, texture++);
@@ -169,10 +170,11 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 		texture++;
 	}
 	size_t textures = 0, buffers = 0, textures_written = 0, buffers_written = 0;
-	bind_set(stage.resources, textures, buffers);
-	bind_set(stage.writable, textures_written, buffers_written);
+	bind_set(resources.separate_images, stage.resources, textures, buffers);
+	bind_set(resources.storage_images, stage.writable, textures_written, buffers_written);
 	const size_t bound = samplers.size() + uniforms.size() + textures + buffers + textures_written + buffers_written;
-	if (bound != resources.sampled_images.size() + resources.uniform_buffers.size() + resources.storage_images.size() + resources.storage_buffers.size()) {
+	if (bound != resources.sampled_images.size() + resources.uniform_buffers.size() + resources.storage_images.size()
+		+ resources.separate_images.size() + resources.storage_buffers.size()) {
 		fail(resources.uniform_buffers.empty() ? "?" : resources.uniform_buffers[0].name, "or another one is in a set that SDL_GPU doesn't have");
 	}
 

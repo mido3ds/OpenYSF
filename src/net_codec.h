@@ -16,7 +16,7 @@
 // ranges below, enums that exist and printable text.
 
 constexpr uint32_t NET_MAGIC = 0x4653594F; // "OYSF", at the start of each packet
-constexpr uint16_t NET_VERSION = 3;        // add 1 when anything in this file changes its meaning
+constexpr uint16_t NET_VERSION = 4;        // add 1 when anything in this file changes its meaning
 
 constexpr size_t NET_PACKET_MAX  = 1200; // bytes, fits in the MTU of all usual networks
 constexpr size_t NET_MESSAGE_MAX = 1000; // bytes of one message
@@ -189,8 +189,7 @@ struct NetWelcome {
 // weather and rules, the same for all
 struct NetEnvironment {
 	glm::vec3 wind;
-	bool night;
-	float visibility, turbulence;
+	float hour, visibility, turbulence;
 	mu::Vec<CloudLayer> clouds;
 	bool handle_collision, mid_air_collision, no_tail_strike, can_land_anywhere, overstress;
 	float radar_altitude_min;

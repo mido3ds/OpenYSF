@@ -1,6 +1,6 @@
 #include "world.glsl"
 
-layout(location = 0) in vec3 clip;
+layout(location = 0) in vec3 place;
 layout(location = 1) in vec3 color;
 layout(location = 2) in float strength;
 layout(location = 3) in vec2 corner;
@@ -12,5 +12,5 @@ void main() {
 	if (alpha == 0.0) {
 		discard;
 	}
-	out_color = vec4(color, alpha * strength * fog_visible(clip));
+	out_color = vec4(color, alpha * strength * air_left(place));
 }

@@ -22,7 +22,7 @@ static constexpr bool _same_size(const GpuShader& shader, int slot) {
 	return shader.uniform_sizes[slot] == sizeof(T);
 }
 static_assert(_same_size<uniforms::Frame>(shaders::MESHES_FRAG, 0) && _same_size<uniforms::Placement>(shaders::MESHES_VERT, 1)
-	&& _same_size<uniforms::MeshLook>(shaders::MESHES_FRAG, 1) && _same_size<uniforms::ShadowLook>(shaders::SHADOWS_FRAG, 1)
+	&& _same_size<uniforms::MeshLook>(shaders::MESHES_FRAG, 1) && _same_size<uniforms::Placement>(shaders::SHADOWS_VERT, 0)
 	&& _same_size<uniforms::PictureColors>(shaders::PICTURES_VERT, 2) && _same_size<uniforms::PictureLook>(shaders::PICTURES_FRAG, 1)
 	&& _same_size<uniforms::GroundLook>(shaders::GROUND_FRAG, 1) && _same_size<uniforms::CloudLook>(shaders::CLOUDS_FRAG, 1)
 	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2), "C++ and GLSL have to read uniforms.h the same way");
@@ -56,22 +56,32 @@ glm::mat4 canvas_projection_view_model(const World& world, const glm::mat4& mode
 }
 
 // things are visible until fog leaves less than half a step of an 8 bit color of them
-constexpr float FOG_INVISIBLE = 2.5f; // sqrt(-ln(1/512)), a multiple of 1 / Atmosphere::fog_density
+constexpr float FOG_INVISIBLE = 2.5f; // sqrt(-ln(1/512))
 
-float canvas_size_on_screen(const World& world, const glm::mat4& projection_view_model, const AABB& box) {
+// Atmosphere::haze_density on the way from one altitude to another, same as in air_left() of world.glsl
+static float _haze_mean(float from, float to) {
+	constexpr float HAZE_HEIGHT = 1500; // metres, where it's a third
+	const float change = (to - from) / HAZE_HEIGHT;
+	return std::exp(-from / HAZE_HEIGHT) * (std::abs(change) < 0.001f ? 1 : (1 - std::exp(-change)) / change);
+}
+
+float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, const AABB& box) {
 	if (glm::any(glm::greaterThan(box.min, box.max))) {
 		return 0; // empty
 	}
 
 	const glm::vec3 margin = (box.max - box.min) * 0.1f; // for parts that stick out when they are animated
 	const glm::vec3 min = box.min - margin, max = box.max + margin;
+	const auto projection_view_model = world.mats.projection_rotation * around_camera;
 
 	int outside[6] {}; // of each plane of the frustum
 	bool behind = false;
-	float nearest = FLT_MAX;
+	float nearest = FLT_MAX, highest_y = FLT_MAX;
 	glm::vec2 lowest {FLT_MAX}, highest {-FLT_MAX};
 	for (int i = 0; i < 8; i++) {
-		const auto p = projection_view_model * glm::vec4{i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1};
+		const glm::vec4 corner {i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1};
+		const auto p = projection_view_model * corner;
+		highest_y = std::min(highest_y, (around_camera * corner).y);
 		for (int axis = 0; axis < 3; axis++) {
 			outside[axis*2 + 0] += p[axis] < -p.w;
 			outside[axis*2 + 1] += p[axis] > +p.w;
@@ -85,8 +95,11 @@ float canvas_size_on_screen(const World& world, const glm::mat4& projection_view
 		}
 	}
 
+	const auto& atmosphere = world.canvas.atmosphere;
+	const float altitude = -world.camera.position.y;
+	const float haze = atmosphere.haze_density * _haze_mean(altitude, altitude - highest_y);
 	if (std::any_of(std::begin(outside), std::end(outside), [](int count) { return count == 8; })
-		|| nearest * world.canvas.atmosphere.fog_density > FOG_INVISIBLE) {
+		|| nearest * std::max(haze, atmosphere.cloud_density) > FOG_INVISIBLE) {
 		return 0;
 	}
 	if (behind) {
@@ -97,17 +110,13 @@ float canvas_size_on_screen(const World& world, const glm::mat4& projection_view
 }
 
 void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness) {
-	const auto projection_view_model = world.mats.projection_rotation * around_camera;
-	const glm::mat3 model_normal {around_camera}; // models only move and turn
-
 	auto& meshes = world.canvas.meshes;
 	auto& list = kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
 		: kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
 	list.push_back(canvas::Mesh {
 		.buf = mesh.gpu_buf.handle,
 		.buf_len = mesh.num_opaque_vertices,
-		.projection_view_model = projection_view_model,
-		.model_normal = model_normal,
+		.model = around_camera,
 		.brightness = brightness,
 	});
 
@@ -116,10 +125,9 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.buf = mesh.gpu_buf.handle,
 			.first = face.first,
 			.buf_len = face.len,
-			.projection_view_model = projection_view_model,
-			.model_normal = model_normal,
+			.model = around_camera,
 			.brightness = brightness,
-			.distance = (projection_view_model * glm::vec4{face.center, 1}).w,
+			.distance = (world.mats.projection_rotation * around_camera * glm::vec4{face.center, 1}).w,
 		});
 	}
 
@@ -135,73 +143,138 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 	}
 }
 
-bool canvas_shadow_matrix(const World& world, const glm::vec3& point, const glm::vec3& normal, glm::mat4& out) {
-	const auto& to_sun = world.canvas.atmosphere.sun_dir;
-	const float slope = glm::dot(normal, to_sun);
-	if (slope < 0.1f) {
-		return false;
+int canvas_shadow_cascades(const World& world, const glm::mat4& around_camera, const AABB& box) {
+	const auto& shadows = world.canvas.shadows;
+	if (shadows.count == 0 || glm::any(glm::greaterThan(box.min, box.max))) {
+		return 0;
 	}
+	const float radius = glm::length(box.max - box.min) / 2;
+	const auto center = around_camera * glm::vec4{(box.min + box.max) / 2.0f, 1};
+	int cascades = 0;
+	for (int i = 0; i < shadows.count; i++) {
+		const auto& cascade = shadows.cascades[i];
+		const auto at = glm::abs(glm::vec2(cascade.from_place * center));
+		if (std::max(at.x, at.y) < 1 + radius / cascade.radius && radius > cascade.texel) {
+			cascades |= 1 << i;
+		}
+	}
+	return cascades;
+}
 
-	// v - to_sun * dot(normal, v - point) / slope
-	for (int column = 0; column < 3; column++) {
-		out[column] = glm::vec4{-to_sun * normal[column] / slope, 0};
-		out[column][column] += 1;
+// how far the sun sees, more is behind it and in front of it than any of these
+constexpr float SHADOW_DEPTH = 40000; // metres
+
+void canvas_shadows_place(World& world) {
+	auto& self = world.canvas.shadows;
+	const auto& atmosphere = world.canvas.atmosphere;
+	self.count = 0;
+	if (!world.settings.rendering.shadows || glm::length(atmosphere.sunlight) < 0.002f) {
+		return;
 	}
-	out[3] = glm::vec4{to_sun * glm::dot(normal, point - world.camera.position) / slope, 1};
-	return true;
+	self.count = std::size(self.cascades);
+	self.size = world.settings.rendering.detail == 0 ? 2048 : 4096;
+
+	const auto& to_sun = atmosphere.light_dir;
+	const auto right = glm::normalize(glm::cross(to_sun, std::abs(to_sun.y) < 0.99f ? glm::vec3{0, 1, 0} : glm::vec3{1, 0, 0}));
+	const auto up = glm::cross(right, to_sun);
+	const glm::vec3 forward = -glm::vec3(world.mats.view_inverse[2]);
+	const float higher = std::max(-world.camera.position.y / 3000, 1.0f); // from there more is in the picture
+
+	constexpr float RADIUS[] {35, 220, 1400, 9000}; // metres
+	static_assert(std::size(RADIUS) == std::extent_v<decltype(self.cascades)> && std::size(RADIUS) <= uniforms::SHADOWS_MAX);
+	for (int i = 0; i < self.count; i++) {
+		float radius = i == 0 ? RADIUS[i] : RADIUS[i] * higher;
+		auto center = forward * radius * 0.6f;
+		if (const auto* aircraft = camera_viewed_aircraft(world, world.camera); i == 0 && aircraft && !camera_eye_in_cockpit(world.camera)) {
+			// The finest one is for what the picture is about, and for its shadow on the ground wherever that is.
+			const auto size = aircraft->initial_aabb.max - aircraft->initial_aabb.min;
+			radius = std::clamp(glm::length(size) * 0.7f, radius / 2, radius * 3);
+			center = aircraft_pose_shown(world, *aircraft).translation - world.camera.position;
+		}
+		auto& cascade = self.cascades[i];
+		cascade.radius = radius;
+		cascade.texel = 2 * radius / (self.size / 2);
+
+		// The texels stay where they are in the world, or edges of shadows would crawl.
+		const auto snapped = [&](const glm::vec3& axis) {
+			const double camera = glm::dot(glm::dvec3(world.camera.position), glm::dvec3(axis));
+			return float(std::round((camera + glm::dot(center, axis)) / cascade.texel) * cascade.texel - camera);
+		};
+		const glm::vec3 scaled[] {right / radius, up / radius, to_sun / (2 * SHADOW_DEPTH)};
+		auto& out = cascade.from_place;
+		out = glm::mat4(1);
+		for (int row = 0; row < 3; row++) {
+			for (int column = 0; column < 3; column++) {
+				out[column][row] = scaled[row][column];
+			}
+		}
+		out[3] = glm::vec4{-snapped(right) / radius, -snapped(up) / radius, 0.5f, 1};
+	}
+}
+
+static float _luminance(const glm::vec3& light) {
+	return glm::dot(light, glm::vec3{0.2126f, 0.7152f, 0.0722f});
 }
 
 canvas::Atmosphere canvas_atmosphere(const World& world) {
 	const auto& settings = world.settings.rendering;
 	const auto& environment = world.environment;
-
-	// Pictures of the YSFLIGHT manual have a light gray horizon, whatever SKY is.
-	constexpr glm::vec3 HAZE {0.68f, 0.70f, 0.72f};
 	constexpr float FIVE_PERCENT = 1.7308f; // exp(-FIVE_PERCENT^2) = 0.05
-	constexpr float HAZE_TOP = 2000; // metres, above is clear air
 	const float altitude = -world.camera.position.y;
 
 	canvas::Atmosphere self {
-		.sky_color = world.scenery.root_fld.sky_color,
-		.ambient = settings.ambient_color,
-		.sun_dir = -glm::vec3{0, 1, 0},
-		.haze_density = FIVE_PERCENT / std::max(environment.visibility, 1.0f),
-		.shadow_strength = 0.65f,
+		.sun_dir = sky_sun_dir(environment.hour, settings.light_dir),
+		.haze = sky_haze(environment.visibility),
+		.haze_density = settings.fog_enabled ? FIVE_PERCENT / std::max(environment.visibility, 1.0f) : 0,
+		.direct = 1,
 	};
-	self.haze_color = glm::mix(HAZE, self.sky_color, 0.1f);
-	float fog_density = self.haze_density * std::min(HAZE_TOP / std::max(altitude, 1.0f), 1.0f); // only a part of the way is in the haze
+	const float sun_up = -self.sun_dir.y;
+	// Grass and roads of the files are about twice as bright as real ones, so the sky has to be too.
+	constexpr float SKY_BRIGHTER = 2;
+	auto light = sky_light(sun_up, self.haze, altitude);
+	auto on_ground = sky_light(sun_up, self.haze, 0);
+	light.blue *= SKY_BRIGHTER;
+	on_ground.blue *= SKY_BRIGHTER;
 
-	if (glm::length(settings.light_dir) > 0.0001f) {
-		self.sun_dir = glm::normalize(settings.light_dir);
+	// The eye gets used to less light, but not to all of it: evenings are darker than noon, or nobody would notice them.
+	constexpr float NOON = 0.92f; // on a level surface, of the sun outside of the air
+	const float level = std::max(_luminance(on_ground.sun * std::max(sun_up, 0.0f) + on_ground.blue), 1e-7f) / NOON;
+	const float exposure = std::pow(std::min(level, 1.0f), 0.2f) * glm::smoothstep(-0.22f, 0.02f, sun_up) / (level * NOON);
+	self.sunlight = light.sun * exposure;
+	self.ambient = light.blue * exposure;
+	self.sky_scale = glm::vec3(exposure * SKY_BRIGHTER * glm::pi<float>()); // a white surface spreads what it gets over a half sphere
+	self.light_dir = self.sun_dir;
+
+	// shortcut: always a full moon, which is where the sun was twelve hours before
+	const float night = glm::smoothstep(0.0f, 0.2f, -sun_up);
+	if (_luminance(self.sunlight) < 0.0001f) {
+		self.light_dir = -self.sun_dir;
+		self.sunlight = glm::vec3{0.028f, 0.037f, 0.056f} * glm::smoothstep(0.05f, 0.2f, -sun_up);
 	}
-	// level ground has the colors that files give it, unless the sun is very low
-	self.sunlight = glm::max(1.0f - self.ambient, 0.0f) / std::max(-self.sun_dir.y, 0.5f);
+	self.ambient += glm::vec3{0.018f, 0.028f, 0.050f} * night;
+	self.sky_night = glm::vec3{0.0035f, 0.0070f, 0.0160f} * night;
+	self.stars = glm::smoothstep(0.1f, 0.25f, -sun_up);
 
-	if (environment.night) {
-		// dark blue, so the horizon and mountains are visible
-		self.sky_color = self.sky_color * 0.05f + glm::vec3{0.01f, 0.02f, 0.06f};
-		self.haze_color = self.haze_color * 0.08f + glm::vec3{0.01f, 0.03f, 0.08f};
-		self.ambient *= 0.4f;
-		self.sunlight *= 0.1f; // the moon
-		self.shadow_strength = 0;
-	}
-
+	// shortcut: a cloud layer dims all below it evenly
 	for (const auto& layer : environment.clouds) {
-		const float coverage = glm::clamp(layer.coverage, 0.0f, 1.0f);
-		if (altitude < layer.bottom) {
-			self.sunlight *= 1 - 0.7f * coverage;
-			self.shadow_strength *= 1 - coverage;
+		if (altitude < layer.bottom && settings.clouds) {
+			const float coverage = glm::clamp(layer.coverage, 0.0f, 1.0f);
+			const float left = coverage > CLOUDS_OVERCAST ? 1 - coverage : 1 - 0.5f * coverage;
+			self.ambient += glm::vec3(_luminance(self.sunlight) * std::abs(self.light_dir.y) * (1 - left) * 0.4f);
+			self.sunlight *= left;
+			self.direct *= left;
 		}
 	}
 
+	constexpr glm::vec3 GROUND_REFLECTS {0.20f, 0.21f, 0.17f};
+	self.ambient_below = (self.sunlight * std::abs(self.light_dir.y) + self.ambient) * GROUND_REFLECTS;
+
 	constexpr float VISIBILITY_IN_CLOUDS = 80; // metres
-	if (const float density = cloud_density_at(world, world.camera.position); density > 0 && world.settings.rendering.clouds) {
+	if (const float density = settings.clouds ? cloud_density_at(world, world.camera.position) : 0; density > 0) {
+		self.in_cloud = density;
 		// from kilometres to metres over the edge of the cloud, evenly to the eye
-		self.haze_density *= std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / self.haze_density, density);
-		fog_density *= std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / fog_density, density);
-		self.fog_density = fog_density;
-	} else {
-		self.fog_density = settings.fog_enabled ? fog_density : 0;
+		const float haze = FIVE_PERCENT / std::max(environment.visibility, 1.0f);
+		self.cloud_density = haze * std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / haze, density);
 	}
 	return self;
 }
@@ -211,7 +284,7 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 // for all that is drawn from now on, it stays until another view begins
 static void _frame_uniforms_set(World& world) {
 	const auto& atmosphere = world.canvas.atmosphere;
-	const auto& sun = atmosphere.sun_dir;
+	const auto& shadows = world.canvas.shadows;
 	const auto& mats = world.mats;
 	const bool lighting = world.settings.rendering.lighting;
 	uniforms::Frame frame {
@@ -221,31 +294,45 @@ static void _frame_uniforms_set(World& world) {
 		.view_scale = {1 / mats.projection[0][0], 1 / mats.projection[1][1]},
 		.camera_pos = world.camera.position,
 		.near_plane = world.projection.near,
-		.haze_color = atmosphere.haze_color,
-		.fog_density = atmosphere.fog_density,
-		.sky_color = atmosphere.sky_color,
-		.haze_density = atmosphere.haze_density,
-		.sun_dir = sun,
-		.ambient = lighting ? atmosphere.ambient : glm::vec3{1, 1, 1},
+		.light_dir = atmosphere.light_dir,
 		.sunlight = lighting ? atmosphere.sunlight : glm::vec3{},
-		.glint_dir = glm::mat3(mats.view) * glm::vec3{sun.x, -sun.y, sun.z},
-		// nothing of it where clouds or the night hide the sun
-		.glint_light = lighting ? atmosphere.sunlight * atmosphere.shadow_strength : glm::vec3{},
+		.haze_density = atmosphere.haze_density,
+		.ambient = lighting ? atmosphere.ambient : glm::vec3{1, 1, 1},
+		.cloud_density = atmosphere.cloud_density,
+		.ambient_below = lighting ? atmosphere.ambient_below : glm::vec3{1, 1, 1},
+		.altitude = std::max(-world.camera.position.y / 1000, 0.002f),
+		.sun_dir = atmosphere.sun_dir,
+		.shadows_count = float(shadows.count),
+		.sky_scale = atmosphere.sky_scale,
+		.stars = atmosphere.stars,
+		.sky_night = atmosphere.sky_night,
+		.in_cloud = atmosphere.in_cloud,
+		.glint_light = lighting ? atmosphere.sunlight * atmosphere.direct : glm::vec3{},
 	};
+	for (int i = 0; i < shadows.count; i++) {
+		frame.shadows[i] = shadows.cascades[i].from_place;
+		frame.shadows_texel[i] = shadows.cascades[i].texel;
+	}
 	const auto& spots = world.canvas.list_spots;
 	const int count = std::min((int) spots.size(), uniforms::SPOTS_MAX);
-	const glm::mat3 to_view {mats.view};
 	for (int i = 0; i < count; i++) {
-		frame.spots_position[i] = glm::vec4(to_view * spots[i].position, 0);
-		frame.spots_direction[i] = glm::vec4(to_view * spots[i].direction, 0);
+		frame.spots_position[i] = glm::vec4(spots[i].position, 0);
+		frame.spots_direction[i] = glm::vec4(spots[i].direction, 0);
 	}
-	frame.spots_count = count;
+	frame.spots_count = lighting ? count : 0;
 	gpu_uniforms_set(GpuStage::VERTEX, 0, frame);
 	gpu_uniforms_set(GpuStage::FRAGMENT, 0, frame);
 }
 
-static void _placement_set(const glm::mat4& projection_view_model, const glm::mat4& model = glm::mat4(1)) {
-	gpu_uniforms_set(GpuStage::VERTEX, 1, uniforms::Placement { projection_view_model, model });
+static void _placement_set(const glm::mat4& around_camera) {
+	gpu_uniforms_set(GpuStage::VERTEX, 1, uniforms::Placement { around_camera });
+}
+
+// for shaders with world.glsl, which has two textures itself
+static void _textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}) {
+	const auto& canvas = world.canvas;
+	const auto or_white = [&](const GpuTexture& texture) { return texture.handle ? texture : canvas.white_texture; };
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, or_white(a), or_white(b)});
 }
 
 // Sizes on the HUD are pixels of a picture of that shape, and grow with the real one.
@@ -410,10 +497,46 @@ static void _target_update(World& world) {
 		if (samples > 1) {
 			self.color = gpu_texture_new({ .size = size, .samples = samples, .is_target = true });
 		}
-		self.depth = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT, .size = size, .samples = samples, .is_target = true });
+		self.depth = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT, .size = size, .samples = samples, .is_target = true });
 		self.picture = gpu_texture_new({ .size = size, .repeats_x = false, .repeats_y = false, .is_target = true });
 	}
 	self.view_size = size;
+}
+
+// draws the depth of all that the sun sees
+static void _shadows_draw(World& world) {
+	auto& self = world.canvas.shadows;
+	static_assert(uniforms::SHADOWS_MAX == 4, "sunlit() in world.glsl finds four cells in the texture");
+	const int size = std::max(self.count > 0 ? self.size : 1, 1); // the shaders always need one
+	if (self.texture.handle == nullptr || (self.texture_size != size && self.count > 0)) {
+		gpu_texture_free(self.texture);
+		self.texture_size = size;
+		self.texture = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT, .size = {size, size}, .filter = GpuFilter::COMPARE,
+			.repeats_x = false, .repeats_y = false, .is_target = true });
+	}
+
+	gpu_pass_begin({ .depth = self.texture.handle, .keeps_depth = true, .clears_depth = true });
+	if (self.count > 0 && !self.list.empty()) {
+		gpu_pipeline_use({ .vertex = &shaders::SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG, .clamps_depth = true });
+	}
+	const int cell = size / 2;
+	for (int i = 0; i < self.count; i++) {
+		gpu_viewport_set(glm::ivec2{i & 1, i >> 1} * cell, {cell, cell});
+		for (const auto& shadow : self.list) {
+			if (shadow.cascades & (1 << i)) {
+				gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::Placement { self.cascades[i].from_place * shadow.model });
+				gpu_draw(shadow.buf, 0, shadow.buf_len);
+			}
+		}
+	}
+	gpu_pass_end();
+}
+
+// what a view needs before anything of it is drawn, outside of a pass
+static void _view_begin(World& world) {
+	const auto& atmosphere = world.canvas.atmosphere;
+	sky_tables_update(world.canvas.sky, -atmosphere.sun_dir.y, atmosphere.haze, -world.camera.position.y);
+	_shadows_draw(world);
 }
 
 // is_last: nothing else is drawn to it after this pass
@@ -453,7 +576,8 @@ namespace sys {
 
 		auto& self = world.canvas;
 		_target_free(self);
-		for (auto* texture : {&self.white_texture, &self.ground.tile_texture, &self.text.texture, &self.sprites.texture}) {
+		sky_tables_free(self.sky);
+		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.ground.tile_texture, &self.text.texture, &self.sprites.texture}) {
 			gpu_texture_free(*texture);
 		}
 	}
@@ -463,6 +587,7 @@ namespace sys {
 
 		_target_update(world);
 		gpu_frame_begin();
+		_view_begin(world);
 		_target_pass_begin(world, true, !sub_window_is_shown(world));
 		_frame_uniforms_set(world);
 	}
@@ -483,6 +608,7 @@ namespace sys {
 		constexpr int BORDER = 2; // pixels
 		auto& self = world.canvas.target;
 		gpu_pass_end();
+		_view_begin(world);
 		_target_pass_begin(world, false, true); // forgets the depth of the big picture
 
 		const auto corner = self.size - size;
@@ -580,19 +706,20 @@ namespace sys {
 
 		const glm::vec2 size = world.canvas.target.view_size;
 		gpu_pipeline_use({ .vertex = &shaders::LIGHTS_VERT, .fragment = &shaders::LIGHTS_FRAG, .depth = GpuDepth::TEST });
+		_textures_use(world);
 		gpu_uniforms_set(GpuStage::VERTEX, 2, uniforms::LightsLook {
 			.picture_size = size,
 			.pixels = LIGHT_RADIUS * world.mats.projection[1][1] * size.y, // width of a light one metre away
 			.pixels_min = LIGHT_MIN_PIXELS,
-			.strength_min = world.environment.night ? LIGHT_MIN_STRENGTH_NIGHT : LIGHT_MIN_STRENGTH_DAY,
+			.strength_min = environment_is_night(world.environment) ? LIGHT_MIN_STRENGTH_NIGHT : LIGHT_MIN_STRENGTH_DAY,
 		});
 
 		for (const auto& lights : self.list_lights) {
-			_placement_set(lights.projection_view_model);
+			_placement_set(lights.model);
 			gpu_draw_instances({ lights.buf, 0 }, 6, lights.buf_len);
 		}
 		if (!self.list.empty()) {
-			_placement_set(world.mats.projection_rotation);
+			_placement_set(glm::mat4(1));
 			gpu_draw_instances(gpu_stream(self.list.data(), self.list.size() * sizeof(self.list[0])), 6, self.list.size());
 		}
 	}
@@ -602,7 +729,7 @@ namespace sys {
 			if (gnd_pic.on_terrain != on_terrain) {
 				continue;
 			}
-			_placement_set(gnd_pic.projection_view_model, gnd_pic.model);
+			_placement_set(gnd_pic.model);
 
 			// The primitives of a picture lie on each other, the last one wins.
 			for (const auto& primitive : gnd_pic.list_primitives) {
@@ -613,7 +740,7 @@ namespace sys {
 				} });
 				const bool has_texture = primitive.texture.handle != nullptr;
 				gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::PictureLook { .has_texture = float(has_texture), .specular = float(primitive.specular) });
-				gpu_textures_use({has_texture ? primitive.texture : world.canvas.white_texture, world.canvas.ground.tile_texture});
+				_textures_use(world, primitive.texture, world.canvas.ground.tile_texture);
 				gpu_draw(primitive.buf, 0, primitive.buf_len);
 			}
 		}
@@ -625,17 +752,18 @@ namespace sys {
 		_gnd_pictures_draw(world, false);
 	}
 
-	static void _mesh_look_set(const canvas::Mesh& mesh) {
+	static void _mesh_look_set(const canvas::Mesh& mesh, bool is_inside = false) {
 		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::MeshLook {
 			.gradient_bottom_color = mesh.gradient_bottom_color,
 			.gradient_bottom_y = mesh.gradient_bottom_y,
 			.gradient_top_color = mesh.gradient_top_color,
 			.gradient_top_y = mesh.gradient_top_y,
 			.brightness = mesh.brightness,
+			.is_inside = float(is_inside),
 		});
 	}
 
-	static void _meshes_draw(World& world, const mu::Vec<canvas::Mesh>& list) {
+	static void _meshes_draw(World& world, const mu::Vec<canvas::Mesh>& list, bool is_inside = false) {
 		if (list.empty()) {
 			return;
 		}
@@ -644,9 +772,9 @@ namespace sys {
 			if (mesh.buf_len == 0) {
 				continue; // all of it is transparent
 			}
-			_placement_set(mesh.projection_view_model, glm::mat4(mesh.model_normal));
-			_mesh_look_set(mesh);
-			gpu_textures_use({mesh.texture.handle ? mesh.texture : world.canvas.white_texture});
+			_placement_set(mesh.model);
+			_mesh_look_set(mesh, is_inside);
+			_textures_use(world, mesh.texture);
 			gpu_draw(mesh.buf, 0, mesh.buf_len);
 		}
 	}
@@ -663,15 +791,15 @@ namespace sys {
 		DEF_SYSTEM
 
 		_meshes_draw(world, world.canvas.meshes.list_regular);
-		_meshes_draw(world, world.canvas.meshes.list_cockpit);
+		_meshes_draw(world, world.canvas.meshes.list_cockpit, true);
 	}
 
 	static void _transparent_faces_draw(World& world, const canvas::TransparentFace* const* faces, size_t count) {
 		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .depth = GpuDepth::TEST });
-		gpu_textures_use({world.canvas.white_texture});
+		_textures_use(world);
 		for (size_t i = 0; i < count; i++) {
 			const auto& face = *faces[i];
-			_placement_set(face.projection_view_model, glm::mat4(face.model_normal));
+			_placement_set(face.model);
 			_mesh_look_set({ .brightness = face.brightness });
 			gpu_draw(face.buf, face.first, face.buf_len);
 		}
@@ -680,7 +808,7 @@ namespace sys {
 	static void _sprites_draw(World& world, const GpuSlice& vertices, size_t first, size_t count) {
 		gpu_pipeline_use({ .vertex = &shaders::SPRITES_VERT, .fragment = &shaders::SPRITES_FRAG,
 			.blend = GpuBlend::PREMULTIPLIED, .depth = GpuDepth::TEST });
-		gpu_textures_use({world.canvas.sprites.texture});
+		_textures_use(world, world.canvas.sprites.texture);
 		gpu_draw(vertices, first, count);
 	}
 
@@ -740,23 +868,6 @@ namespace sys {
 			} else {
 				_sprites_draw(world, on_gpu, num_vertices, count * 6);
 				num_vertices += count * 6;
-			}
-		}
-	}
-
-	void canvas_render_shadows(World& world) {
-		DEF_SYSTEM
-
-		// the faces of a flattened model lie on each other, only the first one may darken a pixel
-		const auto& list = world.canvas.shadows.list;
-		if (!list.empty()) {
-			gpu_pipeline_use({ .vertex = &shaders::SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG, .depth = GpuDepth::TEST_ONCE });
-		}
-		for (const auto& shadow : list) {
-			if (shadow.buf_len > 0) {
-				_placement_set(shadow.projection_view_model);
-				gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::ShadowLook { .strength = shadow.strength });
-				gpu_draw(shadow.buf, 0, shadow.buf_len);
 			}
 		}
 	}
@@ -934,8 +1045,8 @@ namespace sys {
 
 		const auto& self = world.canvas.ground;
 		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::GROUND_FRAG, .depth = GpuDepth::NONE });
-		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::GroundLook { .color = self.last_gnd.color, .specular = float(self.last_gnd.specular) });
-		gpu_textures_use({self.tile_texture});
+		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::GroundLook { .color = glm::pow(self.last_gnd.color, glm::vec3(2.2f)), .specular = float(self.last_gnd.specular) });
+		_textures_use(world, self.tile_texture);
 		gpu_draw_nothing(3);
 	}
 
@@ -964,15 +1075,13 @@ namespace sys {
 			return std::abs(a.y - camera_y) > std::abs(b.y - camera_y);
 		});
 
-		const auto& atmosphere = world.canvas.atmosphere;
 		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::CLOUDS_FRAG, .depth = GpuDepth::TEST });
+		_textures_use(world);
 		for (const auto& side : sides) {
-			// white in the sun and gray below
-			const bool from_above = camera_y < side.y;
 			gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::CloudLook {
-				.color = glm::min(atmosphere.ambient * 1.3f + (from_above ? atmosphere.sunlight * 0.5f : glm::vec3{0}), 1.0f),
 				.altitude_y = side.y,
 				.coverage = side.coverage,
+				.from_above = float(camera_y < side.y), // white in the sun and gray below
 			});
 			gpu_draw_nothing(3);
 		}

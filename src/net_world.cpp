@@ -407,7 +407,7 @@ NetEnvironment net_environment_of(const World& world) {
 	const auto& settings = world.settings;
 	return NetEnvironment {
 		.wind = world.wind,
-		.night = environment.night,
+		.hour = environment.hour,
 		.visibility = environment.visibility,
 		.turbulence = environment.turbulence,
 		.clouds = environment.clouds,
@@ -431,7 +431,7 @@ static void _rules_apply(Settings& settings, const NetEnvironment& environment) 
 
 void net_environment_apply(World& world, const NetEnvironment& environment) {
 	world.wind = environment.wind;
-	world.environment.night = environment.night;
+	world.environment.hour = environment.hour;
 	world.environment.visibility = environment.visibility;
 	world.environment.turbulence = environment.turbulence;
 	world.environment.clouds = environment.clouds;

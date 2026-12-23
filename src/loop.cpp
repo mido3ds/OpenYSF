@@ -27,7 +27,7 @@ namespace sys {
 
 void game_init(World& world) {
 	config_load(world);
-	world.environment.night = world.settings.default_night;
+	world.environment.hour = world.settings.default_hour;
 	world.environment.visibility = world.settings.default_visibility;
 
 	sys::sdl_init(world);
@@ -135,6 +135,7 @@ void sim_advance(World& world, double dt) {
 static void _view_prepare(World& world) {
 	sys::cached_matrices_recalc(world);
 	world.canvas.atmosphere = canvas_atmosphere(world);
+	canvas_shadows_place(world);
 
 	sys::scenery_prepare_render(world);
 	sys::aircrafts_prepare_render(world);
@@ -152,7 +153,6 @@ static void _view_draw(World& world) {
 	sys::canvas_render_gnd_pictures(world);
 	sys::canvas_render_scenery(world);
 	sys::canvas_render_meshes(world);
-	sys::canvas_render_shadows(world); // on decks too, which are meshes
 	sys::canvas_render_zlpoints(world);
 	sys::canvas_render_clouds(world);
 	sys::canvas_render_transparent(world);

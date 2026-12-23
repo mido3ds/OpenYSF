@@ -180,8 +180,8 @@ TEST_SUITE(test_flight_loadout_without_places) {
 
 TEST_SUITE(test_flight_conditions) {
 	World world {};
-	flight_conditions_apply(world, {.night = true, .wind_from = 270, .wind_speed = 20, .visibility = 3000, .clouds = 2, .turbulence = 4});
-	mu_test(world.environment.night);
+	flight_conditions_apply(world, {.hour = 21.5f, .wind_from = 270, .wind_speed = 20, .visibility = 3000, .clouds = 2, .turbulence = 4});
+	mu_test(world.environment.hour == 21.5f);
 	mu_test(world.environment.visibility == 3000);
 	mu_test(world.environment.clouds.size() == 1);
 	mu_test(world.wind.x > 10 && world.wind.x < 11); // from the west to the east, 20 kt
@@ -192,7 +192,7 @@ TEST_SUITE(test_flight_conditions) {
 		mu_test(read.clouds == clouds);
 		mu_test(read.wind_from == 45);
 		mu_test(read.wind_speed == 12);
-		mu_test(!read.night);
+		mu_test(read.hour == 12);
 	}
 	flight_conditions_apply(world, {});
 	mu_test(world.wind == glm::vec3(0));

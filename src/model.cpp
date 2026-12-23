@@ -190,6 +190,10 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 
 void mesh_load_to_gpu(Mesh& self) {
 	self.gpu_buf = gpu_buf_new(mesh_vertices(self));
+	self.bounds = { glm::vec3{+FLT_MAX}, glm::vec3{-FLT_MAX} };
+	for (const auto& v : self.vertices) {
+		self.bounds = { glm::min(self.bounds.min, v), glm::max(self.bounds.max, v) };
+	}
 
 	for (auto& child : self.children) {
 		mesh_load_to_gpu(child);

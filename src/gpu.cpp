@@ -38,7 +38,8 @@ struct Frame {
 
 struct Pipeline {
 	GpuPipeline info;
-	SDL_GPUTextureFormat color, depth;
+	SDL_GPUTextureFormat color; // or invalid if there is none
+	bool has_depth;
 	int samples;
 	SDL_GPUGraphicsPipeline* handle;
 };
@@ -186,14 +187,12 @@ static void _staging_unmap(Staging& self) {
 	}
 }
 
-// hand all that was made since the last time to the GPU
-static void _uploads_flush() {
+static void _uploads_record(SDL_GPUCommandBuffer* commands) {
 	if (g.uploads.empty()) {
 		return;
 	}
 	_staging_unmap(g.staging);
 
-	auto commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
 	auto pass = SDL_BeginGPUCopyPass(commands);
 	for (const auto& upload : g.uploads) {
 		if (upload.buffer) {
@@ -213,11 +212,19 @@ static void _uploads_flush() {
 			SDL_GenerateMipmapsForGPUTexture(commands, upload.texture);
 		}
 	}
-	_check(SDL_SubmitGPUCommandBuffer(commands), "get data");
 
 	SDL_ReleaseGPUTransferBuffer(g.device, g.staging.handle); // when the GPU has read it
 	g.staging = {};
 	g.uploads.clear();
+}
+
+// hand all that was made since the last time to the GPU
+static void _uploads_flush() {
+	if (!g.uploads.empty()) {
+		auto commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
+		_uploads_record(commands);
+		_check(SDL_SubmitGPUCommandBuffer(commands), "get data");
+	}
 }
 
 static uint32_t _upload_push(const void* data, uint32_t size) {
@@ -273,16 +280,16 @@ static SDL_GPUSampler* _sampler(GpuFilter filter, bool repeats_x, bool repeats_y
 		.address_mode_u = outside(repeats_x),
 		.address_mode_v = outside(repeats_y),
 		.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+		.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,
 		.max_lod = filter == GpuFilter::MIPMAPS ? 1000.0f : 0.0f,
+		.enable_compare = filter == GpuFilter::COMPARE,
 	};
 	auto handle = _made(SDL_CreateGPUSampler(g.device, &info), "sampler");
 	g.samplers.push_back(Sampler { filter, repeats_x, repeats_y, handle });
 	return handle;
 }
 
-static bool _is_depth(SDL_GPUTextureFormat format) {
-	return format == SDL_GPU_TEXTUREFORMAT_D32_FLOAT || format == SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
-}
+constexpr auto DEPTH_FORMAT = SDL_GPU_TEXTUREFORMAT_D32_FLOAT; // the only one that is exact enough
 
 GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels) {
 	if (!gpu_exists()) {
@@ -292,7 +299,7 @@ GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels) {
 	const bool has_mipmaps = info.filter == GpuFilter::MIPMAPS;
 	const auto size = glm::max(info.size, glm::ivec2{1, 1});
 	SDL_GPUTextureUsageFlags usage = info.samples > 1 ? 0 : SDL_GPU_TEXTUREUSAGE_SAMPLER;
-	if (info.is_target && _is_depth(info.format)) {
+	if (info.is_target && info.format == DEPTH_FORMAT) {
 		usage |= SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
 	} else if (info.is_target || has_mipmaps) {
 		usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
@@ -327,7 +334,15 @@ GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels) {
 	return self;
 }
 
-GpuTexture gpu_texture_from_surface(const SDL_Surface& rgba, GpuFilter filter) {
+GpuTexture gpu_texture_from_surface(SDL_Surface& rgba, GpuFilter filter) {
+	constexpr int SIZE_MAX_EVERYWHERE = 8192;
+	if (const int size = std::max(rgba.w, rgba.h); size > SIZE_MAX_EVERYWHERE) {
+		mu::log_warning("a picture of {}x{} pixels is too big, make it smaller", rgba.w, rgba.h);
+		const auto scaled = [&](int side) { return std::max(int((int64_t) side * SIZE_MAX_EVERYWHERE / size), 1); };
+		auto smaller = SDL_ScaleSurface(&rgba, scaled(rgba.w), scaled(rgba.h), SDL_SCALEMODE_LINEAR);
+		mu_defer(SDL_DestroySurface(smaller));
+		return smaller ? gpu_texture_from_surface(*smaller, filter) : GpuTexture {};
+	}
 	mu::Vec<uint8_t> pixels(mu::memory::tmp());
 	pixels.reserve((size_t) rgba.w * rgba.h * 4);
 	for (int y = 0; y < rgba.h; y++) {
@@ -348,7 +363,7 @@ void gpu_texture_free(GpuTexture& self) {
 int gpu_samples_supported(int wanted) {
 	for (const auto& [samples, count] : {std::pair{8, SDL_GPU_SAMPLECOUNT_8}, {4, SDL_GPU_SAMPLECOUNT_4}, {2, SDL_GPU_SAMPLECOUNT_2}}) {
 		if (samples <= wanted && SDL_GPUTextureSupportsSampleCount(g.device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, count)
-			&& SDL_GPUTextureSupportsSampleCount(g.device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT, count)) {
+			&& SDL_GPUTextureSupportsSampleCount(g.device, DEPTH_FORMAT, count)) {
 			return samples;
 		}
 	}
@@ -429,13 +444,6 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 		},
 	};
 
-	const bool once = info.depth == GpuDepth::TEST_ONCE;
-	const SDL_GPUStencilOpState stencil {
-		.fail_op = SDL_GPU_STENCILOP_KEEP,
-		.pass_op = SDL_GPU_STENCILOP_INCREMENT_AND_CLAMP,
-		.depth_fail_op = SDL_GPU_STENCILOP_KEEP,
-		.compare_op = SDL_GPU_COMPAREOP_EQUAL, // to 0
-	};
 	const SDL_GPUGraphicsPipelineCreateInfo create {
 		.vertex_shader = _shader(*info.vertex),
 		.fragment_shader = _shader(*info.fragment),
@@ -452,7 +460,7 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 			// (ground/vasi.dnm), runway paint and propellers would vanish from one side too.
 			.cull_mode = SDL_GPU_CULLMODE_NONE,
 			.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
-			.enable_depth_clip = true,
+			.enable_depth_clip = !info.clamps_depth,
 		},
 		.multisample_state = {
 			.sample_count = g.pass_info.samples == 8 ? SDL_GPU_SAMPLECOUNT_8 : g.pass_info.samples == 4 ? SDL_GPU_SAMPLECOUNT_4
@@ -460,18 +468,13 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 		},
 		.depth_stencil_state = {
 			.compare_op = SDL_GPU_COMPAREOP_GREATER,
-			.back_stencil_state = stencil,
-			.front_stencil_state = stencil,
-			.compare_mask = 0xFF,
-			.write_mask = 0xFF,
 			.enable_depth_test = info.depth != GpuDepth::NONE,
 			.enable_depth_write = info.depth == GpuDepth::TEST_AND_WRITE,
-			.enable_stencil_test = once,
 		},
 		.target_info = {
 			.color_target_descriptions = &color,
-			.num_color_targets = 1,
-			.depth_stencil_format = g.pass_info.depth_format,
+			.num_color_targets = g.pass_info.color != nullptr,
+			.depth_stencil_format = DEPTH_FORMAT,
 			.has_depth_stencil_target = g.pass_info.depth != nullptr,
 		},
 	};
@@ -479,16 +482,17 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 }
 
 void gpu_pipeline_use(const GpuPipeline& info) {
-	const auto depth = g.pass_info.depth ? g.pass_info.depth_format : SDL_GPU_TEXTUREFORMAT_INVALID;
+	const auto color = g.pass_info.color ? g.pass_info.color_format : SDL_GPU_TEXTUREFORMAT_INVALID;
+	const bool has_depth = g.pass_info.depth != nullptr;
 	const auto found = std::find_if(g.pipelines.begin(), g.pipelines.end(), [&](const Pipeline& p) {
-		return p.info == info && p.color == g.pass_info.color_format && p.depth == depth && p.samples == g.pass_info.samples;
+		return p.info == info && p.color == color && p.has_depth == has_depth && p.samples == g.pass_info.samples;
 	});
 	if (found != g.pipelines.end()) {
 		SDL_BindGPUGraphicsPipeline(g.pass, found->handle);
 		return;
 	}
 	auto handle = _pipeline_new(info);
-	g.pipelines.push_back(Pipeline { info, g.pass_info.color_format, depth, g.pass_info.samples, handle });
+	g.pipelines.push_back(Pipeline { info, color, has_depth, g.pass_info.samples, handle });
 	SDL_BindGPUGraphicsPipeline(g.pass, handle);
 }
 
@@ -506,13 +510,15 @@ void gpu_frame_begin() {
 		chunk.staging.used = 0;
 	}
 	frame.chunk = 0;
+	// SDL may move buffers whenever something is submitted, but what was recorded before goes on to use the old places.
+	_uploads_flush();
 	g.commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
 }
 
 // All data has to be there before the first drawing command that needs it.
 static void _streams_flush() {
-	_uploads_flush();
 	auto commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
+	_uploads_record(commands);
 	auto pass = SDL_BeginGPUCopyPass(commands);
 	for (auto& chunk : g.frames[g.frame].chunks) {
 		_staging_unmap(chunk.staging);
@@ -596,12 +602,12 @@ void gpu_pass_begin(const GpuPass& info) {
 		.texture = info.depth,
 		.clear_depth = 0, // infinitely far away
 		.load_op = info.clears_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
-		.store_op = SDL_GPU_STOREOP_DONT_CARE,
-		.stencil_load_op = info.clears_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
+		.store_op = info.keeps_depth ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE,
+		.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
 		.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
 	};
 	g.pass_info = info;
-	g.pass = _made(SDL_BeginGPURenderPass(g.commands, &color, 1, info.depth ? &depth : nullptr), "render pass");
+	g.pass = _made(SDL_BeginGPURenderPass(g.commands, &color, info.color != nullptr, info.depth ? &depth : nullptr), "render pass");
 }
 
 void gpu_pass_end() {

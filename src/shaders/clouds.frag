@@ -2,7 +2,6 @@
 #include "world.glsl"
 
 layout(location = 0) in vec3 ray;
-layout(location = 1) in vec3 view_ray;
 
 UNIFORMS(1, CloudLook, cloud);
 
@@ -26,7 +25,8 @@ void main() {
 		discard;
 	}
 
-	vec2 pos = (frame.camera_pos.xz + ray.xz * t) / 1500.0;
+	vec3 place = ray * t;
+	vec2 pos = (frame.camera_pos.xz + place.xz) / 1500.0;
 	float density = (noise(pos) * 8.0 + noise(pos * 2.0) * 4.0 + noise(pos * 4.0) * 2.0 + noise(pos * 8.0)) / 15.0;
 	// noise is between 0.2 and 0.8 nearly everywhere
 	float alpha = smoothstep(-0.08, 0.08, density - mix(0.8, 0.1, cloud.coverage));
@@ -34,7 +34,7 @@ void main() {
 		discard;
 	}
 
-	float d = length(ray) * t * frame.fog_density;
-	out_color = vec4(mix(frame.haze_color, cloud.color * (0.85 + 0.3 * density), exp(-d * d)), alpha);
+	vec3 light = frame.ambient * 1.2 + frame.sunlight * cloud.from_above * 0.7;
+	out_color = vec4(shown(through_air(light * (0.85 + 0.3 * density), place)), alpha);
 	gl_FragDepth = min(frame.near_plane / t, 1.0);
 }

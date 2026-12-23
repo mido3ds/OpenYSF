@@ -67,9 +67,9 @@ TEST_SUITE(test_net_codec_round_trip) {
 	mu_test(!failed && players.size() == 2 && players[0].kills == 2 && players[1].name == "two");
 
 	const auto environment = _read<NetEnvironment>(_write(NetEnvironment {
-		.wind = {1, 0, 2}, .night = true, .visibility = 5000, .turbulence = 0.5f, .clouds = {CloudLayer {}}, .overstress = true,
+		.wind = {1, 0, 2}, .hour = 21, .visibility = 5000, .turbulence = 0.5f, .clouds = {CloudLayer {}}, .overstress = true,
 	}), failed);
-	mu_test(!failed && environment.night && environment.clouds.size() == 1 && environment.overstress && !environment.mid_air_collision);
+	mu_test(!failed && environment.hour == 21 && environment.clouds.size() == 1 && environment.overstress && !environment.mid_air_collision);
 }
 
 TEST_SUITE(test_net_codec_refuses_nonsense) {

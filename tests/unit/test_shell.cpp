@@ -168,15 +168,15 @@ TEST_SUITE(test_shell_from_menu_to_flight_and_back) {
 	mu_test(test.act("Wingmen").empty());
 	mu_test(test.act("Wingman 1", "TEST_PLANE").empty());
 	mu_test(test.act("Weather").empty());
-	mu_test(test.act("Time", "Night").empty());
+	mu_test(test.act("Time", "18:30").empty());
 	mu_test(test.act("Fly").empty());
 
 	mu_test(test.screen() == ShellScreen::NONE);
 	mu_test(!shell_shows_demo(world));
 	mu_test(world.aircrafts.size() == 2);
 	mu_test(world.camera.aircraft->start.name == "PARKED");
-	mu_test(world.environment.night);
-	mu_test(world.settings.default_start == "PARKED" && world.settings.default_night); // for the next time
+	mu_test(world.environment.hour == 18.5f && environment_is_night(world.environment));
+	mu_test(world.settings.default_start == "PARKED" && world.settings.default_hour == 18.5f); // for the next time
 	const auto id = world.camera.aircraft->id;
 
 	// pause, and everything that leads out of it
@@ -255,12 +255,12 @@ TEST_SUITE(test_shell_begins_game_modes) {
 			mu_test(test.act("Enemies at once", "2").empty());
 			mu_test(test.act("Fighter escort", "false").empty());
 		}
-		mu_test(test.act("Time", "Night").empty());
+		mu_test(test.act("Time", "18:30").empty());
 		mu_test(test.act("Fly").empty());
 		mu_test(test.screen() == ShellScreen::NONE && world.shell.error.empty());
 		const auto& mode = world.mode;
 		mu_test(mode.is_running && !mode.should_be_placed && mode.settings.kind == kind);
-		mu_test(world.environment.night && world.camera.mode == CameraMode::Cockpit);
+		mu_test(world.environment.hour == 18.5f && world.camera.mode == CameraMode::Cockpit);
 		mu_test((world.camera.aircraft == nullptr) == (kind == ModeKind::GROUND_TO_AIR));
 		if (kind == ModeKind::INTERCEPT) {
 			mu_test(mode.settings.opponents == 2 && !mode.settings.attackers.escort && mode.settings.attackers.bombs);
@@ -627,7 +627,7 @@ TEST_SUITE(test_quick_menu) {
 	shell_update(world);
 	mu_test(menu_shown(world).title == "QUICK CONFIG");
 	press(1);
-	mu_test(world.settings.rendering.samples == 0);
+	mu_test(world.settings.rendering.samples == 2);
 	const bool simple = world.settings.hud.simple;
 	press(8);
 	mu_test(world.settings.hud.simple != simple);

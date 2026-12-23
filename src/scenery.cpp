@@ -247,8 +247,8 @@ namespace sys {
 			}
 
 			const auto model_transformation = fld.transformation * transformation_matrix(picture.translation, picture.rotation);
-			const auto projection_view_model = canvas_projection_view_model(world, model_transformation);
-			if (canvas_size_on_screen(world, projection_view_model, picture.bounds) < TINY_MODEL_SIZE) {
+			const auto around_camera = canvas_around_camera(world, model_transformation);
+			if (canvas_size_on_screen(world, around_camera, picture.bounds) < TINY_MODEL_SIZE) {
 				continue;
 			}
 
@@ -256,8 +256,7 @@ namespace sys {
 			const auto camera_pos = glm::transpose(glm::mat3(model_transformation)) * (world.camera.position - glm::vec3(model_transformation[3]));
 
 			auto gnd_pic = canvas::GndPic {
-				.projection_view_model = projection_view_model,
-				.model = model_transformation,
+				.model = around_camera,
 				.on_terrain = std::abs(model_transformation[3].y) > 0.01f || model_transformation[1].y < 0.9999f,
 				.list_primitives = mu::Vec<canvas::GndPic::Primitive>(&world.canvas.arena),
 			};
@@ -278,7 +277,7 @@ namespace sys {
 					canvas_add(world.canvas, canvas::Lights {
 						.buf = primitive.gpu_buf.handle,
 						.buf_len = primitive.gpu_buf.len,
-						.projection_view_model = projection_view_model,
+						.model = around_camera,
 					});
 					continue;
 				case Primitive2D::Kind::LINES:
@@ -344,16 +343,17 @@ namespace sys {
 				}
 
 				const auto model_transformation = fld->transformation * transformation_matrix(terr_mesh.translation, terr_mesh.rotation);
-				const auto projection_view_model = canvas_projection_view_model(world, model_transformation);
-				if (canvas_size_on_screen(world, projection_view_model, terr_mesh.bounds) < TINY_MODEL_SIZE) {
+				const auto around_camera = canvas_around_camera(world, model_transformation);
+				canvas_add(world.canvas, canvas::Shadow { terr_mesh.gpu_buf.handle, terr_mesh.gpu_buf.len, around_camera,
+					canvas_shadow_cascades(world, around_camera, terr_mesh.bounds) });
+				if (canvas_size_on_screen(world, around_camera, terr_mesh.bounds) < TINY_MODEL_SIZE) {
 					continue;
 				}
 
 				auto mesh = canvas::Mesh {
 					.buf = terr_mesh.gpu_buf.handle,
 					.buf_len = terr_mesh.gpu_buf.len,
-					.projection_view_model = projection_view_model,
-					.model_normal = glm::mat3(model_transformation),
+					.model = around_camera,
 				};
 				if (terr_mesh.gradient.enabled) {
 					mesh.gradient_bottom_y = terr_mesh.gradient.bottom_y;
@@ -381,7 +381,10 @@ namespace sys {
 				}
 
 				// mesh.transformation has the one of its field already
-				canvas_add_mesh(world, mesh, canvas_around_camera(world, mesh.transformation), CanvasMeshKind::SCENERY);
+				const auto around_camera = canvas_around_camera(world, mesh.transformation);
+				canvas_add_mesh(world, mesh, around_camera, CanvasMeshKind::SCENERY);
+				canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, around_camera,
+					canvas_shadow_cascades(world, around_camera, mesh.bounds) });
 				return true;
 			});
 		}

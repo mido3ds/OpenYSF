@@ -136,6 +136,7 @@ class Rendering(unittest.TestCase):
         for name in ("RIDGE_FALSE", "RIDGE_TRUE"):
             game = self.look_at(name)
             game.set("settings.antialiasing", 0)
+            game.set("settings.fog", False)
             row = self.pixels(game)[HEIGHT // 2 * WIDTH:][20:WIDTH - 20]
             counts[name] = len(set(row))
         self.assertLessEqual(counts["RIDGE_FALSE"], 4)
@@ -157,6 +158,25 @@ class Rendering(unittest.TestCase):
                 self.assertGreater(self.center(night)[0], 5)
             sky = slice(0, WIDTH * 10)
             self.assertLess(brightness(night[sky]), brightness(day[sky]) / 5)
+
+    def test_hours(self):
+        game = self.game()
+        self.eye_at(game, 300)
+        game.set("aircraft.0.attitude", 90, 0, 0)  # to the east
+        game.step()
+
+        def sky(hour, rows):
+            game.set("environment.hour", hour)
+            pixels = self.pixels(game)
+            return [pixels[y * WIDTH + x] for y in rows for x in range(WIDTH)]
+
+        horizon, high = range(HEIGHT // 2 - 8, HEIGHT // 2 - 1), range(0, 8)
+        morning, noon, evening = (sky(hour, horizon) for hour in (6.1, 12, 17.9))
+        self.assertGreater(brightness(morning), brightness(evening) + 20, "the sun rises in the east")
+        self.assertGreater(sum(r - b for r, _, b in morning), sum(r - b for r, _, b in noon) + 40 * len(noon), "and it's red")
+        self.assertGreater(brightness(sky(12, high)), 5 * brightness(sky(0, high)))
+        stars = sky(0, high)
+        self.assertGreater(max(map(max, stars)), 1.5 * brightness(stars), "stars")
 
     def test_transparent_faces(self):
         # blue glass, red glass behind it, and a white wall behind both. The order in the file must not matter.
@@ -234,7 +254,7 @@ class Rendering(unittest.TestCase):
 
     def test_visibility(self):
         self.add_ground_object("SIGN", srf([quad(RED, half=100, bright=True)]))
-        game = self.look_at("SIGN", distance=1000)
+        game = self.look_at("SIGN", altitude=150, distance=1000)  # the haze is near the sea
         red = []
         for visibility in (20000, 1000, 400):
             game.set("environment.visibility", visibility)

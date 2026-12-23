@@ -81,8 +81,9 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/projectiles.cpp` | How rounds, missiles, bombs and flares fly, seekers, fuses, what they hit, `aircraft_bomb_impact` |
 | `src/weapons_render.cpp` | Models of weapons under the wings and in the air |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
-| `src/shaders/` | All GLSL. `world.glsl` is what they share, `uniforms.h` what C++ tells them |
+| `src/shaders/` | All GLSL. `world.glsl` is what they share, `uniforms.h` what C++ tells them, `atmosphere.h` the air, for both |
 | `tools/shaders/` | Compiles them while the game is built, to `shaders.gen.h` |
+| `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
 | `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
 | `src/field.{h,cpp}` | `.fld` |
@@ -217,8 +218,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `vehicle <index>` drives a ground object with the keys, `state` has `vehicle` then, and no player.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
-- `environment.night`, `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
-  metres) change light and weather, `settings.antialiasing` (samples), `settings.shadows`, `settings.fog`, `settings.light_dir` and
+- `environment.hour` (0 to 24, `environment.night 1` is midnight), `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
+  metres) change light and weather, `settings.detail` (0 to 2), `settings.antialiasing` (samples), `settings.shadows`, `settings.fog`, `settings.light_dir` and
   `settings.solid_clouds` how it is drawn.
 - `damage-ground <index> <points>` damages a ground object. `effects` of `state` counts the particles and points of trails that are
   visible, a picture is as before an explosion when both are 0 again.
@@ -358,12 +359,20 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   multiply `mats.projection_view` with a place in the world, floats are too coarse for that a few kilometres from the origin.
 - **Shaders** are files of `src/shaders`: `<name>.vert` becomes `shaders::<NAME>_VERT`. Vertices have the attributes of the shader in
   their order without gaps, those named `instance_*` are one for each instance. What C++ gives them is a struct of `uniforms.h`, which both read.
-  Slot 0 is always `Frame`, set once for each view by `_frame_uniforms_set()`. What is in the world mixes with `haze_color` by `fog_visible()`.
+  Slot 0 is always `Frame`, set once for each view by `_frame_uniforms_set()`. Places in them are around the camera, with the axes of the
+  world. Whatever includes `world.glsl` needs the sky and the shadows, so bind textures by `_textures_use()`, and declare them by `TEXTURE(n)`.
+- **Colors** of files are for the eye. A shader makes them `linear()` before it multiplies them with light, puts the air in front by
+  `through_air()`, and `shown()` is the last thing it does. What shines by itself has exactly the color of the file, by `shining_through_air()`.
 - **Depth** is `near / distance`, so 0 is infinitely far away, the greater one is in front, and a float is exact enough from a cockpit to
   the horizon. To draw something above what it lies on make its `gl_Position.z` a little greater, `gl_FragDepth` is slow.
-- **Light and weather**: `World::environment` has night, visibility, turbulence and cloud layers. Missions and menus write it.
-  `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads. A layer up to `CLOUDS_OVERCAST` consists of
+- **Light and weather**: `World::environment` has hour, visibility, turbulence and cloud layers. Missions and menus write it, and the hour
+  doesn't go on in a flight. Ask `environment_is_night()`, it's day from about 6 to 18.
+  `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads: `light_dir` is the sun, or the moon at night. Level
+  ground at noon has the colors of the files. A layer up to `CLOUDS_OVERCAST` consists of
   single clouds, each square of a grid always has the same one, and `cloud_density_at()` says how much one hides.
+- **Shadows**: `canvas_shadows_place()` puts four squares of growing size around the camera, seen from the sun. What throws a shadow is added
+  with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself. `light_on()` reads them, for
+  everything but the inside of the cockpit.
 - **Effects**: `effects_update` is the last system of a step. It reads what happened, `World::damage_events` and
   `World::weapon_events` with the time of this step, and what is there: `World::projectiles`, `AircraftWeapons::smoke_on`, damage,
   forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their
@@ -462,7 +471,7 @@ struct World {
   Replay replay                            // recording of this flight
   Shell shell                              // menus around the flight
   Settings                                 // fullscreen, fps limit, rendering options
-  Environment { night, visibility, clouds, turbulence }, vec3 wind
+  Environment { hour, visibility, clouds, turbulence }, vec3 wind
 
   Canvas                                   // deferred render command buffer (arena-allocated)
   mu::Str screenshot_path                  // render_frame saves the frame there
@@ -695,12 +704,13 @@ Do NOT invent custom keys — only parse keys that exist in the actual `.dat` fi
 
 ## Rendering Pipeline (Canvas — deferred, arena-allocated)
 ```
+sky_tables_update             light of the sky by direction, only when the hour, the haze or the altitude has changed
+_shadows_render               depth of all that throws shadows, seen from the sun, four times
 canvas_rendering_begin        begin a pass to Canvas::target, which has several samples of each pixel, and clear it
-  → canvas_render_ground         sky, horizon and endless ground (last GND set wins), no depth
+  → canvas_render_ground         sky, sun, moon, stars and endless ground (last GND set wins), no depth
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
   → canvas_render_scenery        terrains, field meshes, pictures on terrains
   → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
-  → canvas_render_shadows        flattened aircraft and ground objects, each pixel gets dark once (stencil), on decks too
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
   → canvas_render_clouds         both sides of overcast layers, and of all without settings.solid_clouds
   → canvas_render_transparent    transparent faces and sprites (smoke, fire, single clouds), the farthest first
@@ -710,7 +720,8 @@ canvas_resolve                end of the pass, target.picture has one color for 
   → imgui_rendering_begin/end    debug UI
 canvas_rendering_end          hand all to the GPU, which copies it to the window. Save the screenshot, arena_reset
 ```
-- Sun: `settings.rendering.light_dir`, default of `config/flight.cfg` (`LIGHTSRCD`). Level ground has exactly the colors of the files.
+- Sun: at noon it's at `settings.rendering.light_dir`, default of `config/flight.cfg` (`LIGHTSRCD`). It rises in the east at 6 and sets at 18.
+  Its light and that of the sky come from a model of the air (Hillaire 2020), `SKY` of the files isn't used.
 - Places of `canvas::hud` go from 0 to 1, y up, but radii are parts of the width. `HudPen` knows that. Lines and letters get bigger
   with the picture, `HUD_HEIGHT` is where a pixel is a pixel.
 - Lights that are too far away for `LIGHT_MIN_PIXELS` fade by day, and stay bright at night.
@@ -728,10 +739,11 @@ canvas_rendering_end          hand all to the GPU, which copies it to the window
 Canvas {
   arena (mu::memory::Arena — per-frame reset)
   target     { color and depth, picture, size, samples }
-  atmosphere { sky, haze, ambient, sunlight, sun_dir, fog, shadow strength }
+  atmosphere { sun_dir, light_dir, sunlight, ambient, haze, stars, cloud around the camera }
+  sky        { tables of sky.cpp }
 
   meshes:   { list_scenery, list_regular, list_cockpit, list_transparent }
-  shadows:  { list (Shadow[]) }
+  shadows:  { depth, cascades[4], list (Shadow[]) }
   sprites:  { texture (array of SPRITE_*), list (Sprite[]) }
   list_spots (Spot[])                                         // landing lights
   ground:   { tile_texture, last_gnd (Ground) }
@@ -748,11 +760,11 @@ Canvas {
 | Type | Fields | Purpose |
 |------|--------|---------|
 | `canvas_add_mesh()` | Mesh, matrix around the camera | Opaque faces, transparent faces and lights of a mesh |
-| `canvas::Mesh` | buf, buf_len, projection_view_model, texture, brightness, colors by height | Opaque triangles, dark if burnt |
+| `canvas::Mesh` | buf, buf_len, model (around the camera), texture, brightness, colors by height | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
 | `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail or cloud |
 | `canvas::Spot` | position, direction | Landing light |
-| `canvas::Shadow` | buf, buf_len, projection_view_model, strength | Model flattened to the ground |
+| `canvas::Shadow` | buf, buf_len, model, cascades (bits) | Something that throws a shadow |
 | `canvas::Ground` | color | Infinite ground plane |
 | `canvas::GndPic::Primitive` | buf, buf_len, type, color, gradient | 2D field primitives |
 | `canvas::ZLPoint` | center around the camera, color | One light |
@@ -854,9 +866,9 @@ src/gpu.h:
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu, until then sanitizers leave out the check of alignment.
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
-- Shadows fall on one plane, the ground under the aircraft or the ground object. They don't bend over the edge of a hill.
+- Clouds throw no shadows, and lamps and transparent faces don't either.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
-  ground, clouds have no shadows, and wrecks are the same model, burnt and crushed.
+  ground, and wrecks are the same model, burnt and crushed.
 - How bright and wide the sun is on water (`GNDSPECULAR`, and `SPEC` of pictures) is guessed. `SPEC` of terrains isn't used, it's always `FALSE`.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
   model decides about crashes.
