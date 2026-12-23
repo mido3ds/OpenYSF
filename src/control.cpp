@@ -316,6 +316,17 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "player", player);
 	}
 
+	const auto menu = pilot_menu_text(world);
+	_open(out, "pilot_menu", '{');
+		_put(out, "title", menu.title);
+		_open(out, "rows", '[');
+		for (const auto& row : menu.rows) {
+			_put(out, "", row);
+		}
+		out += ']';
+		_put(out, "message", world.sim.time < world.pilot_menu.message_until ? mu::StrView(world.pilot_menu.message) : mu::StrView());
+	out += '}';
+
 	_open(out, "aircraft", '[');
 	for (const auto& aircraft : world.aircrafts) {
 		const auto& controls = aircraft.controls;

@@ -644,6 +644,7 @@ namespace sys {
 
 		if (const int player = player_index(world); world.events.respawn && player != -1 && world.aircrafts[player].damage.destroyed) {
 			world.events.respawn = false;
+			world.events.radio_menu = false; // it has the same key
 			aircraft_respawn(world, player);
 		}
 
@@ -706,7 +707,10 @@ namespace sys {
 		DEF_SYSTEM
 
 		_aircrafts_apply_user_controls(world);
+		pilot_menu_update(world);
 		pilots_update(world);
+		gunners_update(world);
+		weapons_stub_update(world);
 		_aircrafts_update_systems(world);
 		_aircrafts_apply_physics(world);
 		_aircrafts_animate(world);

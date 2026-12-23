@@ -107,8 +107,8 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"ROTATEVORRIGHT"},
 	{"OPENVORMENU"},
 	{"OPENADFMENU"},
-	{"OPENAUTOPILOTMENU"},
-	{"OPENRADIOCOMMMENU"},
+	{"OPENAUTOPILOTMENU", &Events::autopilot_menu,        ButtonFunction::ONCE},
+	{"OPENRADIOCOMMMENU", &Events::radio_menu,            ButtonFunction::ONCE},
 	{"OPENSUBWINDOWMENU"},
 	{"OPENSUPPLYDLG"},
 	{"INFLIGHTCFG"},
@@ -172,6 +172,7 @@ void events_clear_once(Events& self) {
 	}
 	self.mouse_dx = self.mouse_dy = self.turret_mouse_dx = self.turret_mouse_dy = 0;
 	self.respawn = false;
+	self.menu_digit.reset();
 }
 
 void events_clear_once_camera(Events& self) {

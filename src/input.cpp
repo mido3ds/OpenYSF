@@ -303,7 +303,11 @@ namespace sys {
 			} else if (event.type == SDL_KEYDOWN && !event.key.repeat && !ImGui::GetIO().WantTextInput) {
 				const auto key = event.key.keysym.sym;
 				self.keys_down[event.key.keysym.scancode] = tapped[event.key.keysym.scancode] = true;
-				_button_changed(world, INPUT_KEYBOARD, key, true);
+				if (world.pilot_menu.page != PilotMenu::Page::CLOSED && key >= SDLK_0 && key <= SDLK_9) {
+					self.menu_digit = key - SDLK_0;
+				} else {
+					_button_changed(world, INPUT_KEYBOARD, key, true);
+				}
 
 				if (key == SDLK_ESCAPE && input.quit_armed) {
 					signal_fire(world.signals.quit);

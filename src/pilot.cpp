@@ -486,6 +486,9 @@ namespace sys {
 			_prepare(self, pilot);
 			pilot.phase_time += SIM_DT;
 			const auto state = pilot_flight_state(world, self);
+			if (i != player && !self.is_traffic) {
+				pilot_dispense_flares(world, i);
+			}
 			if (pilot.phase == PilotPhase::FLY && !aircraft_on_ground(self)) {
 				_fly(world, i, state);
 			} else {

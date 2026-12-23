@@ -35,7 +35,7 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 	// The stick is a weak and slow spring where the air is slow, see _turn() of the physics. Move it farther until the nose
 	// and the wings get to where they should be, and hold against what still moves, so all aircraft follow as fast as
 	// critically damped springs with these radians/s.
-	constexpr float ROLL_QUICKNESS = 2, PITCH_QUICKNESS = 2.5f;
+	constexpr float ROLL_QUICKNESS = 2.5f, PITCH_QUICKNESS = 2.5f;
 	const float effect = clamp((state.airspeed - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.0f, 1.0f);
 
 	const float bank_error = std::atan2(glm::dot(glm::cross(state.up, lift), state.air_dir), glm::dot(state.up, lift));

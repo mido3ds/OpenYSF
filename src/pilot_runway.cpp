@@ -568,6 +568,10 @@ static void _final(World& world, int index, const FlightState& state) {
 			_go_around(self, "the runway isn't clear");
 			return;
 		}
+		if (state.airspeed > 1.25f * speed + 5) {
+			_go_around(self, "too fast");
+			return;
+		}
 	}
 	if (distance < -0.5f * runway.after) {
 		_go_around(self, "too far");

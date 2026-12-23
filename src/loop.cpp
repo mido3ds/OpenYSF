@@ -110,6 +110,7 @@ void render_frame(World& world) {
 	sys::aircrafts_prepare_render(world);
 	sys::hud_prepare_render(world);
 	sys::input_prepare_render(world);
+	sys::pilot_menu_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::hud_geoms_demo(world);
