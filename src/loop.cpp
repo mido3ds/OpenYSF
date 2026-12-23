@@ -68,6 +68,7 @@ static void _sim_step(World& world) {
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
 	sys::aircrafts_handle_crashes(world);
+	sys::instruments_update(world);
 	sys::effects_update(world);
 
 	events_clear_once(world.events);
@@ -105,15 +106,10 @@ static void _view_prepare(World& world) {
 
 	sys::scenery_prepare_render(world);
 	sys::aircrafts_prepare_render(world);
-	sys::hud_prepare_render(world);
-	sys::input_prepare_render(world);
-	sys::sub_window_prepare_render(world);
-	sys::bomb_sight_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::effects_prepare_render(world);
 	sys::clouds_prepare_render(world);
-	sys::hud_geoms_demo(world);
 }
 
 // same, to the picture
@@ -162,6 +158,12 @@ void render_frame(World& world) {
 	sys::camera_update(world);
 
 	_view_prepare(world);
+	sys::hud_prepare_render(world);
+	sys::input_prepare_render(world);
+	sys::sub_window_prepare_render(world);
+	sys::bomb_sight_prepare_render(world);
+	sys::hud_geoms_demo(world);
+
 	sys::canvas_rendering_begin(world);
 	_view_draw(world);
 	sys::canvas_render_hud_geoms(world);

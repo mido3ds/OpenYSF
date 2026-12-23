@@ -11,6 +11,7 @@
 
 #include "world.h"
 #include "canvas_shaders.h"
+#include "stroke_font.h"
 
 // 4 bytes for each pixel, all white if the file is malformed
 static SDL_Surface* _surface_load(mu::StrView relative_path) {
@@ -222,6 +223,9 @@ static void _buf_draw(GLBuf& buf, const mu::Vec<T>& vertices, GLenum primitive_t
 	glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(T), vertices.data(), GL_STREAM_DRAW);
 	glDrawArrays(primitive_type, 0, vertices.size());
 }
+
+// Sizes on the HUD are pixels of a picture of that shape, and grow with the real one.
+constexpr float HUD_HEIGHT = 680, HUD_ASPECT = 1028 / 680.0f;
 
 // vertex of canvas.lines
 struct LineVertex {
@@ -615,6 +619,7 @@ namespace sys {
 		self.hud_geoms.list_line_strips      = mu::Vec<canvas::hud::LineStrip>(&self.arena);
 		self.hud_geoms.list_filled_arcs      = mu::Vec<canvas::hud::FilledArc>(&self.arena);
 		self.hud_geoms.list_filled_triangles = mu::Vec<canvas::hud::FilledTriangle>(&self.arena);
+		self.hud_geoms.list_texts            = mu::Vec<canvas::hud::StrokeText>(&self.arena);
 		arena_reset(self.arena); // nothing of the lists is left in it
 	}
 
@@ -974,9 +979,10 @@ namespace sys {
 
 		mu::Vec<TextVertex> vertices(mu::memory::tmp());
 		const glm::vec2 size = world.canvas.target.view_size;
+		const glm::vec2 letter_size = std::min(size.x / size.y, HUD_ASPECT) / HUD_ASPECT * size.y / HUD_HEIGHT / size;
 		for (const auto& text : world.canvas.text.list_hud) {
 			_text_push(vertices, world, text.text, text.scale, text.color, [&](float x, float y) {
-				return glm::vec4{(text.p + glm::vec2{x, y} / size) * 2.0f - 1.0f, 0, 1};
+				return glm::vec4{(text.p + glm::vec2{x, y} * letter_size) * 2.0f - 1.0f, 0, 1};
 			});
 		}
 		if (!vertices.empty()) {
@@ -995,8 +1001,9 @@ namespace sys {
 		const glm::vec2 size = world.canvas.target.view_size;
 
 		const auto to_clip = [](glm::vec2 p) { return glm::vec4{p * 2.0f - 1.0f, 0, 1}; };
-		const auto push_line = [&](glm::vec2 a, glm::vec2 b, const glm::vec4& color) {
-			_line_push(vertices, to_clip(a), to_clip(b), color, world.settings.rendering.hud_line_width, size);
+		const float line_width = world.settings.rendering.hud_line_width * std::max(size.y / HUD_HEIGHT, 1.0f);
+		const auto push_line = [&](glm::vec2 a, glm::vec2 b, const glm::vec4& color, float width) {
+			_line_push(vertices, to_clip(a), to_clip(b), color, width, size);
 		};
 		const auto push_triangle = [&](glm::vec2 a, glm::vec2 b, glm::vec2 c, const glm::vec4& color) {
 			for (const auto& p : {a, b, c}) {
@@ -1026,17 +1033,36 @@ namespace sys {
 
 		for (const auto& c : self.list_circles) {
 			for (int i = 0; i < SEGMENTS; i++) {
-				push_line(on_circle(c.center, c.radius, i * RADIANS_MAX / SEGMENTS), on_circle(c.center, c.radius, (i+1) * RADIANS_MAX / SEGMENTS), c.color);
+				push_line(on_circle(c.center, c.radius, i * RADIANS_MAX / SEGMENTS), on_circle(c.center, c.radius, (i+1) * RADIANS_MAX / SEGMENTS), c.color, line_width);
 			}
 		}
 
 		for (const auto& l : self.list_lines) {
-			push_line(l.p0, l.p1, l.color);
+			push_line(l.p0, l.p1, l.color, line_width);
 		}
 
 		for (const auto& l : self.list_line_strips) {
 			for (size_t i = 1; i < l.points.size(); i++) {
-				push_line(l.points[i-1], l.points[i], l.color);
+				push_line(l.points[i-1], l.points[i], l.color, line_width);
+			}
+		}
+
+		for (const auto& text : self.list_texts) {
+			auto p = text.p;
+			const float width = std::min(line_width, 0.17f * glm::length(text.up * size)); // small letters would become a blot
+			for (const char c : text.text) {
+				const auto letter = stroke_font_letter(c);
+				const auto point = [&](size_t i) {
+					return p + (text.right * float(letter[i] - '0') + text.up * float(letter[i+1] - '0')) / 6.0f;
+				};
+				for (size_t i = 0; i + 3 < letter.size(); i += 2) {
+					if (letter[i+2] == ' ') {
+						i++; // the next stroke begins after it
+					} else {
+						push_line(point(i), point(i+2), text.color, width);
+					}
+				}
+				p += text.right * STROKE_FONT_ADVANCE;
 			}
 		}
 

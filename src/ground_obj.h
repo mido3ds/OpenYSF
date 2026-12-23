@@ -9,6 +9,7 @@
 #include "dat.h"
 #include "field.h"
 #include "model.h"
+#include "nav.h"
 #include "templates.h"
 
 struct GroundObj {
@@ -28,6 +29,7 @@ struct GroundObj {
 	float speed;
 	float wheel_distance; // metres that the wheels rolled so far
 
+	NavAid nav_aid;
 	GroundObjSpawn spawn; // team, tag and path that the scenery gives it, all empty if it came by other means
 
 	CollisionModel collision_model;

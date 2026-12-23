@@ -31,6 +31,7 @@ void ground_obj_load(GroundObj& self) {
 	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
 	ground_obj_load_crash(self);
+	self.nav_aid = nav_aid_from_dat(self.dat);
 	self.burning = 0;
 	// NOSHADOW TRUE
 	self.has_shadow = !datmap_get_bool(self.dat, "NOSHADOW", false);
@@ -83,6 +84,7 @@ namespace sys {
 			if (world.ground_objs[i].should_be_removed) {
 				ground_obj_unload(world.ground_objs[i]);
 				world.ground_objs.erase(world.ground_objs.begin()+i);
+				instruments_ground_obj_removed(world.instruments, i);
 				i--;
 			}
 		}

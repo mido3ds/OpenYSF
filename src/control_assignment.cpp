@@ -76,9 +76,9 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"SMOKE"},
 	{"CYCLESMOKESELECTOR", &Events::smoke_selector_cycle, ButtonFunction::ONCE},
 	{"SELECTWEAPON"},
-	{"RADAR"},
-	{"RADARRANGEUP"},
-	{"RADARRANGEDOWN"},
+	{"RADAR",             &Events::radar_range_cycle,     ButtonFunction::ONCE},
+	{"RADARRANGEUP",      &Events::radar_range_up,        ButtonFunction::ONCE},
+	{"RADARRANGEDOWN",    &Events::radar_range_down,      ButtonFunction::ONCE},
 
 	{"COCKPITVIEW",       &Events::cockpit_cycle,         ButtonFunction::ONCE_CAMERA},
 	{"OUTSIDEPLAYERVIEW", &Events::outside_cycle,         ButtonFunction::ONCE_CAMERA},
@@ -100,13 +100,13 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"CHANGEAIRPLANE",    &Events::view_target_cycle,     ButtonFunction::ONCE_CAMERA},
 
 	{"PAUSESIMULATION",   &Events::pause_toggle,          ButtonFunction::ONCE},
-	{"ILS"},
-	{"VELOCITYINDICATOR"},
-	{"CHANGEHUDCOLOR"},
-	{"ROTATEVORLEFT"},
-	{"ROTATEVORRIGHT"},
-	{"OPENVORMENU"},
-	{"OPENADFMENU"},
+	{"ILS",               &Events::nav_switch,            ButtonFunction::ONCE},
+	{"VELOCITYINDICATOR", &Events::velocity_vector_toggle, ButtonFunction::ONCE},
+	{"CHANGEHUDCOLOR",    &Events::hud_color_cycle,       ButtonFunction::ONCE},
+	{"ROTATEVORLEFT",     &Events::obs_left,              ButtonFunction::LEVEL},
+	{"ROTATEVORRIGHT",    &Events::obs_right,             ButtonFunction::LEVEL},
+	{"OPENVORMENU",       &Events::nav_menu,              ButtonFunction::ONCE},
+	{"OPENADFMENU",       &Events::adf_menu,              ButtonFunction::ONCE},
 	{"OPENAUTOPILOTMENU"},
 	{"OPENRADIOCOMMMENU"},
 	{"OPENSUBWINDOWMENU", &Events::sub_window_menu,       ButtonFunction::ONCE_CAMERA},
@@ -172,6 +172,7 @@ void events_clear_once(Events& self) {
 	}
 	self.mouse_dx = self.mouse_dy = self.turret_mouse_dx = self.turret_mouse_dy = 0;
 	self.respawn = false;
+	self.menu_digit.reset();
 }
 
 void events_clear_once_camera(Events& self) {

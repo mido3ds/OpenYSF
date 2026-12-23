@@ -1,4 +1,5 @@
 #include "world.h"
+#include "hud.h"
 
 // m, of all cameras above the ground
 constexpr float ABOVE_GROUND = 0.5f;
@@ -34,7 +35,7 @@ const glm::vec3* camera_eye_in_cockpit(const Camera& self) {
 		return &self.aircraft->cockpit_pos;
 	}
 	const auto& excameras = self.aircraft->excameras;
-	const bool is_inside = self.mode == CameraMode::EXCAMERA && self.camera_index < (int) excameras.size() && excameras[self.camera_index].inside;
+	const bool is_inside = self.mode == CameraMode::EXCAMERA && self.camera_index >= 0 && self.camera_index < (int) excameras.size() && excameras[self.camera_index].inside;
 	return is_inside ? &excameras[self.camera_index].pos : nullptr;
 }
 
@@ -45,7 +46,7 @@ bool camera_shows_hud(const Camera& self) {
 	case CameraMode::Orbit: case CameraMode::FixedAngle:
 		return self.view_target == -1;
 	case CameraMode::EXCAMERA:
-		return self.aircraft && self.camera_index < (int) self.aircraft->excameras.size() && self.aircraft->excameras[self.camera_index].has_hud;
+		return self.aircraft && self.camera_index >= 0 && self.camera_index < (int) self.aircraft->excameras.size() && self.aircraft->excameras[self.camera_index].has_hud;
 	default:
 		return false;
 	}
@@ -573,7 +574,9 @@ namespace sys {
 		self.view = camera_calc_view(camera);
 		self.view_inverse = glm::inverse(self.view);
 
-		self.projection = projection_calc_mat(proj);
+		auto lens = proj;
+		lens.fovy = hud_panel_in_view(world) ? hud_panel_fovy(world) : proj.fovy;
+		self.projection = projection_calc_mat(lens);
 		self.projection_inverse = glm::inverse(self.projection);
 
 		self.projection_view = self.projection * self.view;

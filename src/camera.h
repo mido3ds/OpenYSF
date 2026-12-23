@@ -87,7 +87,7 @@ const Aircraft* camera_viewed_aircraft(const World& world, const Camera& self);
 // the eye if it's in the cockpit of the player, in the coordinates of the aircraft, else null
 const glm::vec3* camera_eye_in_cockpit(const Camera& self);
 
-// is it a view that the pilot flies by
+// may it have a HUD: from the cockpit, or from the outside at the player. See hud_shown()
 bool camera_shows_hud(const Camera& self);
 
 // how much bigger things are than without zoom

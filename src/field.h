@@ -209,7 +209,7 @@ struct Field {
 
 	// Of the whole scenery, so only the ones of the root count. Only race_desert.fld has them, near Reno.
 	float base_elevation;     // BASEELV, metres from the sea up to y=0
-	float magnetic_variation; // MAGVAR, radians. shortcut: compasses show true north, add it when it's known which way
+	float magnetic_variation; // MAGVAR, radians, +ve -> magnetic north is east of true north, a compass shows that much less than the true heading
 
 	uint64_t version; // FLDVERSION, a date like 20150228, or 0
 	mu::Str title;    // FLDNAME

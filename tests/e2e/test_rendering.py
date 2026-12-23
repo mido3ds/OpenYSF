@@ -352,6 +352,7 @@ class Rendering(unittest.TestCase):
         # a core profile on macOS draws lines of one pixel, whatever width it is asked for
         game = self.game()
         game.set("settings.hud", True)
+        game.set("settings.hud_always", True)
         game.step()
         pictures = {}
         for width in (1, 3, 6):
@@ -372,6 +373,7 @@ class Rendering(unittest.TestCase):
     def test_driver_has_nothing_to_say(self):
         game = self.game()
         game.set("settings.hud", True)
+        game.set("settings.hud_always", True)
         game.set("settings.debug_ui", True)
         game.set("environment.clouds", 0.5, 600, 900)
         game.step()

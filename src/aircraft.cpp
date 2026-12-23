@@ -499,6 +499,7 @@ void aircraft_load(Aircraft& self) {
 	self.initial_zoom = glm::clamp(self.initial_zoom, 0.1f, 10.0f);
 
 	self.excameras = datmap_get_excameras(self.dat);
+	self.panel = instrument_panel_from_dat(self.dat);
 
 	// STALHORN TRUE                 #STALL WARNING HORN
 	self.horns.stall = datmap_get_bool(self.dat, "STALHORN", true);

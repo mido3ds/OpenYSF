@@ -329,7 +329,11 @@ namespace sys {
 				if (sub_window_menu_key(world, key)) {
 					continue;
 				}
-				_button_changed(world, INPUT_KEYBOARD, key, true);
+				if (world.instruments.menu_is_open && ((key >= SDLK_0 && key <= SDLK_6) || key == SDLK_9)) {
+					self.menu_digit = key - SDLK_0;
+				} else {
+					_button_changed(world, INPUT_KEYBOARD, key, true);
+				}
 
 				if (key == SDLK_ESCAPE && input.quit_armed) {
 					signal_fire(world.signals.quit);
