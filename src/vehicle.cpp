@@ -288,6 +288,21 @@ namespace sys {
 		const auto& events = world.events;
 		self.throttle = events.throttle_lever.value_or(self.throttle);
 		self.throttle += (events.throttle_increase - events.throttle_decrease) * THROTTLE_SPEED * (float) SIM_DT;
+
+	// where the picture looks to, and on the other side the way to the nearest enemy that flies
+	const float heading = heading_of(world.camera.front);
+	pen_text(pen, mu::str_tmpf("HEADING {:03}", nav_compass_degrees(world, heading)), {0, -0.96f}, TEXT, PenAlign::CENTER);
+	const Aircraft* enemy = nullptr;
+	const auto distance = [&self](const Aircraft& other) { return glm::distance(other.translation, self.translation); };
+	for (const auto& other : world.aircrafts) {
+		if (other.iff != self.spawn.iff && other.visible && !other.damage.destroyed && (!enemy || distance(other) < distance(*enemy))) {
+			enemy = &other;
+		}
+	}
+	if (enemy) {
+		pen_pointer(pen, {1.1f, -0.80f}, 0.07f, heading_of(enemy->translation - self.translation) - heading);
+		pen_text(pen, mu::str_tmpf("{:.1f} KM", distance(*enemy) / 1000), {1.1f, -0.96f}, TEXT, PenAlign::CENTER);
+	}
 		self.throttle = clamp(events.throttle_to_idle ? 0 : events.throttle_to_max ? 1 : self.throttle, 0.0f, 1.0f);
 		if (events.reverser_toggle)                     { self.reverse = !self.reverse; }
 		if (events.brake || events.wheel_brake_toggle)  { self.brake = !self.brake; }

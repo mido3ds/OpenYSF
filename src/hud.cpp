@@ -245,13 +245,17 @@ static void _control_positions(const Hud& self, glm::vec2 min, glm::vec2 max) {
 	pen_line(pen, {rudder, y - 0.018f}, {rudder, y + 0.018f});
 }
 
-static void _ammunition(const Hud& self, const WeaponsShown& weapons, glm::vec2 p, float text) {
+// returns how far to the right it goes
+static float _ammunition(const Hud& self, const WeaponsShown& weapons, glm::vec2 p, float text) {
+	float right = p.x;
 	for (const auto& item : weapons.items) {
 		// the names stay in a column
 		const auto line = item.selected ? mu::str_tmpf(">>{}:{}<<", item.name, item.count) : mu::str_tmpf("  {}:{}", item.name, item.count);
 		pen_text(self.pen, line, p, text);
+		right = std::max(right, p.x + pen_text_width(line, text));
 		p.y -= text * 1.35f;
 	}
+	return right;
 }
 
 // what NAV1, or NAV2 if that isn't one, receives of an ILS
@@ -263,10 +267,9 @@ static void _ils_needles(const Hud& self, float text) {
 			continue;
 		}
 		constexpr float SIZE = 0.3f; // of the whole scale to one side
-		const int course = mod((int) std::lround(glm::degrees(reading.course - self.world.scenery.root_fld.magnetic_variation)), 360);
 		const float x = reading.deviation * SIZE;
 		pen_line(self.pen, {x, -SIZE}, {x, SIZE});
-		pen_label(self.pen, mu::str_tmpf("LOC[{:03}DEG]", course ? course : 360), {x, SIZE + text * 0.4f}, text, PenAlign::CENTER);
+		pen_label(self.pen, mu::str_tmpf("LOC[{:03}DEG]", nav_compass_degrees(self.world, reading.course)), {x, SIZE + text * 0.4f}, text, PenAlign::CENTER);
 		if (reading.glide_slope) {
 			const float y = *reading.glide_slope * SIZE;
 			pen_line(self.pen, {-SIZE, y}, {SIZE, y});
@@ -341,12 +344,13 @@ static mu::StrView _device_state(const ControlDevice& device, mu::StrView on, mu
 
 ///////////////////////////// layouts /////////////////////////////
 
-static void _standard_hud(const Hud& self, const WeaponsShown& weapons) {
+// Both return where the list of weapons ends.
+static float _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	const auto& [pen, world, aircraft, data, _to_eye, _focus, has_panel] = self;
 	const auto& controls = aircraft.controls;
 	constexpr float TEXT = 0.045f;
 
-	_ammunition(self, weapons, {-1.22f, 0.90f}, TEXT);
+	const float weapons_right = _ammunition(self, weapons, {-1.22f, 0.90f}, TEXT);
 	_bank_scale(self, {0, -0.1f}, 0.66f);
 	_pitch_ladder(self, TEXT * 0.85f);
 
@@ -379,14 +383,15 @@ static void _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	pen_text(controls.wheel_brake ? _warning(pen) : pen, controls.wheel_brake ? "BRK ON" : "BRK OFF", {0.54f, -0.60f}, TEXT);
 	_bar(pen, {1.02f, -0.64f}, {1.07f, -0.49f}, controls.flap.actual, "FLP", TEXT * 0.8f);
 	_bar(pen, {1.16f, -0.64f}, {1.21f, -0.49f}, controls.spoiler.actual, "SPL", TEXT * 0.8f);
+	return weapons_right;
 }
 
-static void _simple_hud(const Hud& self, const WeaponsShown& weapons) {
+static float _simple_hud(const Hud& self, const WeaponsShown& weapons) {
 	const auto& [pen, world, aircraft, data, _to_eye, _focus, has_panel] = self;
 	const auto& controls = aircraft.controls;
 	constexpr float TEXT = 0.07f;
 
-	_ammunition(self, weapons, {-1.22f, 0.88f}, TEXT);
+	const float weapons_right = _ammunition(self, weapons, {-1.22f, 0.88f}, TEXT);
 	_bank_scale(self, {0, -0.1f}, 0.66f);
 	_pitch_ladder(self, TEXT * 0.8f);
 
@@ -421,6 +426,7 @@ static void _simple_hud(const Hud& self, const WeaponsShown& weapons) {
 	pen_text(controls.wheel_brake ? _warning(pen) : pen, controls.wheel_brake ? "BRK:ON" : "BRK:OFF", {0.62f, -0.61f}, TEXT);
 	pen_text(pen, mu::str_tmpf("FLP:{:.0f}", 100 * controls.flap.actual), {0.62f, -0.72f}, TEXT);
 	pen_text(pen, mu::str_tmpf("SPL:{:.0f}", 100 * controls.spoiler.actual), {0.62f, -0.83f}, TEXT);
+	return weapons_right;
 }
 
 ///////////////////////////// what is on the picture, with a HUD or a panel /////////////////////////////
@@ -484,13 +490,26 @@ static float _layout_scale(const World& world) {
 
 constexpr glm::vec4 NOTE_COLOR {1, 1, 1, 0.95f};
 
-// what the player reads whatever he looks at, without an aircraft too
-static void _notes(World& world) {
+// What the player reads whatever he looks at, without an aircraft too. Messages stay between left and right, and in the middle if
+// they can.
+static void _notes(World& world, float left, float right) {
 	const auto pen = hud_pen_on_picture(world, NOTE_COLOR, _layout_scale(world));
+	constexpr float TEXT = 0.045f, ROW = 0.065f;
 	float y = 0.81f;
 	for (const auto& message : world.instruments.messages) {
-		pen_text(pen, message.text, {0, y}, 0.045f, PenAlign::CENTER);
-		y -= 0.07f;
+		for (mu::StrView rest = message.text; !rest.empty(); y -= ROW) {
+			size_t end = rest.size();
+			while (pen_text_width(rest.substr(0, end), TEXT) > right - left) {
+				const size_t space = rest.substr(0, end).rfind(' ');
+				if (space == 0 || space == mu::StrView::npos) {
+					break; // one long word
+				}
+				end = space;
+			}
+			const float half = pen_text_width(rest.substr(0, end), TEXT) / 2;
+			pen_text(pen, rest.substr(0, end), {std::max(std::min(0.0f, right - half), left + half), y}, TEXT, PenAlign::CENTER);
+			rest.remove_prefix(std::min(end + 1, rest.size()));
+		}
 	}
 	mode_draw(world, pen);
 	if (const auto menu = menu_shown(world); !menu.rows.empty()) {
@@ -503,11 +522,12 @@ namespace sys {
 	void hud_prepare_render(World& world) {
 		DEF_SYSTEM
 
+		float notes_left = -1.22f, notes_right = 1.22f;
 		if (world.camera.aircraft == nullptr) {
 			if (world.vehicle.id != 0 && world.settings.hud.enabled) {
 				vehicle_hud_draw(hud_pen_on_picture(world, {HUD_COLORS[world.instruments.hud_color], 0.9f}, _layout_scale(world)), world);
 			}
-			_notes(world);
+			_notes(world, notes_left, notes_right);
 			return;
 		}
 		const Aircraft& aircraft = *world.camera.aircraft;
@@ -541,7 +561,8 @@ namespace sys {
 					pen = hud_pen_in_world(world, color, axes[2], axes[0] * half_height * scale, -axes[1] * half_height * scale);
 				}
 				const Hud hud { pen, world, aircraft, data, glm::transpose(cockpit), 1 / (half_height * scale), shown.panel };
-				(world.settings.hud.simple ? _simple_hud : _standard_hud)(hud, weapons);
+				const float weapons_right = (world.settings.hud.simple ? _simple_hud : _standard_hud)(hud, weapons);
+				notes_left = weapons_right * scale / fits + 0.05f;
 				_velocity_vector(hud);
 				_ils_needles(hud, 0.045f);
 				_target_and_gunsight(hud, weapons, 0.04f);
@@ -549,6 +570,7 @@ namespace sys {
 
 			_nav_gauges(on_picture, world, shown, shown.panel ? -0.05f : -0.84f);
 			radar_draw(on_picture, world, aircraft, weapons.radar_mode, {1.02f, 0.74f}, 0.22f);
+			notes_right = 0.78f;
 
 			_warnings(_warning(on_picture), {
 				instruments.stall ? "STALL" : nullptr,
@@ -574,7 +596,7 @@ namespace sys {
 			pen_text(_warning(pen_with(on_picture, NOTE_COLOR)), mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft.damage.taken / aircraft.damage.strength, 100.0f),
 				damage_cause_name(aircraft.damage.cause)), {0, 0.88f}, 0.045f, PenAlign::CENTER);
 		}
-		_notes(world);
+		_notes(world, notes_left, notes_right);
 	}
 
 } // namespace sys

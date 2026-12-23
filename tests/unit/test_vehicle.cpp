@@ -132,7 +132,21 @@ TEST_SUITE(test_vehicle_view) {
 	sys::camera_update(world);
 	mu_test(world.camera.position.z < world.ground_objs[index].translation.z - 10);
 	sys::hud_prepare_render(world);
-	mu_test(!world.canvas.hud_geoms.list_texts.empty());
+	const auto shows = [&world](mu::StrView word) {
+		const auto& texts = world.canvas.hud_geoms.list_texts;
+		return std::any_of(texts.begin(), texts.end(), [&word](const auto& text) { return text.text == word; });
+	};
+	mu_test(shows("HEADING 360") && !shows("0.0 KM"));
+
+	// an enemy to the east, the arrow points to the right
+	auto& enemy = world.aircrafts[0];
+	enemy.iff = world.ground_objs[index].spawn.iff + 1;
+	enemy.translation = world.ground_objs[index].translation + glm::vec3{3000, 0, 0};
+	auto& lines = world.canvas.hud_geoms.list_lines;
+	lines.clear();
+	sys::hud_prepare_render(world);
+	mu_test(shows("3.0 KM") && lines.size() == 3);
+	mu_test(lines[0].p1.x > lines[0].p0.x && std::abs(lines[0].p1.y - lines[0].p0.y) < 0.001f);
 }
 
 TEST_SUITE(test_vehicle_refused) {

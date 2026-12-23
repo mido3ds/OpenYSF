@@ -8,6 +8,11 @@ float nav_bearing(const glm::vec3& from, const glm::vec3& to) {
 	return angle_wrap(heading_of(to - from));
 }
 
+int nav_compass_degrees(const World& world, float heading) {
+	const int degrees = mod((int) std::lround(glm::degrees(heading - world.scenery.root_fld.magnetic_variation)), 360);
+	return degrees ? degrees : 360;
+}
+
 NavAid nav_aid_from_dat(const DATMap& dat) {
 	NavAid self {};
 

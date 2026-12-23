@@ -63,3 +63,6 @@ NavReading nav_reading(const NavStation& self, const glm::vec3& pos, float cours
 
 // radians clockwise from true north, 0..RADIANS_MAX
 float nav_bearing(const glm::vec3& from, const glm::vec3& to);
+
+// a heading as people read it, whole degrees from magnetic north, 1..360
+int nav_compass_degrees(const World& world, float heading);

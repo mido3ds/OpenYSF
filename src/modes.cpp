@@ -296,8 +296,8 @@ static void _wave_of_aircraft(World& world) {
 		const auto name = _pick(self, {"FIGHTER", "WW2FIGHTER"});
 		_opponent_add(world, name, _in_the_air(place(-1 - i), inbound, _speed(self, name)), {.task = PilotTask::DOGFIGHT, .target = self.player});
 	}
-	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} ATTACKERS FROM {:03.0f}", self.wave, settings.waves,
-		settings.opponents, glm::degrees(side)), 12);
+	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} ATTACKERS FROM {:03}", self.wave, settings.waves,
+		settings.opponents, nav_compass_degrees(world, side)), 12);
 }
 
 // Is all of the way there on land?

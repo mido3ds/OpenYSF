@@ -63,6 +63,13 @@ void pen_arc(const HudPen& self, glm::vec2 center, float radius, float from, flo
 	}
 }
 
+void pen_pointer(const HudPen& self, glm::vec2 center, float radius, float angle) {
+	const auto tip = on_dial(center, radius, angle);
+	pen_line(self, on_dial(center, -radius, angle), tip);
+	pen_line(self, tip, on_dial(center, 0.5f * radius, angle + 0.6f));
+	pen_line(self, tip, on_dial(center, 0.5f * radius, angle - 0.6f));
+}
+
 // shortcut: not drawn at all if a corner is behind the eye, clip it when somebody can get so near to a panel
 void pen_fill_triangle(const HudPen& self, glm::vec2 a, glm::vec2 b, glm::vec2 c) {
 	glm::vec2 corners[3];

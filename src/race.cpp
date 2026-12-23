@@ -177,10 +177,6 @@ void race_draw(World& world, const Race& self, const HudPen& pen) {
 	// as on a compass, up is ahead
 	constexpr glm::vec2 CENTER {0, 0.68f};
 	constexpr float RADIUS = 0.05f;
-	const float turn = heading_of(way) - heading_of(world.camera.front);
-	const auto tip = on_dial(CENTER, RADIUS, turn);
-	pen_line(pen, on_dial(CENTER, -RADIUS, turn), tip);
-	pen_line(pen, tip, on_dial(CENTER, 0.5f * RADIUS, turn + 0.6f));
-	pen_line(pen, tip, on_dial(CENTER, 0.5f * RADIUS, turn - 0.6f));
+	pen_pointer(pen, CENTER, RADIUS, heading_of(way) - heading_of(world.camera.front));
 	pen_text(pen, mu::str_tmpf("{:.1f} KM", glm::length(way) / 1000), {0, 0.57f}, 0.04f, PenAlign::CENTER);
 }

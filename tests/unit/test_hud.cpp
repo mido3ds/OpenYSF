@@ -196,6 +196,47 @@ TEST_SUITE(test_hud_messages_and_menu) {
 	}
 }
 
+// they are in lines that leave the weapons on the left and the radar on the right alone
+TEST_SUITE(test_hud_long_messages) {
+	World world {};
+	auto& plane = _plane(world);
+	plane.weapons.hardpoints.resize(1);
+	aircraft_load_weapon(plane, "B500HD", 1);
+	const mu::Str text = "INTERCEPT THE BOMBERS THAT COME FROM THE NORTH BEFORE THEY REACH THE CITY, THEN LAND AT THE BASE IN THE SOUTH OF IT";
+	message_show(world, text);
+	message_show(world, "next");
+	const auto width = [](const auto& part) { return part.text.size() * STROKE_FONT_ADVANCE * part.right.x; }; // of the picture
+	for (const bool simple : {false, true}) {
+		for (const float aspect : {4 / 3.0f, 1.0f, 16 / 9.0f}) {
+			world.settings.hud.simple = simple;
+			world.projection.aspect = aspect;
+			_draw(world);
+			float weapons_right = 0;
+			for (const auto& part : world.canvas.hud_geoms.list_texts) {
+				if (part.text.find("BOM(500lb-HD)") != mu::Str::npos) {
+					weapons_right = part.p.x + width(part);
+				}
+			}
+			mu_test(weapons_right > 0.1f);
+			mu::Str shown;
+			float lowest = 1;
+			mu_assert(_shows(world, "next"));
+			const auto& next = *_find(world, "next");
+			for (const auto& part : world.canvas.hud_geoms.list_texts) {
+				if (part.color == next.color && part.text != "next") {
+					shown += (shown.empty() ? "" : " ") + part.text;
+					lowest = std::min(lowest, part.p.y);
+					mu_test(part.p.x > weapons_right && part.p.x + width(part) < 0.5f + 0.4f / 1.27f);
+				}
+			}
+			mu_test(shown == text && next.p.y < lowest);
+		}
+	}
+	message_show(world, mu::Str(300, 'X')); // one word is as long as it is
+	_draw(world);
+	mu_test(_shows(world, mu::Str(300, 'X')));
+}
+
 TEST_SUITE(test_hud_warnings) {
 	World world {};
 	auto& plane = _plane(world);

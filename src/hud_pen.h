@@ -30,6 +30,9 @@ void pen_fill_rect(const HudPen& self, glm::vec2 min, glm::vec2 max);
 // a part of a disc, or of a ring if radius_inner isn't 0
 void pen_fill_arc(const HudPen& self, glm::vec2 center, float radius, float from = 0, float to = RADIANS_MAX, float radius_inner = 0);
 
+// an arrow around a point, 0 is up
+void pen_pointer(const HudPen& self, glm::vec2 center, float radius, float angle);
+
 enum class PenAlign { LEFT, CENTER, RIGHT };
 // p: on the base line. height: of capital letters
 void pen_text(const HudPen& self, mu::StrView text, glm::vec2 p, float height, PenAlign align = PenAlign::LEFT);
