@@ -1,0 +1,76 @@
+"""Game modes with the original aircraft and sceneries: all begin, and what they bring fits."""
+import math
+import unittest
+
+import harness
+
+
+class OriginalModes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.game = harness.original_game()
+        cls.addClassCleanup(cls.game.close)
+        cls.game.command("set", "settings.traffic", 0)
+
+    def begin(self, name, **settings):
+        self.game.command("mode", name, *(f"{key.replace('_', '-')}={value}" for key, value in settings.items()))
+        self.game.step()
+        return self.game.state()
+
+    def test_race_courses(self):
+        for scenery, gates, longest in (("RACING_VALLEY", 28, 60000), ("RACING_DESERT", 22, 80000)):
+            with self.subTest(scenery=scenery):
+                state = self.begin("race", scenery=scenery, aircraft="F-18C_HORNET", opponents=2)
+                race = state["mode"]["race"]
+                self.assertEqual(race["gates"], gates)
+                x, _, z = state["aircraft"][state["player"]]["position"]
+                gate = race["racers"][0]["next_gate"]
+                self.assertLess(math.hypot(gate[0] - x, gate[2] - z), 5000)
+
+                self.game.step(60 * 60)
+                state = self.game.state()
+                for racer in state["mode"]["race"]["racers"][1:]:
+                    self.assertGreater(racer["passed"], 0)
+                    self.assertFalse(state["aircraft"][racer["aircraft"]]["damage"]["destroyed"])
+
+    def test_opponents_fit_to_the_player(self):
+        for aircraft, jets in (("F-15C_EAGLE", True), ("P-51_MUSTANG", False)):
+            with self.subTest(aircraft=aircraft):
+                state = self.begin("air-combat", scenery="AOMORI", aircraft=aircraft, opponents=5)
+                names = {state["aircraft"][index]["name"] for index in state["mode"]["opponents"]}
+                old = {"A6M5_ZERO", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "P-51_MUSTANG"}
+                self.assertEqual(bool(names & old), not jets, names)
+
+    def test_waves(self):
+        for name, settings in (("intercept", {"heavy": 1, "escort": 1}), ("ground-to-air", {}), ("close-air-support", {})):
+            with self.subTest(mode=name):
+                self.begin(name, scenery="AOMORI", aircraft="F-15C_EAGLE", opponents=3, **settings)
+                self.game.step(60 * 10)
+                mode = self.game.state()["mode"]
+                self.assertEqual(mode["wave"], 1)
+                self.assertEqual(mode["opponents_left"], 5 if settings else 3)
+                self.assertGreater(mode["facilities"], 10)
+                self.assertEqual(mode["facilities_lost"], 0)
+
+    def test_carrier(self):
+        state = self.begin("free-flight", scenery="OCEAN", aircraft="F-18C_HORNET", start="ON_CARRIER_1")
+        player = state["player"]
+        self.game.step(60)
+        self.assertIn("ON THE CATAPULT", " ".join(self.game.state()["instruments"]["messages"]))
+        begin = self.game.state()["aircraft"][player]["position"]
+        self.game.key("down", "q")
+        self.game.step(120)
+        self.game.key("up", "q")
+        self.game.step(180)
+        plane = self.game.state()["aircraft"][player]
+        self.assertGreater(math.dist(begin, plane["position"]), 50)
+        self.assertGreater(math.hypot(*plane["velocity"]), 60)
+        self.game.command("pilot", player, "circle", "altitude=600", "speed=150")
+        self.game.step(60 * 30)
+        plane = self.game.state()["aircraft"][player]
+        self.assertFalse(plane["damage"]["destroyed"], plane["damage"])
+        self.assertLess(plane["position"][1], -100)
+
+
+if __name__ == "__main__":
+    harness.main()
