@@ -185,7 +185,8 @@ void ground_obj_advance(GroundObj& self, const Scenery& scenery) {
 			front = normalize_or_zero(front - glm::dot(front, up) * up);
 		}
 	}
-	self.angles = LocalEulerAngles { .up = up, .front = front };
+	// rounding errors of many steps would make them longer and longer, and move whoever stands on the deck to its edge
+	self.angles = LocalEulerAngles { .up = normalize_or_zero(up), .front = normalize_or_zero(front) };
 }
 
 glm::vec3 ground_obj_velocity_at(const GroundObj& self, const glm::vec3& pos) {

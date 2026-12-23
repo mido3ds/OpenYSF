@@ -217,3 +217,22 @@ TEST_SUITE(test_carrier_island) {
 	}
 	mu_test(self.deck == island && self.pilot.phase == PilotPhase::ARRIVED && !self.damage.destroyed);
 }
+
+// Who is parked stays where he is on a ship that sails for a quarter of an hour. Rounding errors of each step made her longer.
+TEST_SUITE(test_carrier_long_way) {
+	World world {};
+	const int index = _carrier_world_init(world, 15);
+	auto ship = world.ground_objs[index]; // without the rest of the world, it's faster
+	ship.angles.front = heading_dir(0.02f);
+	ship.motion.path = {ship.translation, ship.translation + glm::vec3{40000, 0, 40000}};
+	ship.motion.path_next = 1;
+	ship.motion.turn_rate_max = 6e-6f; // so little in each step that only one of the numbers changes
+	ship.motion.speed_max = 8;
+	ship.motion.accel = 1;
+	for (int i = 0; i < 60 * 900; i++) {
+		ground_obj_advance(ship, world.scenery);
+	}
+	fmt::print(stderr, "{} {}\n", glm::length(ship.angles.front) - 1, glm::length(ship.angles.up) - 1);
+	mu_test(glm::distance(ship.translation, ship.motion.path[0]) > 5000);
+	mu_test(std::abs(glm::length(ship.angles.front) - 1) < 1e-6f && std::abs(glm::length(ship.angles.up) - 1) < 1e-6f);
+}
