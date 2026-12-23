@@ -407,7 +407,7 @@ static void _aircraft_update(World& world) {
 	std::erase_if(known, [&](NetKnown& gone) {
 		auto id = gone.id;
 		const int i = world_find_aircraft(world, id);
-		if (i != -1 && !world.aircrafts[i].should_be_removed) {
+		if (i != -1 && !world.aircrafts[i].should_be_removed && world.aircrafts[i].aircraft_template.short_name == gone.name) {
 			return false;
 		}
 		for (auto& peer : net.server.peers) {
@@ -421,7 +421,7 @@ static void _aircraft_update(World& world) {
 	for (const auto& aircraft : world.aircrafts) {
 		const auto is_it = [&aircraft](const NetKnown& other) { return other.id == aircraft.id; };
 		if (!aircraft.should_be_removed && std::none_of(known.begin(), known.end(), is_it)) {
-			known.push_back({ .id = aircraft.id });
+			known.push_back({ .id = aircraft.id, .name = aircraft.aircraft_template.short_name });
 			_tell_all(net, NetMessage::AIRCRAFT, _aircraft_message(net, world, aircraft));
 		}
 	}
@@ -449,20 +449,18 @@ static void _loadouts_update(World& world) {
 
 static void _damage_update(World& world) {
 	auto& net = world.network;
-	const size_t count = std::min(world.sim._damage_events_seen, world.damage_events.size());
-	for (size_t i = 0; i < count; i++) {
-		const auto& event = world.damage_events[i];
-		if (event.kind == DamageEventKind::WRECK_LANDED || event.index >= (int) (event.is_aircraft ? world.aircrafts.size() : world.ground_objs.size())) {
+	for (const auto& event : world.damage_events) {
+		const int index = event.is_aircraft ? world_find_aircraft(world, event.target) : world_find_ground_obj(world, event.target);
+		if (event.kind == DamageEventKind::WRECK_LANDED || index == -1) {
 			continue;
 		}
-		const auto id = event.is_aircraft ? world.aircrafts[event.index].id : world.ground_objs[event.index].id;
-		const auto& damage = event.is_aircraft ? world.aircrafts[event.index].damage : world.ground_objs[event.index].damage;
+		const auto& damage = event.is_aircraft ? world.aircrafts[index].damage : world.ground_objs[index].damage;
 		_tell_all(net, NetMessage::DAMAGE, NetDamage {
-			.target = net_ref_of(world, id), .attacker = net_ref_of(world, event.attacker), .taken = damage.taken,
+			.target = net_ref_of(world, event.target), .attacker = net_ref_of(world, event.attacker), .taken = damage.taken,
 			.destroyed = damage.destroyed, .cause = event.cause, .position = event.position,
 		});
 		if (event.kind == DamageEventKind::DESTROYED && event.is_aircraft) {
-			auto *victim = _player_of(net, id), *attacker = _player_of(net, event.attacker);
+			auto *victim = _player_of(net, event.target), *attacker = _player_of(net, event.attacker);
 			if (victim) {
 				victim->deaths++;
 			}
@@ -476,9 +474,7 @@ static void _damage_update(World& world) {
 
 static void _shots_update(World& world) {
 	auto& net = world.network;
-	const size_t count = std::min(world.sim._weapon_events_seen, world.weapon_events.size());
-	for (size_t i = 0; i < count; i++) {
-		const auto& event = world.weapon_events[i];
+	for (const auto& event : world.weapon_events) {
 		if (event.kind == WeaponEventKind::FIRED) {
 			const int shooter = world_find_aircraft(world, event.shooter);
 			if (shooter != -1 && world.aircrafts[shooter].is_remote) {

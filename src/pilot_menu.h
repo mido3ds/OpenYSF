@@ -4,6 +4,7 @@
 #include <mu/utils.h>
 
 #include "damage.h"
+#include "menu.h"
 
 struct World;
 
@@ -17,15 +18,9 @@ struct PilotMenu {
 	} page;
 	ObjectId receiver;     // of RADIO_COMMAND
 	int first;             // of the rows of RADIO, there may be more than fit
-	mu::Str message;       // the answer
-	double message_until;  // World::sim.time
 };
 
-struct PilotMenuText {
-	mu::Str title;
-	mu::Vec<mu::Str> rows; // "1 CIRCLE", empty if the menu is closed
-};
-PilotMenuText pilot_menu_text(const World& world);
+Menu pilot_menu(const World& world);
 
 // where wingmen fly, metres to the right, down and in front of the leader. index: 0 for the first wingman
 glm::vec3 pilot_formation_place(int index);

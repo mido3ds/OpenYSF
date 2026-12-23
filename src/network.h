@@ -78,6 +78,7 @@ struct NetPeer {
 // an aircraft that all clients were told of
 struct NetKnown {
 	ObjectId id;
+	mu::Str name; // AircraftTemplate::short_name
 	mu::Vec<uint8_t> loadout; // NetLoadout that was sent last
 };
 
@@ -121,6 +122,7 @@ struct Network {
 		double clock_offset; // World::sim.time of the server is World::sim.time + clock_offset
 		bool clock_is_known;
 		ObjectId announced;  // Aircraft::id of the aircraft that the server knows to be ours
+		mu::Str announced_name; // AircraftTemplate::short_name of that
 		uint32_t net_id;     // of that, 0 until the server has it
 		mu::Vec<uint8_t> loadout; // of that, as it was sent
 		NetEnvironment environment; // of this computer, comes back when he leaves
@@ -128,8 +130,6 @@ struct Network {
 		mu::Str leaves;      // reason, he's gone after this frame if it isn't empty
 	} client;
 
-	// Damage events of World::damage_events that came from the others, at its start in the next frame. Not to be reported again.
-	size_t foreign_damage_events;
 	bool is_applying; // what the others say: net_may_damage() lets everything pass
 
 	struct {
@@ -222,6 +222,8 @@ void net_client_update(World& world);
 void net_client_leave(World& world, mu::StrView reason);
 
 namespace sys {
-	void network_update(World& world); // once after each sim_advance()
+	// At the start of each simulation step, so that what others say happens in that step, for effects and sounds too.
+	void network_receive(World& world);
+	void network_update(World& world); // once after each sim_advance(): tell the others what happened
 	void network_prepare_render(World& world);
 }

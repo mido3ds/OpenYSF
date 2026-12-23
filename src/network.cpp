@@ -288,16 +288,10 @@ bool net_chat_event(World& world, const SDL_Event& event) {
 
 namespace sys {
 
-	void network_update(World& world) {
+	void network_receive(World& world) {
 		DEF_SYSTEM
 
 		auto& self = world.network;
-		self.time += world.loop_timer.delta_time;
-		if (self.role == NetRole::NONE) {
-			return;
-		}
-		world.sim.paused = false; // the others go on
-
 		constexpr int PACKETS_MAX = 4096; // the rest waits, or gets lost
 		uint8_t data[NET_PACKET_MAX + 1];
 		NetAddress from;
@@ -315,6 +309,20 @@ namespace sys {
 				continue;
 			}
 			(net_is_server(self) ? net_server_receive : net_client_receive)(world, from, (NetPacketKind) kind, packet);
+		}
+	}
+
+	void network_update(World& world) {
+		DEF_SYSTEM
+
+		auto& self = world.network;
+		self.time += world.loop_timer.delta_time;
+		if (self.role == NetRole::NONE) {
+			return;
+		}
+		if (world.sim.paused) {
+			network_receive(world); // no step does it
+			world.sim.paused = self.role == NetRole::JOINING; // the others don't wait
 		}
 
 		(net_is_server(self) ? net_server_update : net_client_update)(world);

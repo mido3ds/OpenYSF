@@ -6,6 +6,7 @@
 
 #include <mu/utils.h>
 
+#include "menu.h"
 #include "nav.h"
 
 struct World;
@@ -62,6 +63,7 @@ constexpr glm::vec3 HUD_COLORS[] {{0.2f, 1, 0.3f}, {1, 1, 1}, {1, 0.75f, 0.1f}, 
 struct Message {
 	mu::Str text;
 	double until; // World::sim.time
+	bool is_heard; // the sound for it was played
 };
 
 // Of the aircraft that the user flies. sys::instruments_update() changes it once in each simulation step.
@@ -90,11 +92,11 @@ void message_show(World& world, mu::StrView text, double seconds = 8);
 // World::ground_objs loses this one, the ones after it move by one
 void instruments_ground_obj_removed(Instruments& self, int ground_obj);
 
-struct NavMenu {
-	mu::Str title;
-	mu::Vec<mu::Str> rows; // "1 AOMORI VOR 12NM"
-};
-NavMenu nav_menu(const World& world);
+// stations for the current one, "1 AOMORI VOR 12NM"
+Menu nav_menu(const World& world);
+
+// radians clockwise from true north
+float heading_bug_course(const World& world);
 
 // what the receiver of NAV1, NAV2 or ADF shows, empty if it isn't tuned to a station that is there
 std::optional<NavStation> nav_station_tuned(const World& world, NavSource source);
@@ -129,8 +131,3 @@ struct WeaponsShown {
 };
 
 WeaponsShown weapons_shown(const World& world, const Aircraft& self);
-
-// Where to aim at, in the world, to hit what flies on like that. Everything in m and m/s. Empty if bullets are too slow.
-// shortcut: bullets fly straight and don't get slower, add their fall when they do fall
-std::optional<glm::vec3> gun_lead(const glm::vec3& gun_pos, const glm::vec3& gun_velocity, float bullet_speed,
-	const glm::vec3& target_pos, const glm::vec3& target_velocity);

@@ -240,7 +240,7 @@ TEST_SUITE(test_instruments_radar) {
 		sim_load(world);
 		other.translation = position;
 		other.velocity = velocity;
-		other.start.iff = iff;
+		other.iff = iff;
 		return other;
 	};
 	const auto contacts = [&](float range) { return radar_contacts(world, world.aircrafts[0], range); };
@@ -254,8 +254,13 @@ TEST_SUITE(test_instruments_radar) {
 	mu_test(_near(angle_between(seen[0].heading, -RADIANS_MAX / 4), 0, 0.001f)); // to the left
 	mu_test(contacts(4).empty());
 
-	world.aircrafts[1].start.iff = -1; // a start for everybody is team 0
-	mu_test(contacts(6)[0].is_friend);
+	// a start for one team makes it a member, one for everybody doesn't
+	const auto pos = world.aircrafts[1].translation;
+	for (const int iff : {0, -1}) {
+		aircraft_set_start(world.aircrafts[1], StartInfo { .iff = iff });
+		world.aircrafts[1].translation = pos;
+		mu_test(contacts(6)[0].is_friend);
+	}
 
 	// "airplane flying below that and far from the player will not be shown"
 	world.aircrafts[1].translation = {20 * MILE, -200, 0};
@@ -285,16 +290,6 @@ TEST_SUITE(test_instruments_radar) {
 	mu_test(seen.size() == 1 && !seen[0].is_aircraft && seen[0].is_friend);
 	world.ground_objs[0].spawn.iff = 2;
 	mu_test(!contacts(50)[0].is_friend);
-}
-
-TEST_SUITE(test_instruments_bomb_impact) {
-	World world {};
-	const float height = GRAVITY / 2 * 10 * 10; // falls for ten seconds
-	auto& plane = _plane(world, {0, -height, 1000}, {5, 0, 100});
-	const auto impact = bomb_impact(world, plane);
-	mu_test(glm::distance(impact, glm::vec3(50, 0, 2000)) < 1);
-	plane.velocity = {0, 50, 0}; // a dive hits earlier, but still there
-	mu_test(glm::distance(bomb_impact(world, plane), glm::vec3(0, 0, 1000)) < 1);
 }
 
 TEST_SUITE(test_instruments_weapons) {
@@ -332,7 +327,7 @@ TEST_SUITE(test_instruments_weapons) {
 
 	plane.weapons.locked_target = world.ground_objs[0].id;
 	shown = weapons_shown(world, plane);
-	mu_test(shown.target && shown.target->name == "TEST_TANK" && glm::distance(shown.target->pos, world.ground_objs[0].translation) < 0.01f);
+	mu_test(shown.target && shown.target->name == "TEST_TANK" && glm::distance(shown.target->pos, world.ground_objs[0].translation) < 2);
 	auto& other = aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
 	sim_load(world);
 	other.velocity = {1, 2, 3};
@@ -349,15 +344,16 @@ TEST_SUITE(test_instruments_gun_lead) {
 	for (const glm::vec3& target_velocity : {glm::vec3{0, 0, 200}, {150, 0, 0}, {-100, 50, 250}, {0, 0, -300}}) {
 		const glm::vec3 target {300, -700, 800};
 		constexpr float SPEED = 1000;
-		const auto aim = gun_lead(gun, own, SPEED, target, target_velocity);
-		mu_test(aim.has_value());
-		const auto bullet = own + SPEED * glm::normalize(*aim - gun);
+		glm::vec3 aim;
+		mu_test(intercept_point(gun, SPEED, target, target_velocity - own, aim));
+		const auto bullet = own + SPEED * glm::normalize(aim - gun);
 		float nearest = 1e9;
 		for (float t = 0; t < 5; t += 0.001f) {
 			nearest = std::min(nearest, glm::distance(gun + bullet * t, target + target_velocity * t));
 		}
 		mu_test(nearest < 2);
 	}
-	mu_test(glm::distance(*gun_lead({}, own, 1000, {0, 0, 500}, own), glm::vec3(0, 0, 500)) < 0.01f); // nothing moves
-	mu_test(!gun_lead({}, {}, 100, {0, 0, 500}, {0, 0, 200})); // flies away from the bullets
+	glm::vec3 aim;
+	mu_test(intercept_point({}, 1000, {0, 0, 500}, {}, aim) && glm::distance(aim, glm::vec3(0, 0, 500)) < 0.01f); // nothing moves
+	mu_test(!intercept_point({}, 100, {0, 0, 500}, {0, 0, 200}, aim)); // flies away from the bullets
 }

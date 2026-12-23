@@ -159,6 +159,7 @@ static bool _damage_add(World& world, Damage& self, DamageEvent event) {
 
 	event.kind = self.destroyed ? DamageEventKind::DESTROYED : DamageEventKind::HIT;
 	event.time = world.sim.time;
+	event.from_network = world.network.is_applying;
 	world.damage_events.push_back(event);
 	if (self.destroyed) {
 		const int attacker = world_find_aircraft(world, event.attacker);
@@ -177,7 +178,7 @@ void aircraft_damage(World& world, int index, float damage, DamageCause cause, c
 	auto& self = world.aircrafts[index];
 	const bool destroyed = _damage_add(world, self.damage, DamageEvent {
 		.cause = cause, .is_aircraft = true, .index = index, .position = position, .velocity = self.velocity, .damage = damage,
-		.attacker = attacker,
+		.attacker = attacker, .target = self.id,
 	});
 	if (destroyed) {
 		mu::log_info("'{}' is destroyed, cause: {}", self.aircraft_template.short_name, damage_cause_name(cause));
@@ -200,7 +201,7 @@ void ground_obj_damage(World& world, int index, float damage, DamageCause cause,
 	}
 	const bool destroyed = _damage_add(world, self.damage, DamageEvent {
 		.cause = cause, .is_aircraft = false, .index = index, .position = position,
-		.velocity = self.angles.front * self.speed, .damage = damage, .attacker = attacker,
+		.velocity = self.angles.front * self.speed, .damage = damage, .attacker = attacker, .target = self.id,
 	});
 	if (destroyed) {
 		mu::log_info("'{}' is destroyed, cause: {}", self.ground_obj_template.short_name, damage_cause_name(cause));
@@ -218,19 +219,18 @@ void aircraft_respawn(World& world, int index) {
 			other.pilot.order.target = fresh.id; // its wingmen come back to it, and its enemies too
 		}
 	}
-	fresh.iff = self.iff;
 	fresh.tag = self.tag;
 	fresh.is_traffic = self.is_traffic;
 	if (index != player_index(world)) {
-		fresh.pilot = pilot_new(self.pilot.order);
-		fresh.pilot.ignores_radio = self.pilot.ignores_radio;
-		fresh.pilot.returns_to_base = self.pilot.returns_to_base;
+		fresh.pilot = self.pilot;
+		pilot_restart(fresh.pilot);
 	}
 	if (self.has_start) {
 		aircraft_set_start(fresh, self.start);
 	} else if (!world.scenery.start_infos.empty()) {
 		aircraft_set_start(fresh, world.scenery.start_infos[0]);
 	}
+	fresh.iff = self.iff; // not of the start
 	fresh.weapons.kills = self.weapons.kills;
 	self = std::move(fresh);
 
@@ -301,7 +301,7 @@ void aircraft_wreck_advance(World& world, int index) {
 			on_ground = true;
 			world.damage_events.push_back(DamageEvent {
 				.kind = DamageEventKind::WRECK_LANDED, .cause = self.damage.cause, .time = world.sim.time,
-				.is_aircraft = true, .index = index, .position = lowest.pos, .velocity = self.velocity,
+				.is_aircraft = true, .index = index, .position = lowest.pos, .velocity = self.velocity, .target = self.id,
 			});
 		}
 		// The ground takes all of the speed into it, and friction a part of that from the speed along it. So steep mountains

@@ -43,6 +43,7 @@ void game_init(World& world) {
 
 void game_free(World& world) {
 	net_leave(world);
+	sys::weapons_free(world);
 	sys::ground_objs_free(world);
 	sys::aircrafts_free(world);
 	sys::scenery_free(world);
@@ -64,12 +65,15 @@ void sim_load(World& world) {
 }
 
 static void _sim_step(World& world) {
+	sys::network_receive(world);
 	sim_load(world);
 	sys::collisions_begin_step(world);
 	sys::aircrafts_update(world);
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
 	sys::aircrafts_handle_crashes(world);
+	sys::projectiles_update(world);
+	sys::weapons_update(world);
 	sys::instruments_update(world);
 	sys::effects_update(world);
 
@@ -83,9 +87,11 @@ void sim_advance(World& world, double dt) {
 	constexpr double EPSILON = 1e-9;
 
 	// everybody saw them after the last call
-	auto& events = world.damage_events;
-	auto& seen = world.sim._damage_events_seen;
-	events.erase(events.begin(), events.begin() + std::min(seen, events.size()));
+	const auto erase_seen = [](auto& events, size_t seen) {
+		events.erase(events.begin(), events.begin() + std::min(seen, events.size()));
+	};
+	erase_seen(world.damage_events, world.sim._damage_events_seen);
+	erase_seen(world.weapon_events, world.sim._weapon_events_seen);
 
 	if (world.sim.paused) {
 		sim_load(world);
@@ -98,7 +104,8 @@ void sim_advance(World& world, double dt) {
 			remaining -= SIM_DT;
 		}
 	}
-	seen = events.size();
+	world.sim._damage_events_seen = world.damage_events.size();
+	world.sim._weapon_events_seen = world.weapon_events.size();
 }
 
 // what World::camera sees, to the lists of the canvas
@@ -109,6 +116,7 @@ static void _view_prepare(World& world) {
 	sys::scenery_prepare_render(world);
 	sys::aircrafts_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
+	sys::weapons_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::effects_prepare_render(world);
 	sys::clouds_prepare_render(world);
@@ -162,8 +170,6 @@ void render_frame(World& world) {
 	_view_prepare(world);
 	sys::hud_prepare_render(world);
 	sys::input_prepare_render(world);
-	sys::sub_window_prepare_render(world);
-	sys::pilot_menu_prepare_render(world);
 	sys::network_prepare_render(world);
 	sys::bomb_sight_prepare_render(world);
 	sys::hud_geoms_demo(world);

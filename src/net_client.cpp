@@ -92,7 +92,6 @@ static void _handle_welcome(World& world, const NetWelcome& welcome) {
 	// the same clouds at the same place, and things that wait for a time don't wait for one of the old clock
 	world.sim.time = welcome.time;
 	world.instruments.messages.clear();
-	world.pilot_menu.message_until = 0;
 	net.client.clock_offset = 0;
 	net.client.clock_is_known = true;
 	sim_load(world);
@@ -329,8 +328,10 @@ static void _report(World& world) {
 	auto& self = net.client;
 	const int own = _own_index(world);
 	const auto id = own == -1 ? 0 : world.aircrafts[own].id;
-	if (id != self.announced) { // another one, or again after a crash
+	const auto name = own == -1 ? mu::Str() : world.aircrafts[own].aircraft_template.short_name;
+	if (id != self.announced || name != self.announced_name) { // another one, or again after a crash
 		self.announced = id;
+		self.announced_name = name;
 		self.net_id = 0;
 		self.loadout.clear();
 		if (own == -1) {
@@ -338,7 +339,7 @@ static void _report(World& world) {
 		} else {
 			net_channel_send(self.channel, NetMessage::FLY, NetAircraft {
 				.token = id,
-				.name = world.aircrafts[own].aircraft_template.short_name,
+				.name = name,
 				.state = net_state_of(world, world.aircrafts[own]),
 			});
 		}
@@ -356,19 +357,15 @@ static void _report(World& world) {
 		}
 	}
 
-	const size_t damage_events = std::min(world.sim._damage_events_seen, world.damage_events.size());
-	for (size_t i = net.foreign_damage_events; i < damage_events; i++) {
-		const auto& event = world.damage_events[i];
-		if (event.is_aircraft && event.index == own && event.cause != DamageCause::WEAPON && event.kind != DamageEventKind::WRECK_LANDED) {
+	for (const auto& event : world.damage_events) {
+		if (event.target == id && id != 0 && !event.from_network && event.cause != DamageCause::WEAPON && event.kind != DamageEventKind::WRECK_LANDED) {
 			net_channel_send(self.channel, NetMessage::SELF_DAMAGE, NetDamage {
 				.taken = event.damage, .destroyed = event.kind == DamageEventKind::DESTROYED, .cause = event.cause, .position = event.position,
 			});
 		}
 	}
 
-	const size_t weapon_events = std::min(world.sim._weapon_events_seen, world.weapon_events.size());
-	for (size_t i = 0; i < weapon_events; i++) {
-		const auto& event = world.weapon_events[i];
+	for (const auto& event : world.weapon_events) {
 		if (event.kind == WeaponEventKind::FIRED && id != 0 && event.shooter == id) {
 			net_channel_send(self.channel, NetMessage::SHOT, net_shot_of(world, event), event.weapon != WeaponKind::GUN);
 		}
@@ -392,9 +389,6 @@ void net_client_update(World& world) {
 			self.leaves = "it doesn't answer anymore";
 		}
 	}
-	// what net_damage_apply() added in this frame is the first in the next one
-	net.foreign_damage_events = world.damage_events.size() - std::min(world.sim._damage_events_seen, world.damage_events.size());
-
 	if (self.channel.overflowed || self.channel.malformed > MALFORMED_MAX) {
 		self.leaves = "it sends nonsense";
 	}

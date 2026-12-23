@@ -45,6 +45,12 @@ class Views(unittest.TestCase):
         self.assertGreater(min(y for _, y in differences), height * 0.6)
         self.assertGreater(len({pixels[y * width + x] for x, y in differences}), 5)  # and there is something in it
 
+        # Escape closes a menu and doesn't count for quitting, digits work in a pause and on the keypad
+        self.press("o", "Escape", "Escape")
+        self.assertEqual(self.game.state()["menu"]["rows"], [])
+        self.game.set("sim.paused", True)
+        self.assertEqual(self.press("o", "Keypad 2")["sub_window"], "chase")
+        self.game.set("sim.paused", False)
         self.assertEqual(self.press("o", "0")["sub_window"], "closed")
         self.assertEqual(self.screenshot("after"), without)
 

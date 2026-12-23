@@ -278,7 +278,12 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 	constexpr float GUN_DISTANCE = 1000, SHORT_RANGE = 4000;
 	const auto short_range = _has(self, WeaponKind::AIM9X) ? WeaponKind::AIM9X : WeaponKind::AIM9;
 	const bool has_missiles = _has(self, short_range) || _has(self, WeaponKind::AIM120);
-	if (distance > SHORT_RANGE && _has(self, WeaponKind::AIM120)) {
+	// Not head-on: both would fire at the first sight of each other, and nobody survives that. Who wants to win has to turn better.
+	const float crossing = _angle(enemy.velocity, way); // 0 -> it's right behind the enemy
+	constexpr float CROSSING_MAX = 1.75f; // 100 degrees
+	if (crossing > CROSSING_MAX) {
+		// only guns
+	} else if (distance > SHORT_RANGE && _has(self, WeaponKind::AIM120)) {
 		_fire_missile(world, index, WeaponKind::AIM120, way, SHORT_RANGE, 15000, 0.35f);
 	} else if (_has(self, short_range)) {
 		_fire_missile(world, index, short_range, way, 500, SHORT_RANGE, 0.35f);
@@ -287,8 +292,6 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 	}
 
 	const auto turns = glm::cross(way, velocity) / (distance * distance);
-	const float crossing = _angle(enemy.velocity, way); // 0 -> it's right behind the enemy
-
 	glm::vec3 lead;
 	const bool can_shoot = self.weapons.gun_rounds > 0 && distance < GUN_DISTANCE && aircraft_gun_lead(world, self, pilot.enemy, lead);
 	auto aim = way;
@@ -353,7 +356,7 @@ static void _attack_ground(World& world, int index, const FlightState& state, co
 		return;
 	}
 
-	const float off = std::abs(heading_turn(state.track, heading_of(way)));
+	const float off = std::abs(angle_between(state.track, heading_of(way)));
 	if (has_missiles) {
 		_fire_missile(world, index, WeaponKind::AGM65, way, 1000, 4500, 0.3f);
 	}

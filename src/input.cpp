@@ -265,6 +265,12 @@ static void _mouse_moved(World& world, glm::ivec2 motion) {
 	}
 }
 
+// 0..9 of both number rows, -1 for other keys
+static int _digit_of(SDL_Keycode key) {
+	return key >= SDLK_0 && key <= SDLK_9 ? key - SDLK_0
+		: key == SDLK_KP_0 ? 0 : key >= SDLK_KP_1 && key <= SDLK_KP_9 ? key - SDLK_KP_1 + 1 : -1;
+}
+
 namespace sys {
 
 	void input_init(World& world) {
@@ -329,12 +335,13 @@ namespace sys {
 			} else if (event.type == SDL_KEYDOWN && !event.key.repeat && !ImGui::GetIO().WantTextInput) {
 				const auto key = event.key.keysym.sym;
 				self.keys_down[event.key.keysym.scancode] = tapped[event.key.keysym.scancode] = true;
-				if (sub_window_menu_key(world, key)) {
+				if (key == SDLK_ESCAPE && !menu_shown(world).rows.empty()) {
+					menus_close(world);
 					continue;
 				}
-				const bool digits_only = world.pilot_menu.page != PilotMenu::Page::CLOSED && key >= SDLK_0 && key <= SDLK_9;
-				if (digits_only || (world.instruments.menu_is_open && ((key >= SDLK_0 && key <= SDLK_6) || key == SDLK_9))) {
-					self.menu_digit = key - SDLK_0;
+				if (const int digit = _digit_of(key); digit != -1 && menu_takes_digit(world, digit)) {
+					self.menu_digit = digit;
+					sub_window_menu_choose(world);
 				} else {
 					_button_changed(world, INPUT_KEYBOARD, key, true);
 				}

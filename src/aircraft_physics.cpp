@@ -38,6 +38,14 @@ float aircraft_angle_of_attack(const Aircraft& self) {
 	return glm::degrees(std::atan2(v.y, v.z));
 }
 
+bool aircraft_is_near_stall(const Aircraft& self) {
+	constexpr float WARNING = 0.9f; // of the critical angle, 14 CFR 23.207 wants it at least 5 kt before the stall
+	constexpr float SPEED_MIN = 10; // m/s, a helicopter that hovers has any angle
+	const float aoa = aircraft_angle_of_attack(self);
+	return !aircraft_on_ground(self) && aircraft_airspeed(self) > SPEED_MIN
+		&& (aoa > WARNING * self.cl_consts.aoa_crit_pos || aoa < WARNING * self.cl_consts.aoa_crit_neg);
+}
+
 float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude) {
 	const auto& c = self.cd_consts;
 
@@ -67,7 +75,8 @@ float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, floa
 		* (1 + c.by_flap * self.controls.flap.actual
 			+ c.by_gear * self.controls.gear.actual
 			+ c.by_spoiler * self.controls.spoiler.actual
-			+ c.by_variable_wing * self.controls.variable_wing.actual);
+			+ c.by_variable_wing * self.controls.variable_wing.actual)
+		+ self.weapons.drag_area / self.wing_area;
 }
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack) {
@@ -154,7 +163,8 @@ static void _engine_advance(Aircraft& self) {
 
 	if (self.mass.fuel > 0) {
 		const float rate = self.engine.fuel_mili + (self.controls.afterburner ? self.engine.fuel_abrn : 0);
-		self.mass.fuel = std::max(self.mass.fuel - rate * self.engine.speed_percent * DT, 0.0f);
+		const float burnt = rate * self.engine.speed_percent * DT;
+		self.mass.fuel = std::max(self.mass.fuel - (burnt - aircraft_take_tank_fuel(self, burnt)), 0.0f);
 	}
 	self.engine.cutoff = self.mass.fuel <= 0;
 

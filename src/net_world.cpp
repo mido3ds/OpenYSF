@@ -121,7 +121,7 @@ void net_aircraft_advance(World& world, Aircraft& self) {
 	}
 
 	self.weapons.selected = state.weapon;
-	self.weapons.smoke_on = state.smoke_on;
+	self.weapons.smoke_on = self.weapons.trigger_smoke = state.smoke_on;
 	self.weapons.smoke_oil = std::max(self.weapons.smoke_oil, 1.0f); // whoever flies it knows how much there is
 
 	self.current_aabb = aabb_transform(self.initial_aabb, aircraft_transformation(self));
@@ -273,11 +273,11 @@ void net_damage_apply(World& world, const NetDamage& damage) {
 	}
 	const auto& self = is_aircraft ? world.aircrafts[index].damage : world.ground_objs[index].damage;
 	float more = damage.taken - self.taken;
-	if (damage.destroyed) {
-		more = std::max(more, self.strength - self.taken + 0.1f); // whatever its .dat says here
-		if (!is_aircraft) {
-			more = std::max(more, world.ground_objs[index].min_damage + 0.1f);
-		}
+	if (damage.destroyed && damage.taken < self.strength) { // its .dat says something else here
+		more = self.strength - self.taken + 0.1f;
+	}
+	if (!is_aircraft && more > 0) {
+		more = std::max(more, world.ground_objs[index].min_damage * 1.001f); // the server had a reason
 	}
 	world.network.is_applying = true;
 	(is_aircraft ? aircraft_damage : ground_obj_damage)(world, index, more, damage.cause, damage.position, net_ref_find(world, damage.attacker));
@@ -342,6 +342,7 @@ void net_shot_apply(World& world, const NetShot& shot) {
 		return;
 	}
 	const auto& spec = weapon_spec(shot.kind);
+	const bool from_launcher = spec.turn_rate > 0 && shot.speed_max != spec.speed; // on the ground, those fly further
 	const auto shooter = net_ref_find(world, shot.shooter), target = net_ref_find(world, shot.target);
 	const int shooter_index = world_find_aircraft(world, shooter);
 
@@ -356,10 +357,11 @@ void net_shot_apply(World& world, const NetShot& shot) {
 		.target = target,
 		.wanted = target,
 		.damage = _shot_damage(world, shooter_index, shot.kind),
+		.blast_radius = spec.blast_radius,
 		.speed_max = shot.speed_max,
 		.turn_rate = shot.turn_rate,
 		.seeker_angle = shot.seeker_angle,
-		.range_left = spec.range > 0 ? spec.range : INFINITY,
+		.range_left = from_launcher ? 20000 : spec.range > 0 ? spec.range : INFINITY,
 	};
 	// It left some time ago. Only the server decides if it hit something meanwhile, then it does so in the next step.
 	const auto now = shot.position + shot.velocity * (float) clamp(net_time(world) - shot.time, 0.0, 0.5);
@@ -403,6 +405,7 @@ void net_loadout_apply(Aircraft& self, const NetLoadout& loadout) {
 		hardpoints[i].kind = loadout.items[i].kind;
 		hardpoints[i].count = loadout.items[i].count;
 	}
+	aircraft_count_weapons(self);
 }
 
 ///////////////////////////// weather and rules /////////////////////////////

@@ -449,3 +449,145 @@ TEST_SUITE(test_network_scenery_hash_and_state) {
 	state.angular_velocity = {0, 1, 0};
 	mu_test((net_state_at(state, 10.1).orientation * glm::vec3{0, 0, 1}).x > 0.05f);
 }
+
+// Anna behind Bob in fighters, both fly north with the same speed. All see them there.
+static void _duel(Party& party, float distance) {
+	for (auto* world : party.all) {
+		world->aircraft_templates["fighter"] = AircraftTemplate {
+			.short_name = "fighter",
+			.dat = fixture_path("weapons/fighter.dat"),
+			.dnm = fixture_path("aircraft/plane.dnm"),
+			.collision = fixture_path("crash/body.srf"),
+			.cockpit = fixture_path("aircraft/tetra.srf"),
+		};
+	}
+	for (auto* world : {&party.a, &party.b}) {
+		_own(*world).aircraft_template = world->aircraft_templates["fighter"];
+		_own(*world).should_be_loaded = true;
+		sim_load(*world);
+		_fly(*world, {0, -2000, world == &party.a ? 0 : distance}, 0, 200);
+	}
+	_own(party.b).iff = 1;
+	party.wait([&] {
+		int fighters = 0;
+		for (auto* world : party.all) {
+			for (const auto& aircraft : world->aircrafts) {
+				fighters += aircraft.aircraft_template.short_name == "fighter";
+			}
+		}
+		return fighters == 6;
+	});
+	_fly(party.a, {0, -2000, 0}, 0, 200);
+	_fly(party.b, {0, -2000, distance}, 0, 200);
+	party.run(0.5);
+}
+
+static void _run_straight(Party& party, double secs, const std::function<void()>& every_frame = [] {}) {
+	for (int i = 0; i < secs / SIM_DT; i++) {
+		for (auto* world : {&party.a, &party.b}) {
+			auto& self = _own(*world);
+			if (!self.damage.destroyed) {
+				airfield_put_in_air(self, {0, -2000, self.translation.z}, 0, 200);
+			}
+		}
+		every_frame();
+		party.frame();
+	}
+}
+
+TEST_SUITE(test_network_guns) {
+	Party party;
+	_duel(party, 300);
+	const auto anna = party.a.network.player, bob = party.b.network.player;
+	int seen = 0;
+	_run_straight(party, 0.5, [&] {
+		_own(party.a).weapons.trigger_gun = true;
+		seen = std::max(seen, (int) party.b.projectiles.size());
+	});
+	mu_test(seen > 5); // Bob sees the rounds
+	_run_straight(party, 1);
+	const float taken = _own(party.b).damage.taken;
+	mu_test(taken > 0);
+	mu_test(taken == _seen(party.a, "Bob").damage.taken && taken == _seen(party.server, "Bob").damage.taken);
+	_run_straight(party, 3, [&] { _own(party.a).weapons.trigger_gun = true; });
+	_run_straight(party, 1.5);
+	mu_test(_own(party.b).damage.destroyed && !_own(party.a).damage.destroyed);
+	mu_test(net_player_find(party.b, anna)->kills == 1 && net_player_find(party.a, bob)->deaths == 1);
+}
+
+TEST_SUITE(test_network_missiles_and_loadouts) {
+	Party party;
+	for (auto* world : party.all) {
+		world->network.link.latency = 0.05f;
+	}
+	_duel(party, 1500);
+	const auto has_missiles = [](const Aircraft& self) { return self.weapons.counts[(int) WeaponKind::AIM9X]; };
+	auto& anna = _own(party.a);
+	mu_test(aircraft_load_weapon(anna, "AIM9X", 1) >= 0 && has_missiles(anna) > 0);
+	aircraft_select_weapon(anna, WeaponKind::AIM9X);
+	_run_straight(party, 2);
+	mu_test(has_missiles(_seen(party.b, "Anna")) == has_missiles(anna) && has_missiles(_seen(party.server, "Anna")) == has_missiles(anna));
+	mu_test(_own(party.a).weapons.locked_target == _seen(party.a, "Bob").id);
+	mu_test(aircraft_is_locked_on(party.b, _own(party.b)));
+
+	mu_test(aircraft_fire_weapon(party.a, party.a.camera.aircraft - party.a.aircrafts.data(), WeaponKind::AIM9X));
+	int follows = 0, explosions = 0;
+	_run_straight(party, 5, [&] {
+		follows += aircraft_missile_incoming(party.b, _own(party.b)) != -1;
+		for (const auto& event : party.b.weapon_events) {
+			explosions += event.kind == WeaponEventKind::EXPLODED && event.weapon == WeaponKind::AIM9X;
+		}
+	});
+	mu_test(follows > 10); // Bob is warned
+	mu_test(explosions == 1); // and sees it explode once
+	mu_test(_own(party.b).damage.taken > 0 && _own(party.b).damage.taken == _seen(party.a, "Bob").damage.taken);
+	mu_test(party.a.projectiles.empty() && party.b.projectiles.empty() && party.server.projectiles.empty());
+	mu_test(party.b.network.shots.empty() && party.server.network.shots.empty());
+}
+
+TEST_SUITE(test_network_shots_that_nobody_can_fire) {
+	Party party;
+	_duel(party, 300);
+	auto& peer = party.server.network.server.peers[0];
+	const auto shoot = [&](NetShot shot) {
+		const auto count = party.server.projectiles.size();
+		net_channel_send(party.a.network.client.channel, NetMessage::SHOT, shot);
+		party.frame();
+		time_delay_millis(2);
+		party.frame();
+		return party.server.projectiles.size() > count;
+	};
+	const auto& anna = _own(party.a);
+	const NetShot fine { .kind = WeaponKind::GUN, .time = party.server.sim.time, .position = anna.translation, .velocity = {0, 0, 1900} };
+	mu_test(shoot(fine));
+	auto shot = fine;
+	shot.position.x += 5000;
+	mu_test(!shoot(shot)); // from somewhere else
+	shot = fine;
+	shot.velocity.x = 9000;
+	mu_test(!shoot(shot)); // too fast
+	shot = fine;
+	shot.kind = WeaponKind::AIM9;
+	shot.velocity = anna.velocity;
+	shot.speed_max = 9000;
+	shot.turn_rate = 40;
+	mu_test(shoot(shot));
+	for (const auto& projectile : party.server.projectiles) {
+		mu_test(projectile.speed_max <= 4 * 341 + 1000 && projectile.turn_rate < 2); // as any other
+	}
+
+	// more rounds than the gun has
+	int accepted = 0;
+	for (int i = 0; i < 500; i++) {
+		net_channel_send(party.a.network.client.channel, NetMessage::SHOT, fine, false);
+	}
+	const auto before = party.server.weapon_events.size();
+	party.frame();
+	time_delay_millis(5);
+	party.frame();
+	for (const auto& event : party.server.weapon_events) {
+		accepted += event.kind == WeaponEventKind::FIRED;
+	}
+	mu_test(accepted < 80 + (int) before);
+	mu_test(peer.channel.malformed == 0);
+}
