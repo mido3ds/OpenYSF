@@ -86,6 +86,11 @@ static void _ground_add(SceneryGround& self, const Field& field) {
 		if (mesh.visible) {
 			const auto m = field.transformation * transformation_matrix(mesh.translation, mesh.rotation);
 			self.terrains.push_back(SceneryGround::Terrain { .mesh = &mesh, .transformation = m, .inverse = glm::inverse(m) });
+			for (const auto& row : mesh.nodes_height) {
+				for (const float height : row) {
+					self.top = std::min(self.top, m[3].y - height);
+				}
+			}
 		}
 	}
 
@@ -193,6 +198,7 @@ namespace sys {
 			scenery_unload(self);
 			scenery_load(self);
 			signal_fire(world.signals.scenery_loaded);
+			world.projectiles.clear();
 		}
 
 		if (self.root_fld.should_be_transformed) {

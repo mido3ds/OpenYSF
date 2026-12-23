@@ -42,6 +42,7 @@ void game_init(World& world) {
 }
 
 void game_free(World& world) {
+	sys::weapons_free(world);
 	sys::ground_objs_free(world);
 	sys::aircrafts_free(world);
 	sys::scenery_free(world);
@@ -68,6 +69,8 @@ static void _sim_step(World& world) {
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
 	sys::aircrafts_handle_crashes(world);
+	sys::projectiles_update(world);
+	sys::weapons_update(world);
 
 	events_clear_once(world.events);
 
@@ -79,9 +82,11 @@ void sim_advance(World& world, double dt) {
 	constexpr double EPSILON = 1e-9;
 
 	// everybody saw them after the last call
-	auto& events = world.damage_events;
-	auto& seen = world.sim._damage_events_seen;
-	events.erase(events.begin(), events.begin() + std::min(seen, events.size()));
+	const auto erase_seen = [](auto& events, size_t seen) {
+		events.erase(events.begin(), events.begin() + std::min(seen, events.size()));
+	};
+	erase_seen(world.damage_events, world.sim._damage_events_seen);
+	erase_seen(world.weapon_events, world.sim._weapon_events_seen);
 
 	if (world.sim.paused) {
 		sim_load(world);
@@ -94,7 +99,8 @@ void sim_advance(World& world, double dt) {
 			remaining -= SIM_DT;
 		}
 	}
-	seen = events.size();
+	world.sim._damage_events_seen = world.damage_events.size();
+	world.sim._weapon_events_seen = world.weapon_events.size();
 }
 
 void render_frame(World& world) {
@@ -110,6 +116,7 @@ void render_frame(World& world) {
 	sys::hud_prepare_render(world);
 	sys::input_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
+	sys::weapons_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::hud_geoms_demo(world);
 

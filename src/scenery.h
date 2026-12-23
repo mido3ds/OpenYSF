@@ -27,6 +27,8 @@ struct SceneryGround {
 		glm::vec2 min, max;
 	};
 	mu::Vec<Area> areas;
+
+	float top; // world height of the highest place, everything above it is in the air
 };
 
 struct Scenery {

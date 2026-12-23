@@ -13,7 +13,7 @@ static void _control_surface_animate(Mesh& mesh, float position) {
 	mesh_animate(mesh, 0, position < 0 ? 1 : 2, std::abs(position));
 }
 
-static void _turret_animate(Mesh& mesh, const mu::Vec<Turret>& turrets) {
+void turrets_animate(Mesh& mesh, const mu::Vec<Turret>& turrets) {
 	for (const auto& turret : turrets) {
 		const bool heading = mesh.name == turret.heading_mesh, pitch = mesh.name == turret.pitch_mesh;
 		if (heading || pitch) {
@@ -88,7 +88,7 @@ static void _aircraft_mesh_animate(Mesh& mesh, const Aircraft& aircraft, double 
 		break;
 	}
 
-	_turret_animate(mesh, aircraft.turrets); // b29.dnm has turrets of another class
+	turrets_animate(mesh, aircraft.turrets); // b29.dnm has turrets of another class
 }
 
 namespace sys {

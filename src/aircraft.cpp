@@ -194,7 +194,14 @@ static void _aircraft_load_gear(Aircraft& self) {
 // TURRETHD 0 -80deg 80deg 0deg  #TURRET HEADING MIN MAX NEUTRAL
 // TURRETNM 0 GUN                #MESH THAT TURNS, or two of them: TURRETNH for heading and TURRETNP for pitch
 // TURRETCT 0 PILOT              #WHO CONTROLS IT, PILOT or GUNNER
-static mu::Vec<Turret> _turrets_from_dat(const DATMap& dat) {
+// TURRETAM 0 3000               #AMMO
+// TURRETIV 0 0.05sec            #SHOOTING INTERVAL
+// TURRETPW 0 2                  #POWER OF EACH ROUND
+// TURRETRG 0 1500m              #RANGE
+// TURRETWP 0 AIM120             #WHAT IT FIRES, a gun without it
+// TURRETAR 0                    #ANTI AIR CAPABLE
+// TURRETGD 0                    #ANTI GROUND CAPABLE
+mu::Vec<Turret> turrets_from_dat(const DATMap& dat) {
 	mu::Vec<Turret> self;
 
 	float count = 0;
@@ -239,6 +246,8 @@ static mu::Vec<Turret> _turrets_from_dat(const DATMap& dat) {
 			turret.pitch_mesh = rest;
 		} else if (line.key == "TURRETCT") {
 			turret.by_pilot = mu::StrView(rest) == "PILOT";
+		} else {
+			turret_weapon_parse(turret.weapon, line.key, rest);
 		}
 	}
 	return self;
@@ -308,7 +317,7 @@ static void _aircraft_load_controls(Aircraft& self) {
 	}
 	std::sort(self.flap_positions.begin(), self.flap_positions.end());
 
-	self.turrets = _turrets_from_dat(dat);
+	self.turrets = turrets_from_dat(dat);
 }
 
 void aircraft_load(Aircraft& self) {
@@ -371,8 +380,7 @@ void aircraft_load(Aircraft& self) {
 	// INITFUEL 75%                  #INITIAL FUEL
 	const float fuel_max = get("WEIGFUEL", 5000);
 	self.mass.fuel = fuel_max * get("INITFUEL", 1);
-	// INITLOAD 0.0t                 #INITIAL PAYLOAD
-	self.mass.load = get("INITLOAD", 0);
+	// see aircraft_load_weapons() for the load
 
 	// engine
 	// THRMILIT  7.4t                #THRUST AT MILITARY POWER
@@ -494,6 +502,8 @@ void aircraft_load(Aircraft& self) {
 	self.screen_center = glm::clamp(self.screen_center, -1.0f, 1.0f);
 
 	self.excameras = datmap_get_excameras(self.dat);
+
+	aircraft_load_weapons(self);
 
 	aircraft_load_crash(self);
 
