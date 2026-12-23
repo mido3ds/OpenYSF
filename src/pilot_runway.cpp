@@ -32,15 +32,30 @@ static bool _same_strip(const Runway& a, const Runway& b) {
 	return a.carrier_id == b.carrier_id && std::abs(glm::dot(a.dir, b.dir)) > 0.99f && _is_on(a, _place(a, b.touchdown), 0);
 }
 
-// where ships have moved it to
-static void _runway_refresh(const World& world, Runway& self) {
-	if (self.carrier_id != 0) {
-		const int index = world_find_ground_obj(world, self.carrier_id);
-		if (index == -1 || !runway_on_ground_obj(world, index, self)) {
-			self.carrier_id = 0;
-			self.velocity = {};
-		}
+// where ships have moved it to since the last step
+static void _runway_refresh(const World& world, Pilot& pilot) {
+	auto& self = pilot.runway;
+	if (self.carrier_id == 0) {
+		return;
 	}
+	const int index = world_find_ground_obj(world, self.carrier_id);
+	if (index != -1 && (pilot.phase == PilotPhase::TAXI_OUT || pilot.phase == PilotPhase::TAKE_OFF || pilot.phase == PilotPhase::CLIMB_OUT)) {
+		// the deck from where it stands, see _plan_departure(), isn't the one to land on
+		const auto& ship = world.ground_objs[index];
+		self.velocity = ground_obj_velocity_at(ship, self.touchdown);
+		self.touchdown += self.velocity * (float) SIM_DT;
+		self.dir = heading_dir(heading_of(self.dir) + ship.motion.turn_rate * (float) SIM_DT);
+	} else if (index == -1 || !runway_on_ground_obj(world, index, self)) {
+		self.carrier_id = 0;
+		self.velocity = {};
+	}
+}
+
+// over the ground, to the middle of the runway, which may sail to the side
+static float _line_track(const FlightState& state, const Aircraft& self, const Runway& runway) {
+	const float track = pilot_line_track(state, self.translation, runway.touchdown, heading_of(runway.dir));
+	const float speed = std::max(state.ground_speed - glm::dot(runway.velocity, runway.dir), 10.0f); // over the deck
+	return heading_of(heading_dir(track) * speed + runway.velocity);
 }
 
 float pilot_landing_distance(const Aircraft& self, const FlightState& state) {
@@ -86,8 +101,25 @@ float pilot_runway_cost(const World& world, int index, const Runway& runway, flo
 }
 
 static bool _clear_to_take_off(const World& world, int index) {
-	const auto& runway = world.aircrafts[index].pilot.runway;
-	const float own = _place(runway, world.aircrafts[index].translation).along;
+	const auto& self = world.aircrafts[index];
+	const auto& runway = self.pilot.runway;
+	const auto own = _place(runway, self.translation);
+	// does it have to wait for one that stands or rolls there
+	const auto is_before = [&](const Aircraft& other, int i, const RunwayPlace& place) {
+		constexpr float ABREAST = 30, MARGIN = 3; // metres
+		const float ahead = place.along - own.along;
+		if (ahead <= -ABREAST) {
+			return false;
+		}
+		if (ahead >= ABREAST || other.pilot.phase == PilotPhase::TAKE_OFF) {
+			return true;
+		}
+		if (std::abs(place.across - own.across) < std::max(self.half_span, 5.0f) + std::max(other.half_span, 5.0f) + MARGIN) {
+			return ahead > 0 || (ahead == 0 && i < index); // they would touch
+		}
+		// side by side, one after the other
+		return other.pilot.order.task != PilotTask::NONE && other.pilot.phase == PilotPhase::TAXI_OUT && i < index;
+	};
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 		const auto& other = world.aircrafts[i];
 		if (i == index || other.damage.destroyed || !other.visible) {
@@ -95,7 +127,7 @@ static bool _clear_to_take_off(const World& world, int index) {
 		}
 		const auto place = _place(runway, other.translation);
 		const float height = runway.touchdown.y - other.translation.y;
-		if (_is_on(runway, place, 0) && height < 60 && (place.along > own - 30 || !aircraft_on_ground(other))) {
+		if (_is_on(runway, place, 0) && height < 60 && (!aircraft_on_ground(other) || is_before(other, i, place))) {
 			return false;
 		}
 		if (other.pilot.order.task != PilotTask::NONE && other.pilot.phase == PilotPhase::FINAL
@@ -228,7 +260,7 @@ static bool _plan_departure(const World& world, int index, const FlightState& st
 	auto& self = const_cast<Aircraft&>(world.aircrafts[index]);
 	auto& pilot = self.pilot;
 	const auto pos = self.translation;
-	const auto front = aircraft_angles(self).front;
+	const auto front = heading_dir(heading_of(aircraft_angles(self).front)); // some stand on their tail
 	const float run = _takeoff_run(self, state, self.engine.thrust_abrn > 0);
 	pilot.taxi_path.clear();
 	pilot.taxi_next = 0;
@@ -551,7 +583,7 @@ static void _final(World& world, int index, const FlightState& state) {
 	if (slow) {
 		controls.gear.command = 1;
 		controls.flap.command = 1;
-		controls.wheel_brake = false;
+		controls.wheel_brake = on_ship; // it has the hook too
 	}
 	float speed = slow ? std::max(1.3f * state.stall_speed, pilot.landing_speed) : _pattern_speed(pilot, state);
 
@@ -587,8 +619,7 @@ static void _final(World& world, int index, const FlightState& state) {
 	}
 
 	Course course {
-		.track = pilot_line_track(state, self.translation, runway.touchdown, heading_of(runway.dir)),
-		.climb = climb, .speed = speed, .bank_max = height < 30 ? 0.1f : 0.45f,
+		.track = _line_track(state, self, runway), .climb = climb, .speed = speed, .bank_max = height < 30 ? 0.1f : 0.45f,
 	};
 	pilot_follow(self, state, course);
 	if (slow && height < 100) {
@@ -610,8 +641,7 @@ static void _roll_out(World& world, int index, const FlightState& state) {
 			return;
 		}
 		pilot_follow(self, state, {
-			.track = pilot_line_track(state, self.translation, runway.touchdown, heading_of(runway.dir)),
-			.climb = -TOUCHDOWN_SINK, .speed = 0, .bank_max = 0.05f,
+			.track = _line_track(state, self, runway), .climb = -TOUCHDOWN_SINK, .speed = 0, .bank_max = 0.05f,
 		});
 		controls.throttle = 0;
 		controls.spoiler.command = 0;
@@ -653,7 +683,7 @@ static void _roll_out(World& world, int index, const FlightState& state) {
 void pilot_use_runway(World& world, int index, const FlightState& state) {
 	auto& self = world.aircrafts[index];
 	auto& pilot = self.pilot;
-	_runway_refresh(world, pilot.runway);
+	_runway_refresh(world, pilot);
 
 	switch (pilot.phase) {
 	case PilotPhase::FLY: // but its wheels are on the ground

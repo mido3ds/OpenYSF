@@ -24,3 +24,6 @@ Menu pilot_menu(const World& world);
 
 // where wingmen fly, metres to the right, down and in front of the leader. index: 0 for the first wingman
 glm::vec3 pilot_formation_place(int index);
+
+// the one that this aircraft has already, or the first one that no other wingman of the leader has
+glm::vec3 pilot_formation_place_free(const World& world, ObjectId wingman, ObjectId leader);

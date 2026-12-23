@@ -50,6 +50,7 @@ struct GroundObj {
 	CollisionModel collision_model;
 	CollisionModel deck;      // where aircraft can stand on it, has no vertices if there is no such place
 	CollisionModel obstacles; // what of collision_model is above the deck, for the aircraft on it
+	float first_heading;      // radians clockwise from north, where it looked to when the scenery was loaded
 	Damage damage;
 	float burning;    // seconds since it was destroyed
 	bool has_shadow;  // no NOSHADOW in .dat

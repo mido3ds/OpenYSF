@@ -6,6 +6,7 @@ GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, const glm::mat4&
 		.ground_obj_template = ground_obj_template,
 		.translation = glm::vec3(transformation[3]),
 		.angles = local_euler_angles_from_mat(transformation),
+		.first_heading = heading_of(glm::vec3(transformation[2])),
 		.should_be_loaded = true,
 	};
 }

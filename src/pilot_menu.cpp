@@ -29,6 +29,37 @@ glm::vec3 pilot_formation_place(int index) {
 	return {index % 2 == 0 ? step * SIDE : -step * SIDE, step * BELOW, -step * BEHIND};
 }
 
+glm::vec3 pilot_formation_place_free(const World& world, ObjectId wingman, ObjectId leader) {
+	const auto is_taken = [&](const glm::vec3& place) {
+		constexpr float NEAR = 20;
+		return std::any_of(world.aircrafts.begin(), world.aircrafts.end(), [&](const Aircraft& other) {
+			const auto& order = other.pilot.order;
+			return other.id != wingman && order.target == leader && !other.damage.destroyed
+				&& (order.task == PilotTask::COVER || order.task == PilotTask::FORMATION) && glm::distance(order.position, place) < NEAR;
+		});
+	};
+	if (const int index = world_find_aircraft(world, wingman); index != -1) {
+		const auto& order = world.aircrafts[index].pilot.order;
+		if (order.target == leader && (order.task == PilotTask::COVER || order.task == PilotTask::FORMATION) && !is_taken(order.position)) {
+			return order.position;
+		}
+	}
+	int i = 0;
+	while (is_taken(pilot_formation_place(i))) {
+		i++;
+	}
+	return pilot_formation_place(i);
+}
+
+// where it is too, because wingmen often have the same type
+static mu::Str _receiver_name(const Aircraft& player, const Aircraft& other) {
+	const auto way = other.translation - player.translation;
+	const float angle = angle_between(heading_of(aircraft_angles(player).front), heading_of(way));
+	const int hour = mod((int) std::lround(angle / (RADIANS_MAX / 12)), 12);
+	return mu::str_tmpf("{}{}{} {} O'CLOCK {:.1f}NM", other.aircraft_template.short_name, other.tag.empty() ? "" : " ", other.tag,
+		hour ? hour : 12, glm::length(way) / NAUTICAL_MILE);
+}
+
 static mu::Vec<int> _receivers(const World& world, int player) {
 	mu::Vec<int> all;
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
@@ -59,8 +90,7 @@ Menu pilot_menu(const World& world) {
 		menu.title = "RADIO: TO";
 		const auto all = _receivers(world, player);
 		for (int i = self.first; i < std::min((int) all.size(), self.first + RECEIVERS_MAX); i++) {
-			const auto& other = world.aircrafts[all[i]];
-			add(mu::str_tmpf("{} {}", other.aircraft_template.short_name, other.tag));
+			add(_receiver_name(world.aircrafts[player], world.aircrafts[all[i]]));
 		}
 		if ((int) all.size() > RECEIVERS_MAX) {
 			menu.rows.push_back("9 MORE");
@@ -70,7 +100,7 @@ Menu pilot_menu(const World& world) {
 		}
 	} else {
 		const int index = world_find_aircraft(world, self.receiver);
-		menu.title = mu::str_format("RADIO: {}", index == -1 ? "NOBODY" : world.aircrafts[index].aircraft_template.short_name);
+		menu.title = mu::str_format("RADIO: {}", index == -1 ? "NOBODY" : _receiver_name(world.aircrafts[player], world.aircrafts[index]));
 		for (const auto& row : RADIO_ROWS) {
 			add(row.name);
 		}
@@ -107,23 +137,22 @@ static void _choose_command(World& world, const Aircraft& self, PilotTask task, 
 		message_show(world, "NO ANSWER");
 		return;
 	}
+	auto& other = world.aircrafts[index];
+	if (Runway runway; task == PilotTask::LAND && !pilot_find_base(world, other, false, runway)) {
+		message_show(world, mu::str_tmpf("{}: NO BASE HERE", _receiver_name(self, other)));
+		return; // it goes on with what it does
+	}
 	PilotOrder order { .task = task };
 	if (task == PilotTask::COVER || task == PilotTask::FORMATION) {
 		order.target = self.id;
-		int others = 0;
-		for (const auto& other : world.aircrafts) {
-			others += other.id != world.aircrafts[index].id && other.pilot.order.target == self.id && !other.damage.destroyed
-				&& (other.pilot.order.task == PilotTask::COVER || other.pilot.order.task == PilotTask::FORMATION);
-		}
-		order.position = pilot_formation_place(others);
+		order.position = pilot_formation_place_free(world, other.id, self.id);
 	} else if ((task == PilotTask::DOGFIGHT || task == PilotTask::GROUND_ATTACK)
 		&& _is_enemy(world, self, self.weapons.locked_target, task == PilotTask::GROUND_ATTACK)) {
 		order.target = self.weapons.locked_target; // the one that the player looks at
 	}
-	auto& other = world.aircrafts[index];
 	pilot_command(other, order);
 	other.pilot.returns_to_base = task != PilotTask::FORMATION && task != PilotTask::COVER;
-	message_show(world, mu::str_tmpf("{}: {}", other.aircraft_template.short_name, name));
+	message_show(world, mu::str_tmpf("{}: {}", _receiver_name(self, other), name));
 }
 
 namespace sys {

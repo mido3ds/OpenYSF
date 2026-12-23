@@ -116,7 +116,7 @@ static bool _runway_fit(Runway& self, const mu::Vec<Strip>& strips) {
 }
 
 Airports airports_from_scenery(const World& world) {
-	Airports self;
+	Airports self {};
 	const auto& scenery = world.scenery;
 	const auto ground = [&](glm::vec3 pos) {
 		pos.y = scenery_surface_at(scenery, pos.x, pos.z).y;

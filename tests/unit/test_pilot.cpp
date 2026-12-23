@@ -194,6 +194,58 @@ TEST_SUITE(test_pilot_lands) {
 	mu_test(plane.damage.taken == 0);
 }
 
+// a ship that sails away, and turns
+TEST_SUITE(test_pilot_uses_ship) {
+	World world {};
+	airfield_world_init(world);
+	const int index = _find_ground_obj(world, "TEST_SHIP");
+	mu_assert(index != -1);
+	world.aircrafts[0].translation = {0, -1, 100'000};
+
+	auto& ship = world.ground_objs[index];
+	// aircraft land to the left of where the ship goes, as on angled decks, but take off along it
+	ship.glide_slope.dir = glm::mat3(transformation_matrix({}, {glm::radians(170.0f), glm::radians(3.0f), 0})) * glm::vec3{0, 0, 1};
+	const int plane = airfield_add_plane(world, 0, {}, 0, 0);
+	auto& self = world.aircrafts[plane];
+	// 300 m are enough for it, without a catapult and wires
+	self.wing_area *= 4;
+	self.engine.thrust_mili *= 3;
+	self.engine.thrust_abrn *= 3;
+	self.brake_coeff = 1;
+	self.translation = ship.translation + glm::vec3{-5, -20 - self.landing_gear.rest_height, -140};
+	self.controls.gear = {1, 1};
+	self.should_be_parked = true;
+	sim_advance(world, 1);
+	mu_assert(self.deck == index);
+	pilot_command(self, {.task = PilotTask::CIRCLE, .altitude = 600});
+	float across = 0;
+	for (int i = 0; i < 60 * 40 && (i < 60 * 10 || self.deck == index); i++) {
+		sim_advance(world, SIM_DT);
+		if (self.deck == index) {
+			const auto place = glm::inverse(local_euler_angles_matrix(ship.angles, ship.translation)) * glm::vec4(self.translation, 1);
+			across = std::max(across, std::abs(place.x + 5));
+		}
+	}
+	mu_test(self.deck == -1);
+	mu_test(across < 3);
+	sim_advance(world, 30);
+	mu_test(!self.damage.destroyed && self.pilot.phase == PilotPhase::FLY);
+
+	// and back
+	mu_assert(ship.speed > 5);
+	const auto back = heading_dir(glm::radians(200.0f));
+	const int other = airfield_add_plane(world, 0, ship.translation + 8000.0f * back + glm::vec3{0, -500, 0}, 20, 90);
+	auto& lander = world.aircrafts[other];
+	lander.brake_coeff = 1;
+	pilot_command(lander, {.task = PilotTask::LAND, .name = "TEST_SHIP"});
+	int secs = 0;
+	for (; secs < 400 && lander.pilot.phase != PilotPhase::ARRIVED && !lander.damage.destroyed; secs++) {
+		sim_advance(world, 1);
+	}
+	mu_test(lander.deck == index && lander.pilot.phase == PilotPhase::ARRIVED);
+	mu_test(lander.damage.taken == 0);
+}
+
 TEST_SUITE(test_pilot_why_not) {
 	World world {};
 	airfield_world_init(world);
@@ -219,6 +271,30 @@ TEST_SUITE(test_pilot_gives_stick_back) {
 	world.events.stick_left = true;
 	sim_advance(world, SIM_DT);
 	mu_test(plane.pilot.order.task == PilotTask::NONE);
+
+	// the stick turns the camera of the observer
+	world.camera.mode = CameraMode::Observer;
+	pilot_command(plane, {.task = PilotTask::STRAIGHT});
+	sim_advance(world, 1);
+	mu_test(plane.pilot.order.task == PilotTask::STRAIGHT);
+	world.camera.mode = CameraMode::Chase;
+	world.events.stick_left = false;
+
+	// who touches the mouse doesn't want to fly, who moves it does
+	const auto move_mouse = [&](int pixels) {
+		world.events.mouse_dx = pixels;
+		sim_advance(world, SIM_DT);
+		world.events.mouse_dx = 0;
+	};
+	for (int i = 0; i < 5; i++) {
+		move_mouse(3);
+	}
+	sim_advance(world, 1);
+	mu_test(plane.pilot.order.task == PilotTask::STRAIGHT);
+	for (int i = 0; i < 8; i++) {
+		move_mouse(20);
+	}
+	mu_test(plane.pilot.order.task == PilotTask::NONE);
 }
 
 ///////////////////////////// other pilots /////////////////////////////
@@ -230,6 +306,7 @@ TEST_SUITE(test_pilot_flies_route) {
 	mu_assert(world.aircrafts.size() == 2);
 	world.aircrafts[0].translation = {0, -1, 100'000}; // out of the way
 	mu_test(world.aircrafts[1].is_traffic && world.aircrafts[1].tag == "TRAFFIC");
+	const auto traffic = world.aircrafts[1].id;
 
 	bool took_off = false, was_at_fix = false, landed = false, parked = false;
 	for (int i = 0; i < 1500 && !parked; i++) {
@@ -248,11 +325,38 @@ TEST_SUITE(test_pilot_flies_route) {
 	mu_test(world.aircrafts[1].damage.taken == 0);
 	mu_test(std::abs(world.aircrafts[1].translation.x - 200) < 30); // not on the runway
 
+	// it's the same one all the time, airports are only made once
+	mu_test(!world.airports.should_be_loaded && world.aircrafts[1].id == traffic);
+
 	// it goes with the scenery
 	world.settings.traffic = false;
 	world.scenery = scenery_new(world.scenery.scenery_template);
 	sim_advance(world, 2 * SIM_DT); // marks it in the first step
 	mu_test(world.aircrafts.size() == 1);
+}
+
+// two that stand side by side, and one behind them, wait for each other and not forever
+TEST_SUITE(test_pilot_takes_off_abreast) {
+	World world {};
+	airfield_world_init(world);
+	airfield_put_in_air(world.aircrafts[0], {-8000, -1500, -9000}, 0, 150);
+	const glm::vec3 places[] {{-15, -1, -1000}, {15, -1, -1000}, {0, -1, -1100}};
+	for (const auto& place : places) {
+		const int index = airfield_add_plane(world, 0, place, 0, 0);
+		world.aircrafts[index].should_be_parked = true;
+		pilot_command(world.aircrafts[index], {.task = PilotTask::CIRCLE, .altitude = 900});
+	}
+	double took_off[4] {};
+	for (int i = 0; i < 200; i++) {
+		sim_advance(world, 1);
+		for (int k = 1; k < 4; k++) {
+			mu_assert(!world.aircrafts[k].damage.destroyed);
+			if (took_off[k] == 0 && !aircraft_on_ground(world.aircrafts[k])) {
+				took_off[k] = i;
+			}
+		}
+	}
+	mu_test(took_off[1] > 0 && took_off[2] > took_off[1] + 3 && took_off[3] > took_off[2] + 3);
 }
 
 TEST_SUITE(test_pilot_formation) {
@@ -575,6 +679,43 @@ TEST_SUITE(test_pilot_menu_radio) {
 		_press_digit(world, i + 1);
 		mu_test(order.task == tasks[i]);
 	}
+
+	// a place is free again when its wingman does something else, and nobody gets one that somebody has
+	const auto say = [&](int number, int command) {
+		_press(world, &Events::radio_menu);
+		_press_digit(world, number);
+		_press_digit(world, command);
+	};
+	const auto place_of = [&world](int index) { return world.aircrafts[index].pilot.order.position; };
+	const int third = airfield_add_plane(world, 0, {-7700, -1500, -300}, 0, 140);
+	mu_test(pilot_menu(world).rows.empty());
+	say(1, 4);
+	say(2, 4);
+	say(3, 4);
+	mu_test(place_of(wingman) == pilot_formation_place(0));
+	mu_test(place_of(second) == pilot_formation_place(1));
+	mu_test(place_of(third) == pilot_formation_place(2));
+	say(1, 6);
+	say(3, 4);
+	mu_test(place_of(third) == pilot_formation_place(2));
+	say(1, 3);
+	mu_test(place_of(wingman) == pilot_formation_place(0));
+
+	// where there is no runway and no ship of their team they don't stop what they do
+	world.airports.runways.clear();
+	Runway base;
+	world.aircrafts[wingman].brake_coeff = 1;
+	mu_test(pilot_find_base(world, world.aircrafts[wingman], false, base) && base.carrier_id != 0);
+	world.aircrafts[wingman].brake_coeff = 0.1f;
+	mu_test(!pilot_find_base(world, world.aircrafts[wingman], false, base));
+	mu_test(!pilot_find_base(world, world.aircrafts[wingman], true, base));
+	world.aircrafts[wingman].brake_coeff = 1;
+	world.ground_objs[_find_ground_obj(world, "TEST_SHIP")].spawn.iff = 2;
+	say(1, 5);
+	mu_test(world.aircrafts[wingman].pilot.order.task == PilotTask::COVER);
+	mu_test(world.instruments.messages.back().text.find("NO BASE") != mu::Str::npos);
+	world.aircrafts[third].should_be_removed = true;
+	sim_load(world);
 
 	// who doesn't listen isn't there
 	world.aircrafts[wingman].pilot.ignores_radio = world.aircrafts[second].pilot.ignores_radio = true;

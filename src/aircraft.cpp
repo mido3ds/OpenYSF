@@ -685,15 +685,19 @@ namespace sys {
 		_aircrafts_remove(world);
 	}
 
-	// a start on a ship is where the ship is now
+	// A start on a ship is where the ship is now.
+	// P CARRIER "CARRIER_01" -4.22m 31.50m 15.71m -137.00deg 0.00deg 0.00deg
+	// Its heading isn't what the aircraft is turned to on the ship: all files have the sum of both headings, of the ship as the
+	// scenery places it and of the aircraft. C ATTITUDE and the places on the deck tell that.
 	static void _go_to_carrier(const World& world, Aircraft& self) {
 		if (!self.has_start || self.start.carrier.empty()) {
 			return;
 		}
 		for (const auto& ground_obj : world.ground_objs) {
 			if (ground_obj.spawn.tag == self.start.carrier) {
+				const auto attitude = self.start.carrier_attitude + glm::vec3{2 * ground_obj.first_heading, 0, 0};
 				const auto pose = local_euler_angles_matrix(ground_obj.angles, ground_obj.translation)
-					* transformation_matrix(self.start.carrier_position, self.start.carrier_attitude);
+					* transformation_matrix(self.start.carrier_position, attitude);
 				self.translation = glm::vec3(pose[3]);
 				self.orientation = glm::quat_cast(glm::mat3(pose));
 				return;
