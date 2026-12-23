@@ -21,6 +21,7 @@
 #include "effects.h"
 #include "flight_result.h"
 #include "instruments.h"
+#include "mission.h"
 #include "pilot_menu.h"
 #include "airport.h"
 #include "pilot.h"
@@ -284,6 +285,7 @@ struct World {
 	glm::vec3 wind; // m/s, where the air goes to, without turbulence, see wind_at()
 	Environment environment;
 	Instruments instruments; // of the player
+	MissionRun mission;
 	FlightResult flight_result;
 
 	mu::Vec<Collision> collisions; // of the last simulation step
@@ -435,6 +437,9 @@ namespace sys {
 	void weapons_update(World& world);
 	void weapons_prepare_render(World& world);
 	void weapons_free(World& world);
+
+	void mission_load(World& world);
+	void mission_update(World& world);
 
 	void instruments_update(World& world);
 	void hud_prepare_render(World& world);

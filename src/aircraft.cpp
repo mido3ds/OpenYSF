@@ -648,7 +648,8 @@ namespace sys {
 	void aircrafts_load(World& world) {
 		DEF_SYSTEM
 
-		if (const int player = player_index(world); world.events.respawn && player != -1 && world.aircrafts[player].damage.destroyed) {
+		const bool may_respawn = !world.mission.is_running || world.mission.data.can_continue;
+		if (const int player = player_index(world); world.events.respawn && may_respawn && player != -1 && world.aircrafts[player].damage.destroyed) {
 			world.events.respawn = false;
 			world.events.radio_menu = false; // it has the same key
 			aircraft_respawn(world, player);

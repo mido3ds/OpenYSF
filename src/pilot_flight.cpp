@@ -21,6 +21,9 @@ FlightState pilot_flight_state(const World& world, const Aircraft& self) {
 	state.excess = (aircraft_calc_thrust(self, 1, false, state.airspeed, state.air_density) - self.forces.drag) / (state.mass * GRAVITY);
 	const float wings = state.stall_speed > 0 ? glm::length2(state.airspeed / state.stall_speed) : 1;
 	state.load_max = std::min(wings, self.crash.load_max / LOAD_BREAKS);
+	if (self.pilot.load_max > 0) {
+		state.load_max = std::min(state.load_max, self.pilot.load_max);
+	}
 	return state;
 }
 

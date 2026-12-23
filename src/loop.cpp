@@ -56,6 +56,7 @@ void sim_load(World& world) {
 	sys::scenery_update(world);
 	sys::aircrafts_load(world);
 	sys::ground_objs_load(world);
+	sys::mission_load(world); // before the traffic, so its aircraft are the first ones
 	sys::airports_load(world);
 	sys::aircrafts_park(world); // on decks too
 
@@ -65,6 +66,7 @@ void sim_load(World& world) {
 static void _sim_step(World& world) {
 	sim_load(world);
 	sys::collisions_begin_step(world);
+	sys::mission_update(world);
 	sys::aircrafts_update(world);
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);

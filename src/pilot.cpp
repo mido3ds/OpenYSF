@@ -384,7 +384,7 @@ static bool _has_to_return(const World& world, int index) {
 void pilot_return_to_base(World& world, int index) {
 	auto& self = world.aircrafts[index];
 	mu::log_info("'{}' returns to base", self.aircraft_template.short_name);
-	pilot_command(self, {.task = PilotTask::LAND});
+	pilot_command(self, {.task = PilotTask::LAND, .name = self.pilot.home});
 	self.pilot.lands_by_order = true;
 }
 

@@ -11,6 +11,24 @@ bool aircraft_select_weapon(Aircraft& self, WeaponKind kind) {
 	return self.weapons.counts[(int) kind] > 0;
 }
 
+void aircraft_unload_weapons(Aircraft& self) {
+	const int rounds = self.weapons.gun_rounds;
+	self.weapons.hardpoints.clear();
+	std::fill(std::begin(self.weapons.counts), std::end(self.weapons.counts), 0);
+	self.weapons.flares = 0;
+	self.weapons.counts[(int) WeaponKind::GUN] = self.weapons.gun_rounds = rounds;
+}
+
+int aircraft_load_weapon(Aircraft& self, mu::StrView name, int count) {
+	const auto kind = name == "IFLR" ? WeaponKind::FLR : weapon_kind_find(name);
+	if (kind == WeaponKind::NONE) {
+		return 0;
+	}
+	self.weapons.hardpoints.push_back(Hardpoint { .kind = kind, .count = count });
+	self.weapons.counts[(int) kind] += count;
+	return count;
+}
+
 bool world_target_at(const World& world, ObjectId target, glm::vec3& position, glm::vec3& velocity) {
 	if (const int i = world_find_aircraft(world, target); i != -1 && !world.aircrafts[i].damage.destroyed) {
 		position = world.aircrafts[i].translation;

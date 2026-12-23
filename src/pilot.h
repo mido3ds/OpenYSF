@@ -63,6 +63,12 @@ struct Pilot {
 	bool ignores_radio;  // AIRFLAGS 1: traffic of the scenery
 	bool returns_to_base = true; // lands when fuel or weapons run out, unless it's the autopilot of the player
 
+	// of a mission, see MissionIntention
+	mu::Str home;        // tag of the ship that it returns to, empty -> the best runway
+	float load_max;      // g that it pulls at most, 0 -> what the aircraft can
+	float altitude_min;  // metres above y=0, it doesn't fight below
+	bool never_evades;
+
 	PilotPhase phase;
 	float phase_time; // seconds that it's in the phase
 

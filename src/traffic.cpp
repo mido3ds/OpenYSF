@@ -56,7 +56,7 @@ namespace sys {
 				aircraft.should_be_removed = true;
 			}
 		}
-		if (world.settings.traffic) {
+		if (world.settings.traffic && (!world.mission.is_running || world.mission.data.has_scenery_traffic)) {
 			_traffic_spawn(world);
 		}
 	}

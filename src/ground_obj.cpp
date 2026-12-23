@@ -25,11 +25,13 @@ static void _motion_load(GroundObj& self) {
 		return fallback;
 	};
 	// MAXSPEED 40km/h
-	motion.speed_max = get("MAXSPEED", 0);
+	motion.speed_max = self.spawn.speed_max.value_or(get("MAXSPEED", 0));
 	// MAXROTAT 45deg
-	motion.turn_rate_max = glm::radians(get("MAXROTAT", 0));
+	motion.turn_rate_max = self.spawn.turn_rate_max.value_or(glm::radians(get("MAXROTAT", 0)));
 	// MAXACCEL 8km/h                 each second. Ships take minutes to get fast.
-	const bool is_ship = datmap_get_str(self.dat, "GRNDTYPE") == "NAVYSHIP";
+	const auto type = datmap_get_str(self.dat, "GRNDTYPE");
+	const bool is_ship = type == "NAVYSHIP";
+	self.is_combatant = is_ship || type == "TANK";
 	motion.accel = get("MAXACCEL", is_ship ? 0.1f : 2.2f);
 	// HUGROUND TRUE
 	motion.hugs_ground = datmap_get_bool(self.dat, "HUGROUND", false);
@@ -73,10 +75,15 @@ static void _motion_set_path(GroundObj& self, Scenery& scenery) {
 	motion.path.clear();
 	motion.path_next = 0;
 	motion.height = scenery_surface_at(scenery, self.translation.x, self.translation.z).y - self.translation.y;
-	if (self.spawn.path_tag.empty()) {
+	motion.path = self.spawn.path_points;
+	motion.path_is_loop = self.spawn.path_is_loop;
+	if (motion.path.empty() && self.spawn.path_tag.empty()) {
 		return;
 	}
 	for (const Field* field : field_list_recursively(scenery.root_fld, mu::memory::tmp())) {
+		if (!motion.path.empty()) {
+			break;
+		}
 		for (const auto& path : field->ground_paths) {
 			if (path.tag != self.spawn.path_tag || path.points.size() < 2) {
 				continue;
@@ -86,9 +93,6 @@ static void _motion_set_path(GroundObj& self, Scenery& scenery) {
 				motion.path.push_back(glm::vec3(m * glm::vec4(point, 1)));
 			}
 			motion.path_is_loop = path.is_loop;
-		}
-		if (!motion.path.empty()) {
-			break;
 		}
 	}
 	const int count = motion.path.size();

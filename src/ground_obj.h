@@ -55,6 +55,7 @@ struct GroundObj {
 	bool has_shadow;  // no NOSHADOW in .dat
 	mu::Vec<Turret> turrets; // and guns, cannon and launchers
 	bool can_be_target = true; // GAMEOBJE of .dat, trees aren't
+	bool is_combatant; // tank or warship. Guns on the ground shoot at no others, but for GROUND_OBJ_TARGETS_ANY
 	glm::vec3 aim_at;        // in it, where to shoot at
 	float min_damage; // MINIDAMG of .dat, hits that aren't stronger do nothing
 

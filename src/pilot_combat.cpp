@@ -155,7 +155,7 @@ static bool _stay_above_ground(const World& world, Aircraft& self, const FlightS
 	auto& pilot = self.pilot;
 	if (world.sim.time >= pilot.look_time) {
 		pilot.look_time = world.sim.time + 0.25;
-		pilot.ground_ahead = -INFINITY;
+		pilot.ground_ahead = pilot.altitude_min > 0 ? pilot.altitude_min - margin : -INFINITY;
 		for (const float seconds : {0, 2, 4, 7}) {
 			const auto pos = self.translation + seconds * self.velocity;
 			pilot.ground_ahead = std::max(pilot.ground_ahead, -scenery_surface_at(world.scenery, pos.x, pos.z).y);
@@ -241,7 +241,7 @@ static bool _avoid_collision(const World& world, Aircraft& self, const FlightSta
 // A missile can't turn as well as an aircraft that flies across its way, and flares do the rest.
 static bool _evade_missile(const World& world, Aircraft& self, const FlightState& state) {
 	const int missile = aircraft_missile_incoming(world, self);
-	if (missile == -1) {
+	if (missile == -1 || self.pilot.never_evades) {
 		return false;
 	}
 	constexpr float SECONDS = 6, LAST_SECONDS = 2.5f;

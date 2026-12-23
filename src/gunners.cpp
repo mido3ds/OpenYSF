@@ -10,8 +10,8 @@ static bool _is_flying(const World& world, const Aircraft& self) {
 }
 
 // The nearest enemy that the weapon may shoot at, 0 if there is none in range.
-// from: of the world, owner: id of what has the weapon
-static ObjectId _find_target(const World& world, const TurretWeapon& weapon, const glm::vec3& from, ObjectId owner, int iff) {
+// from: of the world, owner: id of what has the weapon, only_combatants: see GroundObj::is_combatant
+static ObjectId _find_target(const World& world, const TurretWeapon& weapon, const glm::vec3& from, ObjectId owner, int iff, bool only_combatants) {
 	float best = weapon.range;
 	ObjectId found = 0;
 	for (const auto& other : world.aircrafts) {
@@ -27,7 +27,8 @@ static ObjectId _find_target(const World& world, const TurretWeapon& weapon, con
 	if (weapon.anti_ground) {
 		for (const auto& other : world.ground_objs) {
 			const float distance = glm::distance(other.translation, from);
-			if (distance < best && other.id != owner && other.spawn.iff != iff && other.visible && !other.damage.destroyed && other.can_be_target) {
+			if (distance < best && other.id != owner && other.spawn.iff != iff && other.visible && !other.damage.destroyed && other.can_be_target
+				&& (other.is_combatant || !only_combatants)) {
 				best = distance;
 				found = other.id;
 			}
@@ -63,7 +64,7 @@ namespace sys {
 					continue;
 				}
 				if (looks_now(self.id)) {
-					turret.weapon.target = _find_target(world, turret.weapon, self.translation, self.id, self.iff);
+					turret.weapon.target = _find_target(world, turret.weapon, self.translation, self.id, self.iff, false);
 				}
 				if (_is_in_range(world, turret.weapon, self.translation)) {
 					aircraft_turret_aim(world, i, t, turret.weapon.target);
@@ -73,9 +74,10 @@ namespace sys {
 			}
 		}
 
+		const bool is_quiet = world.mission.is_running && !world.mission.data.ground_fire;
 		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			auto& self = world.ground_objs[i];
-			if (self.turrets.empty() || self.damage.destroyed || !self.visible) {
+			if (self.turrets.empty() || self.damage.destroyed || !self.visible || is_quiet) {
 				continue;
 			}
 			for (int t = 0; t < (int) self.turrets.size(); t++) {
@@ -84,7 +86,8 @@ namespace sys {
 					continue;
 				}
 				if (looks_now(self.id)) {
-					turret.weapon.target = _find_target(world, turret.weapon, self.translation, self.id, self.spawn.iff);
+					turret.weapon.target = _find_target(world, turret.weapon, self.translation, self.id, self.spawn.iff,
+						!(self.spawn.flags & GROUND_OBJ_TARGETS_ANY));
 				}
 				if (_is_in_range(world, turret.weapon, self.translation)) {
 					ground_obj_turret_aim(world, i, t, turret.weapon.target);
