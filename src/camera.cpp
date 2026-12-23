@@ -324,12 +324,14 @@ static void _place_at_computer(const World& world, Camera& self) {
 	self.velocity = computer.velocity;
 }
 
-// it stays where it was when the weapon hit something, until there is another one
+// it stays where the weapon hit something, until there is another one
 static void _place_at_weapon(const World& world, Camera& self) {
 	int index = world_find_projectile(world, self.weapon);
 	if (index == -1) {
 		index = _last_weapon(world, self);
 		if (index == -1) {
+			const auto back = self.position - self.target_pos;
+			self.position = self.target_pos + normalize_or_zero(back) * std::max(glm::length(back), self.weapon_explosion);
 			return;
 		}
 		self.weapon = world.projectiles[index].id;
@@ -341,6 +343,7 @@ static void _place_at_weapon(const World& world, Camera& self) {
 	self.target_pos = glm::mix(projectile.step_start, projectile.position, sim_step_shown(world));
 	self.position = self.target_pos - direction * BEHIND + self.world_up * ABOVE;
 	self.velocity = projectile.velocity;
+	self.weapon_explosion = weapon_is_bomb(projectile.kind) ? 0.5f * projectile.blast_radius : 0;
 }
 
 // from the belly to where the bomb falls, the way of the aircraft is up

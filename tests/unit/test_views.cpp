@@ -381,6 +381,17 @@ TEST_SUITE(test_views_weapon) {
 	// something that doesn't move
 	world.projectiles.back().velocity = {};
 	mu_test(follows({30, -800, 100}));
+
+	// the explosion of a bomb is seen from outside
+	world.projectiles.clear();
+	fire(WeaponKind::B500, plane.id, {40, -700, 0});
+	world.projectiles.back().blast_radius = 120;
+	mu_test(follows({40, -700, 0}));
+	world.projectiles.clear();
+	for (int i = 0; i < 2; i++) {
+		sys::camera_update(world);
+		mu_test(camera.target_pos == glm::vec3(40, -700, 0) && almost_equal(glm::distance(camera.position, camera.target_pos), 60.0f));
+	}
 }
 
 TEST_SUITE(test_views_sub_window) {
