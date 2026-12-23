@@ -28,7 +28,7 @@ static void _draw_screen(World& world) {
 static void _draw_sound(World& world) {
 	auto& ui = world.shell.ui;
 	auto& settings = world.settings;
-	ui_toggle(ui, "Sound", settings.sound);
+	ui_toggle(ui, "Play sounds", settings.sound);
 	float percent = std::round(100 * settings.volume);
 	if (ui_number(ui, "Volume", percent, 0, 100, "%.0f%%", settings.sound)) {
 		settings.volume = percent / 100;
@@ -166,10 +166,10 @@ static const ControlLabel BUTTON_LABELS[] = {
 	{WEAPONS, "FIREWEAPON", "Fire selected weapon"},
 	{WEAPONS, "SELECTWEAPON", "Next weapon"},
 	{WEAPONS, "FIREGUN", "Fire the gun"},
-	{WEAPONS, "FIREAAM", "Fire air-to-air missile"},
-	{WEAPONS, "FIREAGM", "Fire ground missile"},
-	{WEAPONS, "FIREROCKET", "Fire a rocket"},
-	{WEAPONS, "DROPBOMB", "Drop a bomb"},
+	{WEAPONS, "FIREAAM", "Air-to-air missile"},
+	{WEAPONS, "FIREAGM", "Air-to-ground missile"},
+	{WEAPONS, "FIREROCKET", "Rocket"},
+	{WEAPONS, "DROPBOMB", "Bomb"},
 	{WEAPONS, "DISPENSEFLARE", "Flare"},
 	{WEAPONS, "SMOKE", "Smoke"},
 	{WEAPONS, "CYCLESMOKESELECTOR", "Next smoke generator"},
@@ -417,7 +417,7 @@ static void _draw_joystick(World& world) {
 	for (int i = 0; i < INPUT_JOYSTICKS; i++) {
 		if (const auto& joystick = world.input.joysticks[i]; joystick.handle) {
 			const char* name = SDL_JoystickName(joystick.handle);
-			ui_label(ui, mu::str_tmpf("Joystick {}", i + 1), name ? name : "?");
+			ui_label(ui, mu::str_tmpf("Joy {}", i + 1), name ? name : "?");
 			any = true;
 		}
 	}

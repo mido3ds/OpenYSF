@@ -18,12 +18,12 @@ enum class FlightFormation { NONE, DIAMOND, DELTA, COUNT };
 
 // what an aircraft takes with it
 struct FlightLoadout {
-	bool is_custom; // else what its .dat file says
+	bool is_custom = false; // else what its .dat file says
 	int fuel = 100; // percent of its tanks
-	int counts[WEAPON_KINDS]; // of each, tanks of FUEL. Not of GUN and SMOKE
-	int flares;     // in the aircraft
-	bool has_smoke; // oil to draw in the sky
-	int smoke_color; // in SMOKE_COLORS
+	int counts[WEAPON_KINDS] {}; // of each, tanks of FUEL. Not of GUN and SMOKE
+	int flares = 0; // in the aircraft
+	bool has_smoke = false; // oil to draw in the sky
+	int smoke_color = 0; // in SMOKE_COLORS
 };
 
 // the first one is what the aircraft has
@@ -40,12 +40,12 @@ struct FlightMember {
 };
 
 struct FlightConditions {
-	bool night;
-	float wind_from;       // degrees clockwise from north, where the wind comes from
-	float wind_speed;      // kt
+	bool night = false;
+	float wind_from = 0;   // degrees clockwise from north, where the wind comes from
+	float wind_speed = 0;  // kt
 	float visibility = 20000; // metres
-	int clouds;            // 0 none, 1 some, 2 many, 3 overcast
-	float turbulence;      // m/s
+	int clouds = 0;        // 0 none, 1 some, 2 many, 3 overcast
+	float turbulence = 0;  // m/s
 };
 
 struct FlightSetup {

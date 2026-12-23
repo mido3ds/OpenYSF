@@ -151,6 +151,6 @@ TEST_SUITE(test_input_names) {
 	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_VOLUMEUP).empty()); // the file has no word for it
 	mu_test(input_button_name(INPUT_MOUSE, 0) == "Mouse left");
 	mu_test(input_button_name(INPUT_WHEEL, -1) == "Wheel down");
-	mu_test(input_button_name(1, 0) == "Joystick 2 button 1");
-	mu_test(input_axis_name(0, 2) == "Joystick 1 axis 3");
+	mu_test(input_button_name(1, 0) == "Joy 2 button 1");
+	mu_test(input_axis_name(0, 2) == "Joy 1 axis 3");
 }

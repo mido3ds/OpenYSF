@@ -149,7 +149,10 @@ void ui_footer(ShellUi&) {
 	ImGui::BeginChild("footer", {0, 0}, false, ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar);
 }
 
-void ui_panel_end(ShellUi&) {
+void ui_panel_end(ShellUi&, bool has_footer) {
+	if (!has_footer) { // else the footer comes after the last one
+		ImGui::NavMoveRequestTryWrapping(ImGui::GetCurrentWindow(), ImGuiNavMoveFlags_LoopY);
+	}
 	ImGui::EndChild();
 	ImGui::End();
 }
@@ -297,8 +300,13 @@ bool ui_number(ShellUi& self, mu::StrView label, float& value, float min, float 
 }
 
 bool ui_number(ShellUi& self, mu::StrView label, int& value, int min, int max, const char* format, bool enabled) {
-	return _number(self, label, value, min, max, std::max((max - min) / 20, 1), enabled, [&](const char* id) {
-		ImGui::SliderInt(id, &value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
+	const bool typed = max - min > 1000; // too many for a slider
+	return _number(self, label, value, min, max, typed ? 1 : std::max((max - min) / 20, 1), enabled, [&](const char* id) {
+		if (typed) {
+			ImGui::InputInt(id, &value, 0);
+		} else {
+			ImGui::SliderInt(id, &value, min, max, format, ImGuiSliderFlags_AlwaysClamp);
+		}
 	});
 }
 
@@ -371,7 +379,7 @@ bool ui_text(ShellUi& self, mu::StrView label, mu::Str& value, int length_max) {
 	return value != before;
 }
 
-constexpr float CLEAR_WIDTH = 74; // units
+constexpr float CLEAR_WIDTH = 90; // units
 
 bool ui_binding(ShellUi& self, mu::StrView label, const char* keys, bool enabled) {
 	const bool scripted = _is_acted_on(self, ShellWidgetKind::BUTTON, label, keys, enabled);

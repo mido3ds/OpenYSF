@@ -480,7 +480,7 @@ mu::Str input_button_name(int device, int code) {
 		return code == 0 ? mu::Str("Mouse left") : code == 1 ? mu::Str("Mouse right") : code == 2 ? mu::Str("Mouse middle")
 			: mu::str_format("Mouse {}", code + 1);
 	} else if (device != INPUT_KEYBOARD) {
-		return mu::str_format("Joystick {} button {}", device + 1, code + 1);
+		return mu::str_format("Joy {} button {}", device + 1, code + 1);
 	}
 	const auto word = _key_word(code);
 	if (word.empty() || word.size() == 1) {
@@ -492,7 +492,7 @@ mu::Str input_button_name(int device, int code) {
 
 mu::Str input_axis_name(int device, int axis) {
 	return device == INPUT_MOUSE ? mu::str_format("Mouse {}", axis == 0 ? "left and right" : "up and down")
-		: mu::str_format("Joystick {} axis {}", device + 1, axis + 1);
+		: mu::str_format("Joy {} axis {}", device + 1, axis + 1);
 }
 
 mu::Str control_assignment_to_str(const ControlAssignment& self) {

@@ -47,7 +47,7 @@ void ui_end(ShellUi& self);
 // Parts of the picture that the panel covers, 0..1. The last lines are always visible, at the bottom: begin them by ui_footer().
 void ui_panel_begin(ShellUi& self, const char* id, const char* title, glm::vec2 from, glm::vec2 to, bool has_footer = true);
 void ui_footer(ShellUi& self);
-void ui_panel_end(ShellUi& self);
+void ui_panel_end(ShellUi& self, bool has_footer = true);
 
 // the last widget has the focus when the panel has just appeared, else the first one gets it
 void ui_default_focus();

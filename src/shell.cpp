@@ -114,7 +114,7 @@ static void _add_files(mu::Vec<mu::Str>& names, mu::StrView dir, mu::StrView pre
 			names.push_back(mu::str_format("{}{}", prefix, it->path().filename().string()));
 		}
 	}
-	std::sort(names.begin(), names.end());
+	std::sort(names.begin(), names.end(), [](const auto& a, const auto& b) { return SDL_strcasecmp(a.c_str(), b.c_str()) < 0; });
 }
 
 static mu::Str _file_path(const World& world, mu::StrView name) {
@@ -189,7 +189,7 @@ static void _draw_network(World& world) {
 	if (ui_choice(self.ui, "Field", self.setup.scenery, shell_scenery_names(world))) {
 		self.setup.player.start.clear();
 	}
-	ui_toggle(self.ui, "Other computers can join", form.others_can_join);
+	ui_toggle(self.ui, "Others can join", form.others_can_join);
 	ui_note(self.ui, "Nothing listens on the network before you host a game. Without this option only programs on this computer reach it.");
 	_button_for(self, "Host", ShellRequest::HOST, !form.user_name.empty(), 160);
 	ui_footer(self.ui);
@@ -306,7 +306,7 @@ static void _prepare(World& world, ShellScreen screen) {
 void shell_open(World& world, ShellScreen screen) {
 	auto& self = world.shell;
 	_enable(world);
-	if (screen == ShellScreen::MAIN) {
+	if (screen <= ShellScreen::OPEN || screen == ShellScreen::NETWORK) { // about the next flight
 		self.in_flight = false;
 	}
 	if (screen == self.screen) {
@@ -584,7 +584,7 @@ void shell_draw(World& world) {
 	ui_begin(self.ui);
 	ui_panel_begin(self.ui, info.name, info.title, info.from, info.to, info.has_footer);
 	info.draw(world);
-	ui_panel_end(self.ui);
+	ui_panel_end(self.ui, info.has_footer);
 	ui_end(self.ui);
 }
 

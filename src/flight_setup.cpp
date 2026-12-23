@@ -81,12 +81,13 @@ int flight_loadout_max(Aircraft& self, const FlightLoadout& loadout, WeaponKind 
 			_load(self, other, loadout.counts[(int) other]);
 		}
 	}
-	constexpr int MANY = 1000; // of what has no limit
+	// a file without places and without MAXNMAAM and such allows any number, so B747 may go to war. shortcut: 20 are fun enough
+	constexpr int MANY = 1000, WITHOUT_LIMIT = 20;
 	_load(self, kind, MANY);
 	const int max = flight_loadout_of(self).counts[(int) kind];
 	self.weapons = weapons;
 	self.mass = mass;
-	return max;
+	return max >= MANY ? WITHOUT_LIMIT : max;
 }
 
 ///////////////////////////// weather /////////////////////////////
@@ -122,7 +123,7 @@ FlightConditions flight_conditions_of(const World& world) {
 
 FlightSetup flight_setup_default(const World& world) {
 	const auto& settings = world.settings;
-	FlightSetup self {};
+	FlightSetup self;
 	if (const auto* scenery = templates_default(world.scenery_templates, settings.default_scenery)) {
 		self.scenery = scenery->name;
 	}
