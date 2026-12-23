@@ -260,6 +260,7 @@ TEST_SUITE(test_hud_nothing_overlaps) {
 				message_show(world, mu::str_tmpf("{}: INTERCEPT THE BOMBERS THAT COME FROM THE NORTH BEFORE THEY REACH THE CITY, THEN LAND", i));
 			}
 			world.sim.paused = world.input.quit_armed = true;
+			plane.translation.y = -200;
 			world.mode.is_running = true;
 			world.mode.settings.kind = ModeKind::RACE;
 			world.mode.race = { .gates {{{0, 0, 5000}, 50}, {{5000, 0, 0}, 50}}, .laps = 2, .racers {{ .id = plane.id }} };
@@ -281,7 +282,8 @@ TEST_SUITE(test_hud_nothing_overlaps) {
 					}
 				}
 				if (busy) {
-					mu_test(_shows(world, "STALL") && _shows(world, "PAUSED") && _shows(world, "Press Escape again to quit") && _shows(world, "5.1 KM"));
+					mu_test(_shows(world, "STALL") && _shows(world, "PAUSED") && _shows(world, "Press Escape again to quit") && _shows(world, "5.0 KM"));
+					mu_test(simple || _shows(world, "RA 653"));
 					mu_test(texts.end() != std::find_if(texts.begin(), texts.end(), [](const auto& text) { return text.text.starts_with("5: INTERCEPT"); })); // the last
 					mu_test(_find(world, "PAUSED")->p.y < _find(world, "STALL")->p.y);
 				}

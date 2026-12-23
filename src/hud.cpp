@@ -373,7 +373,7 @@ static float _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	_bar(pen, {-1.00f, -0.80f}, {-0.94f, -0.42f}, data.fuel, "FUEL", TEXT * 0.8f);
 	pen_text(pen, mu::str_tmpf("{:.0f}%", 100 * data.fuel), {-0.97f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
 	pen_text(pen, controls.afterburner ? "AB" : mu::str_tmpf("{:.0f}%", 100 * data.throttle), {-1.13f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
-	_control_positions(self, {-0.89f, -0.80f}, {-0.63f, -0.54f}); // left of panels
+	_control_positions(self, {-0.89f, -0.79f}, {-0.65f, -0.55f}); // left of panels
 
 	if (!has_panel) {
 		_rose(pen, world, data, {0, -0.72f}, 0.2f, TEXT);
@@ -382,7 +382,7 @@ static float _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	// devices
 	constexpr float RADIO_ALTITUDE_MAX = 2500; // ft, radio altimeters don't measure more
 	if (data.radio_altitude < RADIO_ALTITUDE_MAX) {
-		pen_text(pen, mu::str_tmpf("RA {:.0f}", data.radio_altitude), {0.70f, -0.35f - TEXT * 1.6f}, TEXT);
+		pen_text(pen, mu::str_tmpf("RA {:.0f}", data.radio_altitude), {1.24f, 0.474f}, TEXT, PenAlign::RIGHT); // panels are below the tape, warnings above it
 	}
 	if (!_is_on_panel(self, GaugeKind::GEAR)) {
 		pen_text(pen, mu::str_tmpf("GEAR {}", _device_state(controls.gear, "DOWN", "UP")), {0.54f, -0.52f}, TEXT);
