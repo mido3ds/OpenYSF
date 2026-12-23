@@ -105,6 +105,9 @@ struct Pilot {
 
 Pilot pilot_new(const PilotOrder& order);
 
+// The same order from the beginning, because its aircraft is somewhere else now.
+void pilot_restart(Pilot& self);
+
 // Give it another order, whatever it does now. A landing aircraft goes around, one on the ground takes off when it has to.
 void pilot_command(Aircraft& self, const PilotOrder& order);
 

@@ -486,6 +486,20 @@ static void _press_digit(World& world, int digit) {
 	sim_advance(world, SIM_DT);
 }
 
+// the pilot of an aircraft that waits on the ground, or lands, may find himself in the air by a start
+TEST_SUITE(test_pilot_begins_again_at_a_start) {
+	World world {};
+	airfield_world_init(world);
+	auto& plane = world.aircrafts[0];
+	pilot_command(plane, {.task = PilotTask::STRAIGHT});
+	plane.pilot.ignores_radio = true;
+	plane.pilot.phase = PilotPhase::PARKED;
+	aircraft_set_start(plane, {.position = {-8000, -1500, 0}, .speed = 140, .throttle = 0.7f});
+	mu_test(plane.pilot.phase == PilotPhase::FLY && plane.pilot.order.task == PilotTask::STRAIGHT && plane.pilot.ignores_radio);
+	sim_advance(world, 60);
+	mu_test(std::abs(-plane.translation.y - 1500) < 50);
+}
+
 TEST_SUITE(test_pilot_menu_autopilot) {
 	World world {};
 	airfield_world_init(world);

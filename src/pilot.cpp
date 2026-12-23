@@ -48,6 +48,13 @@ Pilot pilot_new(const PilotOrder& order) {
 	return Pilot { .order = order };
 }
 
+void pilot_restart(Pilot& self) {
+	Pilot fresh = pilot_new(self.order);
+	fresh.ignores_radio = self.ignores_radio;
+	fresh.returns_to_base = self.returns_to_base;
+	self = std::move(fresh);
+}
+
 void pilot_set_phase(Pilot& self, PilotPhase phase) {
 	self.phase = phase;
 	self.phase_time = 0;
