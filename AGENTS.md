@@ -289,7 +289,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Moving ground objects**: `sys::ground_objs_update` moves ships and vehicles along their ground path, and what stands on a deck
   goes with it. `Aircraft::deck_velocity` is that of the ground under the wheels.
 - **Airports**: `World::airports` is made when a scenery is loaded. Decks move, so find a runway again
-  (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now. `pilot_find_base` finds where a pilot can land.
+  (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now. Without an ILS the way down is 3 degrees, or steeper
+  where hills are below it. `pilot_find_base` finds where a pilot can land.
 - **Menus** of the receivers, autopilot, radio and sub window: one is open at a time, so whoever opens one calls `menus_close()`
   before. `menu_shown()` is what the HUD and `state` show, in every view. `events_collect` asks `menu_takes_digit()` and gives the
   digit to the menu as `Events::menu_digit` in place of the function of the key. The menu of the stations leaves out 7 and 8,
@@ -324,7 +325,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Trees and villages** are in no file, and as solid as they look: aircraft and `World::vehicle` crash into them (`DamageCause::TREE`, `HOUSE`), weapons,
   gunners and cameras don't see them. They follow only from the scenery and `Nature::clearings`, never from settings, so they are the same for everybody
   in a network game. `nature_chunk()` makes the trees of a square when somebody asks. Whoever puts something on the ground doesn't have to care:
-  `sys::nature_update` clears the place of each new ground object and its path, `aircrafts_park` the way ahead of an aircraft. Anything else that needs room calls `nature_clear()`.
+  `sys::nature_update` clears the place of each new ground object and its path, `aircrafts_park` the way ahead of an aircraft. Anything else that needs room calls `nature_clear()`,
+  and the network tells all others, so nobody hits a tree that somebody else doesn't see.
   `growth_at()` of `src/shaders/nature.h` is the only place that knows where forests and fields are, C++ and GLSL both compile it.
 - **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
   flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example

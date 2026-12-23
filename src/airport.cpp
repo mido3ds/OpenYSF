@@ -115,6 +115,21 @@ static bool _runway_fit(Runway& self, const mu::Vec<Strip>& strips) {
 	return found;
 }
 
+// How steep one comes down where no ILS says it: 3 degrees, or more if there are hills on the way.
+static float _glide_over_hills(const Scenery& scenery, const glm::vec3& touchdown, const glm::vec3& dir) {
+	constexpr float FROM = 600, TO = 8000, STEP = 50, CLEARANCE = 45; // metres
+	const float usual = glm::radians(3.0f), steepest = glm::radians(5.5f); // steeper than that nobody gets slow enough
+	float glide = usual;
+	for (float distance = FROM; distance < TO; distance += STEP) {
+		const auto below = touchdown - distance * dir;
+		const float hill = touchdown.y - scenery_surface_at(scenery, below.x, below.z).y;
+		if (hill > 1) {
+			glide = std::max(glide, std::atan2(hill + CLEARANCE, distance));
+		}
+	}
+	return std::min(glide, steepest);
+}
+
 Airports airports_from_scenery(const World& world) {
 	Airports self {};
 	const auto& scenery = world.scenery;
@@ -174,6 +189,7 @@ Airports airports_from_scenery(const World& world) {
 				.glide = glm::radians(3.0f),
 			};
 			if (_runway_fit(runway, strips)) {
+				runway.glide = _glide_over_hills(scenery, runway.touchdown, runway.dir);
 				self.runways.push_back(std::move(runway));
 			}
 		}
@@ -200,6 +216,7 @@ Airports airports_from_scenery(const World& world) {
 					&& std::abs(glm::dot(other.touchdown - runway.touchdown, glm::cross(runway.dir, glm::vec3{0, 1, 0}))) < other.width;
 			});
 			if (!known) {
+				runway.glide = _glide_over_hills(scenery, runway.touchdown, runway.dir);
 				self.runways.push_back(std::move(runway));
 			}
 		}
@@ -233,10 +250,12 @@ bool runway_find_nearest(const World& world, const glm::vec3& pos, float min_len
 		if (other.after < min_length || (needs_ils && !other.has_ils)) {
 			continue;
 		}
-		// metres, one that has the wind from behind is worse than the other direction of it, and so is a turn before it
-		constexpr float WIND_COST = 2000;
+		// metres, one that has the wind from behind is worse than the other direction of it, and so is a turn before it, or a steep way
+		// down between hills
+		constexpr float WIND_COST = 2000, STEEP_COST = 3000; // for each m/s, for each degree
 		const auto way = other.touchdown - pos;
-		const float cost = glm::length(way) + WIND_COST * glm::dot(world.wind, other.dir) - glm::dot(_level(way), other.dir) * 1000;
+		const float cost = glm::length(way) + WIND_COST * glm::dot(world.wind, other.dir) - glm::dot(_level(way), other.dir) * 1000
+			+ STEEP_COST * std::max(glm::degrees(other.glide) - 3.5f, 0.0f);
 		if (cost < best) {
 			best = cost;
 			runway = other;

@@ -157,6 +157,7 @@ TEST_SUITE(test_net_codec_fuzz) {
 		_read<NetDamage>(bytes, failed);
 		_read<NetWelcome>(bytes, failed);
 		_read<NetGroundPose>(bytes, failed);
+		check(_read<NetClearings>(bytes, failed).size() <= NET_CLEARINGS_MAX);
 		memory_reset_tmp();
 	}
 	mu_test(bad == 0);

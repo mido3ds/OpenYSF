@@ -74,7 +74,8 @@ struct NetPeer {
 	uint8_t player;      // NetPlayer::id
 	uint32_t token;      // see NetAircraft
 	std::optional<NetAircraft> wants; // to fly, it comes when he may have another one
-	NetBudget packets, shots, rounds, chats, flights, crashes;
+	NetBudget packets, shots, rounds, chats, flights, crashes, clearings;
+	size_t clearings_known; // of Nature::clearings, by this client
 	mu::Str leaves;      // reason, he's gone after this frame if it isn't empty
 };
 
@@ -135,6 +136,7 @@ struct Network {
 		mu::Str announced_name; // AircraftTemplate::short_name of that
 		uint32_t net_id;     // of that, 0 until the server has it
 		mu::Vec<uint8_t> loadout; // of that, as it was sent
+		size_t clearings_known;   // of Nature::clearings, by the server
 		NetEnvironment environment; // of this computer, comes back when he leaves
 		bool traffic;               // same
 		mu::Str leaves;      // reason, he's gone after this frame if it isn't empty
@@ -217,6 +219,12 @@ void net_shot_apply(World& world, const NetShot& shot);
 NetShot net_shot_of(const World& world, const WeaponEvent& event);
 NetLoadout net_loadout_of(const Aircraft& self, uint32_t net_id);
 void net_loadout_apply(Aircraft& self, const NetLoadout& loadout);
+
+// Both sides tell each other which trees had to go, or somebody would crash into one that nobody else sees. known: how many of
+// Nature::clearings the other side has.
+void net_clearings_send(const World& world, NetChannel& channel, size_t& known);
+// budget: of who sent it, or null
+void net_clearings_apply(World& world, const NetClearings& clearings, size_t& known, NetBudget* budget);
 NetEnvironment net_environment_of(const World& world);
 void net_environment_apply(World& world, const NetEnvironment& environment);
 void net_chat_show(World& world, const NetChat& chat);

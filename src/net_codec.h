@@ -9,6 +9,7 @@
 #include "aircraft.h"
 #include "canvas.h"
 #include "damage.h"
+#include "nature.h"
 #include "weapons.h"
 
 // The messages of multiplayer as bytes, docs/network.md describes them. Nothing here knows of sockets or the world.
@@ -16,7 +17,7 @@
 // ranges below, enums that exist and printable text.
 
 constexpr uint32_t NET_MAGIC = 0x4653594F; // "OYSF", at the start of each packet
-constexpr uint16_t NET_VERSION = 5;        // add 1 when anything in this file changes its meaning
+constexpr uint16_t NET_VERSION = 6;        // add 1 when anything in this file changes its meaning
 
 constexpr size_t NET_PACKET_MAX  = 1200; // bytes, fits in the MTU of all usual networks
 constexpr size_t NET_MESSAGE_MAX = 1000; // bytes of one message
@@ -27,10 +28,11 @@ constexpr size_t NET_REASON_MAX  = 120;
 constexpr size_t NET_ADDRESS_PROOF_SIZE = 256; // bytes of a HELLO at least, more than any answer to it, so nobody can use servers to flood others
 constexpr int NET_PLAYERS_MAX    = 17;   // with the host, as many as YSFLIGHT accepts
 constexpr int NET_CLOUDS_MAX     = 8;
+constexpr int NET_CLEARINGS_MAX  = 40;   // of one message
 constexpr int NET_TURRETS_MAX    = 8;    // of one aircraft, no original has more
 
 constexpr double NET_TIME_MAX = 1e9; // seconds, a step still changes it
-constexpr float NET_POSITION_MAX = 1e7f, NET_SPEED_MAX = 1e4f, NET_ACCEL_MAX = 1000, NET_OMEGA_MAX = 50;
+constexpr float NET_POSITION_MAX = 1e7f, NET_SPEED_MAX = 1e4f, NET_ACCEL_MAX = 1000, NET_OMEGA_MAX = 50, NET_CLEARING_RADIUS_MAX = 3000;
 
 // Reads and writes with the same code, so that both always agree.
 struct NetStream {
@@ -95,6 +97,7 @@ enum class NetMessage : uint8_t {
 	SHOT,     // NetShot
 	LOADOUT,  // NetLoadout
 	CHAT,     // NetChat
+	CLEARINGS, // NetClearings: trees that had to go, see nature_clear()
 
 	// server to client
 	WELCOME,  // NetWelcome: load this scenery, all that you know of the world is gone
@@ -227,6 +230,8 @@ struct NetGroundObj {
 	glm::quat orientation {1, 0, 0, 0};
 };
 
+using NetClearings = mu::Vec<Nature::Clearing>;
+
 void net_sync(NetStream& s, NetRef& v);
 void net_sync(NetStream& s, NetAircraftState& v);
 void net_sync(NetStream& s, NetAircraft& v);
@@ -240,6 +245,7 @@ void net_sync(NetStream& s, mu::Vec<NetPlayer>& v);
 void net_sync(NetStream& s, NetChat& v);
 void net_sync(NetStream& s, NetGroundPose& v);
 void net_sync(NetStream& s, NetGroundObj& v);
+void net_sync(NetStream& s, NetClearings& v);
 
 // Calls handle(message) if it was fine. Whatever makes no sense is counted by the channel.
 template<typename T, typename F>

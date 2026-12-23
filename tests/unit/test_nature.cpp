@@ -165,6 +165,58 @@ TEST_SUITE(test_nature_makes_room) {
 	mu_test(world.scenery.nature.villages[0].houses.size() == village.houses.size());
 }
 
+// One who stands beside a road is in no wood, but takes off into one.
+TEST_SUITE(test_nature_makes_room_ahead) {
+	World world {};
+	_init(world);
+	const glm::vec3 beside {5985, 0, -8900};
+	aircraft_set_start(world.aircrafts[0], StartInfo { .position = beside, .attitude = {RADIANS_MAX / 4, 0, 0}, .landing_gear_is_out = true });
+	sim_load(world);
+	const auto front = aircraft_transformation(world.aircrafts[0])[2];
+	mu_test(std::abs(front.x) > 0.99f);
+	const auto end = beside + 1000.0f * glm::vec3(front);
+	mu_test(_trees_count(world, {std::min(beside.x, end.x), beside.z - 10}, {std::max(beside.x, end.x), beside.z + 10}) == 0);
+	const auto count = world.scenery.nature.clearings.size();
+	mu_test(count > 0);
+
+	// on a runway there is nothing to do, and who flies another aircraft clears its way himself
+	aircraft_set_start(world.aircrafts[0], StartInfo { .landing_gear_is_out = true });
+	sim_load(world);
+	mu_test(world.scenery.nature.clearings.size() == count);
+	world.aircrafts[0].is_remote = true;
+	aircraft_set_start(world.aircrafts[0], StartInfo { .position = beside, .landing_gear_is_out = true });
+	sim_load(world);
+	mu_test(world.scenery.nature.clearings.size() == count);
+}
+
+// a file can have a vertex or a ground object anywhere
+TEST_SUITE(test_nature_absurd_numbers) {
+	World world {};
+	_init(world);
+	auto model = world.aircrafts[0].collision_model;
+	glm::vec3 point;
+	for (const float radius : {2e4f, 1e30f, INFINITY, NAN}) {
+		model.radius = radius;
+		mu_test(nature_touched(world.scenery, model, glm::mat4(1), glm::mat4(1), point) == NatureKind::NONE);
+	}
+	mu_test(world.scenery.nature.chunks.size() < 100);
+
+	World far {};
+	_init(far);
+	auto& map = far.scenery.land_map;
+	map.corner = {-1e7f, -1e7f};
+	map.spacing = 2e7f / map.size.x;
+	nature_make(far.scenery);
+	mu_test(far.scenery.nature.villages.size() < 5000);
+}
+
+// Turquoise is as green as a meadow. No village stands in it
+TEST_SUITE(test_nature_not_in_shallow_water) {
+	const glm::vec3 turquoise {0.33f, 0.6f, 0.56f}, meadow {0.3f, 0.6f, 0.2f};
+	mu_test(terrain_is_water(turquoise) > 0.5f && !terrain_is_fertile(turquoise));
+	mu_test(terrain_is_water(meadow) < 0.5f && terrain_is_fertile(meadow));
+}
+
 TEST_SUITE(test_nature_is_forgotten) {
 	World world {};
 	_init(world);

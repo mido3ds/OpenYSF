@@ -317,3 +317,13 @@ void net_sync(NetStream& s, NetGroundObj& v) {
 	net_sync(s, v.position, NET_POSITION_MAX);
 	net_sync(s, v.orientation);
 }
+
+void net_sync(NetStream& s, NetClearings& v) {
+	_sync_count(s, v, NET_CLEARINGS_MAX);
+	for (auto& clearing : v) {
+		for (float* place : {&clearing.a.x, &clearing.a.y, &clearing.b.x, &clearing.b.y}) {
+			net_sync(s, *place, NET_POSITION_MAX);
+		}
+		net_sync(s, clearing.radius, NET_CLEARING_RADIUS_MAX);
+	}
+}

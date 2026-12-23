@@ -73,8 +73,9 @@ inline uint64_t nature_chunk_key(glm::ivec2 chunk) {
 // The trees of a square, chunk: its corner / NATURE_CHUNK. It's forgotten when nobody has asked for it for a long time.
 const Nature::Chunk& nature_chunk(Scenery& scenery, glm::ivec2 chunk);
 
-// Takes away all that is nearer than the radius to the line from a to b (X,Z), until the scenery is loaded again.
-void nature_clear(Nature& self, glm::vec2 a, glm::vec2 b, float radius);
+// Takes away all that is nearer than the radius to the line from a to b (X,Z), until the scenery is loaded again. The network tells all
+// others. False if that has been done before.
+bool nature_clear(Nature& self, glm::vec2 a, glm::vec2 b, float radius);
 
 enum class NatureKind { NONE, TREE, HOUSE };
 

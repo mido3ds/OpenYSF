@@ -496,6 +496,7 @@ static std::vector<std::pair<NetMessage, mu::Vec<uint8_t>>> _messages(const Part
 		_message(NetMessage::GROUND_POSE, NetGroundPose { .front = {0, 0, 1}, .speed = 5 }),
 		_message(NetMessage::GROUND_OBJ, NetGroundObj { .index = GROUND_OBJ_NEW + 5, .name = "TEST_TANK", .tag = "T", .iff = 1 }),
 		_message(NetMessage::GROUND_OBJ_GONE, (uint32_t) (GROUND_OBJ_NEW + 5)),
+		_message(NetMessage::CLEARINGS, NetClearings {{{1, 2}, {300, 4}, 50}}),
 	};
 	for (const auto kind : {WeaponKind::GUN, WeaponKind::AIM120, WeaponKind::B500, WeaponKind::FLR, WeaponKind::FUEL}) {
 		all.push_back(_message(NetMessage::SHOT, NetShot {
@@ -504,6 +505,53 @@ static std::vector<std::pair<NetMessage, mu::Vec<uint8_t>>> _messages(const Part
 		}));
 	}
 	return all;
+}
+
+// in any order
+static bool _same_clearings(const World& a, const World& b) {
+	const auto sorted = [](const World& world) {
+		std::vector<std::array<float, 5>> all;
+		for (const auto& c : world.scenery.nature.clearings) {
+			all.push_back({c.a.x, c.a.y, c.b.x, c.b.y, c.radius});
+		}
+		std::sort(all.begin(), all.end());
+		return all;
+	};
+	return sorted(a) == sorted(b);
+}
+
+TEST_SUITE(test_network_trees_are_gone_for_all) {
+	Party party;
+	const auto count = [](const World& world) { return world.scenery.nature.clearings.size(); };
+	party.run(1);
+	mu_test(_same_clearings(party.server, party.a) && _same_clearings(party.server, party.b));
+
+	// somebody parks in the woods, a game mode makes room for a race
+	const auto before = count(party.server);
+	aircraft_set_start(_own(party.a), StartInfo { .name = "WOODS", .position = {5000, 0, 5000}, .attitude = {1, 0, 0} });
+	nature_clear(party.server.scenery.nature, {-3000, 0}, {-3000, 9000}, 100);
+	party.wait([&] { return count(party.server) == before + 2 && count(party.a) == before + 2 && count(party.b) == before + 2; });
+	mu_test(_same_clearings(party.server, party.a) && _same_clearings(party.server, party.b));
+
+	// who comes later
+	World late {};
+	Party::init_world(late);
+	party.join(late, "Late");
+	party.wait([&] { return count(late) >= before + 2; });
+	party.run(1);
+	mu_test(_same_clearings(party.server, late) && _same_clearings(party.server, party.b));
+
+	// and the next scenery begins with all of them again
+	for (int i = 0; i < 100; i++) {
+		nature_clear(party.server.scenery.nature, {i, 0}, {i, 0}, 10);
+	}
+	party.wait([&] { return count(party.b) >= before + 102 && count(party.a) >= before + 102; });
+	party.server.scenery.should_be_loaded = true;
+	party.wait([&] { return count(party.server) < 100 && count(party.b) < 100 && count(party.a) < 100; });
+	party.run(2);
+	mu_test(_same_clearings(party.server, party.a) && _same_clearings(party.server, party.b));
+	net_leave(late);
+	party.all.erase(std::find(party.all.begin(), party.all.end(), &late));
 }
 
 TEST_SUITE(test_network_survives_garbage) {

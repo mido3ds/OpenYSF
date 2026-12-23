@@ -252,13 +252,13 @@ void nature_make(Scenery& scenery) {
 	}
 
 	auto& map = scenery.land_map;
-	constexpr float CELLS = 200; // to each side, files may have numbers of any size
+	constexpr float CELLS = 60; // to each side, files may have numbers of any size
 	const glm::ivec2 first = glm::clamp(glm::floor(map.corner / VILLAGE_CELL), -CELLS, CELLS);
 	const glm::ivec2 last = glm::clamp(glm::floor((map.corner + glm::vec2(map.size) * map.spacing) / VILLAGE_CELL), -CELLS, CELLS);
 	for (int z = first.y; z <= last.y; z++) {
 		for (int x = first.x; x <= last.x; x++) {
-			for (int i = 0; i < 5; i++) {
-				const glm::vec2 seed(x + 0.13f * i, z);
+			for (int i = 0; i < 3; i++) {
+				const glm::vec2 seed(x + 1000 * i, z); // scattered() needs whole numbers
 				const auto at = (glm::vec2(x, z) + 0.15f + 0.7f * shape::scattered(seed + 91.0f)) * VILLAGE_CELL;
 				if (_village_fits(scenery, at)) {
 					constexpr size_t HOUSES_MIN = 10;
@@ -331,7 +331,7 @@ static void _forest_add(const Scenery& scenery, glm::ivec2 chunk, mu::Vec<Nature
 	for (int j = 0; j < COUNT; j++) {
 		for (int i = 0; i < COUNT; i++) {
 			const auto cell = glm::vec2(chunk) * float(COUNT) + glm::vec2(i, j);
-			const auto random = shape::scattered(cell), more = shape::scattered(cell + 0.37f);
+			const auto random = shape::scattered(cell), more = shape::scattered(cell + 50021.0f), last = shape::scattered(cell + 100043.0f); // whole numbers
 			const auto at = (cell + 0.12f + 0.76f * random) * TREE_SPACING;
 			const auto in_file = land_map_in_file(map, at);
 			const float allowed = land_map_allowed(map, in_file);
@@ -356,7 +356,7 @@ static void _forest_add(const Scenery& scenery, glm::ivec2 chunk, mu::Vec<Nature
 				&& is_land(at + glm::vec2(0, FROM_WATER)) && is_land(at - glm::vec2(0, FROM_WATER)) && (y != 0 || is_land(at)))) {
 				continue;
 			}
-			const float size = 0.6f * more.y + 0.4f * shape::scattered(cell + 0.71f).x;
+			const float size = 0.6f * more.y + 0.4f * last.x;
 			out.push_back(Nature::Tree {
 				.position = {at.x - corner.x, y, at.y - corner.y},
 				.shape = std::floor(size * 7.999f) + (shape::needles_at(at, -y) > 0.1f + 0.8f * random.y ? shape::TREE_CONIFER : 0) + 0.999f * random.x,
@@ -396,10 +396,10 @@ const Nature::Chunk& nature_chunk(Scenery& scenery, glm::ivec2 at) {
 	return self;
 }
 
-void nature_clear(Nature& self, glm::vec2 a, glm::vec2 b, float radius) {
+bool nature_clear(Nature& self, glm::vec2 a, glm::vec2 b, float radius) {
 	for (const auto& c : self.clearings) {
-		if (radius <= c.radius && glm::distance(a, c.a) < 1 && glm::distance(b, c.b) < 1) {
-			return; // the same one came again
+		if (radius == c.radius && a == c.a && b == c.b) {
+			return false; // the same one came again
 		}
 	}
 	self.clearings.push_back({ a, b, radius });
@@ -423,6 +423,7 @@ void nature_clear(Nature& self, glm::vec2 a, glm::vec2 b, float radius) {
 			village.houses_buf = {};
 		}
 	}
+	return true;
 }
 
 ///////////////////////////// who touches them /////////////////////////////
@@ -430,8 +431,8 @@ void nature_clear(Nature& self, glm::vec2 a, glm::vec2 b, float radius) {
 NatureKind nature_touched(Scenery& scenery, const CollisionModel& model, const glm::mat4& from, const glm::mat4& to, glm::vec3& point) {
 	const auto a = glm::vec3(from[3]), b = glm::vec3(to[3]);
 	const float radius = model.radius, lowest = std::max(a.y, b.y) + radius;
-	constexpr float FAR = 1e7f; // metres, there is nothing
-	if (model.vertices.empty() || lowest < scenery.ground.top - TREE_TOP || !(std::abs(b.x) < FAR && std::abs(b.z) < FAR && glm::distance(a, b) < 1000)) {
+	constexpr float FAR = 1e7f, RADIUS_MAX = 1000; // metres, there is nothing, and files may have a vertex anywhere
+	if (model.vertices.empty() || !(radius < RADIUS_MAX) || lowest < scenery.ground.top - TREE_TOP || !(std::abs(b.x) < FAR && std::abs(b.z) < FAR && glm::distance(a, b) < 1000)) {
 		return NatureKind::NONE;
 	}
 	// the ground beside it isn't that much higher where a tree can stand

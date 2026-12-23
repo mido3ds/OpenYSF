@@ -2,6 +2,8 @@
 #include "tests/test.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 
 static int _find_ground_obj(const World& world, mu::StrView name) {
 	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
@@ -51,6 +53,44 @@ TEST_SUITE(test_pilot_airports) {
 	glm::vec3 place;
 	mu_test(airport_place_find(world, "TEST_AIRPORT", place) && _level_distance(place, {}) < 1);
 	mu_test(airport_place_find(world, "TEST_FIX", place) && _level_distance(place, {4000, 0, 9000}) < 1);
+}
+
+// Hills on the way down to a runway without an ILS make it steeper, and nobody hits them.
+TEST_SUITE(test_pilot_lands_behind_a_hill) {
+	World world {};
+	airfield_world_init(world);
+	auto text = file_read(fixture_path("pilots/airfield.fld"));
+	const auto replace = [&text](const char* what, const char* with) {
+		for (auto at = text.find(what); at != mu::Str::npos; at = text.find(what)) {
+			text.replace(at, strlen(what), with);
+		}
+	};
+	replace("BLO 600.00", "BLO 150.00"); // now 150 m high, from z=4200 on
+	replace("POS 12000 0 -6000", "POS -4000 0 4200");
+	const auto path = (std::filesystem::temp_directory_path() / fmt::format("openysf_hill_{}.fld", (void*) &world)).string();
+	mu_defer(std::filesystem::remove(path));
+	std::ofstream(path) << text;
+	world.scenery.scenery_template.fld = path.c_str();
+	world.scenery.should_be_loaded = true;
+	sim_load(world);
+
+	Runway runway;
+	mu_test(runway_find(world, "TEST_ILS", runway) && std::abs(glm::degrees(runway.glide) - 3) < 0.01f);
+	const auto& runways = world.airports.runways;
+	const auto other = std::find_if(runways.begin(), runways.end(), [](const Runway& self) { return !self.has_ils; });
+	mu_test(other != runways.end() && other->dir.z < -0.99f);
+	mu_test(glm::degrees(other->glide) > 3.5f && glm::degrees(other->glide) < 4.5f);
+
+	// the wind is for the way over the hill
+	world.wind = {0, 0, 5};
+	const int index = airfield_add_plane(world, 0, {500, -900, 14'000}, 180, 90);
+	pilot_command(world.aircrafts[index], {.task = PilotTask::LAND});
+	for (int i = 0; i < 900 && world.aircrafts[index].pilot.phase != PilotPhase::TAXI_IN; i++) {
+		sim_advance(world, 1);
+	}
+	const auto& self = world.aircrafts[index];
+	mu_test(self.pilot.phase == PilotPhase::TAXI_IN && self.damage.taken == 0);
+	mu_test(self.pilot.runway.dir.z < -0.99f && std::abs(self.translation.z) < 1600);
 }
 
 ///////////////////////////// ground objects /////////////////////////////

@@ -273,7 +273,7 @@ float terrain_is_water(const glm::vec3& color) {
 }
 
 bool terrain_is_fertile(const glm::vec3& color) {
-	return shape::is_fertile(color) > 0.5f;
+	return shape::is_fertile(color) > 0.5f && shape::is_water(color) <= 0.5f; // turquoise is both
 }
 
 mu::Vec<glm::vec4> terrain_node_colors(const TerrMesh& self) {

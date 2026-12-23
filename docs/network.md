@@ -109,6 +109,7 @@ scenery (`GroundObj::scenery_index`), and those that came by other means from `G
 | `GROUND_POSE` | server | | Where a ship or vehicle is on its way, twice a second |
 | `GROUND_OBJ` | server | x | There is one that the scenery doesn't have, of a mission or a game mode: number, name, tag, team, place |
 | `GROUND_OBJ_GONE` | server | x | Its number. Also what a mission took away from the scenery |
+| `CLEARINGS` | both | x | Where trees and houses had to go for something that parks, stands or flies there: a line and how far from it. The server tells everybody, new players get all |
 
 ## Clock and guesses
 States and shots have the time of the server (`World::sim.time`). A client knows it from `sim_time` and half of the round trip, and

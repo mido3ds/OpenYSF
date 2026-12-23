@@ -742,8 +742,8 @@ namespace sys {
 						aircraft.controls.wheel_brake = true; // else the wind blows it off as soon as the ship is fast
 						aircraft.velocity = aircraft.deck_velocity
 							= ground_obj_velocity_at(world.ground_objs[ground.deck], aircraft.translation);
-					} else if (land_map_allowed(world.scenery.land_map, {aircraft.translation.x, aircraft.translation.z}) > 0) {
-						// a mission has put it somewhere in the woods, and it takes off to the front
+					} else if (ground.region == FieldID::NONE && !aircraft.is_remote) { // whoever flies that one does it
+						// a mission has put it somewhere, and it takes off to the front, maybe into the woods
 						constexpr float FAR = 1500;
 						const auto pos = aircraft.translation, front = pos + glm::vec3(aircraft_transformation(aircraft)[2]) * FAR;
 						nature_clear(world.scenery.nature, {pos.x, pos.z}, {front.x, front.z}, aircraft.collision_model.radius + 40);
