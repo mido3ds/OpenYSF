@@ -84,9 +84,11 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/shaders/` | All GLSL. `world.glsl` is what they share, `uniforms.h` what C++ tells them, `atmosphere.h` the air, for both |
 | `tools/shaders/` | Compiles them while the game is built, to `shaders.gen.h` |
 | `src/terrain.{h,cpp}`, `src/shaders/terrain.h` | Finer shape of the mountains, for the simulation and the picture |
-| `src/shaders/land.glsl`, `land_texture.frag` | What the ground consists of, and the pictures of it, all by code |
+| `src/shaders/land.glsl`, `land_texture.frag`, `patterns.glsl` | What the ground consists of, and the pictures of it, all by code |
 | `src/land_map.{h,cpp}`, `src/shaders/land_map*` | Sea and flat land seen from above, with bent coasts, for the simulation and the picture |
 | `src/shaders/water.glsl` | How seas, lakes and rivers look |
+| `src/nature.{h,cpp}`, `src/shaders/nature.h` | Where trees, fields and villages are, who touches them, and clearings, for the simulation and the picture |
+| `src/nature_render.cpp`, `src/shaders/trees*`, `houses*`, `leaves_texture.frag` | Their shapes, and which of them are drawn |
 | `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
 | `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
@@ -160,6 +162,7 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   The text files are written by hand, `generate.py` writes the images and sounds.
 - `tests/fixtures/instruments/` has radio stations, a scenery with them and an aircraft with a panel, `test_instruments.py` copies
   its `.lst` files into a copy of `tests/fixtures`.
+- `tests/fixtures/nature/` has 24 km of open land with a runway, a road and a strip of coast, for `test_nature` of both kinds.
 - `tests/fixtures/modes/` has a base with a race around it, a carrier, a fuel truck, a tank, a gun on wheels and a helicopter.
   `test_modes.py` plays every mode to its outcome, `test_assets_modes.py` begins them on the original sceneries.
 - `tests/unit/test_network.cpp` has a server and clients in one process, `tests/e2e/test_network.py` one process for each, all on the
@@ -313,13 +316,18 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   hole, or that something of the scenery stands on (`_collect_kept`) stay as in the file at all. Missions don't count for that, because
   others may play in the same scenery without them: `scenery_raised_at()` moves what they place on a slope.
   Where a mountain stands in the sea its foot goes below 0, and of a cell with only one face the other half does. What of a refined cell is below
-  0 isn't there: the picture cuts it off, and `scenery_surface_at` finds the ground at 0.
+  0 isn't there: the picture cuts it off, and `scenery_surface_at` finds the ground at 0. Only a terrain at sea level has such feet.
 - **Coasts** are bent by `coast_bend()` of `src/shaders/terrain.h`, up to some hundred metres, but not within 20 m of anything that somebody has built,
-  a start or a mountain, and little up to 700 m (`LandMap::bend`). `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
+  a start or a mountain, and little up to 700 m (`LandMap::Cell::bend`). What a mission places doesn't count (`Field::gobs_of_scenery`), others may not have it. `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
   C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file.
+- **Trees and villages** are in no file, and as solid as they look: aircraft and `World::vehicle` crash into them (`DamageCause::TREE`, `HOUSE`), weapons,
+  gunners and cameras don't see them. They follow only from the scenery and `Nature::clearings`, never from settings, so they are the same for everybody
+  in a network game. `nature_chunk()` makes the trees of a square when somebody asks. Whoever puts something on the ground doesn't have to care:
+  `sys::nature_update` clears the place of each new ground object and its path, `aircrafts_park` the way ahead of an aircraft. Anything else that needs room calls `nature_clear()`.
+  `growth_at()` of `src/shaders/nature.h` is the only place that knows where forests and fields are, C++ and GLSL both compile it.
 - **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
   flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example
-  grass that lies on a runway, is still a picture on top. A color is water by `is_water()` of `terrain.h`.
+  grass that lies on a runway, is still a picture on top, unless it's so big that it's rather the land around it (`built_max` in `land_map_make()`). A color is water by `is_water()` of `terrain.h`.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
   moon, whatever `GNDSPECULAR` and `SPEC` of the file say.
 - **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
@@ -585,7 +593,7 @@ Aircraft {                                // per-instance
   step_start                               // pose before the last step, for collisions and aircraft_pose_shown()
 }
 
-Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo>; SceneryGround ground }
+Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo>; SceneryGround ground; LandMap land_map; Nature nature }
 
 GroundObj { GroundObjTemplate; Model; DATMap
   AABB initial/current; vec3 translation; LocalEulerAngles angles
@@ -611,12 +619,13 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
     airports_load         runways of a new scenery, its traffic
     mode_load             everybody that a new game mode brings
     aircrafts_park        put aircraft on their wheels, on the ground or a deck
+    nature_update         no trees where something new stands, forget those that nobody has needed for long
   collisions_begin_step   remember where everything is, in step_start
   mission_update          orders to pilots, events, controller, goals
   aircrafts_update        user controls, menus, pilots, gunners, physics, animation
   vehicle_update          keys of the user to World::vehicle
   ground_objs_update      move ships and vehicles, and who stands on them
-  models_handle_collision who touched whom to World::collisions, damage
+  models_handle_collision who touched whom to World::collisions, or a tree or a house, damage
   aircrafts_handle_crashes damage by the ground
   projectiles_update      missiles, rounds and bombs fly and hit
   weapons_update          lock on, fire what the triggers want
@@ -627,7 +636,7 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
 network_update          tell them what happened
 render_frame
   projection_update, camera_update, cached_matrices_recalc
-  scenery/aircrafts/ground_objs/collisions/effects/clouds _prepare_render, canvas_render_*
+  scenery/nature/aircrafts/ground_objs/collisions/effects/clouds _prepare_render, canvas_render_*
   the same again from cached_matrices_recalc on for the sub window, if it's open
   hud, network and bomb sight _prepare_render, above both pictures
   imgui windows and shell_draw, swap, reset tmp memory
@@ -734,6 +743,7 @@ canvas_rendering_begin
   → canvas_render_ground         sky, sun, moon, stars, and all flat land and water of the land map, no depth
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
   → canvas_render_scenery        terrains, field meshes, pictures on terrains
+  → canvas_render_nature         houses, and trees whose leaves are cut out by the samples of a pixel
   → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
   → canvas_render_clouds         both sides of overcast layers, and of all without settings.solid_clouds
@@ -769,6 +779,7 @@ Canvas {
   meshes:   { list_land, list_scenery, list_regular, list_cockpit, list_transparent }
   land:     { pictures of land_texture.frag, triangles of the cells of terrains, LandPictures }
   list_terrains (Terrain[])                                   // refined cells
+  nature:   { leaves, shapes, list_trees, list_houses }       // squares of trees and villages
   shadows:  { depth, cascades[4], list (Shadow[]) }
   sprites:  { texture (array of SPRITE_*), list (Sprite[]) }
   list_spots (Spot[])                                         // landing lights
@@ -790,7 +801,8 @@ Canvas {
 | `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail or cloud |
 | `canvas::Spot` | position, direction | Landing light |
 | `canvas::Shadow` | buf, buf_len, model, cascades (bits) | Something that throws a shadow |
-| `canvas::GndPic::Primitive` | buf, buf_len, type, color, gradient | 2D field primitives |
+| `canvas::Trees`, `canvas::Houses` | buf, count, place, level, cascades (bits) | Trees of a square, houses of a village |
+| `canvas::GndPic::Primitive` | buf, first, buf_len, type, color, gradient | 2D field primitives |
 | `canvas::ZLPoint` | center around the camera, color | One light |
 | `canvas::Lights` | buf, buf_len, projection_view_model | Lights of a field |
 | `canvas::Axis` | transformation | RGB XYZ gizmo |
@@ -890,6 +902,8 @@ src/gpu.h:
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu, until then sanitizers leave out the check of alignment.
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
+- Where the areas (`PST`) and the pictures of a file disagree one can stand on what looks like water, most in HAWAII.
+- How much forest there is, how high trees are, and all of the villages is invented.
 - Clouds throw no shadows, and lamps and transparent faces don't either.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
   ground, and wrecks are the same model, burnt and crushed.

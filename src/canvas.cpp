@@ -27,6 +27,7 @@ static_assert(_same_size<uniforms::Frame>(shaders::MESHES_FRAG, 0) && _same_size
 	&& _same_size<uniforms::LandMapLook>(shaders::LAND_MAP_FRAG, 0) && _same_size<uniforms::CloudLook>(shaders::CLOUDS_FRAG, 1)
 	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2)
 	&& _same_size<uniforms::TerrainLook>(shaders::TERRAIN_VERT, 2) && _same_size<uniforms::TerrainFaces>(shaders::TERRAIN_FRAG, 1)
+	&& _same_size<uniforms::NatureLook>(shaders::TREES_VERT, 1) && _same_size<uniforms::NatureLook>(shaders::HOUSES_VERT, 1)
 	&& _same_size<uniforms::LandTexture>(shaders::LAND_TEXTURE_FRAG, 0), "C++ and GLSL have to read uniforms.h the same way");
 
 ///////////////////////////// what others put on the canvas /////////////////////////////
@@ -304,6 +305,7 @@ static void _frame_uniforms_set(World& world) {
 		.sunlight_ground = lighting ? atmosphere.sunlight_ground : glm::vec3{},
 		.time = float(world.sim.time),
 		.ambient_ground = lighting ? atmosphere.ambient_ground : glm::vec3{1, 1, 1},
+		.trees_end = std::max(world.canvas.nature.trees_end, 1.0f),
 		.tile_origin = glm::mod(world.camera.position, 16384.0f),
 	};
 	for (int i = 0; i < shadows.count; i++) {
@@ -532,6 +534,52 @@ static void _land_textures_make(Canvas& canvas) {
 	}
 }
 
+static void _leaves_texture_make(Canvas& canvas) {
+	constexpr int SIZE = 512, LAYERS = 2; // same as in leaves_texture.frag
+	auto& texture = canvas.nature.leaves;
+	texture = gpu_texture_new({ .size = {SIZE, SIZE}, .layers = LAYERS, .filter = GpuFilter::MIPMAPS, .repeats_y = false, .is_target = true });
+	for (int layer = 0; layer < LAYERS; layer++) {
+		gpu_pass_begin({ .color = texture.handle, .color_layer = layer, .clears_color = true });
+		gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::LEAVES_TEXTURE_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
+		gpu_uniforms_set(GpuStage::FRAGMENT, 0, uniforms::LandTexture { .layer = float(layer) });
+		gpu_draw_nothing(3);
+		gpu_pass_end();
+	}
+	gpu_mipmaps_make(texture);
+}
+
+// Trees and houses of a square after the other. use_look(place) sets their uniforms
+template<typename F>
+static void _trees_draw(World& world, int cascade, F use_look) {
+	const auto& self = world.canvas.nature;
+	for (const auto& trees : self.list_trees) {
+		if (cascade < 0 ? !trees.is_visible : !(trees.cascades & (1 << cascade))) {
+			continue;
+		}
+		use_look(trees.place);
+		const int level = cascade < 0 ? trees.level : std::max(trees.level, std::min(cascade + 1, NATURE_LEVELS - 1)); // shadows have no small leaves
+		const auto draw = [&](int kind, size_t first, size_t count) {
+			const auto& vertices = self.tree_vertices[kind][level];
+			if (count > 0) {
+				gpu_draw_instances(self.trees.handle, vertices.first, vertices.count, trees.buf, first, count);
+			}
+		};
+		draw(0, 0, trees.count_round);
+		draw(1, trees.count_round, trees.count - trees.count_round);
+	}
+}
+
+template<typename F>
+static void _houses_draw(World& world, int cascade, F use_look) {
+	const auto& self = world.canvas.nature;
+	for (const auto& houses : self.list_houses) {
+		if (cascade < 0 ? houses.is_visible : bool(houses.cascades & (1 << cascade))) {
+			use_look(houses.place);
+			gpu_draw_instances(self.houses.handle, 0, self.houses.len, houses.buf, 0, houses.count);
+		}
+	}
+}
+
 // Triangles of a cell of a terrain, terrain_vertex.glsl knows where each vertex is: first a square of quads, then its four edges again,
 // which hang down as a skirt.
 static mu::Vec<uint16_t> _grid_indices(int quads) {
@@ -630,6 +678,27 @@ static void _shadows_draw(World& world) {
 			});
 		}
 	}
+	for (const bool is_trees : {true, false}) {
+		const auto& nature = world.canvas.nature;
+		if (self.count == 0 || (is_trees ? nature.list_trees.empty() : nature.list_houses.empty())) {
+			continue;
+		}
+		gpu_pipeline_use({ .vertex = is_trees ? &shaders::TREES_SHADOWS_VERT : &shaders::HOUSES_SHADOWS_VERT,
+			.fragment = is_trees ? &shaders::TREES_SHADOWS_FRAG : &shaders::SHADOWS_FRAG, .clamps_depth = true });
+		if (is_trees) {
+			gpu_textures_use({nature.leaves});
+		}
+		for (int i = 0; i < self.count; i++) {
+			gpu_viewport_set(glm::ivec2{i & 1, i >> 1} * cell, {cell, cell});
+			const auto to_sun = glm::transpose(glm::mat3(self.cascades[i].from_place)); // rows are the axes of the picture
+			const auto use_look = [&](const glm::vec3& place) {
+				gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::NatureLook {
+					.place = place, .right = glm::normalize(to_sun[0]), .end = nature.trees_end, .up = glm::normalize(to_sun[1]), .to_clip = self.cascades[i].from_place,
+				});
+			};
+			is_trees ? _trees_draw(world, i, use_look) : _houses_draw(world, i, use_look);
+		}
+	}
 	gpu_pass_end();
 }
 
@@ -640,6 +709,7 @@ static void _view_begin(World& world, bool is_first) {
 	bool is_new = sky_tables_update(canvas.sky, -atmosphere.sun_dir.y, atmosphere.haze, -world.camera.position.y);
 	if (canvas.land.colors.handle == nullptr) {
 		_land_textures_make(canvas);
+		_leaves_texture_make(canvas);
 		is_new = true;
 	}
 	// shortcut: the sub window has only the map around the big picture, so coasts are less exact far away from there. Give it its own levels
@@ -691,6 +761,7 @@ namespace sys {
 		const uint8_t white[] {255, 255, 255, 255};
 		self.white_texture = gpu_texture_new({ .filter = GpuFilter::NEAREST }, white);
 
+		nature_shapes_make(self);
 		_glyphs_load(self);
 	}
 
@@ -701,13 +772,15 @@ namespace sys {
 		_target_free(self);
 		sky_tables_free(self.sky);
 		land_pictures_free(self.land.map);
-		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.land.colors, &self.land.bumps, &self.text.texture, &self.sprites.texture}) {
+		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.land.colors, &self.land.bumps, &self.nature.leaves, &self.text.texture, &self.sprites.texture}) {
 			gpu_texture_free(*texture);
 		}
 		for (auto& grid : self.land.grids) {
 			gpu_buf_free(grid);
 		}
 		self.land.grids.clear();
+		gpu_buf_free(self.nature.trees);
+		gpu_buf_free(self.nature.houses);
 	}
 
 	void canvas_rendering_begin(World& world) {
@@ -814,6 +887,8 @@ namespace sys {
 		self.shadows.list            = mu::Vec<canvas::Shadow>(&self.arena);
 		self.sprites.list            = mu::Vec<canvas::Sprite>(&self.arena);
 		self.list_terrains           = mu::Vec<canvas::Terrain>(&self.arena);
+		self.nature.list_trees       = mu::Vec<canvas::Trees>(&self.arena);
+		self.nature.list_houses      = mu::Vec<canvas::Houses>(&self.arena);
 		self.list_spots              = mu::Vec<canvas::Spot>(&self.arena);
 		self.gnd_pics.list           = mu::Vec<canvas::GndPic>(&self.arena);
 		self.hud_geoms.list_circles          = mu::Vec<canvas::hud::Circle>(&self.arena);
@@ -873,7 +948,7 @@ namespace sys {
 					.has_texture = float(has_texture), .is_land = float(primitive.is_land),
 				});
 				_land_textures_use(world, primitive.texture);
-				gpu_draw(primitive.buf, 0, primitive.buf_len);
+				gpu_draw(primitive.buf, primitive.first, primitive.buf_len);
 			}
 		}
 	}
@@ -957,6 +1032,30 @@ namespace sys {
 		_land_draw(world);
 		_meshes_draw(world, world.canvas.meshes.list_scenery);
 		_gnd_pictures_draw(world, true);
+	}
+
+	void canvas_render_nature(World& world) {
+		DEF_SYSTEM
+
+		const auto& self = world.canvas.nature;
+		const auto use_look = [&](const glm::vec3& place) {
+			const uniforms::NatureLook look {
+				.place = place, .right = glm::vec3(world.mats.view_inverse[0]), .end = self.trees_end, .up = glm::vec3(world.mats.view_inverse[1]), .to_clip = world.mats.projection_rotation,
+			};
+			gpu_uniforms_set(GpuStage::VERTEX, 1, look);
+			gpu_uniforms_set(GpuStage::FRAGMENT, 1, look);
+		};
+		const bool wireframe = world.settings.rendering.wireframe;
+		if (!self.list_houses.empty()) {
+			gpu_pipeline_use({ .vertex = &shaders::HOUSES_VERT, .fragment = &shaders::HOUSES_FRAG, .wireframe = wireframe });
+			_textures_use(world);
+			_houses_draw(world, -1, use_look);
+		}
+		if (!self.list_trees.empty()) {
+			gpu_pipeline_use({ .vertex = &shaders::TREES_VERT, .fragment = &shaders::TREES_FRAG, .blend = GpuBlend::COVERAGE, .wireframe = wireframe });
+			_textures_use(world, self.leaves);
+			_trees_draw(world, -1, use_look);
+		}
 	}
 
 	void canvas_render_meshes(World& world) {

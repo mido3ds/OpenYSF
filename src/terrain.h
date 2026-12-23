@@ -34,7 +34,7 @@ struct TerrainShape {
 constexpr float TERRAIN_CELL_MIN = 150; // metres
 
 // keep: places in the coordinates of the mesh whose cells stay as they are in the file
-// is_sea: if there is only water at a place, in the same coordinates
+// is_sea: if there is only water at a place, in the same coordinates. Empty if the terrain isn't at sea level, then it has no foot in the sea.
 void terrain_shape_make(TerrMesh& self, const mu::Vec<glm::vec2>& keep, const std::function<bool(glm::vec2)>& is_sea = {});
 
 bool terrain_is_refined(const TerrMesh& self, size_t x, size_t z);
@@ -50,6 +50,9 @@ glm::vec2 terrain_coast_bend(glm::vec2 at);
 
 // if a color of a file means water, 0 to 1
 float terrain_is_water(const glm::vec3& color);
+
+// if anything green grows on land with this color of a file
+bool terrain_is_fertile(const glm::vec3& color);
 
 // average color of the faces around each node of the file
 mu::Vec<glm::vec4> terrain_node_colors(const TerrMesh& self);

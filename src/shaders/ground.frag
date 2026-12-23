@@ -12,7 +12,7 @@ float random(vec3 p) {
 }
 
 // each cell of a grid around the camera may have one
-float stars(vec3 dir) {
+float stars(vec3 dir, float texel) {
 	const float CELLS = 90.0;
 	vec3 at = dir * CELLS, cell = floor(at);
 	float chance = random(cell);
@@ -20,8 +20,7 @@ float stars(vec3 dir) {
 		return 0.0;
 	}
 	vec3 star = normalize(cell + 0.25 + 0.5 * vec3(random(cell + 7.0), random(cell + 13.0), random(cell + 29.0)));
-	float size = max(length(fwidth(dir)), 0.0004);
-	return smoothstep(1.2, 0.2, length(dir - star) / size) * (0.08 + 0.92 * pow((chance - 0.985) / 0.015, 6.0));
+	return (1.0 - smoothstep(0.2, 1.2, length(dir - star) / max(texel, 0.0004))) * (0.08 + 0.92 * pow((chance - 0.985) / 0.015, 6.0));
 }
 
 // the sun or the moon itself, and what the eye sees around it
@@ -39,7 +38,7 @@ vec3 disc(vec3 dir) {
 
 void main() {
 	vec3 dir = normalize(ray);
-	vec3 sky = sky_light(dir) + frame.stars * stars(dir) * smoothstep(0.0, 0.3, -dir.y) + disc(dir);
+	vec3 sky = sky_light(dir) + frame.stars * stars(dir, length(fwidth(dir))) * smoothstep(0.0, 0.3, -dir.y) + disc(dir);
 
 	// the ground is at y=0, and +y is down
 	float t = dir.y == 0.0 ? 0.0 : -frame.camera_pos.y / dir.y;
@@ -50,7 +49,7 @@ void main() {
 		MapPoint map = map_at(place, min(length(dx), length(dy)));
 		vec3 light = vec3(0.0);
 		if (map.land > 0.0) {
-			light += map.land * land_light(land_at(map.color, place, dx, dy, UP, 0.5, max(map.shore, 0.0)), place, 0.5);
+			light += map.land * land_light(land_at(map.color, place, dx, dy, UP, 0.5, max(map.shore, 0.0), map.growth), place, 0.5);
 		}
 		if (map.land < 1.0) {
 			light += (1.0 - map.land) * water_light(place, dx, dy, max(-map.shore, 0.0), map.shallow, map.open);

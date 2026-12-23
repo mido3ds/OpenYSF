@@ -60,6 +60,7 @@ struct GroundObj {
 	Damage damage;
 	float burning;    // seconds since it was destroyed
 	bool has_shadow;  // no NOSHADOW in .dat
+	bool has_clearing; // sys::nature_update() has taken away the trees around it
 	mu::Vec<Turret> turrets; // and guns, cannon and launchers
 	bool can_be_target = true; // GAMEOBJE of .dat, trees aren't
 	bool is_combatant; // tank or warship. Guns on the ground shoot at no others, but for GROUND_OBJ_TARGETS_ANY

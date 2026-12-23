@@ -102,6 +102,7 @@ enum class GpuBlend {
 	NONE,
 	ALPHA,
 	PREMULTIPLIED, // the color was multiplied by its alpha already
+	COVERAGE,      // alpha is how many samples of the pixel it covers, for leaves with holes
 };
 
 // The greater depth is in front, see shaders/world.glsl.
@@ -189,6 +190,7 @@ void gpu_draw(SDL_GPUBuffer* vertices, size_t first, size_t count);
 void gpu_draw(const GpuSlice& vertices, size_t first, size_t count);
 void gpu_draw_instances(const GpuSlice& instances, size_t vertices_of_one, size_t count);
 void gpu_draw_instances(const GpuSlice& instances, const GpuBuf& indices_of_one, size_t first, size_t count);
+void gpu_draw_instances(SDL_GPUBuffer* vertices, size_t first, size_t count, SDL_GPUBuffer* instances, size_t first_instance, size_t instances_count);
 void gpu_draw_nothing(size_t vertices); // the shader makes them up
 
 template<typename T>

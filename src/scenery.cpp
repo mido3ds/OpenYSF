@@ -129,7 +129,7 @@ static void _terrains_shape(Field& field, const glm::mat4& around, const Surroun
 		const auto to_mesh = glm::inverse(from_mesh);
 		const auto is_sea = [&](glm::vec2 at) {
 			const auto p = from_mesh * glm::vec4{at.x, 0, at.y, 1};
-			if (std::abs(p.y) > 0.01f || _area_at(surroundings.areas, surroundings.default_area, {p.x, p.z}) != AreaKind::WATER) {
+			if (_area_at(surroundings.areas, surroundings.default_area, {p.x, p.z}) != AreaKind::WATER) {
 				return false;
 			}
 			return std::none_of(surroundings.terrains.begin(), surroundings.terrains.end(), [&](const Surroundings::Terrain& other) {
@@ -144,7 +144,8 @@ static void _terrains_shape(Field& field, const glm::mat4& around, const Surroun
 			const auto p = to_mesh * glm::vec4{place, 1};
 			keep.push_back({p.x, p.z});
 		}
-		terrain_shape_make(mesh, keep, is_sea);
+		const bool is_at_sea_level = std::abs(from_mesh[3].y) < 0.01f;
+		terrain_shape_make(mesh, keep, is_at_sea_level ? is_sea : std::function<bool(glm::vec2)>());
 	}
 	for (auto& subfield : field.subfields) {
 		_terrains_shape(subfield, m, surroundings);
@@ -167,6 +168,7 @@ void scenery_load(Scenery& self) {
 	self.num_ground_objs = 0;
 	for (Field* field : field_list_recursively(self.root_fld, mu::memory::tmp())) {
 		for (auto& gob : field->gobs) {
+			field->gobs_of_scenery.push_back(gob.pos);
 			gob.scenery_index = self.num_ground_objs++; // counts those without a template too, others may have it
 			for (const char c : gob.name) {
 				hash = (hash ^ (uint8_t) c) * 16777619;
@@ -193,6 +195,7 @@ void scenery_load(Scenery& self) {
 
 void scenery_unload(Scenery& self) {
 	land_map_free(self.land_map);
+	nature_free(self.nature);
 	field_unload_from_gpu(self.root_fld);
 }
 
@@ -326,7 +329,7 @@ namespace sys {
 	void scenery_free(World& world) {
 		DEF_SYSTEM
 
-		field_unload_from_gpu(world.scenery.root_fld);
+		scenery_unload(world.scenery);
 	}
 
 	void scenery_update(World& world) {
@@ -377,7 +380,10 @@ namespace sys {
 					}
 				}
 			}
-			land_map_make(self.land_map, all_fields, self.start_infos);
+			land_map_make(self.land_map, all_fields, self.start_infos,
+				[&](glm::vec2 in_file) { return _area_at(self.ground.areas, self.root_fld.default_area, in_file); });
+			nature_make(self);
+			land_map_cells_to_gpu(self.land_map);
 		}
 	}
 

@@ -112,17 +112,22 @@ float is_water(vec3 color) {
 
 const float COAST_BEND_MAX = 448.0f; // metres, nothing is moved farther than that
 
+// Two smooth patterns that change from one square of a grid to the next, 0 to 1. https://en.wikipedia.org/wiki/Value_noise
+vec2 patches(vec2 at) {
+	vec2 cell = floor(at), f = at - cell;
+	f = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
+	vec2 low = mix(scattered(cell), scattered(cell + vec2(1.0f, 0.0f)), f.x);
+	vec2 high = mix(scattered(cell + vec2(0.0f, 1.0f)), scattered(cell + vec2(1.0f, 1.0f)), f.x);
+	return mix(low, high, f.y);
+}
+
 // How far away the point of the file is that one sees at a place, in metres along x and z: straight lines get bays and capes.
-// Where something is built coasts have to stay, see LandMap::bend.
+// Where something is built coasts have to stay, see LandMap::around.
 vec2 coast_bend(vec2 place) {
 	vec2 sum = vec2(0.0f);
 	float width = 5000.0f, strength = 240.0f;
 	for (int i = 0; i < 6; i++) {
-		vec2 at = place / width + 11.7f * float(i), cell = floor(at), f = at - cell;
-		f = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
-		vec2 low = mix(scattered(cell), scattered(cell + vec2(1.0f, 0.0f)), f.x);
-		vec2 high = mix(scattered(cell + vec2(0.0f, 1.0f)), scattered(cell + vec2(1.0f, 1.0f)), f.x);
-		sum = sum + (mix(low, high, f.y) * 2.0f - 1.0f) * strength;
+		sum = sum + (patches(place / width + 11.7f * float(i)) * 2.0f - 1.0f) * strength;
 		width = width * 0.36f;
 		strength = strength * 0.47f;
 	}

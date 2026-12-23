@@ -42,6 +42,8 @@ mu::StrView damage_cause_name(DamageCause cause) {
 	case DamageCause::HARD_LANDING:  return "hard landing";
 	case DamageCause::NO_LANDING:    return "no landing";
 	case DamageCause::OVERSTRESS:    return "overstress";
+	case DamageCause::TREE:          return "tree";
+	case DamageCause::HOUSE:         return "house";
 	case DamageCause::WEAPON:        return "weapon";
 	}
 	mu_unreachable();

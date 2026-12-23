@@ -254,6 +254,10 @@ void gpu_wait() {
 
 static GpuBuf _buf_new(const void* data, size_t len, size_t size_of_one, SDL_GPUBufferUsageFlags usage) {
 	GpuBuf self { .len = len };
+	if (len * size_of_one > UINT32_MAX) {
+		mu::log_error("{} vertices don't fit in the GPU, they aren't drawn", len);
+		return {};
+	}
 	const uint32_t size = len * size_of_one;
 	if (!gpu_exists() || size == 0) {
 		return self;
@@ -464,7 +468,9 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 			.src_alpha_blendfactor = from,
 			.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
 			.alpha_blend_op = SDL_GPU_BLENDOP_ADD,
-			.enable_blend = info.blend != GpuBlend::NONE,
+			.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B,
+			.enable_blend = info.blend != GpuBlend::NONE && info.blend != GpuBlend::COVERAGE,
+			.enable_color_write_mask = info.blend == GpuBlend::COVERAGE,
 		},
 	};
 
@@ -489,6 +495,7 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 		.multisample_state = {
 			.sample_count = g.pass_info.samples == 8 ? SDL_GPU_SAMPLECOUNT_8 : g.pass_info.samples == 4 ? SDL_GPU_SAMPLECOUNT_4
 				: g.pass_info.samples == 2 ? SDL_GPU_SAMPLECOUNT_2 : SDL_GPU_SAMPLECOUNT_1,
+			.enable_alpha_to_coverage = info.blend == GpuBlend::COVERAGE && g.pass_info.samples > 1,
 		},
 		.depth_stencil_state = {
 			.compare_op = SDL_GPU_COMPAREOP_GREATER,
@@ -710,6 +717,12 @@ void gpu_draw_instances(const GpuSlice& instances, const GpuBuf& indices_of_one,
 	SDL_BindGPUVertexBuffers(g.pass, 0, &binding, 1);
 	SDL_BindGPUIndexBuffer(g.pass, &indices, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 	SDL_DrawGPUIndexedPrimitives(g.pass, indices_of_one.len, count, 0, 0, first);
+}
+
+void gpu_draw_instances(SDL_GPUBuffer* vertices, size_t first, size_t count, SDL_GPUBuffer* instances, size_t first_instance, size_t instances_count) {
+	const SDL_GPUBufferBinding bindings[] {{ .buffer = vertices }, { .buffer = instances }};
+	SDL_BindGPUVertexBuffers(g.pass, 0, bindings, 2);
+	SDL_DrawGPUPrimitives(g.pass, count, instances_count, first, first_instance);
 }
 
 void gpu_draw_nothing(size_t vertices) {

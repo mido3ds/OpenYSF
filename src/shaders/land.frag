@@ -24,7 +24,8 @@ void main() {
 	if (look.has_picture != 0.0) {
 		light = linear(c * texture(picture, uv).rgb) * light_on(place, facing, true);
 	} else {
-		light = surface_light(c, look.is_land != 0.0, place, dx, dy, facing);
+		vec2 growth = look.is_land != 0.0 ? map_at(place, max(length(dx.xz), length(dy.xz))).growth : vec2(0.0);
+		light = surface_light(c, look.is_land != 0.0, place, dx, dy, facing, growth);
 	}
 	out_color = vec4(shown(through_air(light, place)), 1.0);
 }

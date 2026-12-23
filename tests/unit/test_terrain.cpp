@@ -164,7 +164,10 @@ TEST_SUITE(test_terrain_half_cells) {
 		{Block { Block::LEFT, {green, none} }, Block { Block::RIGHT, {green, none} }},
 		{Block { Block::RIGHT, {none, green} }, Block { Block::LEFT, {none, green} }},
 	};
+	const auto is_sea = [](glm::vec2) { return false; };
 	terrain_shape_make(mesh, {});
+	mu_test(!terrain_is_refined(mesh, 0, 0)); // it isn't at sea level, what goes below 0 would be a new ground
+	terrain_shape_make(mesh, {}, is_sea);
 	for (int i = 0; i < 4; i++) {
 		mu_test(terrain_is_refined(mesh, i % 2, i / 2));
 	}
@@ -173,7 +176,7 @@ TEST_SUITE(test_terrain_half_cells) {
 
 	// one that ends at a wall has to stay as it is
 	mesh.nodes_height[0][1] = 100;
-	terrain_shape_make(mesh, {});
+	terrain_shape_make(mesh, {}, is_sea);
 	mu_test(!terrain_is_refined(mesh, 0, 0) && !terrain_is_refined(mesh, 1, 0));
 }
 

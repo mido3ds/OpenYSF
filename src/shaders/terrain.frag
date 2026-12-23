@@ -29,11 +29,9 @@ void main() {
 	if (look.has_picture != 0.0) {
 		light = linear(color * texture(picture, at / cells).rgb) * light_on(place, normal, true);
 	} else {
-		float shore = 1000.0;
-		if (frame.camera_pos.y + place.y > -12.0) {
-			shore = max(map_at(place, 1.0).shore, 0.0);
-		}
-		light = land_light(land_at(color, place, dx, dy, normal, bumps.z, shore), place, bumps.z);
+		MapPoint map = map_at(place, max(length(dx.xz), length(dy.xz)));
+		float shore = frame.camera_pos.y + place.y > -12.0 ? max(map.shore, 0.0) : 1000.0;
+		light = land_light(land_at(color, place, dx, dy, normal, bumps.z, shore, map.growth), place, bumps.z);
 	}
 	out_color = vec4(shown(through_air(light, place)), 1.0);
 }

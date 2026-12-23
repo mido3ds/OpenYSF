@@ -79,6 +79,7 @@ void sim_load(World& world) {
 	sys::airports_load(world);
 	sys::mode_load(world);
 	sys::aircrafts_park(world); // on decks too
+	sys::nature_update(world);
 
 	world.collisions.clear(); // has indices of what may be gone
 }
@@ -138,6 +139,7 @@ static void _view_prepare(World& world) {
 	canvas_shadows_place(world);
 
 	sys::scenery_prepare_render(world);
+	sys::nature_prepare_render(world);
 	sys::aircrafts_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
 	sys::weapons_prepare_render(world);
@@ -152,6 +154,7 @@ static void _view_draw(World& world) {
 	sys::canvas_render_ground(world);
 	sys::canvas_render_gnd_pictures(world);
 	sys::canvas_render_scenery(world);
+	sys::canvas_render_nature(world);
 	sys::canvas_render_meshes(world);
 	sys::canvas_render_zlpoints(world);
 	sys::canvas_render_clouds(world);

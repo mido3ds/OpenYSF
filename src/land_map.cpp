@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <thread>
 
 #include <glm/glm.hpp>
 
@@ -18,27 +19,19 @@ static_assert(std::size(LandPictures {}.levels) == uniforms::LAND_MAP_LEVELS);
 
 ///////////////////////////// what is built /////////////////////////////
 
-// may be a line or a point
-struct Triangle {
-	glm::vec2 a, b, c;
-
-	glm::vec2 min() const { return glm::min(glm::min(a, b), c); }
-	glm::vec2 max() const { return glm::max(glm::max(a, b), c); }
-};
-
 static glm::vec2 _on_map(const glm::mat4& m, glm::vec2 p) {
 	const auto q = m * glm::vec4{p.x, 0, p.y, 1};
 	return {q.x, q.z};
 }
 
-static void _add_box(mu::Vec<Triangle>& out, const glm::mat4& m, glm::vec2 min, glm::vec2 max) {
+static void _add_box(mu::Vec<LandTriangle>& out, const glm::mat4& m, glm::vec2 min, glm::vec2 max) {
 	const auto a = _on_map(m, min), b = _on_map(m, {max.x, min.y}), c = _on_map(m, max), d = _on_map(m, {min.x, max.y});
 	out.push_back({a, b, c});
 	out.push_back({a, c, d});
 }
 
-// do they cover more than some centimetres of each other? https://en.wikipedia.org/wiki/Hyperplane_separation_theorem
-static bool _overlap(const Triangle& one, const Triangle& other) {
+// https://en.wikipedia.org/wiki/Hyperplane_separation_theorem
+bool land_triangles_overlap(const LandTriangle& one, const LandTriangle& other) {
 	const glm::vec2 p[] {one.a, one.b, one.c}, q[] {other.a, other.b, other.c};
 	for (const auto* corners : {p, q}) {
 		for (int i = 0; i < 3; i++) {
@@ -64,106 +57,194 @@ static bool _overlap(const Triangle& one, const Triangle& other) {
 	return true;
 }
 
-// Fills LandMap::bend by the distance to the next of these.
-static void _bend_make(LandMap& self, mu::Vec<Triangle>& built) {
-	constexpr float FAR_AWAY = 1e6f; // metres, no scenery is that big
-	std::erase_if(built, [](const Triangle& t) {
-		const auto min = t.min(), max = t.max();
-		return !(min.x > -FAR_AWAY && min.y > -FAR_AWAY && max.x < FAR_AWAY && max.y < FAR_AWAY); // or not a number
-	});
-	self.bend.clear();
-	self.size = {};
-	if (built.empty()) {
-		return;
+float land_triangle_distance(const LandTriangle& self, glm::vec2 at) {
+	const glm::vec2 corners[] {self.a, self.b, self.c};
+	float nearest = INFINITY;
+	int left = 0, right = 0;
+	for (int i = 0; i < 3; i++) {
+		const auto from = corners[i], side = corners[(i+1) % 3] - from, way = at - from;
+		const float length2 = glm::dot(side, side);
+		nearest = std::min(nearest, glm::length(way - (length2 > 0 ? side * std::clamp(glm::dot(way, side) / length2, 0.0f, 1.0f) : side)));
+		const float across = side.x * way.y - side.y * way.x;
+		left += across > 0;
+		right += across < 0;
 	}
+	return left == 3 || right == 3 ? 0 : nearest;
+}
 
-	constexpr float STAYS = 20, BENDS_FULLY = 700, SPACING_MIN = 40; // metres
-	constexpr int CELLS_MAX = 4096;
-	glm::vec2 min {INFINITY}, max {-INFINITY};
+struct Grid {
+	glm::vec2 corner;
+	float spacing;
+	glm::ivec2 size;
+};
+
+// calls f(first, last) with the index of all cells that the triangle touches, row by row
+template<typename F>
+static void _cells_of(const Grid& grid, const LandTriangle& t, F f) {
+	const glm::vec2 p[] {(t.a - grid.corner) / grid.spacing, (t.b - grid.corner) / grid.spacing, (t.c - grid.corner) / grid.spacing};
+	const float first = std::max(std::min({p[0].y, p[1].y, p[2].y}), 0.0f), last = std::min(std::max({p[0].y, p[1].y, p[2].y}), grid.size.y - 1.0f);
+	for (int z = first; z <= last; z++) {
+		// what of it is in this row
+		float left = INFINITY, right = -INFINITY;
+		const auto add = [&](float x) {
+			left = std::min(left, x);
+			right = std::max(right, x);
+		};
+		for (int i = 0; i < 3; i++) {
+			const auto a = p[i], b = p[(i+1) % 3];
+			if (a.y >= z && a.y <= z+1) {
+				add(a.x);
+			}
+			for (const float side : {float(z), float(z+1)}) {
+				if ((a.y < side) != (b.y < side)) {
+					add(a.x + (b.x - a.x) * (side - a.y) / (b.y - a.y));
+				}
+			}
+		}
+		left = std::max(left, 0.0f);
+		right = std::min(right, grid.size.x - 1.0f);
+		if (left <= right) {
+			f(size_t(z) * grid.size.x + size_t(left), size_t(z) * grid.size.x + size_t(right));
+		}
+	}
+}
+
+// How far each cell is from the next of these. 5 is a step to a neighbour, and 7 one to a diagonal neighbour:
+// https://en.wikipedia.org/wiki/Chamfer_distance
+static mu::Vec<uint16_t> _steps_to(const Grid& grid, const mu::Vec<LandTriangle>& built) {
+	constexpr uint16_t NOTHING = 60000;
+	const int width = grid.size.x, depth = grid.size.y;
+	mu::Vec<uint16_t> steps(size_t(width) * depth, NOTHING);
 	for (const auto& t : built) {
-		min = glm::min(min, t.min());
-		max = glm::max(max, t.max());
+		_cells_of(grid, t, [&](size_t first, size_t last) { std::fill(steps.begin() + first, steps.begin() + last + 1, uint16_t(0)); });
+	}
+	// the outermost cells have fewer neighbours, but nothing is built there
+	for (int z = 1; z < depth; z++) {
+		auto* row = steps.data() + size_t(z) * width;
+		const auto* before = row - width;
+		for (int x = 1; x < width - 1; x++) {
+			row[x] = std::min({int(row[x]), row[x-1] + 5, before[x] + 5, before[x-1] + 7, before[x+1] + 7});
+		}
+	}
+	for (int z = depth - 2; z >= 0; z--) {
+		auto* row = steps.data() + size_t(z) * width;
+		const auto* after = row + width;
+		for (int x = width - 2; x >= 1; x--) {
+			row[x] = std::min({int(row[x]), row[x+1] + 5, after[x] + 5, after[x-1] + 7, after[x+1] + 7});
+		}
+	}
+	return steps;
+}
+
+struct ColoredTriangle {
+	LandTriangle triangle;
+	bool is_fertile;
+};
+
+// stays: where coasts don't move. clear: nothing grows there, and nowhere on land that isn't fertile
+static void _cells_make(LandMap& self, const mu::Vec<LandTriangle>& stays, const mu::Vec<LandTriangle>& clear, const mu::Vec<ColoredTriangle>& land, bool is_fertile_around) {
+	constexpr float STAYS = 20, BENDS_FULLY = 700, SPACING_MIN = 40, GROWS_FROM = 30, GROWS_FULLY = 90, LAND_AROUND = 20e3; // metres
+	constexpr int CELLS_MAX = 4096;
+	glm::vec2 min {INFINITY}, max {-INFINITY}, land_min {INFINITY}, land_max {-INFINITY};
+	for (const auto* list : {&stays, &clear}) {
+		for (const auto& t : *list) {
+			min = glm::min(min, t.min());
+			max = glm::max(max, t.max());
+		}
+	}
+	for (const auto& [t, is_fertile] : land) {
+		land_min = glm::min(land_min, t.min());
+		land_max = glm::max(land_max, t.max());
+	}
+	if (min.x > max.x) {
+		min = max = {0, 0};
+	}
+	if (land_min.x <= land_max.x) {
+		const auto low = min - LAND_AROUND, high = max + LAND_AROUND;
+		min = glm::min(min, glm::max(land_min, low));
+		max = glm::max(max, glm::min(land_max, high));
 	}
 	const float widest = std::max(max.x - min.x, max.y - min.y);
 	self.spacing = std::max(SPACING_MIN, widest / (CELLS_MAX - 2 * (BENDS_FULLY + STAYS) / SPACING_MIN - 8));
 	const float margin = STAYS + BENDS_FULLY + 3 * self.spacing;
 	self.corner = min - margin;
 	self.size = glm::ivec2(glm::ceil((max - min + 2 * margin) / self.spacing));
-	const int width = self.size.x, depth = self.size.y;
+	const Grid grid { self.corner, self.spacing, self.size };
 
-	// 5 is a step to a neighbour, and 7 one to a diagonal neighbour: https://en.wikipedia.org/wiki/Chamfer_distance
-	constexpr uint16_t NOTHING = 60000;
-	mu::Vec<uint16_t> steps(size_t(width) * depth, NOTHING);
-	for (const auto& t : built) {
-		const glm::vec2 p[] {(t.a - self.corner) / self.spacing, (t.b - self.corner) / self.spacing, (t.c - self.corner) / self.spacing};
-		const int first = std::min({p[0].y, p[1].y, p[2].y}), last = std::max({p[0].y, p[1].y, p[2].y});
-		for (int z = first; z <= last; z++) {
-			// what of it is in this row
-			float left = INFINITY, right = -INFINITY;
-			const auto add = [&](float x) {
-				left = std::min(left, x);
-				right = std::max(right, x);
-			};
-			for (int i = 0; i < 3; i++) {
-				const auto a = p[i], b = p[(i+1) % 3];
-				if (a.y >= z && a.y <= z+1) {
-					add(a.x);
-				}
-				for (const float side : {float(z), float(z+1)}) {
-					if ((a.y < side) != (b.y < side)) {
-						add(a.x + (b.x - a.x) * (side - a.y) / (b.y - a.y));
-					}
-				}
+	mu::Vec<uint16_t> to_stays, to_clear;
+	std::thread other([&] { to_stays = _steps_to(grid, stays); });
+	to_clear = _steps_to(grid, clear);
+	other.join();
+
+	self.cells.assign(to_clear.size(), LandMap::Cell { .allowed = uint8_t(is_fertile_around ? 255 : 0) });
+	for (const auto& [t, is_fertile] : land) {
+		_cells_of(grid, t, [&, value = uint8_t(is_fertile ? 255 : 0)](size_t first, size_t last) {
+			for (size_t i = first; i <= last; i++) {
+				self.cells[i].allowed = value;
 			}
-			for (int x = std::max(left, 0.0f); x <= std::min(right, width - 1.0f); x++) {
-				steps[size_t(z)*width + x] = 0;
-			}
-		}
+		});
 	}
-	const auto pass = [&](int z, int x, int dz, int dx) {
-		auto& here = steps[size_t(z)*width + x];
-		const auto look = [&](int z, int x, int step) {
-			if (z >= 0 && x >= 0 && z < depth && x < width) {
-				here = std::min<int>(here, steps[size_t(z)*width + x] + step);
-			}
-		};
-		look(z, x + dx, 5);
-		look(z + dz, x, 5);
-		look(z + dz, x - 1, 7);
-		look(z + dz, x + 1, 7);
+	const auto ramp = [&](uint16_t steps, float from, float to) {
+		const float distance = (steps / 5.0f - 1) * self.spacing; // it may be at the near end of its cell
+		return uint8_t(glm::smoothstep(from, to, distance) * 255 + 0.5f);
 	};
-	for (int z = 0; z < depth; z++) {
-		for (int x = 0; x < width; x++) {
-			pass(z, x, -1, -1);
-		}
-	}
-	for (int z = depth-1; z >= 0; z--) {
-		for (int x = width-1; x >= 0; x--) {
-			pass(z, x, 1, 1);
-		}
-	}
-
-	self.bend.resize(steps.size());
-	for (size_t i = 0; i < steps.size(); i++) {
-		const float distance = (steps[i] / 5.0f - 1) * self.spacing; // it may be at the near end of its square
-		self.bend[i] = glm::smoothstep(STAYS, STAYS + BENDS_FULLY, distance) * 255 + 0.5f;
+	for (size_t i = 0; i < self.cells.size(); i++) {
+		self.cells[i].bend = ramp(to_stays[i], STAYS, STAYS + BENDS_FULLY);
+		self.cells[i].allowed = std::min(self.cells[i].allowed, ramp(to_clear[i], GROWS_FROM, GROWS_FULLY));
 	}
 }
 
-glm::vec2 land_map_in_file(const LandMap& self, glm::vec2 at) {
-	float strength = 1;
-	if (!self.bend.empty()) {
-		// same as what the GPU does with bend_texture
-		const auto p = glm::clamp((at - self.corner) / self.spacing - 0.5f, glm::vec2(0), glm::vec2(self.size - 1));
-		if (!(p.x >= 0 && p.y >= 0)) {
-			return at; // not a number
-		}
-		const glm::ivec2 low(p), high = glm::min(low + 1, self.size - 1);
-		const auto part = p - glm::vec2(low);
-		const auto value = [&](int x, int z) { return float(self.bend[size_t(z)*self.size.x + x]); };
-		strength = glm::mix(glm::mix(value(low.x, low.y), value(high.x, low.y), part.x), glm::mix(value(low.x, high.y), value(high.x, high.y), part.x), part.y) / 255;
+// 0 to 1, same as what the GPU does with cells_texture
+static float _cells_at(const LandMap& self, glm::vec2 at, uint8_t LandMap::Cell::*member) {
+	const auto p = glm::clamp((at - self.corner) / self.spacing - 0.5f, glm::vec2(0), glm::vec2(self.size - 1));
+	if (self.cells.empty() || !(p.x >= 0 && p.y >= 0)) {
+		return 0; // not a number
 	}
+	const glm::ivec2 low(p), high = glm::min(low + 1, self.size - 1);
+	const auto part = p - glm::vec2(low);
+	const auto value = [&](int x, int z) { return float(self.cells[size_t(z)*self.size.x + x].*member); };
+	return glm::mix(glm::mix(value(low.x, low.y), value(high.x, low.y), part.x), glm::mix(value(low.x, high.y), value(high.x, high.y), part.x), part.y) / 255;
+}
+
+glm::vec2 land_map_in_file(const LandMap& self, glm::vec2 at) {
+	constexpr float FAR = 1e7f; // metres, there is nothing
+	const float strength = std::abs(at.x) < FAR && std::abs(at.y) < FAR ? _cells_at(self, at, &LandMap::Cell::bend) : 0;
 	return strength == 0 ? at : at + terrain_coast_bend(at) * strength;
+}
+
+float land_map_allowed(const LandMap& self, glm::vec2 in_file) {
+	return _cells_at(self, in_file, &LandMap::Cell::allowed);
+}
+
+float land_map_farms(const LandMap& self, glm::vec2 in_file) {
+	return _cells_at(self, in_file, &LandMap::Cell::farms);
+}
+
+void land_map_farm(LandMap& self, glm::vec2 center, float radius) {
+	const auto low = glm::max(glm::ivec2((center - radius - self.corner) / self.spacing), glm::ivec2(0));
+	const auto high = glm::min(glm::ivec2((center + radius - self.corner) / self.spacing), self.size - 1);
+	for (int z = low.y; z <= high.y; z++) {
+		for (int x = low.x; x <= high.x; x++) {
+			auto& farms = self.cells[size_t(z)*self.size.x + x].farms;
+			const auto at = self.corner + (glm::vec2(x, z) + 0.5f) * self.spacing;
+			farms = std::max<int>(farms, 255 * (1 - glm::smoothstep(0.7f, 1.0f, glm::distance(at, center) / radius)));
+		}
+	}
+}
+
+void land_map_cells_to_gpu(LandMap& self) {
+	static_assert(sizeof(LandMap::Cell) == 4);
+	self.cells_texture = gpu_texture_new({ .size = self.size, .repeats_x = false, .repeats_y = false }, self.cells.data());
+}
+
+bool land_map_is_land(const LandMap& self, glm::vec2 in_file) {
+	for (auto shape = self.shapes.rbegin(); shape != self.shapes.rend(); ++shape) {
+		const auto min = shape->triangle.min(), max = shape->triangle.max();
+		if (in_file.x >= min.x && in_file.y >= min.y && in_file.x <= max.x && in_file.y <= max.y && land_triangle_distance(shape->triangle, in_file) == 0) {
+			return shape->is_land;
+		}
+	}
+	return self.around.color.a != 0;
 }
 
 ///////////////////////////// triangles /////////////////////////////
@@ -175,8 +256,14 @@ static LandMap::Vertex _vertex_of(const glm::vec3& color) {
 	return { .color = glm::vec4(color, 1), .shallow = 1 };
 }
 
-// what of a terrain is above the sea
-static void _terrain_add(mu::Vec<LandMap::Vertex>& out, const TerrMesh& mesh, const glm::mat4& m) {
+constexpr int TERRAIN_DETAIL = 32;
+
+static bool _is_partly_in_sea(const TerrMesh& mesh, size_t x, size_t z) {
+	return terrain_is_refined(mesh, x, z) && mesh.shape.cell_heights[z * mesh.blocks[z].size() + x].x < 0;
+}
+
+// What of a terrain is above the sea. detail: squares along each side of a cell that is partly below it
+static void _terrain_add(mu::Vec<LandMap::Vertex>& out, const TerrMesh& mesh, const glm::mat4& m, int detail) {
 	const auto push = [&](LandMap::Vertex vertex, std::initializer_list<glm::vec2> corners) {
 		for (const auto& p : corners) {
 			vertex.position = _on_map(m, p * mesh.scale);
@@ -199,21 +286,25 @@ static void _terrain_add(mu::Vec<LandMap::Vertex>& out, const TerrMesh& mesh, co
 				continue;
 			}
 			auto vertex = _vertex_of(block.faces_color[block.faces_color[0].a != 0 ? 0 : 1]);
-			if (mesh.shape.cell_heights[z * mesh.blocks[z].size() + x].x >= 0) {
+			if (!_is_partly_in_sea(mesh, x, z)) {
 				push(vertex, {a, d, c, a, b, d});
 				continue;
 			}
 
 			// Squares of some metres, cut where the ground goes below the sea: https://en.wikipedia.org/wiki/Marching_squares
-			constexpr int COUNT = 32;
-			float heights[COUNT+1][COUNT+1];
-			for (int j = 0; j <= COUNT; j++) {
-				for (int i = 0; i <= COUNT; i++) {
-					heights[j][i] = terrain_height_at(mesh, x, z, glm::vec2(i, j) / float(COUNT));
+			float heights[TERRAIN_DETAIL+1][TERRAIN_DETAIL+1], lowest = 0;
+			for (int j = 0; j <= detail; j++) {
+				for (int i = 0; i <= detail; i++) {
+					heights[j][i] = terrain_height_at(mesh, x, z, glm::vec2(i, j) / float(detail));
+					lowest = std::min(lowest, heights[j][i]);
 				}
 			}
-			for (int j = 0; j < COUNT; j++) {
-				for (int i = 0; i < COUNT; i++) {
+			if (lowest >= 0) { // cell_heights is careful
+				push(vertex, {a, d, c, a, b, d});
+				continue;
+			}
+			for (int j = 0; j < detail; j++) {
+				for (int i = 0; i < detail; i++) {
 					constexpr int AROUND[4][2] {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
 					glm::vec2 polygon[8];
 					int count = 0;
@@ -230,7 +321,7 @@ static void _terrain_add(mu::Vec<LandMap::Vertex>& out, const TerrMesh& mesh, co
 						}
 					}
 					for (int k = 2; k < count; k++) {
-						push(vertex, {corner + polygon[0] / float(COUNT), corner + polygon[k-1] / float(COUNT), corner + polygon[k] / float(COUNT)});
+						push(vertex, {corner + polygon[0] / float(detail), corner + polygon[k-1] / float(detail), corner + polygon[k] / float(detail)});
 					}
 				}
 			}
@@ -238,19 +329,78 @@ static void _terrain_add(mu::Vec<LandMap::Vertex>& out, const TerrMesh& mesh, co
 	}
 }
 
+// where nobody may have a tree in the way: beside a runway, and where aircraft come down or climb out
+static void _runway_add(mu::Vec<LandTriangle>& out, const FieldRegion& region, const glm::mat4& m) {
+	constexpr float BESIDE = 100, FAR = 4000, WIDER = 0.1f; // metres, and metres on each side for each metre away from it
+	const auto min = region.min - BESIDE, max = region.max + BESIDE, size = region.max - region.min;
+	_add_box(out, m, min, max);
+	const auto add = [&](glm::vec2 a, glm::vec2 b, glm::vec2 away) {
+		const auto wider = glm::normalize(b - a) * FAR * WIDER;
+		const auto p = _on_map(m, a), q = _on_map(m, b), r = _on_map(m, b + away * FAR + wider), s = _on_map(m, a + away * FAR - wider);
+		out.push_back({p, q, r});
+		out.push_back({p, r, s});
+	};
+	if (size.y >= size.x) {
+		add(min, {max.x, min.y}, {0, -1});
+		add({min.x, max.y}, max, {0, 1});
+	} else {
+		add(min, {min.x, max.y}, {-1, 0});
+		add({max.x, min.y}, max, {1, 0});
+	}
+}
+
 static bool _is_at_sea_level(const glm::mat4& m) {
 	return std::abs(m[3].y) < 0.01f && m[1].y > 0.9999f;
 }
 
-void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<StartInfo>& starts) {
+// Strips whose color changes from land to water have the coast somewhere between their sides: how far from the land, 0 to 1.
+// triangles: two for each piece, see pictures.vert
+static float _coast_in_strip(const mu::Vec<LandTriangle>& triangles, bool is_first_land, const std::function<AreaKind(glm::vec2)>& area_at) {
+	constexpr int SAMPLES = 16;
+	float sum = 0;
+	int count = 0;
+	for (size_t i = 0; i + 1 < triangles.size(); i += 2) {
+		auto from = 0.5f * (triangles[i+1].a + triangles[i+1].b), to = 0.5f * (triangles[i].b + triangles[i].c);
+		if (!is_first_land) {
+			std::swap(from, to);
+		}
+		int land = 0;
+		while (land < SAMPLES && area_at(glm::mix(from, to, (land + 0.5f) / SAMPLES)) == AreaKind::LAND) {
+			land++;
+		}
+		if (land > 0) {
+			sum += float(land) / SAMPLES;
+			count++;
+		}
+	}
+	return count > 0 ? sum / count : 0.5f; // some sceneries don't tell where land is
+}
+
+void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<StartInfo>& starts, const std::function<AreaKind(glm::vec2)>& area_at) {
 	land_map_free(self);
 	static int version = 0;
 	self.version = ++version;
 	self.around = _vertex_of(fields.empty() ? glm::vec3{} : fields[0]->ground_color);
 
 	mu::Vec<LandMap::Vertex> vertices(mu::memory::tmp()), mountains(mu::memory::tmp());
-	mu::Vec<Triangle> built(mu::memory::tmp());
-	mu::Vec<Triangle> paved(mu::memory::tmp()); // of pictures, that came until now
+	mu::Vec<LandTriangle> stays(mu::memory::tmp()), built(mu::memory::tmp()), clear(mu::memory::tmp()); // see _cells_make()
+	mu::Vec<ColoredTriangle> land(mu::memory::tmp());
+	mu::Vec<LandTriangle> paved(mu::memory::tmp()); // of pictures, that came until now
+
+	// as fine as a buffer can hold it
+	constexpr float TERRAIN_SQUARES_MAX = 1 << 20;
+	size_t cells_in_sea = 1;
+	for (const Field* field : fields) {
+		for (const auto& mesh : field->terr_meshes) {
+			for (size_t z = 0; z < mesh.blocks.size(); z++) {
+				for (size_t x = 0; x < mesh.blocks[z].size(); x++) {
+					cells_in_sea += _is_partly_in_sea(mesh, x, z);
+				}
+			}
+		}
+	}
+	const int terrain_detail = std::clamp<int>(std::sqrt(TERRAIN_SQUARES_MAX / cells_in_sea), 1, TERRAIN_DETAIL);
+
 	for (Field* field : fields) {
 		if (!field->visible) {
 			continue;
@@ -262,7 +412,7 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 				if (!picture.visible || primitive.vertices.empty()) {
 					continue;
 				}
-				mu::Vec<Triangle> triangles(mu::memory::tmp());
+				mu::Vec<LandTriangle> triangles(mu::memory::tmp());
 				const bool is_points = primitive.kind == Primitive2D::Kind::POINTS || primitive.kind == Primitive2D::Kind::APPROACH_LIGHTS;
 				const bool is_lines = primitive.kind == Primitive2D::Kind::LINES || primitive.kind == Primitive2D::Kind::LINE_SEGMENTS;
 				const size_t step = is_points || primitive.kind == Primitive2D::Kind::LINE_SEGMENTS ? 1 : is_lines ? 2 : 3;
@@ -272,24 +422,47 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 					triangles.push_back({a, b, is_points || is_lines ? b : _on_map(m, primitive.vertices[i+2])});
 				}
 
-				bool is_built = !primitive.is_land || primitive.max_distance > 0 || !_is_at_sea_level(m);
+				constexpr float ALWAYS_SEEN = 1e5; // metres, of Primitive2D::max_distance
+				bool is_built = !primitive.is_land || (primitive.max_distance > 0 && primitive.max_distance < ALWAYS_SEEN) || !_is_at_sea_level(m);
 				if (!is_built) {
-					// Grass between runways lies on what is paved, so it's drawn as a picture after that. All else is in the map.
+					// Grass between runways lies on what is paved, so it's drawn as a picture after that. All else is in the map, also land
+					// of many kilometres that covers the end of a road, and rivers below bridges.
+					const float built_max = terrain_is_water(primitive.color) > 0.5f ? 1e5 : 5e6; // square metres
+					float area = 0;
+					for (const auto& [a, b, c] : triangles) {
+						area += 0.5f * std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+					}
 					for (const auto& triangle : triangles) {
+						if (area > built_max) {
+							break;
+						}
 						const auto min = triangle.min(), max = triangle.max();
-						is_built = is_built || std::any_of(paved.begin(), paved.end(), [&](const Triangle& other) {
+						is_built = is_built || std::any_of(paved.begin(), paved.end(), [&](const LandTriangle& other) {
 							const auto other_min = other.min(), other_max = other.max();
-							return other_min.x < max.x && other_max.x > min.x && other_min.y < max.y && other_max.y > min.y && _overlap(triangle, other);
+							return other_min.x < max.x && other_max.x > min.x && other_min.y < max.y && other_max.y > min.y && land_triangles_overlap(triangle, other);
 						});
 					}
 					primitive.is_in_map = !is_built;
-					const LandMap::Vertex sides[] {_vertex_of(primitive.color),
-						_vertex_of(primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS ? primitive.gradient_color2 : primitive.color)};
+					const glm::vec3 colors[] {primitive.color, primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS ? primitive.gradient_color2 : primitive.color};
+					LandMap::Vertex sides[] {_vertex_of(colors[0]), _vertex_of(colors[1])};
+					const int land_side = sides[0].color.a != 0 ? 0 : 1;
+					bool is_land = sides[land_side].color.a != 0;
+					if (is_land && sides[1 - land_side].color.a == 0) {
+						// what is less than half land is water
+						const float coast = _coast_in_strip(triangles, land_side == 0, area_at);
+						sides[1 - land_side].color = sides[land_side].color * std::max(1 - 0.5f / coast, 0.0f);
+						is_land = coast > 0.9f;
+					}
 					constexpr int SIDE[6] {0, 1, 1, 0, 0, 1}; // see pictures.vert
 					for (size_t i = 0; i < triangles.size() * 3; i++) {
 						auto vertex = sides[SIDE[i % 6]];
 						vertex.position = (&triangles[i / 3].a)[i % 3];
 						vertices.push_back(vertex);
+					}
+					const bool is_fertile = terrain_is_fertile(sides[1 - land_side].color.a == 1 ? 0.5f * (colors[0] + colors[1]) : colors[land_side]);
+					for (const auto& triangle : triangles) {
+						self.shapes.push_back({triangle, is_land});
+						land.push_back({triangle, is_fertile});
 					}
 				}
 				if (is_built) {
@@ -301,10 +474,14 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 			}
 		}
 		for (const auto& region : field->regions) {
-			_add_box(built, field->transformation * region.transformation, region.min, region.max);
+			const auto m = field->transformation * region.transformation;
+			_add_box(built, m, region.min, region.max);
+			if (region.id == FieldID::RUNWAY) {
+				_runway_add(clear, region, m);
+			}
 		}
-		for (const auto& gob : field->gobs) {
-			const auto p = _on_map(field->transformation, {gob.pos.x, gob.pos.z});
+		for (const auto& pos : field->gobs_of_scenery) { // on all computers the same, a client doesn't have the mission
+			const auto p = _on_map(field->transformation, {pos.x, pos.z});
 			built.push_back({p, p, p});
 		}
 		for (const auto& path : field->ground_paths) {
@@ -327,13 +504,23 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 				continue;
 			}
 			if (_is_at_sea_level(m)) {
-				_terrain_add(mountains, mesh, m);
+				_terrain_add(mountains, mesh, m, terrain_detail);
 			}
-			// Mountains don't move with the coast.
+			// mountains don't move with the coast
 			for (size_t z = 0; z < mesh.blocks.size(); z++) {
 				for (size_t x = 0; x < mesh.blocks[z].size(); x++) {
-					if (mesh.blocks[z][x].faces_color[0].a != 0 || mesh.blocks[z][x].faces_color[1].a != 0) {
-						_add_box(built, m, glm::vec2(x, z) * mesh.scale, glm::vec2(x+1, z+1) * mesh.scale);
+					const auto& block = mesh.blocks[z][x];
+					if (block.faces_color[0].a == 0 && block.faces_color[1].a == 0) {
+						continue;
+					}
+					const size_t first = stays.size();
+					_add_box(stays, m, glm::vec2(x, z) * mesh.scale, glm::vec2(x+1, z+1) * mesh.scale);
+					const glm::vec3 color = mesh.gradient.enabled ? 0.5f * (mesh.gradient.bottom_color + mesh.gradient.top_color)
+						: glm::vec3(block.faces_color[block.faces_color[0].a != 0 ? 0 : 1]);
+					// what has a picture shows what is there, and small cells are something that somebody has built
+					const bool is_wild = mesh.tex_name.empty() && std::min(mesh.scale.x, mesh.scale.y) >= TERRAIN_CELL_MIN && terrain_is_fertile(color);
+					for (size_t i = first; i < stays.size(); i++) {
+						land.push_back({stays[i], is_wild});
 					}
 				}
 			}
@@ -342,18 +529,22 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 	for (const auto& start : starts) {
 		const glm::vec2 p {start.position.x, start.position.z};
 		built.push_back({p, p, p});
+		if (start.speed == 0) {
+			// on the ground, and it takes off to the front
+			constexpr float AROUND = 200, FAR = 3000;
+			_add_box(clear, transformation_matrix(start.position, {start.attitude.x, 0, 0}), {-AROUND, -AROUND}, {AROUND, FAR});
+		}
 	}
 
-	_bend_make(self, built);
-	const uint8_t everywhere = 255;
-	self.bend_texture = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_R8_UNORM, .size = self.bend.empty() ? glm::ivec2{1, 1} : self.size,
-		.repeats_x = false, .repeats_y = false }, self.bend.empty() ? &everywhere : self.bend.data());
+	stays.insert(stays.end(), built.begin(), built.end());
+	clear.insert(clear.end(), built.begin(), built.end());
+	_cells_make(self, stays, clear, land, terrain_is_fertile(fields.empty() ? glm::vec3{} : fields[0]->ground_color));
 	vertices.insert(vertices.end(), mountains.begin(), mountains.end());
 	self.triangles = gpu_buf_new(vertices);
 }
 
 void land_map_free(LandMap& self) {
-	gpu_texture_free(self.bend_texture);
+	gpu_texture_free(self.cells_texture);
 	gpu_buf_free(self.triangles);
 	self = {};
 }
@@ -371,7 +562,7 @@ static void _level_draw(LandPictures& self, const LandMap& map, int layer) {
 	const auto& level = self.levels[layer];
 	const uniforms::LandMapLook look {
 		.center = level.center, .size = level.size, .size_in_file = level.size * BORDER,
-		.bend_corner = map.corner, .bend_size = map.bend.empty() ? glm::vec2(1, 1) : glm::vec2(map.size) * map.spacing,
+		.cells_corner = map.corner, .cells_size = glm::vec2(map.size) * map.spacing,
 	};
 	const glm::vec4 around[] {map.around.color, glm::vec4(map.around.shallow)};
 	const auto draw = [&](const GpuPass& pass, bool is_shallow) {
@@ -398,7 +589,7 @@ static void _level_draw(LandPictures& self, const LandMap& map, int layer) {
 		gpu_pass_begin({ .color = texture->handle, .color_layer = layer, .clears_color = true });
 		gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::LAND_MAP_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
 		gpu_uniforms_set(GpuStage::FRAGMENT, 0, its_look);
-		gpu_textures_use({self.file, self.shallow, map.bend_texture});
+		gpu_textures_use({self.file, self.shallow, map.cells_texture});
 		gpu_draw_nothing(3);
 		gpu_pass_end();
 	}

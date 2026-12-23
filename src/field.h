@@ -237,6 +237,7 @@ struct Field {
 	mu::Vec<Field> subfields;
 	mu::Vec<Mesh> meshes;
 	mu::Vec<GroundObjSpawn> gobs;
+	mu::Vec<glm::vec3> gobs_of_scenery; // where those of the scenery stand, also when a mission has replaced them
 	mu::Vec<FieldGroundPath> ground_paths;
 	mu::Vec<AirRoute> air_routes;
 	mu::Vec<AircraftSpawn> aircraft_spawns;

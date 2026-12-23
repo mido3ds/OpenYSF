@@ -35,7 +35,7 @@ struct Frame {
 	vec3 sunlight_ground;     // same as sunlight and ambient, but at the ground and not at the camera
 	float time;               // seconds, for waves
 	vec3 ambient_ground;
-	float _unused2;
+	float trees_end;          // metres, forests farther away are only a picture on the ground
 	vec3 tile_origin;         // where the camera is in a cube of 16384 m, so that patterns are exact far away from the origin too
 	float _unused1;
 	vec4 spots_position[SPOTS_MAX], spots_direction[SPOTS_MAX];
@@ -91,20 +91,31 @@ struct LandMapLook {
 	vec2 center;       // x and z in the world
 	float size;        // metres
 	float size_in_file; // same, of the picture of what the file has there
-	vec2 bend_corner, bend_size; // where bend_texture is in the world
+	vec2 cells_corner, cells_size; // where LandMap::cells are in the world
 	float kind;        // of the file: 0 for the color of the land, 1 for shallow water. Of the map: 0 for LandPictures::colors, 1 for its shore
 	float _unused0, _unused1, _unused2;
 };
 
 // Layers of the pictures that land_texture.frag makes, see land.glsl
 const int LAND_GRASS = 0, LAND_DRY = 1, LAND_SOIL = 2, LAND_SAND = 3, LAND_ROCK = 4, LAND_SNOW = 5, LAND_PAVED = 6, LAND_NOISE = 7,
-	LAND_WAVES = 8;
-const int LAND_LAYERS = 9;
+	LAND_WAVES = 8, LAND_FOREST = 9;
+const int LAND_LAYERS = 10;
 
 struct LandTexture {
 	float layer;
 	float is_bumps; // else its colors
 	float _unused0, _unused1;
+};
+
+// trees of a square of the ground, or houses of a village
+struct NatureLook {
+	vec3 place;  // where their middle or their corner is
+	float is_shadow;
+	vec3 right;  // leaves are pictures that face this way. Of a shadow it's how the sun sees them
+	float end;   // metres, no trees are farther away
+	vec3 up;
+	float _unused1;
+	mat4 to_clip; // from a place
 };
 
 struct CloudLook {

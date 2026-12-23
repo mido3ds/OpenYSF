@@ -164,6 +164,29 @@ bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec
 	return found;
 }
 
+// trees and houses destroy whoever touches them, and stay as they are
+static void _handle_nature(World& world) {
+	glm::vec3 point;
+	const auto cause_of = [](NatureKind kind) { return kind == NatureKind::TREE ? DamageCause::TREE : DamageCause::HOUSE; };
+	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+		const auto& aircraft = world.aircrafts[i];
+		if (!_can_touch(aircraft) || aircraft.is_remote) {
+			continue;
+		}
+		const auto body = _body(aircraft);
+		if (const auto kind = nature_touched(world.scenery, *body.model, body.from, body.to, point); kind != NatureKind::NONE) {
+			aircraft_damage(world, i, aircraft.damage.strength + 1, cause_of(kind), point);
+		}
+	}
+	if (const int index = vehicle_index(world); index != -1 && _can_touch(world.ground_objs[index])) {
+		const auto& vehicle = world.ground_objs[index];
+		const auto body = _body(vehicle);
+		if (const auto kind = nature_touched(world.scenery, *body.model, body.from, body.to, point); kind != NatureKind::NONE) {
+			ground_obj_damage(world, index, vehicle.damage.strength + vehicle.min_damage + 1, cause_of(kind), point);
+		}
+	}
+}
+
 namespace sys {
 
 	// after everything is loaded and put in its place, before anything moves
@@ -214,6 +237,7 @@ namespace sys {
 				test(i, world.ground_objs[j], false, j);
 			}
 		}
+		_handle_nature(world);
 	}
 
 	void collisions_prepare_render(World& world) {

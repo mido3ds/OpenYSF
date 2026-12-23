@@ -42,7 +42,7 @@ vec3 water_light(vec3 place, vec3 dx, vec3 dy, float shore, float shallow, float
 	float variance = 0.0015;
 	vec2 slope = waves_slope(at, dx, dy, height, variance);
 	vec3 normal = normalize(vec3(-slope.x, -1.0, -slope.y));
-	float facing = max(dot(normal, view), 0.03), rough = sqrt(variance);
+	float facing = clamp(dot(normal, view), 0.03, 1.0), rough = sqrt(variance);
 
 	vec3 mirrored = reflect(-view, normal);
 	mirrored.y = min(mirrored.y, -0.01) - 0.6 * rough; // from farther up where waves are rough
@@ -75,6 +75,7 @@ vec3 water_light(vec3 place, vec3 dx, vec3 dy, float shore, float shallow, float
 	float foam = clamp((row * smoothstep(0.35, 0.65, pattern) + edge * smoothstep(0.2, 0.5, pattern)) * open * open * 1.3, 0.0, 1.0);
 	foam *= 1.0 - smoothstep(3.0, 12.0, texel) * 0.6;
 
-	vec3 day = frame.ambient_ground + sun * max(-frame.light_dir.y, 0.0) + spot_light(place);
-	return mix(light + body * (1.0 - mirrors) * day, vec3(0.75) * day, foam * 0.85);
+	vec3 day = frame.ambient_ground + sun * max(-frame.light_dir.y, 0.0);
+	float lamps = spot_light(place); // of aircraft, they come in so flat that little of it gets into the water
+	return mix(light + body * (1.0 - mirrors) * (day + 0.15 * lamps), vec3(0.75) * (day + lamps), foam * 0.85);
 }

@@ -20,7 +20,7 @@ void main() {
 		c = vec4(linear(color) * linear(from_texture.rgb), from_texture.a);
 		light = c.rgb * light_on(place, UP, true);
 	} else {
-		light = surface_light(color, look.is_land != 0.0, place, dx, dy, UP);
+		light = surface_light(color, look.is_land != 0.0, place, dx, dy, UP, vec2(0.0));
 	}
 	out_color = vec4(shown(through_air(light, place)), c.a);
 }

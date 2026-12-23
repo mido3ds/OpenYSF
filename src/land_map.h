@@ -1,5 +1,8 @@
 #pragma once
 
+#include <functional>
+
+#include <glm/common.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
@@ -7,18 +10,46 @@
 
 #include "gpu.h"
 
+enum class AreaKind;
 struct Field;
 struct StartInfo;
+
+// X,Z in the world, may be a line or a point
+struct LandTriangle {
+	glm::vec2 a, b, c;
+
+	glm::vec2 min() const { return glm::min(glm::min(a, b), c); }
+	glm::vec2 max() const { return glm::max(glm::max(a, b), c); }
+};
+
+// do they cover more than some centimetres of each other?
+bool land_triangles_overlap(const LandTriangle& one, const LandTriangle& other);
+
+// 0 inside
+float land_triangle_distance(const LandTriangle& self, glm::vec2 at);
 
 // The sea and the flat land of a scenery, seen from above. The files have them as polygons with long straight edges. Here coasts are bent,
 // for the simulation and for the picture: what one sees at a place is what the file has some metres beside it.
 struct LandMap {
-	// How far coasts may go from where they are in the file, from 0 to 255: not at all near all that somebody has built. A grid over the world
+	// A grid over all that is built and the land around it. What is outside of it is like the cell at its edge.
+	struct Cell {
+		uint8_t bend;    // how far coasts may go from where they are in the file, 0 to 255: not at all near all that somebody has built
+		uint8_t allowed; // if something may grow there, 0 to 255. See growth_at() of nature.h
+		uint8_t farms;   // 255 around villages, there are only fields
+		uint8_t _unused;
+	};
 	glm::vec2 corner; // X,Z
 	float spacing;    // metres
-	glm::ivec2 size;  // 0 if nothing is built
-	mu::Vec<uint8_t> bend;
-	GpuTexture bend_texture;
+	glm::ivec2 size;
+	mu::Vec<Cell> cells;
+	GpuTexture cells_texture;
+
+	// what the pictures at sea level have, the last one is on top
+	struct Shape {
+		LandTriangle triangle;
+		bool is_land; // or water
+	};
+	mu::Vec<Shape> shapes;
 
 	// Triangles in the world, the last one is on top: land of the pictures at sea level, and what of the terrains is above the sea.
 	struct Vertex {
@@ -33,12 +64,28 @@ struct LandMap {
 };
 
 // After all fields were placed. It tells primitives if they are in the map, see Primitive2D::is_in_map
-void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<StartInfo>& starts);
+// area_at: what the scenery says about a place in the files, for the simulation
+void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<StartInfo>& starts, const std::function<AreaKind(glm::vec2)>& area_at);
 
 void land_map_free(LandMap& self);
 
 // where in the files is what somebody sees at this place
 glm::vec2 land_map_in_file(const LandMap& self, glm::vec2 at);
+
+// LandMap::Cell::allowed at a place in the files, 0 to 1
+float land_map_allowed(const LandMap& self, glm::vec2 in_file);
+
+// same, LandMap::Cell::farms
+float land_map_farms(const LandMap& self, glm::vec2 in_file);
+
+// Leaves only fields within the radius, for a village. Before the texture is made
+void land_map_farm(LandMap& self, glm::vec2 center, float radius);
+
+// After land_map_make() and before anything is drawn
+void land_map_cells_to_gpu(LandMap& self);
+
+// is it land in a picture at sea level, or around all of them? Mountains don't count.
+bool land_map_is_land(const LandMap& self, glm::vec2 in_file);
 
 // The map as pictures around the camera. Each level is a square, four times as wide as the one before with as many pixels.
 struct LandPictures {

@@ -110,6 +110,25 @@ namespace canvas {
 		mu::Vec<Chunk> chunks;
 	};
 
+	// those of a square of the ground, see Nature
+	struct Trees {
+		SDL_GPUBuffer* buf;        // Nature::Tree
+		size_t count_round, count; // the first ones have round crowns
+		glm::vec3 place;           // of the corner, around the camera
+		int level;                 // 0 is the finest, see NATURE_LEVELS
+		bool is_visible;
+		int cascades;              // see Shadow
+	};
+
+	// those of a village
+	struct Houses {
+		SDL_GPUBuffer* buf; // Nature::House
+		size_t count;
+		glm::vec3 place;    // of the center, around the camera
+		bool is_visible;
+		int cascades;
+	};
+
 	// drawn after all that isn't transparent, the farthest first
 	struct TransparentFace {
 		SDL_GPUBuffer* buf;
@@ -159,7 +178,7 @@ namespace canvas {
 		// points, lines, line segments or triangles
 		struct Primitive {
 			SDL_GPUBuffer* buf;
-			size_t buf_len;
+			size_t first, buf_len;
 			SDL_GPUPrimitiveType type;
 
 			glm::vec3 color;
@@ -256,6 +275,8 @@ constexpr int SPRITE_TRAIL = 14; // x goes from one edge of the trail to the oth
 constexpr int SPRITE_COUNT = 15;
 
 
+constexpr int NATURE_LEVELS = 3;
+
 struct Canvas {
 	mu::memory::Arena arena;
 
@@ -306,6 +327,16 @@ struct Canvas {
 		mu::Vec<GpuBuf> grids; // triangles of a cell with 1, 2, 4... quads along each side
 		LandPictures map;      // of the scenery around the camera
 	} land;
+
+	struct {
+		GpuTexture leaves; // made by leaves_texture.frag
+		GpuBuf trees, houses;
+		struct { size_t first, count; } tree_vertices[2][NATURE_LEVELS]; // with round crowns, with needles
+		float trees_end;   // metres
+
+		mu::Vec<canvas::Trees> list_trees;
+		mu::Vec<canvas::Houses> list_houses;
+	} nature;
 
 	struct {
 		mu::Vec<canvas::GndPic> list;
@@ -483,6 +514,14 @@ inline void canvas_add(Canvas& self, canvas::Sprite&& s) {
 
 inline void canvas_add(Canvas& self, canvas::Spot&& s) {
 	self.list_spots.push_back(std::move(s));
+}
+
+inline void canvas_add(Canvas& self, canvas::Trees&& t) {
+	self.nature.list_trees.push_back(std::move(t));
+}
+
+inline void canvas_add(Canvas& self, canvas::Houses&& h) {
+	self.nature.list_houses.push_back(std::move(h));
 }
 
 inline void canvas_add(Canvas& self, canvas::GndPic&& p) {

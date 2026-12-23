@@ -13,9 +13,12 @@ namespace uniforms {
 	using namespace glm;
 	#include "shaders/uniforms.h"
 }
+namespace { // other files have the same
 namespace shape {
 	using namespace glm;
 	#include "shaders/terrain.h"
+	#include "shaders/nature.h"
+}
 }
 
 ///////////////////////////// shape /////////////////////////////
@@ -105,10 +108,10 @@ void terrain_shape_make(TerrMesh& self, const mu::Vec<glm::vec2>& keep, const st
 	for (int z = 0; z < depth; z++) {
 		for (int x = 0; x < width; x++) {
 			if (is_half(x, z)) {
-				// the hidden half goes down from two corners at 0 to one that sinks, else it has to stay a hole
+				// The hidden half goes down from two corners at 0 to one that sinks, else it has to stay a hole. Only at sea level is what is below 0 not there.
 				const int hidden = hidden_corner(x, z);
 				const auto is_low = [&](int corner) { return height(x + corner % 2, z + corner / 2) == 0; };
-				if (sinks[(z + hidden / 2) * row + x + hidden % 2] != HIDDEN || !is_low(hidden ^ 1) || !is_low(hidden ^ 2)) {
+				if (!is_sea || sinks[(z + hidden / 2) * row + x + hidden % 2] != HIDDEN || !is_low(hidden ^ 1) || !is_low(hidden ^ 2)) {
 					is_refined[z*width + x] = false;
 				}
 			}
@@ -267,6 +270,10 @@ glm::vec2 terrain_coast_bend(glm::vec2 at) {
 
 float terrain_is_water(const glm::vec3& color) {
 	return shape::is_water(color);
+}
+
+bool terrain_is_fertile(const glm::vec3& color) {
+	return shape::is_fertile(color) > 0.5f;
 }
 
 mu::Vec<glm::vec4> terrain_node_colors(const TerrMesh& self) {

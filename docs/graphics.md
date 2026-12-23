@@ -48,6 +48,24 @@ beaches, shallow water and surf, and how open the sea is, for the height of the 
 place. Waves are a picture of many sines in four sizes that glide over each other. Those that are too small for a pixel make the
 water rough instead, which widens the path of the sun, as in "Real-time Realistic Ocean Lighting" by Bruneton, Neyret and Holzschuch.
 
+A strip that changes its color from land to water has its coast where the areas of the file (`PST` with `AREA`) end, or in its middle if
+they say nothing. Elsewhere pictures and areas of a file may disagree, most in HAWAII: there is land under water that one sees. It stays so.
+
+## Trees, fields and villages
+
+Two sums of smooth noise say what grows at a place: above one limit of the first there is forest, above one of the second there are fields.
+A grid (`LandMap::Cell`) keeps both away from all that somebody has built, from runways and the ways down to them, from roads and starts, and
+from land whose color is sand, rock or snow. The GPU makes the ground of it, and the simulation takes the same function for the trees.
+
+A tree stands in each square of 8 m where there is forest, at a random place in it, and all random numbers follow from the place. The trees of a
+square of 256 m are made when somebody comes near, by the simulation or the picture, whoever asks first. Near ones have balls of leaves or
+branches with needles, far ones a single picture, and beyond 1 to 3 km the ground only looks like a forest from above.
+
+Each square of 5 km tries some places for a village: level farmland, 2 km from runways, and no small island. A main street, up to three side
+streets and 10 to 40 houses along them come from random numbers of that square.
+
+What a mission, a game mode or a player brings gets a clearing, because no file knows of our trees.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before

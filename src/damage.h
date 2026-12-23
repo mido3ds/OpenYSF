@@ -20,6 +20,8 @@ enum class DamageCause {
 	HARD_LANDING,  // sank too fast
 	NO_LANDING,    // rolled over water, or where nobody can land
 	OVERSTRESS,    // too many g, or too fast
+	TREE,
+	HOUSE,         // of a village, see nature.h
 	WEAPON,
 };
 

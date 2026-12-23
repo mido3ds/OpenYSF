@@ -508,6 +508,7 @@ namespace sys {
 	void canvas_render_gnd_pictures(World& world);
 	void canvas_render_zlpoints(World& world);
 	void canvas_render_scenery(World& world);
+	void canvas_render_nature(World& world);
 	void canvas_render_meshes(World& world);
 	void canvas_render_transparent(World& world);
 	void canvas_render_clouds(World& world);

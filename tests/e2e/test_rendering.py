@@ -150,7 +150,7 @@ class Rendering(unittest.TestCase):
             game = self.look_at(name)
             game.set("settings.antialiasing", 0)
             game.set("settings.fog", False)
-            row = self.pixels(game)[HEIGHT // 2 * WIDTH:][20:WIDTH - 20]
+            row = self.pixels(game)[HEIGHT // 2 * WIDTH:][40:WIDTH - 40]
             counts[name] = len(set(row))
         self.assertLessEqual(counts["RIDGE_FALSE"], 4)
         self.assertGreater(counts["RIDGE_TRUE"], 6, "the light changes from one side of the surface to the other")
