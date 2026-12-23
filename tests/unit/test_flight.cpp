@@ -490,6 +490,43 @@ TEST_SUITE(test_flight_vertical_take_off) {
 	mu_test(std::abs(aircraft_angle_of_attack(b)) < 2);
 }
 
+// One key turns the nozzles all the way to the back. They wait for the wings, and the pilot only has to lift the nose.
+TEST_SUITE(test_flight_from_hover_to_wings) {
+	World world {};
+	auto& self = _parked(world);
+	self.has.nozzle = true;
+	self.engine.nozzle_dirs[1] = {0, -1, 0};
+	self.engine.thrust_mili = 1.25f * aircraft_mass_total(self) * GRAVITY;
+	self.maneuver.hover_omega = glm::vec3{10 * DEGREE};
+	self.translation = {0, -100, 0};
+	self.controls.gear = {0, 0};
+	self.controls.nozzle = {1, 1};
+	self.controls.throttle = self.engine.speed_percent = 1;
+	sim_advance(world, 2);
+	// it hangs on its nozzles, the pilot feels his weight
+	mu_test(std::abs(aircraft_load_factor(self) - 1) < 0.3f);
+
+	self.controls.nozzle.command = 0;
+	sim_advance(world, 5);
+	mu_test(self.controls.nozzle.actual > 0); // else it would be there after 2 or 3 seconds
+	float lowest = -self.translation.y;
+	for (int i = 0; i < 60 * 30; i++) {
+		self.controls.elevator = clamp(0.1f * (_pitch(self) - 9), -1.0f, 1.0f);
+		sim_advance(world, SIM_DT);
+		lowest = std::min(lowest, -self.translation.y);
+	}
+	mu_test(self.controls.nozzle.actual == 0);
+	mu_test(lowest > 75 && !self.damage.destroyed);
+	mu_test(aircraft_airspeed(self) > aircraft_stall_speed(self, air_density_at(0)));
+
+	// on the ground they turn at once
+	auto& parked = _parked(world);
+	parked.has.nozzle = true;
+	parked.controls.nozzle = {0, 1};
+	sim_advance(world, 5);
+	mu_test(parked.controls.nozzle.actual == 0);
+}
+
 // who has the stick at its end gets as many g as CATEGORY allows, at any speed, and what is trimmed for less stays the same
 TEST_SUITE(test_flight_g_limit) {
 	for (const auto& [elevator, speed] : {std::pair{-1.0f, 100.0f}, {-1, 200}, {-1, 330}, {0, 330}, {1, 200}, {1, 330}}) {
@@ -551,6 +588,22 @@ TEST_SUITE(test_flight_fixed_gear) {
 	mu_test(b.controls.gear.actual == 1);
 }
 
+// a fighter doesn't roll on for half a turn after the key is released
+TEST_SUITE(test_flight_roll_stops) {
+	World world {};
+	auto& self = _flying(world, 3000, 150);
+	const auto bank = [&] { return std::abs(attitude_from_orientation(self.orientation).bank); };
+	world.camera.aircraft = &self;
+	world.events.stick_right = true;
+	sim_advance(world, 1);
+	const float released = bank(), rate = std::abs(self.angular_velocity.z);
+	mu_test(released > 20 && rate > 60 * DEGREE);
+	world.events.stick_right = false;
+	sim_advance(world, 0.7f);
+	mu_test(std::abs(self.angular_velocity.z) < 0.1f * rate);
+	mu_test(bank() > released && bank() < released + 25);
+}
+
 // INITSPED, CTLTHROT and CTLLDGEA of .stp
 TEST_SUITE(test_flight_start) {
 	World world {};
@@ -578,6 +631,31 @@ TEST_SUITE(test_flight_start) {
 	aircraft_set_start(self, StartInfo { .position = {0, -50, 0} });
 	sim_advance(world, SIM_DT);
 	mu_test(std::abs(self.translation.y + 50) < 0.1f);
+}
+
+// Nobody touches the stick for a minute. Starts of sceneries are as fast as jets, a light aircraft begins at its MAXSPEED.
+TEST_SUITE(test_flight_start_is_trimmed) {
+	for (const auto& [dat, speed, speed_shown] : {std::tuple{"jet.dat", 120.0f, 120.0f}, {"jet.dat", 200.0f, 200.0f},
+		{"plane.dat", 140.0f, 140.0f}, {"light.dat", 136.0f, 250 / 3.6f}}) {
+		World world {};
+		auto& self = _parked(world, dat);
+		aircraft_set_start(self, StartInfo { .position = {0, -3000, 0}, .speed = speed, .throttle = 0.6f, .landing_gear_is_out = false });
+		sim_advance(world, SIM_DT);
+		mu_test(std::abs(glm::length(self.velocity) - speed_shown) < 1);
+		for (int i = 0; i < 10; i++) {
+			sim_advance(world, 1);
+			mu_test(std::abs(self.velocity.y) < 12 && std::abs(self.translation.y + 3000) < 45);
+		}
+		for (int i = 0; i < 50; i++) {
+			sim_advance(world, 1);
+			mu_test(std::abs(_pitch(self)) < 30);
+		}
+		mu_test(!self.damage.destroyed);
+
+		// the next start is on the ground, without the trim of the last one
+		aircraft_set_start(self, StartInfo { .position = {0, -1, 0} });
+		mu_test(self.controls.trim == 0);
+	}
 }
 
 TEST_SUITE(test_flight_propeller) {

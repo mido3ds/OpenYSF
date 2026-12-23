@@ -8,7 +8,7 @@
 constexpr float LEAN_MAX  = 25 * RADIANS_MAX / DEGREES_MAX; // of the nose, at MAXSPEED the air holds the whole weight that it makes
 constexpr float BANK_MAX  = 40 * RADIANS_MAX / DEGREES_MAX;
 constexpr float CLIMB_MAX = 10, SINK_MAX = 12; // m/s, at both ends of the throttle
-constexpr float THROTTLE_MIDDLE = 0.04f;       // so far from hover_throttle it neither climbs nor sinks
+constexpr float THROTTLE_MIDDLE = 0.07f;       // so far from hover_throttle it neither climbs nor sinks, a tap of a key can't jump over that
 constexpr float CLIMB_SECONDS = 0.7f;          // until it climbs as the throttle says
 constexpr float LIFT_MAX = 1.7f;               // times the weight at the sea, so it can't climb forever
 

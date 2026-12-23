@@ -215,7 +215,8 @@ struct Aircraft {
 		float thrust_mili;          // newtons
 		float thrust_abrn;          // newtons with afterburner, 0 if it has none
 		float propeller_power;      // watts
-		float propeller_min_speed;  // m/s, thrust is the same below it
+		float propeller_min_speed;  // m/s, T=P/V from there on
+		float propeller_landing_speed; // m/s, slower it pulls more, see aircraft_calc_thrust()
 		float reverser_efficiency;  // of thrust, 0 if it has none
 		glm::vec3 nozzle_dirs[2];   // to where thrust pushes the aircraft, at nozzle 0 and 1
 
@@ -238,6 +239,7 @@ struct Aircraft {
 
 	bool should_be_loaded;
 	bool should_be_parked; // put it on its wheels if it's near the ground, the next sim_load() does
+	bool should_be_trimmed; // it begins in the air, the next sim_load() makes it fly level
 	bool should_be_removed;
 
 	bool render_axes;
@@ -336,6 +338,9 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info);
 // stand on the wheels, with the same heading. ground: what is under the aircraft
 void aircraft_park(Aircraft& self, const GroundSurface& ground);
 
+// Begin to fly: not faster than MAXSPEED, and level with nobody at the stick
+void aircraft_trim_level(Aircraft& self, float air_density);
+
 // at least one wheel pressed on the ground or a deck in the last simulation step, or the belly if the wheels are up
 inline bool aircraft_on_ground(const Aircraft& self) { return self.forces.ground > 0; }
 
@@ -345,7 +350,7 @@ inline float aircraft_altitude(const Aircraft& self, float ground_y) { return gr
 // kg
 float aircraft_mass_total(const Aircraft& self);
 
-// what the pilot feels, in g: lift and what the wheels carry over weight, and at least 1 on the wheels
+// what the pilot feels, in g: what wings, nozzles and wheels carry over weight, and at least 1 on the wheels
 float aircraft_load_factor(const Aircraft& self);
 
 // world vectors of Aircraft::forces

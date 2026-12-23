@@ -65,8 +65,9 @@ void aircraft_controls_limit(Aircraft& self) {
 
 // A stick or a pedal. The mouse moves it and leaves it there, a joystick is where it is, and keys move it until they are
 // released, then it goes back to the center.
-// by_mouse: see Input::elevator_by_mouse, range: how far it goes to each side
-static void _control_surface_advance(float& self, bool& by_mouse, bool negative, bool positive, float mouse, std::optional<float> axis, float range) {
+// by_mouse: see Input::elevator_by_mouse, range: how far it goes to each side, returns: times as fast as it went there
+static void _control_surface_advance(float& self, bool& by_mouse, bool negative, bool positive, float mouse, std::optional<float> axis, float range,
+	float returns = 1) {
 	constexpr float STEP = CTRL_SURFACE_SPEED * SIM_DT;
 
 	by_mouse = (by_mouse || mouse != 0) && positive == negative && !axis;
@@ -76,7 +77,7 @@ static void _control_surface_advance(float& self, bool& by_mouse, bool negative,
 	} else if (axis) {
 		self = *axis * range;
 	} else if (!by_mouse) {
-		self -= clamp(self, -STEP, STEP);
+		self -= clamp(self, -returns * STEP, returns * STEP);
 	}
 	self = clamp(self, -range, range);
 }
@@ -117,7 +118,7 @@ static void _apply_stick(const Events& events, Input& input, AircraftControls& c
 	const float mouse = MOUSE_SENSITIVITY * sensitivity;
 	const auto elevator_axis = events.elevator_axis ? std::optional(-*events.elevator_axis) : std::nullopt;
 	_control_surface_advance(controls.elevator, input.elevator_by_mouse, events.stick_back, events.stick_front, -events.mouse_dy * mouse, elevator_axis, sensitivity);
-	_control_surface_advance(controls.aileron, input.aileron_by_mouse, events.stick_left, events.stick_right, events.mouse_dx * mouse, events.aileron_axis, sensitivity);
+	_control_surface_advance(controls.aileron, input.aileron_by_mouse, events.stick_left, events.stick_right, events.mouse_dx * mouse, events.aileron_axis, sensitivity, 3);
 	bool rudder_by_mouse = false;
 	_control_surface_advance(controls.rudder, rudder_by_mouse, events.rudder_left, events.rudder_right, 0, events.rudder_axis, 1);
 	if (events.elevator_center) { controls.elevator = 0; }

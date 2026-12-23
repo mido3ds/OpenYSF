@@ -282,6 +282,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   decks of ships, bridges and islands (`CARRIER` in the `.dat`).
 - **Pictures**: `Picture2D`s lie flat on the ground, or on a terrain of the same height. They cover each other in the order of
   the file, and have no depth of their own, see `_pictures_prepare_render` before moving them.
+- **Starts**: `aircraft_set_start()` puts it somewhere, and the next `sim_load()` does the rest: on its wheels (`should_be_parked`), or in
+  the air trimmed for level flight and not faster than `MAXSPEED` (`should_be_trimmed`), because `INITSPED` is made for jets.
 - **Wheels**: the origin of an aircraft isn't at its wheels. `aircraft_park(aircraft, ground)` puts it on them, `sim_load` does it
   for `should_be_parked`. `forces.ground` tells how strong all are pressed, and `aircraft_on_ground(aircraft)` if one is. The flight
   model survives any landing, `aircrafts_handle_crashes` decides that it was a crash.
@@ -584,13 +586,14 @@ With `--control` the loop is `control_loop()`, and `step` does the same for each
 _user_controls → AircraftControls
 _aircrafts_update_systems: aircraft_controls_limit, turrets
 _aircrafts_apply_physics:
-  → aircraft_controls_advance (gear, flaps and other slow devices)
+  → aircraft_controls_advance (gear, flaps and other slow devices). Nozzles turn back only as fast as the wings carry it
   → _engine_advance  engine.speed_percent follows the throttle, burns fuel
   → _ground_contact  springs and dampers at LEFTGEAR, RIGHGEAR and WHELGEAR, over world_surface_at of each wheel
   → _forces_update   all by the velocity through the air, that is velocity - wind
       density = air_density_at(altitude)            ISA, above the sea (BASEELV)
       AoA     = angle between velocity and nose, 0 if it doesn't move
       thrust  = aircraft_calc_thrust: jet force, or propeller power * efficiency / speed; less in thin air, along the nozzle.
+                A propeller that stands pulls twice as strong, and from REFVLAND on as the file says
                 REALPROP: propeller_calc_thrust, blades are small wings
       airlift = Cl(AoA) * density * v^2 / 2 * wing_area, across the velocity. None after a stall
       drag    = Cd(AoA) * density * v^2 / 2 * wing_area. Less near the ground, more from CRITSPED to MAXSPEED, where it's
@@ -601,12 +604,14 @@ _aircrafts_apply_physics:
   → pos += v*dt
   → _turn            stick gives the AoA (not above the allowed g), sideslip and roll rate to reach, a spring and a damper reach
                      them. What stands on its thrust after a stall (Harrier) is turned by PSTM* and not by wings and tail.
+                     In the middle the stick stops a roll faster than CROLLMAN alone would
                      Wheels turn it too, around the mass center, and the nose wheel steers
   → stands still if it hardly moves
   → AABB
 _animate: _aircraft_mesh_animate has every animation class, and says which STA is for what
 ```
 Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are.
+Only what no file tells is guessed, and has a `shortcut:` comment.
 
 **DAT Keys → Aircraft Fields** (`src/aircraft.cpp`, the comments in the files describe them):
 - `CATEGORY`, `RADARCRS`, `PROPELLR` → which opponents a game mode brings
@@ -832,8 +837,8 @@ OpenGL wrappers (graphics.h):
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
   mountains.
-- Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. G4M and
-  LANCASTER roll for more than a minute until they take off, and a full B-29 stays parked where the runway is too short for it.
+- Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. Their B-29, G4M and
+  LANCASTER roll for nearly a minute until they take off, and a full B-29 stays parked where the runway is too short for it.
 - Multiplayer is only tested on one computer and with simulated loss and latency, and the Winsock part of `src/net_socket.cpp` was never compiled.
   What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
