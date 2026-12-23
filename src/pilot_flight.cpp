@@ -27,7 +27,7 @@ FlightState pilot_flight_state(const World& world, const Aircraft& self) {
 	return state;
 }
 
-void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& accel) {
+void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& accel, float quickness) {
 	auto& controls = self.controls;
 	const auto& maneuver = self.maneuver;
 
@@ -37,14 +37,13 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 
 	// The stick is a weak and slow spring where the air is slow, see _turn() of the physics. Move it farther until the nose
 	// and the wings get to where they should be, and hold against what still moves, so all aircraft follow as fast as
-	// critically damped springs with these radians/s.
-	constexpr float ROLL_QUICKNESS = 2.5f, PITCH_QUICKNESS = 2.5f;
+	// critically damped springs with `quickness` radians/s.
 	const float effect = clamp((state.airspeed - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.0f, 1.0f);
 
 	const float bank_error = std::atan2(glm::dot(glm::cross(state.up, lift), state.air_dir), glm::dot(state.up, lift));
 	const float roll_by_stick = effect * maneuver.roll_damper * glm::radians(maneuver.roll_input_max); // radians/s^2
-	controls.aileron = roll_by_stick <= 0.01f ? 0 : clamp((ROLL_QUICKNESS * ROLL_QUICKNESS * bank_error
-		- (2 * ROLL_QUICKNESS - maneuver.roll_damper) * self.angular_velocity.z) / roll_by_stick, -1.0f, 1.0f);
+	controls.aileron = roll_by_stick <= 0.01f ? 0 : clamp((quickness * quickness * bank_error
+		- (2 * quickness - maneuver.roll_damper) * self.angular_velocity.z) / roll_by_stick, -1.0f, 1.0f);
 	controls.rudder = ADVERSE_YAW_COEFF * controls.aileron; // no sideslip, see _turn() of the physics
 
 	// degrees of angle of attack that give that force, thrust helps when the nose is up
@@ -66,7 +65,7 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 			const auto path_omega = glm::inverse(self.orientation) * (glm::cross(state.air_dir, self.acceleration) / std::max(state.airspeed, 1.0f));
 			const float now = aircraft_angle_of_attack(self);
 			const float turns = glm::degrees(self.angular_velocity.x - path_omega.x);
-			aoa = now + (PITCH_QUICKNESS * PITCH_QUICKNESS * (aoa - now) - (2 * PITCH_QUICKNESS - damper) * turns) / spring;
+			aoa = now + (quickness * quickness * (aoa - now) - (2 * quickness - damper) * turns) / spring;
 			aoa = clamp(aoa, aoa_min, aoa_max);
 		}
 		stick_back = aoa > 0 ? aoa / aoa_max : aoa_min < 0 ? -aoa / aoa_min : 0;
@@ -118,7 +117,10 @@ void pilot_follow(Aircraft& self, const FlightState& state, Course course) {
 	}
 
 	constexpr float TURN_GAIN = 0.35f, CLIMB_GAIN = 0.8f; // 1/s, slower than aircraft roll and pitch
-	const float up = clamp(CLIMB_GAIN * (course.climb - state.climb), -0.5f * GRAVITY, std::min(0.5f, load - 1) * GRAVITY);
+	// g that passengers like, but not in a steep dive after a fight
+	const float too_steep = (course.climb - state.climb) / std::max(state.airspeed, 1.0f);
+	const float pull_max = std::min(std::max(0.5f, 8 * too_steep), load - 1);
+	const float up = clamp(CLIMB_GAIN * (course.climb - state.climb), -0.5f * GRAVITY, pull_max * GRAVITY);
 	const float side_max = std::tan(bank_max) * (GRAVITY + up);
 	const float side = clamp(state.ground_speed * (TURN_GAIN * angle_between(state.track, course.track) + course.turn), -side_max, side_max);
 
@@ -132,7 +134,9 @@ float pilot_climb_to(const FlightState& state, float altitude, float speed) {
 	constexpr float GAIN = 0.15f; // 1/s
 	// Speed first: who climbs with too little of it stalls.
 	const float speed_min = std::max(1.25f * state.stall_speed, 0.85f * speed);
-	const float slope_max = clamp(0.9f * state.excess + 0.5f * (1 - speed_min / std::max(state.airspeed, 1.0f)), -DESCENT_SLOPE_MAX, CLIMB_SLOPE_MAX);
+	// It may get slower, but doesn't have to go down as long as it isn't slow.
+	const float slope_min = state.airspeed > speed_min ? 0 : -DESCENT_SLOPE_MAX;
+	const float slope_max = clamp(0.9f * state.excess + 0.5f * (1 - speed_min / std::max(state.airspeed, 1.0f)), slope_min, CLIMB_SLOPE_MAX);
 	return clamp(GAIN * (altitude - state.altitude), -DESCENT_SLOPE_MAX * state.airspeed, slope_max * state.airspeed);
 }
 

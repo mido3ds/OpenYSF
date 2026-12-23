@@ -1,0 +1,7 @@
+REM a made up island with a runway of 1200 m, three quarters of it are in a cave. Not from YSFLIGHT
+IDENTIFY TEST_ISLAND
+STRENGTH 100000
+MINIDAMG 100000
+HTRADIUS 800m
+CARRIER pilots/island.acp
+MAXSPEED 0kt

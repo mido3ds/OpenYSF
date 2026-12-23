@@ -122,6 +122,37 @@ TEST_SUITE(test_vehicle_weapon) {
 	mu_test(world.vehicle.selected == WeaponKind::NONE); // the wheel again
 }
 
+// The trigger takes the weapon in hand, and a player doesn't wait for his launcher as long as others may have to
+TEST_SUITE(test_vehicle_trigger) {
+	World world {};
+	const int index = _drive(world);
+	world.ground_objs[index].dat.map["USERCTRL"] = "DRIVE SAM";
+	Turret launcher {};
+	launcher.min = {-3, 0};
+	launcher.max = {3, 1.5f};
+	launcher.speed = {2, 2};
+	launcher.weapon.kind = WeaponKind::AIM9;
+	launcher.weapon.rounds = 10;
+	launcher.weapon.interval = 2; // SAMRLOAD 2 90
+	launcher.weapon.interval_max = 90;
+	launcher.weapon.speed = 1;    // so slow that none arrives
+	launcher.weapon.range = 8000;
+	launcher.weapon.anti_air = true;
+	world.ground_objs[index].turrets = {launcher};
+	mu_test(vehicle_enter(world, index) && world.vehicle.selected == WeaponKind::NONE);
+
+	world.aircrafts[0].iff = 1;
+	world.aircrafts[0].should_be_loaded = false;
+	world.events.fire_weapon = true;
+	for (int i = 0; i < 60 * 11; i++) {
+		airfield_put_in_air(world.aircrafts[0], {0, -100, 2000}, 0, 0);
+		sim_advance(world, SIM_DT);
+	}
+	mu_test(world.vehicle.selected == WeaponKind::AIM9);
+	fmt::print(stderr, "{} left\n", world.ground_objs[index].turrets[0].weapon.rounds);
+	mu_test(world.ground_objs[index].turrets[0].weapon.rounds <= 5);
+}
+
 TEST_SUITE(test_vehicle_view) {
 	World world {};
 	const int index = _drive(world);

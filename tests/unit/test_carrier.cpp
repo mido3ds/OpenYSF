@@ -176,3 +176,81 @@ TEST_SUITE(test_carrier_missing) {
 	sim_advance(world, 1);
 	mu_test(self.carrier_pull.kind == CarrierPull::Kind::NONE);
 }
+
+// An island has a runway and no catapult: who stands beside it is brought to its end, stays low until he is out of the cave, and
+// comes back.
+TEST_SUITE(test_carrier_island) {
+	World world {};
+	airfield_world_init(world);
+	auto& ground_obj_template = world.ground_obj_templates["TEST_ISLAND"];
+	ground_obj_template.short_name = "TEST_ISLAND";
+	ground_obj_template.dat = fixture_path("pilots/island.dat");
+	ground_obj_template.main = ground_obj_template.coll_srf = fixture_path("pilots/island.srf");
+	world.ground_objs.push_back(ground_obj_new(ground_obj_template, transformation_matrix({-6000, 0, 0}, {})));
+	const int island = world.ground_objs.size() - 1;
+	world.ground_objs[island].spawn.tag = "ISLAND";
+
+	auto& self = world.aircrafts[0];
+	world.camera.aircraft = nullptr;
+	self.aircraft_template.dat = fixture_path("aircraft/jet.dat");
+	self.should_be_loaded = true;
+	sim_load(world);
+	self.translation = {-6000 + 60, -102, -50};
+	self.orientation = glm::quat_cast(glm::mat3(transformation_matrix({}, {-RADIANS_MAX / 4, 0, 0})));
+	self.should_be_parked = true;
+	sim_advance(world, SIM_DT);
+	mu_test(self.deck == island);
+	mu_test(world.ground_objs[island].carrier.catapult.vertices.empty());
+
+	pilot_command(self, {.task = PilotTask::CIRCLE});
+	sim_advance(world, 1);
+	mu_test(self.pilot.phase == PilotPhase::PARKED);
+	for (int i = 0; i < 60 * 120 && self.pilot.phase != PilotPhase::FLY && !self.damage.destroyed; i++) {
+		sim_advance(world, SIM_DT);
+	}
+	fmt::print(stderr, "{} at {} {} {}\n", (int) self.pilot.phase, self.translation.x, self.translation.y, self.translation.z);
+	mu_test(self.pilot.phase == PilotPhase::FLY && !self.damage.destroyed);
+
+	pilot_command(self, {.task = PilotTask::LAND, .name = "ISLAND"});
+	for (int i = 0; i < 60 * 900 && self.pilot.phase != PilotPhase::ARRIVED && !self.damage.destroyed; i++) {
+		sim_advance(world, SIM_DT);
+	}
+	mu_test(self.deck == island && self.pilot.phase == PilotPhase::ARRIVED && !self.damage.destroyed);
+}
+
+// Who is parked stays where he is on a ship that sails for a quarter of an hour. Rounding errors of each step made her longer.
+TEST_SUITE(test_carrier_long_way) {
+	World world {};
+	const int index = _carrier_world_init(world, 15);
+	auto ship = world.ground_objs[index]; // without the rest of the world, it's faster
+	ship.angles.front = heading_dir(0.02f);
+	ship.motion.path = {ship.translation, ship.translation + glm::vec3{40000, 0, 40000}};
+	ship.motion.path_next = 1;
+	ship.motion.turn_rate_max = 6e-6f; // so little in each step that only one of the numbers changes
+	ship.motion.speed_max = 8;
+	ship.motion.accel = 1;
+	for (int i = 0; i < 60 * 900; i++) {
+		ground_obj_advance(ship, world.scenery);
+	}
+	mu_test(glm::distance(ship.translation, ship.motion.path[0]) > 5000);
+	mu_test(std::abs(glm::length(ship.angles.front) - 1) < 1e-6f && std::abs(glm::length(ship.angles.up) - 1) < 1e-6f);
+}
+
+// a deck without a catapult is long enough for a Harrier, others wait
+TEST_SUITE(test_carrier_harrier) {
+	for (const bool has_nozzle : {false, true}) {
+		World world {};
+		const int ship = _carrier_world_init(world, 15);
+		world.camera.aircraft = nullptr;
+		world.ground_objs[ship].carrier.catapult = {};
+		auto& self = world.aircrafts[0];
+		self.has.nozzle = has_nozzle;
+		self.engine.thrust_mili = self.engine.thrust_abrn = 1.1f * aircraft_mass_total(self) * GRAVITY;
+		self.engine.nozzle_dirs[0] = {0, 0, 1};
+		self.engine.nozzle_dirs[1] = {0, -1, 0};
+		pilot_command(self, {.task = PilotTask::CIRCLE});
+		sim_advance(world, 60);
+		mu_test(!self.damage.destroyed && (self.deck == ship) == !has_nozzle);
+		mu_test(self.pilot.phase == (has_nozzle ? PilotPhase::FLY : PilotPhase::PARKED));
+	}
+}

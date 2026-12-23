@@ -32,6 +32,12 @@ static void _load(const Mission& mission, const MissionLoadout& loadout, Aircraf
 		}
 	}
 	const size_t count = items.size();
+	// Only the newest shipped files know IFLR. Where a file says nothing about flares, the aircraft keeps its own: against the
+	// missiles of ships nobody lives long without them.
+	const bool says_flares = std::any_of(loadout.items.begin(), loadout.items.end(), [](const auto& item) { return item.name == "IFLR" || item.name == "FLR"; });
+	if (loadout.unloads && !says_flares && weapons.flares > 0) {
+		items.push_back({.name = "IFLR", .count = weapons.flares});
+	}
 	for (const auto& item : loadout.items) {
 		if (item.replaces) {
 			std::erase_if(items, [&item](const auto& other) { return other.name == item.name; });
@@ -286,8 +292,7 @@ static bool _fly_formation(World& world, const MissionIntention& self, MissionRu
 
 	// the next place once it was for some seconds where it should be
 	constexpr float NEAR = 6, SECONDS = 4;
-	const auto front = heading_dir(heading_of(other.velocity));
-	const auto wanted = other.translation + place.x * glm::vec3{front.z, 0, -front.x} + glm::vec3{0, place.y, 0} + place.z * front;
+	const auto wanted = other.translation + pilot_formation_offset(other, place);
 	if (aircraft_on_ground(other) || glm::distance(wanted, aircraft.translation) > NEAR) {
 		crew.step_time = world.sim.time;
 	} else if (world.sim.time - crew.step_time > SECONDS) {
@@ -442,11 +447,6 @@ static void _crew_update(World& world, int i) {
 	if (!crew.has_begun && crew.intention == 0 && crew.step == 0) {
 		// who comes from far away has nowhere to go back to
 		aircraft.pilot.returns_to_base = aircraft_on_ground(aircraft) || !aircraft.pilot.home.empty();
-	}
-
-	if (aircraft.deck != -1 && aircraft.pilot.phase == PilotPhase::PARKED && aircraft.pilot.phase_time < 0) {
-		// the deck is too short from where it stands, and others wait until it's away
-		aircraft.pilot.phase_time = carrier_bring_to_catapult(world, aircraft) ? 0 : PILOT_WAITS;
 	}
 
 	bool is_done = false;
@@ -675,8 +675,9 @@ static void _goals_update(World& world) {
 	const int index = player == -1 ? -1 : world_find_aircraft(world, self.crews[player].id);
 	if (!is_pending(is_not_landing) && !is_pending(_is_landing)) {
 		flight_finish(world, FlightOutcome::SUCCESS, {});
-	} else if (player != -1 && (index == -1 || world.aircrafts[index].damage.destroyed)) {
-		flight_finish(world, FlightOutcome::FAILURE, "YOU CRASHED");
+	} else if (player != -1 && (index == -1 || world.aircrafts[index].damage.destroyed) && !self.data.can_continue) {
+		const bool by_weapon = index != -1 && world.aircrafts[index].damage.cause == DamageCause::WEAPON;
+		flight_finish(world, FlightOutcome::FAILURE, by_weapon ? "YOU WERE SHOT DOWN" : "YOU CRASHED");
 	} else if (had_to_do && !is_pending(is_not_landing)) {
 		for (const auto& goal : goals) {
 			if (_is_landing(goal.kind)) {
@@ -749,6 +750,15 @@ namespace sys {
 				mu::log_warning("mission '{}' has no '{}'", mission.title, goal.tag);
 			}
 		}
+		// a dogfight that says nothing about goals is won like the others
+		if (const int player = player_index(world); mission.goals.empty() && player != -1) {
+			const int iff = world.aircrafts[player].iff;
+			for (size_t i = 0; self.data.goals.empty() && i < self.crews.size(); i++) {
+				if (self.crews[i].id != 0 && mission.aircrafts[i].iff != iff) {
+					self.data.goals = {{.kind = MissionGoalKind::DESTROY_ALL_AIR}};
+				}
+			}
+		}
 		self.goals.assign(mission.goals.size(), MissionGoalState::PENDING);
 	}
 
@@ -767,6 +777,12 @@ namespace sys {
 		}
 		if (!self.is_running) {
 			return;
+		}
+		if (const auto* player = world.camera.aircraft; player && player->damage.destroyed && self.lost != player->id) {
+			self.lost = player->id;
+			if (self.data.can_continue && result.outcome == FlightOutcome::NONE) {
+				message_show(world, "YOU LOST YOUR AIRCRAFT, PRESS ENTER FOR ANOTHER ONE", 15);
+			}
 		}
 
 		_events_update(world);
@@ -908,7 +924,7 @@ static void _keep_what_is_left(const World& world, Mission& out) {
 mu::StrView mission_why_not_saved(const World& world) {
 	const auto& mode = world.mode;
 	if (mode.is_running && mode.settings.kind != ModeKind::FREE_FLIGHT && mode.settings.kind != ModeKind::AIR_COMBAT) {
-		return "This game can't be saved, files of flights have no waves of enemies, no time limit and no race";
+		return "Flights with waves, a time limit or a race can't be saved";
 	}
 	if (world.camera.aircraft == nullptr || world.camera.aircraft->damage.destroyed) {
 		return "You have no aircraft that could fly on";
@@ -1011,9 +1027,7 @@ Mission mission_from_world(const World& world) {
 				});
 			}
 		}
-		if (weapons.flares > 0) {
-			saved.loadout.items.push_back({.name = "IFLR", .count = weapons.flares});
-		}
+		saved.loadout.items.push_back({.name = "IFLR", .count = weapons.flares}); // without any it would get new ones, see _load()
 		out.aircrafts.push_back(std::move(saved));
 	}
 	return out;

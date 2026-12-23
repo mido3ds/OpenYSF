@@ -283,6 +283,9 @@ TEST_SUITE(test_shell_begins_game_modes) {
 		test.escape();
 		test.escape();
 		mu_test(test.screen() == ShellScreen::RESULT);
+		mu_test(test.act("Go on flying").empty() && test.screen() == ShellScreen::NONE); // in a vehicle too
+		test.escape();
+		test.escape();
 		mu_test(test.act("Main menu").empty());
 		mu_test(!mode.is_running && world.vehicle.id == 0);
 		_run(world, 1);
@@ -405,12 +408,10 @@ TEST_SUITE(test_shell_errors_stay) {
 	test.act("Fly");
 	mu_test(test.screen() == ShellScreen::NONE && world.mode.is_running);
 
-	// waves of enemies are in no file
+	// waves of enemies are in no file, and the button says so before anybody writes a name
 	test.escape();
-	test.act("Save flight");
-	mu_test(shows_error() && !test.widget("Save")->enabled);
-	test.escape();
-	mu_test(test.screen() == ShellScreen::PAUSE && !shows_error());
+	mu_test(!shows_error() && !test.widget("Save flight")->enabled);
+	mu_test(!test.act("Save flight").empty() && test.screen() == ShellScreen::PAUSE);
 
 	// the options can't be saved
 	test.act("Options");
@@ -467,7 +468,7 @@ TEST_SUITE(test_shell_result_fits) {
 		for (int i = 0; i < 3; i++) {
 			test.frame();
 		}
-		mu_test(test.widget("Reason") && test.widget("Save flight"));
+		mu_test(test.widget("Reason") && !test.widget("Save flight")->enabled); // of a wreck
 		for (const auto* window : GImGui->Windows) {
 			mu_test(!window->Active || window->ScrollMax.y == 0);
 		}

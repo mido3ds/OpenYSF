@@ -163,7 +163,8 @@ static bool _damage_add(World& world, Damage& self, DamageEvent event) {
 	world.damage_events.push_back(event);
 	if (self.destroyed) {
 		const int attacker = world_find_aircraft(world, event.attacker);
-		if (attacker != -1 && !(event.is_aircraft && event.index == attacker)) { // not by its own bomb
+		const int iff = event.is_aircraft ? world.aircrafts[event.index].iff : world.ground_objs[event.index].spawn.iff;
+		if (attacker != -1 && world.aircrafts[attacker].iff != iff) { // nobody gets points for his friends or himself
 			auto& kills = world.aircrafts[attacker].weapons.kills;
 			(event.is_aircraft ? kills.aircraft : kills.ground_objs)++;
 		}

@@ -28,6 +28,16 @@ static void _button_for(Shell& self, const char* label, ShellRequest request, bo
 	}
 }
 
+static void _button_to_save(World& world) {
+	const auto why_not = hook_flight_why_not_saved(world);
+	if (ui_button(world.shell.ui, "Save flight", why_not.empty())) {
+		shell_open(world, ShellScreen::SAVE);
+	}
+	if (!why_not.empty()) {
+		ui_note(world.shell.ui, why_not);
+	}
+}
+
 static void _draw_main(World& world) {
 	auto& self = world.shell;
 	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0, 0.5f});
@@ -58,7 +68,7 @@ static void _draw_pause(World& world) {
 	if (ui_button(self.ui, "Refuel and reload", hook_supply(world).why_not.empty())) {
 		shell_open(world, ShellScreen::SUPPLY);
 	}
-	_button_to(world, "Save flight", ShellScreen::SAVE);
+	_button_to_save(world);
 	_button_to(world, "Players", ShellScreen::PLAYERS);
 	_button_to(world, "Options", ShellScreen::OPTIONS);
 	_button_to(world, "Keys and joysticks", ShellScreen::CONTROLS);
@@ -96,9 +106,11 @@ static void _draw_result(World& world) {
 	_button_for(self, "Main menu", ShellRequest::MAIN_MENU);
 	ui_default_focus();
 	_button_for(self, "Fly again", ShellRequest::RETRY);
-	_button_for(self, "Go on flying", ShellRequest::RESUME, player && !player->damage.destroyed);
+	const int vehicle = vehicle_index(world);
+	const bool can_go_on = vehicle != -1 ? !world.ground_objs[vehicle].damage.destroyed : player && !player->damage.destroyed;
+	_button_for(self, "Go on flying", ShellRequest::RESUME, can_go_on);
 	_button_for(self, "Replay", ShellRequest::REPLAY);
-	_button_to(world, "Save flight", ShellScreen::SAVE);
+	_button_to_save(world);
 }
 
 constexpr mu::StrView OWN_FLIGHT = "My flights/";
@@ -272,7 +284,7 @@ static const ScreenInfo SCREENS[] = {
 	{"options",           "Options",               shell_draw_options, {0, 0}, LEFT, true},
 	{"controls",          "Keys and joysticks",    shell_draw_controls, {0, 0}, LEFT, true},
 	{"network",           "Network play",          _draw_network, {0, 0}, LEFT, true},
-	{"pause",             "Pause",                 _draw_pause, {0.34f, 0.18f}, {0.66f, 0.82f}},
+	{"pause",             "Pause",                 _draw_pause, {0.34f, 0.13f}, {0.66f, 0.87f}},
 	{"supply",            "Refuel and reload",     shell_draw_supply, {0, 0}, LEFT, true},
 	{"players",           "Players",               _draw_players, {0, 0}, LEFT, true},
 	{"result",            "Flight over",           _draw_result, {0.28f, 0.03f}, {0.72f, 0.97f}},

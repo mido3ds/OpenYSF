@@ -44,11 +44,17 @@ static bool _can_fight_ground(const Aircraft& self) {
 	return _has(self, WeaponKind::AGM65) || _has(self, WeaponKind::RKT) || _bomb(self) != WeaponKind::NONE || self.weapons.gun_rounds > 0;
 }
 
-// One of its missiles is still on the way there
-static bool _missile_flies(const World& world, const Aircraft& self, ObjectId target) {
-	return std::any_of(world.projectiles.begin(), world.projectiles.end(), [&](const Projectile& projectile) {
-		return projectile.shooter == self.id && projectile.target == target && weapon_spec(projectile.kind).seeker != WeaponSeeker::NONE;
-	});
+// Those of its missiles that are still on the way there will do.
+static bool _missiles_are_enough(const World& world, const Aircraft& self, ObjectId target) {
+	float damage = 0;
+	for (const auto& projectile : world.projectiles) {
+		if (projectile.shooter == self.id && projectile.target == target && weapon_spec(projectile.kind).seeker != WeaponSeeker::NONE) {
+			damage += projectile.damage;
+		}
+	}
+	const int aircraft = world_find_aircraft(world, target), ground_obj = world_find_ground_obj(world, target);
+	const auto* state = aircraft != -1 ? &world.aircrafts[aircraft].damage : ground_obj != -1 ? &world.ground_objs[ground_obj].damage : nullptr;
+	return damage > 0 && (!state || state->taken + damage >= state->strength);
 }
 
 static void _fire_missile(World& world, int index, WeaponKind kind, const glm::vec3& way, float range_min, float range_max, float angle_max) {
@@ -61,7 +67,7 @@ static void _fire_missile(World& world, int index, WeaponKind kind, const glm::v
 	const float distance = glm::length(way);
 	if (self.weapons.locked_target == pilot.enemy && distance > range_min && distance < range_max
 		&& _angle(self.orientation * glm::vec3{0, 0, 1}, way) < angle_max
-		&& world.sim.time >= pilot.trigger_time && !_missile_flies(world, self, pilot.enemy)
+		&& world.sim.time >= pilot.trigger_time && !_missiles_are_enough(world, self, pilot.enemy)
 		&& aircraft_fire_weapon(world, index, kind)) {
 		pilot.trigger_time = world.sim.time + PAUSE;
 	}
@@ -128,6 +134,10 @@ static ObjectId _find_ground_obj(const World& world, const Aircraft& self) {
 		float cost = glm::distance(other.translation, self.translation);
 		cost *= other.spawn.is_primary_target ? 0.2f : !other.turrets.empty() ? 0.5f : 1;
 		cost *= other.id == self.pilot.enemy ? 0.5f : 1;
+		// each one takes another target, else they are in each other's way
+		cost *= std::any_of(world.aircrafts.begin(), world.aircrafts.end(), [&](const Aircraft& friendly) {
+			return friendly.id != self.id && friendly.iff == self.iff && !friendly.damage.destroyed && friendly.pilot.enemy == other.id;
+		}) ? 3 : 1;
 		if (cost < best) {
 			best = cost;
 			found = other.id;
@@ -208,7 +218,7 @@ static void _point_nose(Aircraft& self, const FlightState& state, const glm::vec
 	const float angle = _angle(nose, to);
 	const float limit = _load_limit(self, state) * GRAVITY;
 
-	constexpr float GAIN = 1.1f; // 1/s, slower than it rolls
+	constexpr float GAIN = 1.5f; // 1/s, slower than it rolls
 	auto side = normalize_or_zero(to - glm::dot(to, nose) * nose);
 	if (side == glm::vec3{0, 0, 0} && angle > 1) {
 		side = state.up; // right behind it
@@ -217,19 +227,21 @@ static void _point_nose(Aircraft& self, const FlightState& state, const glm::vec
 	if (glm::length(accel) > limit) {
 		accel *= limit / glm::length(accel);
 	}
-	pilot_steer(self, state, accel);
+	constexpr float QUICKNESS = 4; // who aims at something needs quicker hands than who follows a route
+	pilot_steer(self, state, accel, QUICKNESS);
 }
 
 // Two that fly at each other don't have to die. True if it gets out of the way of the first one that it would hit.
 static bool _avoid_collision(const World& world, Aircraft& self, const FlightState& state) {
-	constexpr float SECONDS = 2.5f, SECONDS_BESIDE = 6, DISTANCE = 45;
+	constexpr float SECONDS = 2.5f, SECONDS_BESIDE = 6, SECONDS_OF_ENEMY = 2, DISTANCE = 45; // the enemy is in the gunsight until then
 	float soonest = INFINITY;
 	glm::vec3 miss {}, beside {}; // where it is when it's the nearest, and now if both chase the same one and come together slowly
 	for (const auto& other : world.aircrafts) {
 		const auto way = other.translation - self.translation, velocity = other.velocity - self.velocity;
 		const float time = -glm::dot(way, velocity) / std::max(glm::length2(velocity), 1.0f);
 		const bool is_beside = other.id != self.pilot.enemy && glm::dot(self.velocity, other.velocity) > 0;
-		if (other.id != self.id && other.visible && time > 0 && time < std::min(soonest, is_beside ? SECONDS_BESIDE : SECONDS)
+		const float ahead = is_beside ? SECONDS_BESIDE : other.id == self.pilot.enemy ? SECONDS_OF_ENEMY : SECONDS;
+		if (other.id != self.id && other.visible && time > 0 && time < std::min(soonest, ahead)
 			&& glm::length(way + time * velocity) < DISTANCE) {
 			soonest = time;
 			miss = way + time * velocity;
@@ -288,7 +300,7 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 
 	self.weapons.wanted_target = pilot.enemy;
 
-	constexpr float GUN_DISTANCE = 1000, SHORT_RANGE = 4000;
+	constexpr float GUN_DISTANCE = 1000, HEAD_ON_DISTANCE = 3000, SHORT_RANGE = 4000;
 	const auto short_range = _has(self, WeaponKind::AIM9X) ? WeaponKind::AIM9X : WeaponKind::AIM9;
 	const bool has_missiles = _has(self, short_range) || _has(self, WeaponKind::AIM120);
 	// Not head-on: both would fire at the first sight of each other, and nobody survives that. Who wants to win has to turn better.
@@ -304,7 +316,10 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 		_fire_missile(world, index, WeaponKind::AIM120, way, 1000, SHORT_RANGE, 0.35f);
 	}
 
-	const auto turns = glm::cross(way, velocity) / (distance * distance);
+	// The line to the enemy turns faster the nearer it is, and wings need a moment to follow: head-on the nose would always be behind.
+	constexpr float REACTION = 0.7f; // seconds
+	const float soon = std::max(glm::length(way + REACTION * velocity), 0.5f * distance);
+	const auto turns = glm::cross(way, velocity) / (soon * std::min(soon, distance));
 	glm::vec3 lead;
 	const bool can_shoot = self.weapons.gun_rounds > 0 && distance < GUN_DISTANCE && aircraft_gun_lead(world, self, pilot.enemy, lead);
 	auto aim = way;
@@ -315,6 +330,9 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 		if (_angle(gun_dir, aim) < std::atan(0.6f * size / distance)) {
 			self.weapons.trigger_gun = true;
 		}
+	} else if (crossing > CROSSING_MAX && distance < HEAD_ON_DISTANCE && self.weapons.gun_rounds > 0 && !_can_fight_aircraft(enemy)
+		&& intercept_point(self.translation, weapon_spec(WeaponKind::GUN).speed, enemy.translation, velocity, lead)) {
+		aim = lead - self.translation; // at a bomber there are few seconds to shoot, so it points there before
 	} else if (distance > 1500) {
 		// to where they meet
 		const float time = std::min(distance / std::max(state.airspeed, 50.0f), 10.0f);
@@ -336,7 +354,9 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 		speed = std::max(enemy_speed + clamp(0.12f * (distance - (has_missiles ? 700 : 250)), -40.0f, 120.0f), 1.3f * state.stall_speed);
 	} else if (distance < 3000) {
 		// it would never catch one that circles faster, and who fights back comes by himself
-		speed = _attacks(enemy, self) ? 1.1f * corner : std::max(1.1f * corner, enemy_speed + 20);
+		// Slow down for one that turns, but not in front of the turrets of a bomber.
+		const bool may_turn = _attacks(enemy, self) && _can_fight_aircraft(enemy);
+		speed = may_turn ? 1.1f * corner : std::max(1.1f * corner, enemy_speed + (_can_fight_aircraft(enemy) ? 20 : 80));
 	}
 	pilot_hold_speed(self, state, std::min(speed, 0.9f * self.crash.speed_max), true);
 }
@@ -348,42 +368,53 @@ static void _attack_ground(World& world, int index, const FlightState& state, co
 	const float distance = std::max(glm::length(way), 1.0f);
 	const float level_distance = glm::length(glm::vec2(way.x, way.z));
 	const float ground = -target.y;
-	const float speed = clamp(2.6f * state.stall_speed, 60.0f, 0.75f * self.crash.speed_max);
-	const float turn_radius = pilot_turn_radius(speed, 1.0f);
+	const float speed = clamp(2.6f * state.stall_speed, 60.0f, 0.75f * self.crash.speed_max); // to aim
+	const float fast = std::max(speed, std::min(0.7f * self.crash.speed_max, 250.0f)); // the rest of the time, guns shoot at it too
+	const float bank = std::min(1.25f, std::acos(1 / std::max(0.75f * state.load_max, 1.1f)));
+	const float turn_radius = pilot_turn_radius(fast, bank);
 
 	const bool has_missiles = _has(self, WeaponKind::AGM65), has_rockets = _has(self, WeaponKind::RKT);
-	const float leave_at = has_missiles ? 1800 : has_rockets ? 900 : 600;
-	const float height = has_missiles ? 900 : 700; // of the approach
+	const bool is_done = _missiles_are_enough(world, self, pilot.enemy); // a missile finds the way by itself
+	const bool stays_low = has_missiles || is_done;
+	const float leave_at = has_missiles ? 1800 : has_rockets ? 1200 : 1000; // who flies over it gets shot down
+	const float height = stays_low ? 180 : 700; // of the approach, launchers of ships can't point at who flies that low
 	const float dive_at = 3.5f * height;
+	const float margin = std::min(100.0f, height / 2); // above terrain
+
+	const float off = std::abs(angle_between(state.track, heading_of(way)));
+	const bool is_beside = off > 0.6f && level_distance < dive_at + 2 * turn_radius; // it would be over it before it points there
 
 	self.weapons.wanted_target = pilot.enemy;
-	if (!pilot.is_leaving && distance < leave_at) {
+	if (!pilot.is_leaving && (distance < leave_at || is_beside || is_done)) {
 		pilot.is_leaving = true;
 	} else if (pilot.is_leaving && level_distance > dive_at + 3 * turn_radius) {
 		pilot.is_leaving = false;
 	}
 	if (pilot.is_leaving) {
 		pilot_follow_safely(world, index, state, {
-			.track = level_distance < 300 ? state.track : heading_of(-way), .climb = pilot_climb_to(state, ground + height + 200, speed),
-			.speed = speed, .bank_max = 1.1f, .may_use_afterburner = true,
-		}, 100);
+			.track = level_distance < 300 ? state.track : heading_of(-way), .climb = pilot_climb_to(state, ground + height + (stays_low ? 0 : 200), fast),
+			.speed = fast, .bank_max = 1.35f, .may_use_afterburner = true,
+		}, margin);
 		return;
 	}
 
-	const float off = std::abs(angle_between(state.track, heading_of(way)));
 	if (has_missiles) {
 		_fire_missile(world, index, WeaponKind::AGM65, way, 1000, 4500, 0.3f);
 	}
 	if (level_distance > dive_at || off > 0.6f) {
+		// slower in time for the dive
+		const float to_dive = level_distance - dive_at;
+		const float approach = has_missiles || to_dive > 15 * fast ? fast : speed;
 		pilot_follow_safely(world, index, state, {
-			.track = heading_of(way), .climb = pilot_climb_to(state, ground + height, speed), .speed = speed, .bank_max = 1.1f,
-		}, 100);
+			.track = heading_of(way), .climb = pilot_climb_to(state, ground + height, approach), .speed = approach, .bank_max = bank + 0.1f,
+			.may_use_afterburner = true,
+		}, margin);
 		return;
 	}
 
 	// dive at it
 	const auto kind = has_rockets ? WeaponKind::RKT : WeaponKind::GUN;
-	const float range = has_rockets ? 2200 : 1300;
+	const float range = has_rockets ? 2500 : 1800;
 	auto aim = way;
 	const float round_speed = has_rockets ? 600 : weapon_spec(kind).speed + state.airspeed;
 	if (glm::vec3 point; intercept_point(self.translation, round_speed, target, target_velocity, point)) {

@@ -394,13 +394,81 @@ TEST_SUITE(test_mission_goal_aircraft) {
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
 
-	mission.goals = {{.kind = MissionGoalKind::DESTROY_ALL_AIR}};
+	// a dogfight without any goal is won when they are gone
+	mission.goals.clear();
 	_start(world, mission);
 	sim_advance(world, 1);
+	mu_test(world.mission.data.goals.size() == 1 && world.flight_result.outcome == FlightOutcome::NONE);
+	_destroy_aircraft(world, 2);
+	sim_advance(world, 1);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
+}
+
+// CANCONTI: who may go on hasn't lost yet
+TEST_SUITE(test_mission_player_is_lost) {
+	World world {};
+	_world_init(world);
+	auto mission = _mission_new();
+	mission.aircrafts.push_back(_aircraft_new("ENEMY", 1, {9000, -3000, 9000}));
+	mission.goals = {{.kind = MissionGoalKind::DESTROY_ALL_AIR}};
+
+	_start(world, mission);
+	sim_advance(world, 1);
+	_destroy_aircraft(world, 0);
+	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::NONE);
-	_destroy_aircraft(world, 0); // the player
+	const auto says = [&world] {
+		const auto& messages = world.instruments.messages;
+		return std::count_if(messages.begin(), messages.end(), [](const auto& message) { return message.text.find("PRESS ENTER") != mu::Str::npos; });
+	};
+	mu_test(says() == 1); // once
+	world.events.respawn = true;
+	sim_advance(world, 1);
+	_destroy_aircraft(world, 1);
+	sim_advance(world, 1);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
+
+	mission.can_continue = false;
+	_start(world, mission);
+	sim_advance(world, 1);
+	_destroy_aircraft(world, 0);
+	sim_advance(world, 1);
+	mu_test(world.flight_result.outcome == FlightOutcome::FAILURE && world.flight_result.reason == "YOU WERE SHOT DOWN");
+	mu_test(says() == 0);
+
+	_start(world, mission);
+	sim_advance(world, 1);
+	aircraft_damage(world, 0, 1e6f, DamageCause::GROUND, {});
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::FAILURE && world.flight_result.reason == "YOU CRASHED");
+}
+
+// UNLOADWP takes the weapons, but only files that know IFLR say anything about flares
+TEST_SUITE(test_mission_flares) {
+	World world {};
+	_world_init(world);
+	world.aircraft_templates["TEST_PLANE"].dat = fixture_path("weapons/fighter.dat");
+	auto mission = _mission_new();
+	mission.aircrafts[0].loadout.unloads = true;
+	const auto flares = [&] {
+		_start(world, mission);
+		return world.aircrafts[0].weapons.counts[(int) WeaponKind::FLR];
+	};
+	const int own = flares();
+	mu_test(own > 0);
+	mu_test(world.aircrafts[0].weapons.counts[(int) WeaponKind::AIM9] == 0);
+	mission.aircrafts[0].loadout.items = {{.name = "IFLR", .count = 3}};
+	mu_test(flares() == 3);
+	mission.aircrafts[0].loadout.items = {{.name = "IFLR", .count = 0}};
+	mu_test(flares() == 0);
+
+	// a saved flight has as many as were left
+	for (const int left : {5, 0}) {
+		mission.aircrafts[0].loadout.items = {{.name = "IFLR", .count = left}};
+		mu_test(flares() == left);
+		mission = mission_from_world(world);
+		mu_test(flares() == left);
+	}
 }
 
 TEST_SUITE(test_mission_respawn) {

@@ -11,6 +11,11 @@ constexpr float WIRE_LENGTH = 70;                // m, that the aircraft rolls o
 constexpr float WIRE_ACCEL_MIN = 10, WIRE_ACCEL_MAX = 60;
 constexpr float WIRE_SPEED_MIN = 5;              // m/s over the deck, who rolls slower over it isn't landing
 
+static bool _is_wide(const CollisionModel& area) {
+	constexpr float WIDTH_MIN = 2; // m
+	return std::any_of(area.vertices.begin(), area.vertices.end(), [&](const glm::vec3& v) { return glm::distance(v, area.vertices[0]) > WIDTH_MIN; });
+}
+
 CarrierGear carrier_gear_from_dat(const DATMap& dat) {
 	CarrierGear self {};
 	const auto acp = datmap_get_str(dat, "CARRIER");
@@ -25,7 +30,11 @@ CarrierGear carrier_gear_from_dat(const DATMap& dat) {
 				text.pop_back();
 			}
 			if ((line == 1 || line == 2) && text.ends_with(".srf")) {
-				(line == 1 ? self.wires : self.catapult) = collision_model_from_file(assets_path(text));
+				auto area = collision_model_from_file(assets_path(text));
+				// islands have null.srf there, some centimetres in the middle of the rock
+				if (_is_wide(area)) {
+					(line == 1 ? self.wires : self.catapult) = std::move(area);
+				}
 			}
 			// ARRESTINGWIRE -18.6m 30.5m -95.1m 0.8m 30.5m -95.1m
 			constexpr mu::StrView WIRE = "ARRESTINGWIRE ";
@@ -63,15 +72,24 @@ bool carrier_on_catapult(const World& world, const Aircraft& self) {
 	return _is_over(ship.carrier.catapult, _on_ship(ship, self.translation)) && glm::dot(aircraft_angles(self).front, ship.angles.front) > AIMED;
 }
 
-bool carrier_bring_to_catapult(World& world, Aircraft& self) {
+bool carrier_bring_to_take_off(World& world, Aircraft& self) {
 	if (self.deck == -1 || self.rotor.exists || self.damage.destroyed) {
 		return false;
 	}
 	const auto& ship = world.ground_objs[self.deck];
 	const auto to_world = local_euler_angles_matrix(ship.angles, ship.translation);
 	const auto& area = ship.carrier.catapult.vertices;
+	mu::Vec<glm::vec3> places(mu::memory::tmp());
 	for (size_t i = 0; i + 2 < area.size(); i += 3) {
-		const auto pos = glm::vec3(to_world * glm::vec4((area[i] + area[i+1] + area[i+2]) / 3.0f, 1));
+		places.push_back(to_world * glm::vec4((area[i] + area[i+1] + area[i+2]) / 3.0f, 1));
+	}
+	if (Runway runway; places.empty() && runway_on_ground_obj(world, self.deck, runway)) {
+		// an island: the end of its runway from where it's the longest to the front
+		constexpr float FROM_EDGE = 25; // m
+		const bool lands_to_front = glm::dot(runway.dir, ship.angles.front) > 0;
+		places.push_back(runway.touchdown + (lands_to_front ? FROM_EDGE - runway.before : runway.after - FROM_EDGE) * runway.dir);
+	}
+	for (const auto& pos : places) {
 		const bool is_free = std::none_of(world.aircrafts.begin(), world.aircrafts.end(), [&](const Aircraft& other) {
 			constexpr float MARGIN = 3; // m
 			return other.id != self.id && other.visible && glm::distance(other.translation, pos) < self.half_span + other.half_span + MARGIN;

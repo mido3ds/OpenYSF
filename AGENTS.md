@@ -225,7 +225,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   before, a game mode with waves, a clock or gates has no place in a `.yfs` file.
 - **Result**: `World::flight_result` is the only place that says how a flight ended, for missions and game modes. Who judges it calls
   `flight_finish(world, outcome, reason)` once, that tells the player and all others in a network game. The menus show it some seconds
-  later. `flight_score()` has the points for kills of both.
+  later. `flight_score()` has the points for kills of both. Only kills of enemies count. A mission without goals is won when no enemy is
+  left, and with `CANCONTI TRUE` who lost his aircraft gets another one.
 - **Replay**: `replay_record` is the last system of a step. A replay puts the recorded state in the real aircraft and ground
   objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
   visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. What isn't in
@@ -233,6 +234,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   by their ids. There is none while others play with this computer, their time goes on. The recording grows with the flight until
   `Replay::bytes_max`, a test that measures memory sets `replay.megabytes`.
 - **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
+  Places bank with the leader, ask `pilot_formation_offset()` where one is.
   Pilots don't get out of the way of their own leader. In a fight everybody gets out of the way of everybody, `_avoid_collision()`.
   `Pilot::skill` (0 to 1) is how much of the allowed g one uses in a fight. `FLY_OVER` passes over a place, `GO_TO` circles there.
 - **Game modes**: `mode_start(world, settings)` checks the settings and returns what is wrong. The next `sim_load` loads the scenery
@@ -246,8 +248,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   place of its ground path. `vehicle_place(world, name, near)` adds one on dry, level and free land and gets in.
 - **Carriers**: `CarrierGear` is what a ship has, `Aircraft::carrier_pull` what it does to an aircraft now. Full throttle without
   brakes on the catapult is a launch, with brakes the holdback bar keeps it there at any thrust, the hook goes down with the brake.
-  `carrier_pull()` returns an acceleration, only the physics adds it. Computers that stand on a deck are rolled to a free catapult by
-  `carrier_bring_to_catapult()`, one after the other.
+  `carrier_pull()` returns an acceleration, only the physics adds it. A computer for whom the deck is too short from where he stands
+  is brought by `carrier_bring_to_take_off()` to a free catapult, or to the end of the runway of an island, one after the other.
 - **Supply**: `supply_offer(world, aircraft)` is the only rule about who can refuel where. `shell_update` takes `Events::supply` and opens the
   menu, which begins with `supply_usual` (`RELDCMND` of a mission) and gives the aircraft its loads by `supply_take`.
 - **Helicopters**: `Aircraft::rotor.exists` is for `AIRCLASS HELICOPTER`. The throttle asks for a climb and the stick for a lean, so
@@ -835,6 +837,7 @@ OpenGL wrappers (graphics.h):
   stall and pull-up warnings come are guessed.
 - `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
+- How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
   mountains.
 - Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. Their B-29, G4M and
@@ -846,7 +849,8 @@ OpenGL wrappers (graphics.h):
   not shown, letters that aren't ASCII are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
   `READINESS`, the numbers of `LANDING_`, `IDANDTAG` and `STARTPOS` mean, they are read, kept and written.
 - Wingmen may touch each other when mountains push the formation up. Who waits on a ship for
-  its catapult is moved there at once, nobody taxis on a deck.
+  its catapult is moved there at once, nobody taxis on a deck. Harriers of computers don't use their nozzles, so they can't land on
+  a ship without wires.
 - A replay is only in memory, there is no file format for it in the original files. After a jump it has no smoke until some seconds
   later.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.

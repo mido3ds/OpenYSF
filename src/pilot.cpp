@@ -174,14 +174,18 @@ static void _prepare(const Aircraft& self, Pilot& pilot) {
 	}
 }
 
-// slope that brings it `margin` metres over all that is to that heading
+// Slope that brings it `margin` metres over all that is to that heading. Less than 0 if it's higher: so steep that it may go down.
 static float _climb_needed(const World& world, const Aircraft& self, float heading, float speed, float margin) {
 	float slope = -INFINITY;
 	for (const float seconds : {2, 5, 10, 16, 24, 35}) {
 		const float distance = seconds * speed;
 		const auto pos = self.translation + distance * heading_dir(heading);
 		const float ground = -scenery_surface_at(world.scenery, pos.x, pos.z).y;
-		slope = std::max(slope, (ground + margin + self.translation.y) / distance);
+		const float height = ground + margin + self.translation.y;
+		constexpr float LEVEL_OFF = 10; // seconds from there, a valley further away doesn't matter
+		if (height > 0 || seconds <= LEVEL_OFF) {
+			slope = std::max(slope, height / distance);
+		}
 	}
 	return slope;
 }
@@ -219,10 +223,18 @@ void pilot_avoid_terrain(const World& world, Aircraft& self, const FlightState& 
 		course.bank_max = std::max(course.bank_max, 0.8f);
 		course.may_use_afterburner = true;
 	}
-	if (pilot.climb_needed > 0) {
-		const float climb_max = pilot_climb_to(state, INFINITY, std::min(course.speed, state.airspeed));
-		course.climb = std::max(course.climb, std::min(pilot.climb_needed * state.ground_speed, climb_max));
-	}
+	// who is fast can climb by that alone, even if his thrust isn't enough to stay as fast
+	const float climb_max = pilot_climb_to(state, INFINITY, std::min({course.speed, state.airspeed, pilot_cruise_speed(pilot, state)}));
+	course.climb = std::max(course.climb, std::min(pilot.climb_needed * state.ground_speed, climb_max));
+}
+
+glm::vec3 pilot_formation_offset(const Aircraft& leader, const glm::vec3& place) {
+	constexpr float BANK_MAX = 0.8f; // nobody has to fly around him when he rolls
+	const float bank = clamp(std::asin(clamp((leader.orientation * glm::vec3{1, 0, 0}).y, -1.0f, 1.0f)), -BANK_MAX, BANK_MAX);
+	const auto front = heading_dir(heading_of(leader.velocity));
+	const auto level = glm::vec3{front.z, 0, -front.x}, down = glm::vec3{0, 1, 0};
+	return place.x * (std::cos(bank) * level + std::sin(bank) * down)
+		+ place.y * (std::cos(bank) * down - std::sin(bank) * level) + place.z * front;
 }
 
 // who leads the formation that it flies in, itself if it's alone
@@ -258,7 +270,13 @@ static void _avoid_aircraft(const World& world, int index, Course& course, Objec
 		if (time < SECONDS && glm::length(way + time * velocity) < DISTANCE && _formation_leader(world, self) != _formation_leader(world, other)) {
 			const bool goes_up = way.y > 0 || (way.y == 0 && self.id > other.id); // y is down
 			course.climb = goes_up ? std::max(course.climb, 0.0f) + 6 : std::min(course.climb, 0.0f) - 6;
-			course.track += 0.4f;
+			const auto front = heading_dir(heading_of(self.velocity));
+			if (glm::dot(self.velocity, other.velocity) > 0) { // beside each other: its own way may be on the other side
+				course.track = heading_of(self.velocity) + (way.x * front.z - way.z * front.x > 0 ? -0.4f : 0.4f);
+				course.turn = 0;
+			} else {
+				course.track += 0.4f;
+			}
 			course.bank_max = 0.8f;
 		}
 	}
@@ -390,10 +408,7 @@ static void _fly_formation(World& world, int index, const FlightState& state) {
 	pilot.center = self.translation; // where it circles when the leader is gone
 	self.weapons.trigger_smoke = leader.weapons.smoke_on; // "other airplanes will draw a smoke with you"
 
-	const auto front = heading_dir(heading_of(leader.velocity));
-	const auto right = glm::vec3{front.z, 0, -front.x};
-	const auto offset = pilot.order.position.x * right + pilot.order.position.y * glm::vec3{0, 1, 0} + pilot.order.position.z * front;
-	auto way = leader.translation + offset - self.translation;
+	auto way = leader.translation + pilot_formation_offset(leader, pilot.order.position) - self.translation;
 
 	// Each one comes from another height above the leader, because they don't get out of the way of each other.
 	constexpr float LAYER = 25, IN_PLACE = 25, FAR = 125;
@@ -401,12 +416,17 @@ static void _fly_formation(World& world, int index, const FlightState& state) {
 	const int before = std::count_if(world.aircrafts.begin(), world.aircrafts.begin() + index,
 		[&](const auto& other) { return _formation_leader(world, other) == formation; });
 	way.y -= LAYER * std::max(before, 1) * clamp((glm::length(glm::vec2(way.x, way.z)) - IN_PLACE) / (FAR - IN_PLACE), 0.0f, 1.0f);
+	// and from behind, not over or under others
+	const auto front = heading_dir(heading_of(leader.velocity));
+	way -= std::min(glm::length(way - glm::dot(way, front) * front), 40.0f) * front;
 	const float distance = glm::length(way);
 
 	constexpr float NEAR = 800;
 	if (distance > NEAR) {
 		// fly to where it will be, but not faster than it can slow down again
-		const float speed = std::min(leader_speed + 0.05f * distance, std::max(1.6f * leader_speed, pilot_cruise_speed(pilot, state)));
+		// and turn, else it flies around him forever
+		const float ahead = std::max(glm::dot(way, state.air_dir), 0.0f);
+		const float speed = std::min(leader_speed + 0.05f * ahead, std::max(1.6f * leader_speed, pilot_cruise_speed(pilot, state)));
 		const auto to = way + leader.velocity * std::min(distance / std::max(speed, 1.0f), 30.0f);
 		pilot_follow_safely(world, index, state, {
 			.track = heading_of(to), .climb = pilot_climb_to(state, state.altitude - way.y, speed), .speed = speed,
@@ -414,7 +434,7 @@ static void _fly_formation(World& world, int index, const FlightState& state) {
 		}, 60, leader.id);
 		return;
 	}
-	constexpr float SPRING = 0.08f, DAMPER = 0.5f; // 1/s^2, 1/s
+	constexpr float SPRING = 0.2f, DAMPER = 0.9f, QUICKNESS = 4; // 1/s^2, 1/s, 1/s. There are few metres between wings.
 	auto accel = glm::clamp(SPRING * way, -6.0f, 6.0f) + DAMPER * (leader.velocity - self.velocity) + leader.acceleration;
 	const float ahead = glm::dot(way, state.air_dir);
 	const float limit = 0.7f * state.load_max * GRAVITY;
@@ -427,7 +447,7 @@ static void _fly_formation(World& world, int index, const FlightState& state) {
 		pilot_follow(self, state, course);
 		return;
 	}
-	pilot_steer(self, state, accel);
+	pilot_steer(self, state, accel, QUICKNESS);
 	pilot_hold_speed(self, state, leader_speed + clamp(0.12f * ahead, -0.25f * leader_speed, 0.25f * leader_speed), true);
 }
 
@@ -572,7 +592,8 @@ namespace sys {
 			_prepare(self, pilot);
 			pilot.phase_time += SIM_DT;
 			const auto state = pilot_flight_state(world, self);
-			if (i != player && !self.is_traffic) {
+			// the player has a key for that, unless the autopilot fights for him
+			if ((i != player || pilot.order.task >= PilotTask::DOGFIGHT) && !self.is_traffic) {
 				pilot_dispense_flares(world, i);
 			}
 			if (pilot.phase == PilotPhase::FLY && !aircraft_on_ground(self)) {
