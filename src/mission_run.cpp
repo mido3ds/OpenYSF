@@ -551,7 +551,11 @@ static bool _has_landed(const World& world, const MissionRun::Crew& crew, Missio
 	return self.deck != -1 || scenery_surface_at(world.scenery, self.translation.x, self.translation.z).region != FieldID::NONE;
 }
 
-// others_done: all but landing
+static bool _is_defending(MissionGoalKind kind) {
+	return kind == MissionGoalKind::DEFEND_GROUND || kind == MissionGoalKind::DEFEND_PRIMARY || kind == MissionGoalKind::DEFEND_AIR;
+}
+
+// others_done: for landing all other goals, for defending all that are neither
 static MissionGoalState _judge(const World& world, const MissionGoal& goal, int iff, bool others_done) {
 	using State = MissionGoalState;
 	const auto& self = world.mission;
@@ -566,7 +570,7 @@ static MissionGoalState _judge(const World& world, const MissionGoal& goal, int 
 				(ground_obj.damage.destroyed ? destroyed : left)++;
 			}
 		}
-		return goal.kind == MissionGoalKind::DESTROY_GROUND ? done_if(left == 0) : destroyed > 0 ? State::FAILED : State::DONE;
+		return goal.kind == MissionGoalKind::DESTROY_GROUND ? done_if(left == 0) : destroyed > 0 ? State::FAILED : done_if(others_done);
 
 	case MissionGoalKind::DESTROY_PRIMARY:
 	case MissionGoalKind::DEFEND_PRIMARY:
@@ -579,7 +583,7 @@ static MissionGoalState _judge(const World& world, const MissionGoal& goal, int 
 		if (goal.kind == MissionGoalKind::DESTROY_PRIMARY) {
 			return done_if(destroyed >= goal.count || left == 0);
 		}
-		return destroyed > 0 && left < goal.count ? State::FAILED : State::DONE;
+		return destroyed > 0 && left < goal.count ? State::FAILED : done_if(others_done);
 
 	case MissionGoalKind::DESTROY_ALL_AIR:
 	case MissionGoalKind::DEFEND_AIR:
@@ -597,7 +601,7 @@ static MissionGoalState _judge(const World& world, const MissionGoal& goal, int 
 		if (goal.kind == MissionGoalKind::DESTROY_ALL_AIR) {
 			return done_if(left == 0);
 		}
-		return destroyed > 0 ? State::FAILED : goal.kind == MissionGoalKind::DEFEND_AIR ? State::DONE : done_if(all_landed);
+		return destroyed > 0 ? State::FAILED : done_if(goal.kind == MissionGoalKind::DEFEND_AIR ? others_done : all_landed);
 	}
 
 	case MissionGoalKind::LAND:
@@ -637,18 +641,25 @@ static void _goals_update(World& world) {
 	}
 	const int iff = player == -1 ? 0 : self.data.aircrafts[player].iff;
 
-	const auto is_pending = [&](bool landing) {
+	const auto is_pending = [&](auto is_of_kind) {
 		for (size_t i = 0; i < goals.size(); i++) {
-			if (_is_landing(goals[i].kind) == landing && self.goals[i] != MissionGoalState::DONE) {
+			if (is_of_kind(goals[i].kind) && self.goals[i] != MissionGoalState::DONE) {
 				return true;
 			}
 		}
 		return false;
 	};
+	const auto is_task = [](MissionGoalKind kind) { return !_is_landing(kind) && !_is_defending(kind); };
+	const auto is_not_landing = [](MissionGoalKind kind) { return !_is_landing(kind); };
 
-	const bool had_to_do = is_pending(false);
+	// who only has to defend something does it until no enemy is left
+	const bool only_defends = std::none_of(goals.begin(), goals.end(), [&](const auto& goal) { return is_task(goal.kind); });
+	const bool defended = only_defends ? _judge(world, {.kind = MissionGoalKind::DESTROY_ALL_AIR}, iff, false) == MissionGoalState::DONE
+		: !is_pending(is_task);
+
+	const bool had_to_do = is_pending(is_not_landing);
 	for (size_t i = 0; i < goals.size(); i++) {
-		const auto state = _judge(world, goals[i], iff, !is_pending(false));
+		const auto state = _judge(world, goals[i], iff, _is_landing(goals[i].kind) ? !had_to_do : defended);
 		if (state == MissionGoalState::FAILED) {
 			self.goals[i] = state;
 			_finish(world, FlightOutcome::FAILURE, mission_goal_text(goals[i]));
@@ -662,11 +673,11 @@ static void _goals_update(World& world) {
 	}
 
 	const int index = player == -1 ? -1 : world_find_aircraft(world, self.crews[player].id);
-	if (!is_pending(false) && !is_pending(true)) {
+	if (!is_pending(is_not_landing) && !is_pending(_is_landing)) {
 		_finish(world, FlightOutcome::SUCCESS, {});
 	} else if (player != -1 && (index == -1 || world.aircrafts[index].damage.destroyed)) {
 		_finish(world, FlightOutcome::FAILURE, "YOU CRASHED");
-	} else if (had_to_do && !is_pending(false)) {
+	} else if (had_to_do && !is_pending(is_not_landing)) {
 		for (const auto& goal : goals) {
 			if (_is_landing(goal.kind)) {
 				message_show(world, mu::str_tmpf("WELL DONE, NOW {}", mission_goal_text(goal)), 15);
@@ -811,11 +822,16 @@ Mission mission_from_world(const World& world) {
 		saved.is_player = &aircraft == world.camera.aircraft;
 		saved.iff = aircraft.iff;
 		saved.tag = aircraft.tag;
-		saved.start.clear();
 		saved.position = aircraft.translation;
 		saved.attitude = glm::radians(glm::vec3{-attitude.heading, attitude.pitch, -attitude.bank});
 		saved.speed = aircraft_on_ground(aircraft) ? 0 : glm::length(aircraft.velocity);
 		saved.landing_gear_is_out = aircraft.controls.gear.command > 0.5f;
+		saved.start.clear();
+		if (aircraft.deck != -1 && !aircraft.start.carrier.empty()) { // ships begin where they did, so it does too
+			saved.start = aircraft.start.name;
+			saved.position.reset();
+			saved.attitude.reset();
+		}
 		float capacity = 0;
 		datmap_get_floats(aircraft.dat, "WEIGFUEL", {&capacity});
 		saved.loadout = MissionLoadout { .smoke_oil = weapons.smoke_oil, .unloads = true };

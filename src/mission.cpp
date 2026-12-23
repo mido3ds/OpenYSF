@@ -357,6 +357,7 @@ static bool _read_goal(Reader& self, const Line& line) {
 static void _read_field(Reader& self, const Line& line) {
 	auto& out = self.out;
 	out.scenery = _word(line, 1);
+	out.has_scenery_traffic = false; // most don't mention it, and nobody wants airliners in a battle of 1945
 	if (line.size() > 2) {
 		out.scenery_position = _position(line, 2);
 		out.scenery_attitude = _angles(line, 5);

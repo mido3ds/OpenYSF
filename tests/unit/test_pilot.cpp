@@ -468,6 +468,8 @@ TEST_SUITE(test_gunners_pick_targets) {
 	world.ground_objs[gun].turrets[0].weapon.anti_air = false;
 	mu_test(look() == 0);
 	world.ground_objs[gun].turrets[0].weapon.anti_ground = true;
+	mu_test(look() == 0); // a truck and a building, no tank and no warship
+	world.ground_objs[gun].spawn.flags = GROUND_OBJ_TARGETS_ANY;
 	const auto target = look();
 	const int index = world_find_ground_obj(world, target);
 	mu_test(index != -1 && world.ground_objs[index].spawn.iff != 3);
