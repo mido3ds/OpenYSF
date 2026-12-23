@@ -56,6 +56,7 @@ void sim_load(World& world) {
 	sys::scenery_update(world);
 	sys::aircrafts_load(world);
 	sys::ground_objs_load(world);
+	sys::airports_load(world);
 	sys::aircrafts_park(world); // on decks too
 
 	world.collisions.clear(); // has indices of what may be gone
@@ -161,6 +162,7 @@ void render_frame(World& world) {
 	sys::hud_prepare_render(world);
 	sys::input_prepare_render(world);
 	sys::sub_window_prepare_render(world);
+	sys::pilot_menu_prepare_render(world);
 	sys::bomb_sight_prepare_render(world);
 	sys::hud_geoms_demo(world);
 

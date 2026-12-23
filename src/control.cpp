@@ -200,6 +200,7 @@ static const Property PROPERTIES[] = {
 	{"aircraft.landing_lights",   1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.landing = v[0] != 0)},
 	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0])}, // kg
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
+	{"aircraft.iff",              1,  0, 3, AIRCRAFT_SETTER(self.iff = v[0])}, // team
 
 	{"wind",                      3, -100, 100,  WORLD_SETTER((world.wind = {v[0], v[1], v[2]}))}, // m/s, where the air goes to
 
@@ -240,6 +241,7 @@ static const Property PROPERTIES[] = {
 	{"settings.mid_air_collision", 1, 0, 1, WORLD_SETTER(world.settings.mid_air_collision = v[0] != 0)},
 	{"settings.no_tail_strike",   1,  0, 1, WORLD_SETTER(world.settings.no_tail_strike = v[0] != 0)},
 	{"settings.can_land_anywhere", 1, 0, 1, WORLD_SETTER(world.settings.can_land_anywhere = v[0] != 0)},
+	{"settings.traffic",          1,  0, 1, WORLD_SETTER(world.settings.traffic = v[0] != 0)}, // from the next load-scenery on
 	{"settings.overstress",       1,  0, 1, WORLD_SETTER(world.settings.overstress = v[0] != 0)},
 };
 
@@ -381,6 +383,17 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "player", player);
 	}
 
+	const auto menu = pilot_menu_text(world);
+	_open(out, "pilot_menu", '{');
+		_put(out, "title", menu.title);
+		_open(out, "rows", '[');
+		for (const auto& row : menu.rows) {
+			_put(out, "", row);
+		}
+		out += ']';
+		_put(out, "message", world.sim.time < world.pilot_menu.message_until ? mu::StrView(world.pilot_menu.message) : mu::StrView());
+	out += '}';
+
 	_open(out, "aircraft", '[');
 	for (const auto& aircraft : world.aircrafts) {
 		const auto& controls = aircraft.controls;
@@ -389,6 +402,13 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 
 		_open(out, "", '{');
 		_put(out, "name", aircraft.aircraft_template.short_name);
+		_put(out, "iff", aircraft.iff);
+		_put(out, "is_traffic", aircraft.is_traffic);
+		_open(out, "pilot", '{');
+			_put(out, "task", pilot_task_name(aircraft.pilot.order.task)); // none if it's a human
+			_put(out, "phase", pilot_phase_name(aircraft.pilot.phase));
+			_put(out, "runway", aircraft.pilot.runway.name);
+		out += '}';
 		_put(out, "position", aircraft.translation);
 		_put(out, "velocity", aircraft.velocity);
 		_open(out, "attitude", '{');
@@ -711,6 +731,112 @@ static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 	return {};
 }
 
+static mu::Str _cmd_pilot(World& world, const Args& args, mu::Str&) {
+	int index;
+	if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+		return err;
+	}
+	auto& aircraft = world.aircrafts[index];
+	PilotOrder order { .task = pilot_task_from_name(args[1]) };
+	if (order.task == PilotTask::NONE && args[1] != "none") {
+		return mu::str_format("no task '{}'", args[1]);
+	}
+
+	for (int i = 2; i < (int) args.size(); i++) {
+		const auto equals = args[i].find('=');
+		const auto key = args[i].substr(0, equals), value = equals == mu::Str::npos ? "" : args[i].substr(equals + 1);
+		const struct { mu::StrView key; float* out; } NUMBERS[] = {
+			{"altitude", &order.altitude}, {"speed", &order.speed}, {"heading", &order.heading},
+			{"x", &order.position.x}, {"y", &order.position.y}, {"z", &order.position.z},
+		};
+		bool found = false;
+		for (const auto& number : NUMBERS) {
+			if (key == number.key) {
+				double num;
+				if (auto err = _parse_num(value, -1e6, 1e6, num); !err.empty()) {
+					return err;
+				}
+				*number.out = num;
+				found = true;
+			}
+		}
+		if (key == "name") {
+			order.name = value;
+		} else if (key == "aircraft") {
+			int target;
+			if (auto err = _parse_index(value, world.aircrafts.size(), target); !err.empty()) {
+				return err;
+			}
+			order.target = world.aircrafts[target].id;
+		} else if (key == "ground") {
+			int target;
+			if (auto err = _parse_index(value, world.ground_objs.size(), target); !err.empty()) {
+				return err;
+			}
+			order.target = world.ground_objs[target].id;
+		} else if (!found) {
+			return mu::str_format("a pilot doesn't know '{}'", args[i]);
+		}
+	}
+	order.heading = glm::radians(order.heading);
+
+	if (order.task == PilotTask::NONE) {
+		pilot_disengage(aircraft);
+	} else {
+		if (const auto why = pilot_why_not(world, aircraft, PilotTask::NONE); !why.empty()) {
+			return mu::Str(why);
+		}
+		pilot_command(aircraft, order);
+	}
+	return {};
+}
+
+static mu::Str _cmd_ground(World& world, const Args&, mu::Str& out) {
+	_open(out, "ground_objects", '[');
+	for (const auto& ground_obj : world.ground_objs) {
+		_open(out, "", '{');
+		_put(out, "name", ground_obj.ground_obj_template.short_name);
+		_put(out, "tag", ground_obj.spawn.tag);
+		_put(out, "iff", ground_obj.spawn.iff);
+		_put(out, "position", ground_obj.translation);
+		_put(out, "heading", glm::degrees(heading_of(ground_obj.angles.front)));
+		_put(out, "speed", ground_obj.speed);
+		_put(out, "path_points", ground_obj.motion.path.size());
+		_put(out, "path_next", ground_obj.motion.path_next);
+		_put(out, "destroyed", ground_obj.damage.destroyed);
+		out += '}';
+	}
+	out += ']';
+	return {};
+}
+
+static mu::Str _cmd_runways(World& world, const Args&, mu::Str& out) {
+	auto runways = world.airports.runways;
+	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
+		if (Runway runway; runway_on_ground_obj(world, i, runway)) {
+			runways.push_back(runway);
+		}
+	}
+	_open(out, "runways", '[');
+	for (const auto& runway : runways) {
+		_open(out, "", '{');
+		_put(out, "name", runway.name);
+		_put(out, "touchdown", runway.touchdown);
+		_put(out, "heading", glm::degrees(heading_of(runway.dir)));
+		_put(out, "glide", glm::degrees(runway.glide));
+		_put(out, "before", runway.before); // metres of it on both sides of the touchdown
+		_put(out, "after", runway.after);
+		_put(out, "width", runway.width);
+		_put(out, "has_ils", runway.has_ils);
+		_put(out, "on_ship", runway.carrier_id != 0);
+		out += '}';
+	}
+	out += ']';
+	_put(out, "ways_to_runways", world.airports.to_runway.size());
+	_put(out, "ways_from_runways", world.airports.from_runway.size());
+	return {};
+}
+
 static mu::Str _cmd_help(World& world, const Args& args, mu::Str& out);
 
 static const Command COMMANDS[] = {
@@ -722,6 +848,11 @@ static const Command COMMANDS[] = {
 	{"joystick", "connect [controller] | disconnect | axis <n> <value> | button <n> down|up|press | hat <x> <y>", 1, 3,
 		"a virtual joystick or game controller, seen by the next step", _cmd_joystick},
 	{"set", "<path> <value>...", 2, 4, "change something at once", _cmd_set},
+
+	{"pilot", "<index> none|circle|straight|heading|go-to|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
+		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target)", _cmd_pilot},
+	{"ground-objects", "", 0, 0, "all ground objects of the world, in the order of their indices", _cmd_ground},
+	{"runways", "", 0, 0, "all runways, both directions of each, and decks where they are now", _cmd_runways},
 
 	{"list", "aircraft|scenery|starts|ground", 1, 1, "names that spawn, load-scenery, start and spawn-ground take",
 		[](World& world, const Args& args, mu::Str& out) -> mu::Str {

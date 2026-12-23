@@ -96,6 +96,12 @@ float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburne
 	return throttle * force * air_density / air_density_at(0);
 }
 
+float aircraft_stall_speed(const Aircraft& self, float air_density) {
+	const float aoa = std::min(self.cl_consts.aoa_crit_pos, self.maneuver.pitch_input_max);
+	const float lift_coeff = aircraft_calc_lift_coeff(self, aoa);
+	return lift_coeff > 0 ? std::sqrt(2 * aircraft_mass_total(self) * GRAVITY / (air_density * self.wing_area * lift_coeff)) : 0;
+}
+
 // See Aircraft::landing_gear, or the belly without the gear.
 static glm::vec3 _wheel(const Aircraft& self, int index) {
 	auto wheel = self.landing_gear.wheels[index];
@@ -178,6 +184,8 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation)
 // what the ground does to the wheels in this step
 struct GroundContact {
 	glm::vec3 normal;        // of the ground under the wheels that touch it
+	int deck = -1;           // see Aircraft::deck
+	glm::vec3 velocity;      // m/s of what is under them, it may be a ship
 	float normal_accel;      // m/s^2, how strong they are pressed to it
 	glm::vec3 angular_accel; // radians/s^2, like Aircraft::angular_velocity
 	bool wheels[5];          // which touch it, same order as Aircraft::landing_gear
@@ -218,7 +226,11 @@ static GroundContact _ground_contact(Aircraft& self, const World& world) {
 			continue;
 		}
 
-		const auto wheel_velocity = self.velocity + glm::cross(self.orientation * self.angular_velocity, arm);
+		if (ground.deck != -1) {
+			contact.deck = ground.deck;
+			contact.velocity = ground_obj_velocity_at(world.ground_objs[ground.deck], self.translation);
+		}
+		const auto wheel_velocity = self.velocity - contact.velocity + glm::cross(self.orientation * self.angular_velocity, arm);
 		const float accel = gear.loads[i] * std::max(STIFFNESS * bent - damping * glm::dot(wheel_velocity, ground.normal), 0.0f);
 		contact.wheels[i] = true;
 		contact.normal += ground.normal;
@@ -235,7 +247,8 @@ static glm::vec3 _along_ground(const GroundContact& contact, const glm::vec3& v)
 	return v - glm::dot(v, contact.normal) * contact.normal;
 }
 
-// Wheels roll to the front and hold sideways. previous_velocity: before this step
+// Wheels roll to the front and hold sideways. previous_velocity: before this step. Both velocities are over the ground
+// that the wheels are on, which may be a ship.
 static void _friction_apply(Aircraft& self, const GroundContact& contact, float brakes_hold, const glm::vec3& previous_velocity) {
 	const auto front = self.orientation * glm::vec3{0, 0, 1};
 	const auto along = normalize_or_zero(_along_ground(contact, front));
@@ -343,7 +356,7 @@ static void _turn(Aircraft& self, const GroundContact& contact) {
 
 	if (contact.wheels[2] && controls.gear.actual > 0.5f) {
 		// steer, but not more than tyres can hold
-		const float along = glm::dot(self.velocity, self.orientation * glm::vec3{0, 0, 1});
+		const float along = glm::dot(self.velocity - contact.velocity, self.orientation * glm::vec3{0, 0, 1});
 		const float max_omega = WHEEL_SIDE_GRIP * GRAVITY / std::max(std::abs(along), 0.1f);
 		omega.y = clamp(along * std::tan(controls.rudder * MAX_WHEEL_STEER_ANGLE) / self.landing_gear.wheelbase, -max_omega, max_omega);
 	}
@@ -386,22 +399,28 @@ namespace sys {
 				+ contact.normal_accel * contact.normal;
 			const auto previous_velocity = aircraft.velocity;
 			aircraft.velocity += aircraft.acceleration * (float) SIM_DT;
+			aircraft.deck = contact.deck;
+			aircraft.deck_velocity = contact.velocity; // ground_objs_update() moves the aircraft with it
 			if (contact.normal_accel > 0) {
-				_friction_apply(aircraft, contact, world.settings.brake_coeff, previous_velocity);
-				aircraft.acceleration = (aircraft.velocity - previous_velocity) / (float) SIM_DT;
+				aircraft.velocity -= contact.velocity;
+				_friction_apply(aircraft, contact, world.settings.brake_coeff, previous_velocity - contact.velocity);
 				aircraft.wheel_distance += glm::dot(aircraft.velocity, aircraft_angles(aircraft).front) * (float) SIM_DT;
+				aircraft.velocity += contact.velocity;
+				aircraft.acceleration = (aircraft.velocity - previous_velocity) / (float) SIM_DT;
 			}
 
 			const auto position = aircraft.translation;
 			const auto orientation = aircraft.orientation;
-			aircraft.translation += (float) SIM_DT * aircraft.velocity;
+			aircraft.translation += (float) SIM_DT * (aircraft.velocity - contact.velocity);
 			_turn(aircraft, contact);
 
 			// friction holds it and the suspension came to rest: stand still, and don't tremble by rounding errors
-			if (contact.normal_accel > 0 && glm::length(_along_ground(contact, aircraft.velocity)) < 1e-5f
-				&& glm::length(aircraft.velocity) < 0.01f && glm::length(aircraft.angular_velocity) < 0.01f
+			const auto rolling = aircraft.velocity - contact.velocity;
+			if (contact.normal_accel > 0 && glm::length(_along_ground(contact, rolling)) < (contact.deck == -1 ? 1e-5f : 1e-3f)
+				&& glm::length(rolling) < 0.01f && glm::length(aircraft.angular_velocity) < 0.01f
 				&& glm::length(aircraft.acceleration) < 0.05f && glm::length(contact.angular_accel) < 0.05f) {
-				aircraft.velocity = aircraft.acceleration = aircraft.angular_velocity = {};
+				aircraft.velocity = contact.velocity;
+				aircraft.acceleration = aircraft.angular_velocity = {};
 				aircraft.translation = position;
 				aircraft.orientation = orientation;
 			}

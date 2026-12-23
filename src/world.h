@@ -20,6 +20,9 @@
 #include "aircraft.h"
 #include "effects.h"
 #include "instruments.h"
+#include "pilot_menu.h"
+#include "airport.h"
+#include "pilot.h"
 #include "audio.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
@@ -80,9 +83,10 @@ struct Events {
 	bool turret_center;
 	bool nav_menu, adf_menu, nav_switch; // stations of NAV1, NAV2, ADF and heading bug in turn, or of ADF. NAV1 or NAV2 is current
 	bool hud_color_cycle, velocity_vector_toggle;
-	std::optional<int> menu_digit; // 0..9, only while a menu is open, then the key doesn't do what it does otherwise
 	int turret_mouse_dx, turret_mouse_dy;
 	bool respawn; // the player, if it's destroyed
+	bool autopilot_menu, radio_menu;
+	std::optional<int> menu_digit; // 0..9, only while a menu is open, then the key doesn't do what it does otherwise
 	bool select_weapon, fire_aam, fire_agm, fire_rocket, drop_bomb, dispense_flare;
 	bool radar_range_cycle, radar_range_up, radar_range_down;
 	bool pause_toggle; // the only one that events_collect() handles itself, because nothing else runs in a pause
@@ -274,6 +278,8 @@ struct World {
 	mu::Vec<Aircraft> aircrafts;
 	mu::Vec<GroundObj> ground_objs;
 	Scenery scenery;
+	Airports airports;
+	PilotMenu pilot_menu;
 	glm::vec3 wind; // m/s, where the air goes to, without turbulence, see wind_at()
 	Environment environment;
 	Instruments instruments; // of the player
@@ -367,6 +373,8 @@ GroundSurface world_surface_at(const World& world, const glm::vec3& pos);
 bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit,
 	int ignored_ground_obj = -1);
 
+void weapons_stub_update(World& world); // see weapons_stub.cpp
+
 // index of the aircraft that the user flies and the camera follows, -1 if none
 int player_index(const World& world);
 
@@ -408,6 +416,10 @@ namespace sys {
 	void aircrafts_init(World& world);
 	void aircrafts_free(World& world);
 	void _aircrafts_apply_user_controls(World& world);
+	void pilots_update(World& world);
+	void gunners_update(World& world);
+	void pilot_menu_update(World& world);
+	void pilot_menu_prepare_render(World& world);
 	void _aircrafts_update_systems(World& world);
 	void _aircrafts_apply_physics(World& world);
 	void _aircrafts_animate(World& world);
@@ -430,6 +442,7 @@ namespace sys {
 	void _ground_objs_animate(World& world);
 	void _ground_objs_apply_physics(World& world);
 	void ground_objs_load(World& world);
+	void airports_load(World& world);
 	void ground_objs_update(World& world);
 	void ground_objs_prepare_render(World& world);
 

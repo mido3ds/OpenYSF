@@ -329,7 +329,8 @@ namespace sys {
 				if (sub_window_menu_key(world, key)) {
 					continue;
 				}
-				if (world.instruments.menu_is_open && ((key >= SDLK_0 && key <= SDLK_6) || key == SDLK_9)) {
+				const bool digits_only = world.pilot_menu.page != PilotMenu::Page::CLOSED && key >= SDLK_0 && key <= SDLK_9;
+				if (digits_only || (world.instruments.menu_is_open && ((key >= SDLK_0 && key <= SDLK_6) || key == SDLK_9))) {
 					self.menu_digit = key - SDLK_0;
 				} else {
 					_button_changed(world, INPUT_KEYBOARD, key, true);

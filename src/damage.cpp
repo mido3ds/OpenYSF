@@ -210,6 +210,19 @@ void aircraft_respawn(World& world, int index) {
 	aircraft_unload(self);
 
 	auto fresh = aircraft_new(self.aircraft_template);
+	for (auto& other : world.aircrafts) {
+		if (other.pilot.order.target == self.id) {
+			other.pilot.order.target = fresh.id; // its wingmen come back to it, and its enemies too
+		}
+	}
+	fresh.iff = self.iff;
+	fresh.tag = self.tag;
+	fresh.is_traffic = self.is_traffic;
+	if (index != player_index(world)) {
+		fresh.pilot = pilot_new(self.pilot.order);
+		fresh.pilot.ignores_radio = self.pilot.ignores_radio;
+		fresh.pilot.returns_to_base = self.pilot.returns_to_base;
+	}
 	if (self.has_start) {
 		aircraft_set_start(fresh, self.start);
 	} else if (!world.scenery.start_infos.empty()) {
@@ -318,7 +331,8 @@ static void _handle_ground(World& world, int index) {
 	auto& self = world.aircrafts[index];
 	auto& crash = self.crash;
 	const bool was_on_ground = crash.was_on_ground;
-	const float speed = glm::length(self.step_start.velocity);
+	const auto velocity = self.step_start.velocity - self.deck_velocity; // over the deck if it's on a ship
+	const float speed = glm::length(velocity);
 
 	// nothing below breaks it that slow, and the ground under each point of many parked aircraft costs milliseconds
 	if (speed <= SPEED_STANDING) {
@@ -327,7 +341,7 @@ static void _handle_ground(World& world, int index) {
 	}
 
 	const auto surface = world_surface_at(world, self.translation);
-	const float sink = -glm::dot(self.step_start.velocity, surface.normal);
+	const float sink = -glm::dot(velocity, surface.normal);
 
 	// shortcut: too high above the ground right under it to touch anything, wrong next to a cliff steeper than 84 degrees
 	if (aircraft_altitude(self, surface.y) > 10 * self.collision_model.radius) {
@@ -359,7 +373,7 @@ static void _handle_ground(World& world, int index) {
 
 			// wheels would have saved it only if it came as if to land
 			const bool was_cliff = std::max(body.depth, glm::length(back)) > 1 + 2 * speed * (float) SIM_DT;
-			const bool as_if_to_land = up > 0.9f && -glm::dot(self.step_start.velocity, body.normal) <= SINK_FATAL && !was_cliff;
+			const bool as_if_to_land = up > 0.9f && -glm::dot(velocity, body.normal) <= SINK_FATAL && !was_cliff;
 			_aircraft_destroy(world, index, on_tail ? DamageCause::TAIL_STRIKE
 				: !gear_is_down && as_if_to_land ? DamageCause::GEAR_UP : DamageCause::GROUND, body.pos + back);
 			return;

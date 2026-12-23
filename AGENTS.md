@@ -46,6 +46,15 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/weather.cpp` | `wind_at` (turbulence), single clouds and `cloud_density_at` |
 | `src/camera.{h,cpp}` | All views, projection, cached matrices |
 | `src/sub_window.cpp` | Menu of the second picture in the corner, `render_frame` draws it |
+| `src/airport.{h,cpp}` | `World::airports`: runways, their ILS, decks to land on, ways to taxi |
+| `src/pilot.{h,cpp}` | Computer pilots: orders, and what they do first in each step |
+| `src/pilot_flight.cpp` | How pilots fly: `pilot_steer`, `pilot_follow`, circles and lines |
+| `src/pilot_runway.cpp`, `src/pilot_tasks.h` | Taxi, take off, approach, landing, terrain ahead |
+| `src/pilot_combat.cpp` | Dogfight, ground attack, bombing, get out of the way of missiles, the ground and others |
+| `src/pilot_menu.{h,cpp}` | Autopilot and radio menus |
+| `src/gunners.cpp` | Targets of turrets, those of aircraft and those on the ground |
+| `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
+| `src/weapons.{h,cpp}`, `src/weapons_stub.cpp` | State of the weapons, and stand-ins for the functions that pilots call, see Known problems |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
 | `src/canvas_shaders.h` | All GLSL |
 | `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
@@ -103,6 +112,9 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   A slow file gets shards by `E2E_SHARDS_<name>` in CMakeLists.txt and `harness.shard(items)`.
 - `tests/fixtures/systems/` has an aircraft with every device and a part of every animation class, and a `ctlassign.cfg`.
   `test_systems.py` copies it over a copy of `tests/fixtures`, so that the others don't see it.
+- `tests/fixtures/pilots/` has an airfield with an ILS, a ridge, a road, a ship and an air route. `tests/airfield.h` makes a world
+  of it with aircraft in the air. A flight of minutes takes seconds, run `open-ysf-tests test_pilot` after any change of the flight
+  model, and `test_assets_pilot` flies the original aircraft.
 - `tests/fixtures/` has the layout of a YSFLIGHT installation with a few made up files, `open-ysf --assets tests/fixtures` works.
   The text files are written by hand, `generate.py` writes the images and sounds.
 - `tests/fixtures/instruments/` has radio stations, a scenery with them and an aircraft with a panel, `test_instruments.py` copies
@@ -132,6 +144,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `set settings.hud_always 1` shows the HUD from outside too, where the game begins. `hud_simple`, `instrument_panel`,
   `indicated_airspeed`, `blackout`, `gunsight` and `radar_altitude_min` are options of the manual.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
+- `pilot <index> land name=<runway>` gives an order to the pilot of an aircraft, `help` has all of them, `pilot <index> none` ends it.
+  `state` has `pilot` (task, phase, runway) of each aircraft and `pilot_menu`. `runways` lists names to land at,
+  `ground-objects` what there is to attack. `set aircraft.<index>.iff` (0 to 3) makes enemies of those that have another one.
+- `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
 - `environment.night`, `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
   metres) change light and weather, `settings.antialiasing` (samples), `settings.shadows`, `settings.fog`, `settings.light_dir` and
@@ -146,6 +162,17 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay, doors) and of `Aircraft::turrets`. Physics, animation and
   HUD read `actual`. `aircraft_controls_advance` and `turret_advance` move `actual`.
+- **Pilots**: `pilot_command(aircraft, order)` lets a computer fly, `pilot_disengage` ends it. Who moves the stick of the player
+  ends it too. Pilots only write `controls`, the commands of turrets and `weapons`, never the place or the speed of an aircraft.
+  A new task has a case in `sys::pilots_update`, bends the path by `pilot_steer` or `pilot_follow`, and stays away from the ground.
+- **Ids**: `Aircraft::id` and `GroundObj::id` name one that may be gone, `world_find_aircraft` and `world_find_ground_obj` find it. Indices
+  change when something is removed. A respawned aircraft has a new id, and orders about it follow.
+- **Friend or foe**: `iff` of aircraft and ground objects, two are hostile when it differs. That goes for traffic too.
+- **Moving ground objects**: `sys::ground_objs_update` moves ships and vehicles along their ground path, and what stands on a deck
+  goes with it. `Aircraft::deck_velocity` is that of the ground under the wheels.
+- **Airports**: `World::airports` is made when a scenery is loaded. Decks move, so find a runway again
+  (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now.
+- **Menus**: digits go to an open menu as `Events::menu_digit` in place of their own functions.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
   and after a key it goes back to the center.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
@@ -337,7 +364,7 @@ Field {                                   // recursive FLD node
   mu::Vec<GroundObjSpawn> gobs            // GOB, and those of the .yfs file in the root
   mu::Vec<FieldGroundPath> ground_paths   // PST: coasts and lakes (area), taxiways, ways of ships and vehicles
   mu::Vec<AirRoute> air_routes            // AIRROUTE
-  mu::Vec<AircraftSpawn> aircraft_spawns  // AOB, not used yet
+  mu::Vec<AircraftSpawn> aircraft_spawns  // AOB, traffic
   base_elevation, magnetic_variation, version, title, can_resume  // of the root only
   mat4 transformation; vec3 translation/rotation
 }
@@ -382,10 +409,11 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
     scenery_update        load, place fields, fire `scenery_loaded`
     aircrafts_load        start positions, reload, remove
     ground_objs_load      spawn from Field.gobs, reload, remove
+    airports_load         runways of a new scenery, its traffic
     aircrafts_park        put aircraft on their wheels, on the ground or a deck
   collisions_begin_step   remember where everything is, in step_start
-  aircrafts_update        controls, physics, animation
-  ground_objs_update      move
+  aircrafts_update        user controls, menus, pilots, gunners, physics, animation
+  ground_objs_update      move ships and vehicles, and who stands on them
   models_handle_collision who touched whom to World::collisions, damage
   aircrafts_handle_crashes damage by the ground
   instruments_update      keys of receivers, menu, radar and HUD, strain by g, warnings, old messages
@@ -578,8 +606,8 @@ Where an instrument panel is in view the picture shows as much as it needs for a
 Events (see Contracts), `BUTTON_FUNCTIONS` and `AXIS_FUNCTIONS` say what sets them:
   One-shot, simulation: afterburner_toggle, brake, landing_gear_toggle, flap_toggle, flap_step_{up/down}, bomb_bay_toggle,
                         reverser_toggle, nozzle_to_{cruise/vertical}, rudder_center, trim_by_stick, mouse_dx, mouse_dy,
-                        respawn (not in BUTTON_FUNCTIONS, always Enter), nav_menu, adf_menu, nav_switch, menu_digit,
-                        radar_range_{cycle/up/down}, hud_color_cycle, velocity_vector_toggle
+                        respawn (not in BUTTON_FUNCTIONS, always Enter), nav_menu, adf_menu, nav_switch, autopilot_menu, radio_menu,
+                        menu_digit, radar_range_{cycle/up/down}, hud_color_cycle, velocity_vector_toggle
   One-shot, camera:     cockpit_cycle, outside_cycle, outside_angle_toggle, computer_cycle, weapon_view, tower_cycle, ils_cycle,
                         view_target_cycle, observer_view, sub_window_menu, zoom_{in/out}
   Levers of joysticks, simulation: *_lever, empty unless they moved
@@ -650,9 +678,16 @@ OpenGL wrappers (graphics.h):
 - Helicopters have no rotor model, their thrust lifts them.
 - `LOOKOFST` isn't read, nobody knows what it means. The colors of the HUD, how fast g make the pilot black out and how early the
   stall and pull-up warnings come are guessed.
-- Weapons and menus without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.
-- `notice.wav` isn't played, `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the
-  sub window has, when the gear horn and `warning.wav` sound and how loud everything is are guessed.
+- `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and
+  `warning.wav` sound and how loud everything is are guessed.
+- `notice.wav` isn't played.
+- Weapons of the player do nothing.
+- `src/weapons_stub.cpp` stands in for the functions of `src/weapons.h` that pilots call: what it fires hits at once. Nothing is loaded
+  in the game, so pilots have nothing to fight with and guns on the ground nothing to aim. Delete it, and its call in
+  `aircrafts_update`, with the first real ones.
+- "Fly heading bug" holds the heading of now, there is no heading bug yet.
+- Pilots don't fly helicopters, don't use catapults and wires, and don't see ground objects in their way when they taxi.
+- A route of a scenery isn't checked for other traffic in the air, only runways are.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.
