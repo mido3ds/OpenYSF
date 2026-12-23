@@ -242,6 +242,7 @@ static const Property PROPERTIES[] = {
 
 	{"environment.night",         1,  0, 1, WORLD_SETTER(world.environment.night = v[0] != 0)},
 	{"environment.visibility",    1,  1, 1e6, WORLD_SETTER(world.environment.visibility = v[0])}, // metres
+	{"environment.turbulence",    1,  0, 30, WORLD_SETTER(world.environment.turbulence = v[0])}, // m/s
 	{"environment.clouds",        3,  0, 1e5, WORLD_SETTER((world.environment.clouds = {CloudLayer { v[0], v[1], v[2] }}))}, // coverage 0..1, bottom and top in metres
 
 	{"settings.debug_ui",         1,  0, 1, WORLD_SETTER(world.settings.debug_ui = v[0] != 0)},
@@ -249,6 +250,8 @@ static const Property PROPERTIES[] = {
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
 	{"settings.antialiasing",     1,  0, 16, WORLD_SETTER(world.settings.rendering.samples = v[0])}, // samples of each pixel
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
+	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun, +y is down
+	{"settings.solid_clouds",     1,  0, 1, WORLD_SETTER(world.settings.rendering.solid_clouds = v[0] != 0)},
 	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
 	{"settings.mid_air_collision", 1, 0, 1, WORLD_SETTER(world.settings.mid_air_collision = v[0] != 0)},
@@ -349,6 +352,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "right_door", controls.right_door);
 			_put(out, "rear_door", controls.rear_door);
 			_put(out, "arrester", controls.arrester);
+			_put(out, "smoke_selector", controls.smoke_selector); // -1 is all of them
 			_open(out, "lights", '{');
 				_put(out, "nav", controls.lights.nav);
 				_put(out, "beacon", controls.lights.beacon);
@@ -404,6 +408,11 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "aircraft", world.aircrafts.size());
 		_put(out, "ground_objects", world.ground_objs.size());
 		_put(out, "collisions", world.collisions.size());
+	out += '}';
+
+	_open(out, "effects", '{'); // that are visible now
+		_put(out, "particles", effects_count_particles(world));
+		_put(out, "trail_points", effects_count_trail_points(world));
 	out += '}';
 	return {};
 }
@@ -787,6 +796,20 @@ static const Command COMMANDS[] = {
 				return err;
 			}
 			aircraft_damage(world, index, points, DamageCause::WEAPON, world.aircrafts[index].translation);
+			return {};
+		}},
+
+	{"damage-ground", "<index> <points>", 2, 2, "damage a ground object",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.ground_objs.size(), index); !err.empty()) {
+				return err;
+			}
+			double points;
+			if (auto err = _parse_num(args[1], 0, 1e6, points); !err.empty()) {
+				return err;
+			}
+			ground_obj_damage(world, index, points, DamageCause::WEAPON, world.ground_objs[index].translation);
 			return {};
 		}},
 

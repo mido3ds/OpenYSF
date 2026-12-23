@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 
+#include "aircraft.h"
 #include "math.h"
 #include "collision_model.h"
 #include "damage.h"
@@ -11,6 +12,7 @@
 #include "templates.h"
 
 struct GroundObj {
+	ObjectId id;
 	GroundObjTemplate ground_obj_template;
 	Model model;
 	Model coarse_model; // drawn from far away, optional
@@ -32,6 +34,11 @@ struct GroundObj {
 	CollisionModel deck;      // where aircraft can stand on it, has no vertices if there is no such place
 	CollisionModel obstacles; // what of collision_model is above the deck, for the aircraft on it
 	Damage damage;
+	float burning;    // seconds since it was destroyed
+	bool has_shadow;  // no NOSHADOW in .dat
+	mu::Vec<Turret> turrets; // and guns, cannon and launchers
+	bool can_be_target = true; // GAMEOBJE of .dat, trees aren't
+	glm::vec3 aim_at;        // in it, where to shoot at
 	float min_damage; // MINIDAMG of .dat, hits that aren't stronger do nothing
 
 	// when the current simulation step began, see Aircraft::step_start

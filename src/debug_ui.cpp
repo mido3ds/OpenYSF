@@ -322,7 +322,12 @@ namespace sys {
 			if (ImGui::Button("Add Clouds")) {
 				clouds.push_back(CloudLayer { .coverage = 0.5f, .bottom = 1000, .top = 1200 });
 			}
+			ImGui::Checkbox("Solid Clouds", &world.settings.rendering.solid_clouds);
 			ImGui::DragFloat3("Wind (m/s to east, down, north)", glm::value_ptr(world.wind), 0.1f, -100, 100);
+			ImGui::DragFloat("Turbulence (m/s)", &world.environment.turbulence, 0.1f, 0, 30);
+			ImGui::DragFloat("Smoke Time (s)", &world.settings.rendering.smoke_secs, 1, 1, 300);
+			ImGui::SliderInt("Smoke Steps", &world.settings.rendering.smoke_steps, 1, 30);
+			ImGui::Text("%d particles, %d trail points", effects_count_particles(world), effects_count_trail_points(world));
 
 			ImGui::TreePop();
 			}

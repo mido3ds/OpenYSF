@@ -102,6 +102,7 @@ class Crash(unittest.TestCase):
         for value, expected in zip(self.plane()["position"], start):
             self.assertAlmostEqual(value, expected, delta=0.5)
         self.game.set("aircraft.0.wheel_brake", False)  # as before, the HUD says so in the same color
+        self.game.step(600)  # the smoke of the explosion is gone then, and the beacon as before
         self.assertEqual(texts(), whole)
 
     def test_gear_up_landing(self):

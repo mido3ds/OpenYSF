@@ -20,10 +20,33 @@
 		return log2(1.0 + max(w, 0.0)) * depth_scale;
 	}
 
-	// how much of a thing the fog leaves, clip: x, y and w of gl_Position
+	// where it is seen from the camera, z is to the back. clip: x, y and w of gl_Position
+	vec3 view_position(vec3 clip) {
+		return vec3((clip.xy - view_center * clip.z) * view_scale, -clip.z);
+	}
+
+	// how much of a thing the fog leaves
 	float fog_visible(vec3 clip) {
-		float d = length(vec3((clip.xy - view_center * clip.z) * view_scale, clip.z)) * fog_density;
+		float d = length(view_position(clip)) * fog_density;
 		return exp(-d * d);
+	}
+
+	// landing lights, in the coordinates of view_position()
+	const int SPOTS_MAX = 4;
+	uniform int spots_count;
+	uniform vec3 spots_position[SPOTS_MAX], spots_direction[SPOTS_MAX];
+
+	// what they add to the light, the slope of the surface doesn't matter
+	float spot_light(vec3 position) {
+		const float RANGE = 800.0; // metres
+		float light = 0.0;
+		for (int i = 0; i < spots_count; i++) {
+			vec3 way = position - spots_position[i];
+			float d = length(way);
+			float left = clamp(1.0 - d / RANGE, 0.0, 1.0);
+			light += smoothstep(0.94, 0.99, dot(way, spots_direction[i]) / max(d, 0.01)) * left * left;
+		}
+		return min(light, 1.0);
 	}
 )GLSL"
 
@@ -71,6 +94,7 @@ constexpr const char* MESHES_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 
 	uniform bool lighting_enabled;
 	uniform vec3 sun_dir, ambient, sunlight;
+	uniform float brightness;
 
 	uniform sampler2D color_texture;
 
@@ -85,12 +109,13 @@ constexpr const char* MESHES_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 			color = vec4(mix(gradient_bottom_color, gradient_top_color, clamp(alpha, 0.0, 1.0)), 1.0);
 		}
 		color *= texture(color_texture, vs_uv);
+		color.rgb *= brightness;
 
 		if (lighting_enabled) {
 			if (dot(vs_normal, vs_normal) > 0.0) {
 				// everything is drawn from both sides
 				vec3 normal = normalize(gl_FrontFacing ? vs_normal : -vs_normal);
-				color.rgb *= ambient + sunlight * max(dot(normal, sun_dir), 0.0);
+				color.rgb *= ambient + sunlight * max(dot(normal, sun_dir), 0.0) + spot_light(view_position(vs_clip));
 			}
 		}
 
@@ -170,7 +195,7 @@ constexpr const char* GND_PICS_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	uniform vec3 light;
 
 	void main() {
-		vec4 color = vec4(vs_color * light, 1.0);
+		vec4 color = vec4(vs_color * (light + spot_light(view_position(vs_clip))), 1.0);
 		if (tex_enabled) {
 			color *= texture(color_texture, vs_uv);
 		} else {
@@ -188,20 +213,23 @@ constexpr const char* RAYS_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	uniform mat3 view_inverse;
 
 	out vec3 vs_ray;
+	out vec3 vs_view_ray; // the same one in the coordinates of view_position()
 
 	void main() {
 		gl_Position = vec4(attr_position, 0.0, 1.0);
-		vs_ray = view_inverse * vec3((attr_position - view_center) * view_scale, -1.0);
+		vs_view_ray = view_position(vec3(attr_position, 1.0));
+		vs_ray = view_inverse * vs_view_ray;
 	}
 )GLSL";
 
 constexpr const char* GROUND_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	in vec3 vs_ray;
+	in vec3 vs_view_ray;
 
 	out vec4 out_fragcolor;
 
 	uniform vec3 camera_pos;
-	uniform vec3 ground_color, sky_color;
+	uniform vec3 ground_color, ground_light, sky_color;
 	uniform float haze_density;
 	uniform sampler2D tile_texture;
 
@@ -217,7 +245,8 @@ constexpr const char* GROUND_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 
 		if (t > 0.0) {
 			float d = t * fog_density;
-			out_fragcolor = vec4(mix(haze_color, ground_color * tile, exp(-d * d)), 1.0);
+			vec3 light = ground_light + spot_light(vs_view_ray * (t / length(vs_ray)));
+			out_fragcolor = vec4(mix(haze_color, ground_color * light * tile, exp(-d * d)), 1.0);
 		} else {
 			// the lower the sky the longer the way through the haze
 			float d = HAZE_TOP / max(-dir.y, 0.0001) * haze_density;
@@ -307,6 +336,54 @@ constexpr const char* LIGHTS_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 		}
 		out_fragcolor = vec4(vs_color, alpha * vs_strength * fog_visible(vs_clip));
 		gl_FragDepth = depth_at(vs_clip.z * 0.998 - 0.3); // in front of the lamp
+	}
+)GLSL";
+
+// smoke, fire, trails and clouds
+constexpr const char* SPRITES_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
+	layout (location = 0) in vec3 attr_position;
+	layout (location = 1) in vec4 attr_color;
+	layout (location = 2) in vec3 attr_uv;
+	layout (location = 3) in float attr_glow;
+
+	uniform mat4 projection_view_model;
+
+	out vec3 vs_clip;
+	out vec4 vs_color;
+	out vec3 vs_uv;
+	out float vs_glow;
+
+	void main() {
+		gl_Position = projection_view_model * vec4(attr_position, 1.0);
+		vs_clip = gl_Position.xyw;
+		vs_color = attr_color;
+		vs_uv = attr_uv;
+		vs_glow = attr_glow;
+	}
+)GLSL";
+
+// Colors are multiplied by their alpha already, so what shines and what covers can be drawn together.
+constexpr const char* SPRITES_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
+	in vec3 vs_clip;
+	in vec4 vs_color;
+	in vec3 vs_uv;
+	in float vs_glow;
+
+	out vec4 out_fragcolor;
+
+	uniform sampler2DArray pictures;
+	uniform vec3 light;
+
+	void main() {
+		float alpha = vs_color.a * texture(pictures, vs_uv).r;
+		if (alpha < 0.002) {
+			discard;
+		}
+
+		float visible = fog_visible(vs_clip);
+		vec3 smoke = mix(haze_color, vs_color.rgb * light, visible);
+		out_fragcolor = vec4(mix(smoke, vs_color.rgb * visible, vs_glow) * alpha, alpha * (1.0 - vs_glow));
+		gl_FragDepth = depth_at(vs_clip.z);
 	}
 )GLSL";
 

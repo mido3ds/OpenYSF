@@ -34,7 +34,10 @@ struct Settings {
 		GLenum polygon_mode    = GL_FILL;
 
 		bool lighting = true;
-		bool shadows = true; // of aircraft on the ground
+		bool shadows = true; // on the ground
+		bool solid_clouds = true; // CLOUDTYPE SOLID of config/flight.cfg, else they are flat
+		float smoke_secs = 30; // SMOKETIME, how long the smoke stays that pilots draw in the sky
+		int smoke_steps = 4;   // SMOKESTEP, less makes smooth curves of it, but the budget of trails is gone sooner
 		glm::vec3 ambient_color {0.4f, 0.4f, 0.4f};
 		glm::vec3 light_dir {0.0f, -0.866025f, -0.5f}; // to the sun, the default of LIGHTSRCD in config/flight.cfg
 
@@ -111,6 +114,11 @@ constexpr float LIGHT_MIN_STRENGTH_NIGHT = 0.7f, LIGHT_MIN_STRENGTH_DAY = 0.0f;
 constexpr float COARSE_MODEL_SIZE = 0.05f;
 // and not at all below this one, which is about half a pixel
 constexpr float TINY_MODEL_SIZE = 0.0007f;
+
+// ground objects smaller than that have no shadow
+constexpr float SHADOW_MODEL_SIZE = 0.01f;
+
+constexpr float BURNT_BRIGHTNESS = 0.2f; // of the colors of wrecks
 
 // shadows fade with the altitude of the aircraft and are gone at this one, in metres
 constexpr float SHADOW_ALTITUDE_MAX = 600.0f;

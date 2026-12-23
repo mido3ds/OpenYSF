@@ -251,6 +251,11 @@ namespace sys {
 		_apply_engine_controls(events, aircraft);
 		_apply_brakes_and_wings(events, aircraft);
 		_apply_doors_and_lights(events, aircraft.controls);
+		if (events.smoke_selector_cycle) { // all together, then each one
+			const int count = aircraft.effects.smoke_generators.size();
+			auto& selector = aircraft.controls.smoke_selector;
+			selector = count > 1 && selector + 1 < count ? selector + 1 : SMOKE_ALL;
+		}
 		_apply_turrets(events, aircraft);
 	}
 

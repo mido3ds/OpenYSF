@@ -68,6 +68,7 @@ static void _sim_step(World& world) {
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
 	sys::aircrafts_handle_crashes(world);
+	sys::effects_update(world);
 
 	events_clear_once(world.events);
 
@@ -111,6 +112,8 @@ void render_frame(World& world) {
 	sys::input_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
 	sys::collisions_prepare_render(world);
+	sys::effects_prepare_render(world);
+	sys::clouds_prepare_render(world);
 	sys::hud_geoms_demo(world);
 
 	sys::canvas_rendering_begin(world);

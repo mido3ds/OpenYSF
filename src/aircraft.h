@@ -11,10 +11,12 @@
 #include "collision_model.h"
 #include "damage.h"
 #include "dat.h"
+#include "effects.h"
 #include "model.h"
 #include "propeller.h"
 #include "stp.h"
 #include "templates.h"
+#include "weapons.h"
 
 // shortcut: guessed, all that is known of YSFLIGHT is that beacons blink longer than strobes
 constexpr double BEACON_PERIOD = 2, BEACON_FLASH = 1; // seconds, lit in the first BEACON_FLASH of each period
@@ -53,6 +55,8 @@ struct AircraftControls {
 	struct {
 		bool nav = true, beacon = true, strobe = true, landing = true;
 	} lights;
+
+	int smoke_selector = SMOKE_ALL; // index in AircraftEffects::smoke_generators, of what AircraftWeapons::smoke_on turns on
 };
 
 // move every device towards its command for dt seconds
@@ -66,6 +70,8 @@ struct Turret {
 	bool by_pilot; // else a gunner has it
 	glm::vec2 command; // where the pilot or the gunner wants it
 	glm::vec2 actual;  // where it is now, only turret_advance() writes it
+	glm::vec2 speed {1.5f, 1.5f}; // radians/s
+	TurretWeapon weapon;
 };
 
 // turn it towards its command for dt seconds, not further than it can
@@ -77,6 +83,7 @@ struct Pose {
 };
 
 struct Aircraft {
+	ObjectId id; // another one after it respawns
 	AircraftTemplate aircraft_template;
 	Model model;
 	Model cockpit_model;
@@ -95,7 +102,7 @@ struct Aircraft {
 	bool visible = true;
 
 	glm::vec3 acceleration, velocity; // of the mass center, over the ground
-	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, same as World::wind
+	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, see wind_at()
 
 	float wing_area; // m^2
 	float half_span; // m, 0 if unknown
@@ -217,6 +224,8 @@ struct Aircraft {
 	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}
 	glm::vec2 screen_center; // where that is in the picture, see PerspectiveProjection::center
 
+	AircraftWeapons weapons;
+
 	CollisionModel collision_model;
 	Damage damage;
 
@@ -235,6 +244,8 @@ struct Aircraft {
 		float speed_max;               // m/s through the air that breaks it
 		bool was_on_ground;            // at the end of the last step, for a wreck too
 	} crash;
+
+	AircraftEffects effects; // only effects.cpp needs it
 
 	StartInfo start; // where aircraft_set_start() put it last, to begin again from there
 };
@@ -255,6 +266,9 @@ inline float aircraft_airspeed(const Aircraft& self) { return glm::length(self.v
 
 // what it takes to crash: collision model and strength. The model, the .dat and the wheels must be there already.
 void aircraft_load_crash(Aircraft& self);
+
+// what it can leave in the air, the .dat must be there already
+void aircraft_load_effects(Aircraft& self);
 
 // from the coordinates of the aircraft to the ones of the world
 glm::mat4 aircraft_transformation(const Aircraft& self);

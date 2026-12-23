@@ -23,6 +23,7 @@ struct CloudLayer {
 	float coverage; // of the sky, 0..1, nobody sees anything inside an overcast one (1)
 	float bottom, top;
 };
+constexpr float CLOUDS_OVERCAST = 0.9f; // coverage from which on a layer has no holes, else it consists of single clouds
 
 namespace canvas {
 	// all state of loaded glyph using FreeType
@@ -83,6 +84,7 @@ namespace canvas {
 		glm::mat3 model_normal;
 
 		GLuint texture_id = 0; // 0 -> none
+		float brightness = 1;  // of its color, less if it's burnt
 	};
 
 	// drawn after all that isn't transparent, the farthest first
@@ -91,6 +93,7 @@ namespace canvas {
 		size_t first, buf_len;
 		glm::mat4 projection_view_model;
 		glm::mat3 model_normal;
+		float brightness = 1;
 		float distance; // to the camera
 	};
 
@@ -100,6 +103,22 @@ namespace canvas {
 		size_t buf_len;
 		glm::mat4 projection_view_model;
 		float strength; // 0..1, 1 is black
+	};
+
+	// What smoke, fire, trails and clouds consist of: a quadrilateral that whoever adds it turns to the camera.
+	struct Sprite {
+		struct Vertex {
+			glm::vec3 position; // around the camera
+			glm::vec4 color;
+			glm::vec3 uv;       // x, y and SPRITE_* picture
+			float glow;         // 0 -> covers what is behind and the sun lights it, 1 -> shines and covers nothing
+		} vertices[4]; // left and right, then left and right of the other end
+		float distance; // to the camera
+	};
+
+	// landing light of an aircraft
+	struct Spot {
+		glm::vec3 position, direction; // around the camera
 	};
 
 	struct GradientMesh {
@@ -199,6 +218,15 @@ namespace canvas {
 	};
 }
 
+// Pictures of sprites. Some have variants, any number from the first one on that is less than the count.
+constexpr int SPRITE_SMOKE = 0, SPRITE_SMOKE_COUNT = 8;
+constexpr int SPRITE_FIRE  = 8, SPRITE_FIRE_COUNT = 5;
+constexpr int SPRITE_GLOW  = 13; // round light
+constexpr int SPRITE_TRAIL = 14; // x goes from one edge of the trail to the other, y along it and repeats after 1
+constexpr int SPRITE_COUNT = 15;
+
+constexpr int SPOTS_MAX = 4; // same as in GLSL_WORLD_FUNCTIONS
+
 struct Canvas {
 	mu::memory::Arena arena;
 
@@ -223,6 +251,16 @@ struct Canvas {
 		mu::Vec<canvas::Mesh> list_cockpit;
 		mu::Vec<canvas::TransparentFace> list_transparent;
 	} meshes;
+
+	struct {
+		GLProgram program;
+		GLBuf gl_buf;
+		GLuint texture; // array of the SPRITE_* pictures
+
+		mu::Vec<canvas::Sprite> list;
+	} sprites;
+
+	mu::Vec<canvas::Spot> list_spots; // only the first SPOTS_MAX shine
 
 	struct {
 		GLProgram program;
@@ -308,8 +346,16 @@ float canvas_size_on_screen(const World& world, const glm::mat4& projection_view
 enum class CanvasMeshKind { MODEL, COCKPIT, SCENERY };
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
-// where else to draw it.
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind = CanvasMeshKind::MODEL);
+// where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind = CanvasMeshKind::MODEL,
+	float brightness = 1);
+
+// The matrix that moves everything, which is around the camera, along the light to a plane. False if the light comes from
+// below it. point: any of the plane, in the world
+bool canvas_shadow_matrix(const World& world, const glm::vec3& point, const glm::vec3& normal, glm::mat4& out);
+
+// The texture array of SPRITE_* pictures: from misc/particle_tile.png of the user, or made up without it. See sprites.cpp
+GLuint sprites_texture_new();
 
 canvas::Atmosphere canvas_atmosphere(const World& world);
 
@@ -393,6 +439,14 @@ inline void canvas_add(Canvas& self, canvas::Lights&& l) {
 
 inline void canvas_add(Canvas& self, canvas::Shadow&& s) {
 	self.shadows.list.push_back(std::move(s));
+}
+
+inline void canvas_add(Canvas& self, canvas::Sprite&& s) {
+	self.sprites.list.push_back(std::move(s));
+}
+
+inline void canvas_add(Canvas& self, canvas::Spot&& s) {
+	self.list_spots.push_back(std::move(s));
 }
 
 inline void canvas_add(Canvas& self, canvas::GradientMesh&& m) {

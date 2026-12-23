@@ -33,20 +33,7 @@ static bool _shadow_matrix(const World& world, const glm::vec3& translation, glm
 	point = translation - to_sun * glm::dot(surface.normal, translation - point) / glm::dot(surface.normal, to_sun);
 	surface = world_surface_at(world, {point.x, translation.y, point.z});
 	point.y = surface.y;
-	const auto& normal = surface.normal;
-	const float slope = glm::dot(normal, to_sun);
-	if (slope < 0.1f) {
-		return false;
-	}
-
-	// v - to_sun * dot(normal, v - point) / slope
-	point -= world.camera.position;
-	for (int column = 0; column < 3; column++) {
-		out[column] = glm::vec4{-to_sun * normal[column] / slope, 0};
-		out[column][column] += 1;
-	}
-	out[3] = glm::vec4{to_sun * glm::dot(normal, point) / slope, 1};
-	return true;
+	return canvas_shadow_matrix(world, point, surface.normal, out);
 }
 
 namespace sys {
@@ -170,7 +157,7 @@ namespace sys {
 						canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 					}
 
-					canvas_add_mesh(world, mesh, place(mesh));
+					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::MODEL, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1);
 					return true;
 				});
 			}

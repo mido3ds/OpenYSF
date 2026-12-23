@@ -74,7 +74,7 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"DROPBOMB"},
 	{"DISPENSEFLARE"},
 	{"SMOKE"},
-	{"CYCLESMOKESELECTOR"},
+	{"CYCLESMOKESELECTOR", &Events::smoke_selector_cycle, ButtonFunction::ONCE},
 	{"SELECTWEAPON"},
 	{"RADAR"},
 	{"RADARRANGEUP"},

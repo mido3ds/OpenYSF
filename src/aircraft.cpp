@@ -4,6 +4,7 @@
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template) {
 	return Aircraft {
+		.id = object_id_next(),
 		.aircraft_template = aircraft_template,
 		.should_be_loaded = true,
 		.should_be_parked = true,
@@ -495,6 +496,7 @@ void aircraft_load(Aircraft& self) {
 	self.excameras = datmap_get_excameras(self.dat);
 
 	aircraft_load_crash(self);
+	aircraft_load_effects(self);
 
 	self.should_be_loaded = false;
 }
