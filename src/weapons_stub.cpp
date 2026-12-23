@@ -11,6 +11,37 @@ bool aircraft_select_weapon(Aircraft& self, WeaponKind kind) {
 	return self.weapons.counts[(int) kind] > 0;
 }
 
+// shortcut: up to 4 of each, nobody asks where they hang
+constexpr int STUB_COUNT_MAX = 4;
+
+void aircraft_unload_weapons(Aircraft& self) {
+	self.weapons.hardpoints.clear();
+	self.weapons.flares = 0;
+	for (int kind = 1; kind < WEAPON_KINDS; kind++) {
+		self.weapons.counts[kind] = 0;
+	}
+}
+
+int aircraft_load_weapon(Aircraft& self, mu::StrView name, int count) {
+	auto& weapons = self.weapons;
+	const auto kind = name == "IFLR" ? WeaponKind::FLR : weapon_kind_find(name);
+	if (kind == WeaponKind::NONE || count <= 0) {
+		return 0;
+	}
+	auto& there = weapons.counts[(int) kind];
+	if (name == "IFLR") {
+		weapons.flares += count;
+	} else {
+		count = std::min(count, STUB_COUNT_MAX - there);
+		if (count <= 0) {
+			return 0;
+		}
+		weapons.hardpoints.push_back(Hardpoint { .kind = kind, .count = count });
+	}
+	there += count;
+	return count;
+}
+
 bool world_target_at(const World& world, ObjectId target, glm::vec3& position, glm::vec3& velocity) {
 	if (const int i = world_find_aircraft(world, target); i != -1 && !world.aircrafts[i].damage.destroyed) {
 		position = world.aircrafts[i].translation;
