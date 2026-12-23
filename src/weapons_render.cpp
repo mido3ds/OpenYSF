@@ -89,7 +89,7 @@ static void _draw(World& world, WeaponKind kind, bool flies, const mu::Str& tank
 		: assets_path(mu::str_tmpf("misc/{}.srf", size < COARSE_MODEL_SIZE ? shape.coarse : flies ? shape.flying : shape.attached));
 	meshes_foreach(_model_of(world, path, shape).meshes, [&](const Mesh& mesh) {
 		if (size >= TINY_MODEL_SIZE) {
-			canvas_add_mesh(world, mesh, placed * mesh.transformation);
+			canvas_add_mesh(world, mesh, placed * mesh.transformation, CanvasMeshKind::AIRCRAFT);
 		}
 		canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, placed * mesh.transformation, shadow });
 		return true;

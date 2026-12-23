@@ -91,10 +91,12 @@ namespace sys {
 
 			const auto placed = glm::translate(pose.translation - world.camera.position) * rotation;
 			const float size = canvas_size_on_screen(world, placed, aircraft.initial_aabb);
-			const auto& model = size < coarse_model_size(world.settings) && !aircraft.coarse_model.meshes.empty() ? aircraft.coarse_model : aircraft.model;
+			const int cascades = canvas_shadow_cascades(world, placed, aircraft.initial_aabb);
+			const bool coarse = canvas_model_is_coarse(world, size, cascades) && !aircraft.coarse_model.meshes.empty();
+			const auto& model = coarse ? aircraft.coarse_model : aircraft.model;
 
 			// also when it isn't in the picture
-			if (const int cascades = canvas_shadow_cascades(world, placed, aircraft.initial_aabb); cascades != 0) {
+			if (cascades != 0) {
 				meshes_foreach(model.meshes, [&](const Mesh& mesh) {
 					if (mesh.visible) {
 						canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, place(mesh), cascades });
@@ -124,7 +126,7 @@ namespace sys {
 						canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 					}
 
-					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::MODEL, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1);
+					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::AIRCRAFT, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1);
 					return true;
 				});
 			}

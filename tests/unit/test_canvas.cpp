@@ -93,6 +93,63 @@ TEST_SUITE(test_canvas_mesh_smooth) {
 	}
 }
 
+TEST_SUITE(test_canvas_mesh_round) {
+	// a strip along z that is bent twice, 30 and 60 degrees, each face with vertices of its own
+	const auto strip = [](const char* smooth) {
+		mu::Str vertices, faces;
+		glm::vec2 at {0, 0};
+		float angle = 0;
+		for (int i = 0; i < 3; i++) {
+			angle += glm::radians(30.0f * i);
+			const glm::vec2 next = at + glm::vec2{std::cos(angle), -std::sin(angle)};
+			vertices += mu::str_format("V {} {} 0{}\nV {} {} 0{}\nV {} {} 1{}\n", at.x, at.y, smooth, next.x, next.y, smooth, next.x, next.y, smooth);
+			faces += mu::str_format("F\nC 9 9 {}\nN 0 0 0 {} {} 0\nV {} {} {}\nE\n", 9 + i, std::sin(angle), std::cos(angle), i*3, i*3 + 1, i*3 + 2);
+			at = next;
+		}
+		return mu::str_format("DYNAMODEL\nDNMVER 1\nPCK a.srf 26\nSURF\n{}{}E\n\nSRF \"a\"\nFIL a.srf\nCLA 0\nNST 0\nPOS 0 0 0 0 0 0 1\nCNT 0 0 0\nREL DEP\nNCH 0\nEND\nEND\n", vertices, faces);
+	};
+	for (const char* smooth : {" R", ""}) {
+		auto model = _model(strip(smooth).c_str());
+		_model_adjust_after_loading(model);
+		mu_test(model.meshes.size() == 1 && model.meshes[0].faces.size() == 3);
+		const auto vertices = mesh_vertices(model.meshes[0]);
+		mu_test(vertices.size() == 9);
+		// both faces have the same normal where they meet, if the edge between them isn't sharp
+		const auto normals_at = [&vertices](float x, float y) {
+			mu::Vec<glm::vec3> normals;
+			for (const auto& vertex : vertices) {
+				if (_is_near(vertex.position, glm::vec3(x, -y, 0), 0.001f)) {
+					normals.push_back(vertex.normal);
+				}
+			}
+			return normals;
+		};
+		const auto round = normals_at(1, 0), sharp = normals_at(1 + std::cos(glm::radians(30.0f)), -0.5f);
+		mu_test(round.size() == 2 && sharp.size() == 2);
+		for (const auto& normal : round) {
+			mu_test(_is_near(normal, round[0], 0.001f) && std::abs(normal.x) > 0.2f && std::abs(normal.x) < 0.3f); // 15 degrees
+		}
+		mu_test(!_is_near(sharp.front(), sharp.back(), 0.5f));
+	}
+}
+
+TEST_SUITE(test_canvas_glass) {
+	// a body of 100 m2 and a face of another color and size
+	const auto is_glass = [](const char* color, float size) {
+		auto model = _model(mu::str_format("DYNAMODEL\nDNMVER 1\nPCK a.srf 20\nSURF\nV 0 0 0\nV 10 0 0\nV 10 0 10\nV 0 0 10\nV 0 5 0\nV {0} 5 0\nV {0} 5 {0}\nV 0 5 {0}\n"
+			"F\nC 90 90 90\nN 0 0 0 0 1 0\nV 0 1 2 3\nE\nF\nC {1}\nN 0 5 0 0 1 0\nV 4 5 6 7\nE\nE\n\n"
+			"SRF \"a\"\nFIL a.srf\nCLA 0\nNST 0\nPOS 0 0 0 0 0 0 1\nCNT 0 0 0\nREL DEP\nNCH 0\nEND\nEND\n", size, color).c_str());
+		_model_adjust_after_loading(model);
+		mu_test(!model.meshes[0].faces[0].is_glass);
+		const auto vertices = mesh_vertices(model.meshes[0]);
+		mu_test(vertices.front().glass == 0 && (vertices.back().glass == 1) == model.meshes[0].faces[1].is_glass);
+		return model.meshes[0].faces[1].is_glass;
+	};
+	mu_test(is_glass("0 0 255", 2) && is_glass("40 40 160", 2));
+	mu_test(!is_glass("0 0 255", 9)); // an aircraft that is painted blue
+	mu_test(!is_glass("0 0 98", 2) && !is_glass("90 160 200", 2) && !is_glass("255 0 0", 2)); // a roundel, light blue and red paint
+}
+
 TEST_SUITE(test_canvas_mesh_transparent_faces) {
 	auto mesh = _mesh(
 		"SURF\nV 0 0 0\nV 3 0 0\nV 0 0 3\nV 0 9 0\n"
@@ -384,6 +441,18 @@ TEST_SUITE(test_canvas_shadows) {
 	mu_test(behind.size() == 2 && world.canvas.meshes.list_regular.empty());
 	mu_test((behind[0].cascades & 0b1111) != 0 && (behind[0].cascades & 0b1000) == 0);
 	mu_test(cascades[0].texel < 0.2f && cascades[3].radius > 5000);
+
+	// The shadow of what is next to the camera is seen from near, although it's not in the picture itself
+	plane.coarse_model = model_from_srf_file(fixture_path("aircraft/tetra.srf"));
+	mesh_load_to_gpu(plane.coarse_model.meshes[0]);
+	world.camera.position.z = -30;
+	sys::cached_matrices_recalc(world);
+	mu_test(shadow(990).size() == 2 && world.canvas.meshes.list_regular.empty());
+	mu_test(canvas_model_is_coarse(world, 0, 0b1100) && !canvas_model_is_coarse(world, 0, 0b0100 | 0b0010));
+	world.settings.rendering.models = 2; // always the coarse one
+	mu_test(shadow(990).size() == 1);
+	world.settings.rendering.models = 0;
+	plane.coarse_model = {};
 
 	// texels stay at their places in the world when the camera moves
 	const auto texel_of = [&](glm::vec3 place) {

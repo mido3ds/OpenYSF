@@ -87,6 +87,7 @@ namespace canvas {
 
 		GpuTexture texture {}; // may be none
 		float brightness = 1;  // of its color, less if it's burnt
+		float gloss = 0, ground_y = 1e6f; // see MeshLook in uniforms.h
 
 		// the color by the height, where bottom and top differ
 		float gradient_bottom_y = 0, gradient_top_y = 0;
@@ -398,16 +399,21 @@ glm::mat4 canvas_projection_view_model(const World& world, const glm::mat4& mode
 // Above 1 if the camera is next to it. around_camera: see canvas_around_camera()
 float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, const AABB& box);
 
-enum class CanvasMeshKind { MODEL, COCKPIT, SCENERY };
+// What it consists of, and when it's drawn. VEHICLE is for ships too, and BUILDING for all that stands
+enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, COCKPIT, SCENERY };
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
 // where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind = CanvasMeshKind::MODEL,
-	float brightness = 1);
+// ground_y: around the camera, see MeshLook in uniforms.h
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f);
 
 // Where the shadow of the box may be seen: a bit for each of Canvas::shadows.cascades, for canvas::Shadow. It may be far outside
 // of the picture itself.
 int canvas_shadow_cascades(const World& world, const glm::mat4& around_camera, const AABB& box);
+
+// Is the coarse model good enough? size: of canvas_size_on_screen(), cascades: of canvas_shadow_cascades(). What is just outside of the
+// picture has no size, but one sees its shadow from near.
+bool canvas_model_is_coarse(const World& world, float size, int cascades);
 
 // chooses what the cascades of this view cover, before anybody adds shadows
 void canvas_shadows_place(World& world);

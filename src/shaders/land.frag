@@ -5,7 +5,7 @@ layout(location = 0) in vec3 place;
 layout(location = 1) in vec4 color;
 layout(location = 2) in vec3 normal;
 layout(location = 3) in vec2 uv;
-layout(location = 4) in float y;
+layout(location = 4) in vec3 at;
 layout(location = 5) flat in float one_sided;
 
 TEXTURE(4) sampler2D picture;
@@ -17,7 +17,7 @@ layout(location = 0) out vec4 out_color;
 void main() {
 	vec3 c = color.rgb;
 	if (look.gradient_bottom_y != look.gradient_top_y) {
-		float part = (y - look.gradient_bottom_y) / (look.gradient_top_y - look.gradient_bottom_y);
+		float part = (at.y - look.gradient_bottom_y) / (look.gradient_top_y - look.gradient_bottom_y);
 		c = mix(look.gradient_bottom_color, look.gradient_top_color, clamp(part, 0.0, 1.0));
 	}
 	vec3 dx = dFdx(place), dy = dFdy(place), facing = normalize(gl_FrontFacing ? normal : -normal), light;

@@ -181,14 +181,45 @@ vec3 ambient_at(vec3 place) {
 	return mix(mix(frame.ambient_ground, frame.ambient, height_part(place)), frame.clouds_ambient, clouds_above(place));
 }
 
-// all that shines on a surface
-vec3 light_on(vec3 place, vec3 normal, bool has_shadows) {
+// how much of the sun a surface gets
+float sun_on(vec3 place, vec3 normal) {
 	float facing = max(dot(normal, frame.light_dir), 0.0);
-	if (facing > 0.0 && has_shadows) {
-		facing *= sunlit(place, normal);
-	}
+	return facing > 0.0 ? facing * sunlit(place, normal) : 0.0;
+}
+
+vec3 sunlight_at(vec3 place) {
+	return mix(frame.sunlight_ground, frame.sunlight, height_part(place));
+}
+
+// all that shines on a surface, sun: of sun_on()
+vec3 light_with(vec3 place, vec3 normal, float sun) {
 	vec3 ambient = mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * normal.y);
-	return ambient + mix(frame.sunlight_ground, frame.sunlight, height_part(place)) * facing + spot_light(place);
+	return ambient + sunlight_at(place) * sun + spot_light(place);
+}
+
+vec3 light_on(vec3 place, vec3 normal, bool has_shadows) {
+	return light_with(place, normal, has_shadows ? sun_on(place, normal) : max(dot(normal, frame.light_dir), 0.0));
+}
+
+///////////////////////////// what shines back /////////////////////////////
+
+// Light of the sky and the ground that a smooth surface mirrors, and of the sun, of which it gets as much as `sun` says. Not more than
+// a few hundredths unless one sees the surface from the side. roughness: 0 is a mirror, 1 is chalk. By the model of Cook and Torrance,
+// with the distribution of Trowbridge and Reitz
+vec3 mirrored_by(vec3 place, vec3 normal, float sun, float roughness) {
+	const float STRAIGHT = 0.045; // paint and glass
+	vec3 to_eye = -normalize(place), dir = reflect(-to_eye, normal);
+	float slanted = STRAIGHT + max(1.0 - roughness - STRAIGHT, 0.0) * pow(1.0 - clamp(dot(normal, to_eye), 0.0, 1.0), 5.0);
+	vec3 sky = mix(sky_light(dir), frame.clouds_ambient, clouds_above(place));
+	float blur = 0.03 + 0.5 * roughness;
+	vec3 light = mix(frame.ambient_below, sky, smoothstep(-blur, blur, -dir.y)) * slanted;
+	if (sun > 0.0) {
+		vec3 middle = normalize(to_eye + frame.light_dir);
+		float a = max(roughness * roughness, 0.01), across = clamp(dot(normal, middle), 0.0, 1.0), along = max(dot(middle, frame.light_dir), 0.3);
+		float d = across * across * (a * a - 1.0) + 1.0;
+		light += sunlight_at(place) * sun * STRAIGHT * a * a / (d * d * 4.0 * along * along * (roughness + 0.5));
+	}
+	return light;
 }
 
 #endif

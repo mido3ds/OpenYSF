@@ -96,7 +96,7 @@ float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, 
 	return std::max(size.x * world.projection.aspect, size.y);
 }
 
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness) {
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y) {
 	auto& meshes = world.canvas.meshes;
 	auto& list = kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
 		: kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
@@ -105,6 +105,8 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 		.buf_len = mesh.num_opaque_vertices,
 		.model = around_camera,
 		.brightness = brightness,
+		.gloss = brightness < 1 ? 0.0f : kind == CanvasMeshKind::AIRCRAFT ? 1.0f : kind == CanvasMeshKind::VEHICLE ? 0.6f : 0.0f,
+		.ground_y = ground_y,
 	});
 
 	for (const auto& face : mesh.transparent_faces) {
@@ -147,6 +149,11 @@ int canvas_shadow_cascades(const World& world, const glm::mat4& around_camera, c
 		}
 	}
 	return cascades;
+}
+
+bool canvas_model_is_coarse(const World& world, float size, int cascades) {
+	const bool is_near = size == 0 && (cascades & 0b11) != 0;
+	return (is_near ? 1 : size) < coarse_model_size(world.settings);
 }
 
 // how far the sun sees, more is behind it and in front of it than any of these
@@ -985,6 +992,8 @@ namespace sys {
 			.gradient_top_y = mesh.gradient_top_y,
 			.brightness = mesh.brightness,
 			.is_inside = float(is_inside),
+			.gloss = mesh.gloss,
+			.ground_y = mesh.ground_y,
 		});
 	}
 

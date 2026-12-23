@@ -79,6 +79,19 @@ Shadows on the ground are a picture of the same 65 km, seen from the sun, with t
 
 Quality levels change the number of pixels and steps, not where clouds are.
 
+## Materials
+
+Files only say which color a face has. Aircraft, weapons, vehicles and ships are painted: about 4 % of the light is mirrored, more when one looks along
+the surface, as Fresnel says. That is the sky or the ground in the direction of the mirror, by the same tables that draw the sky, and a highlight of the
+sun by the model of Cook and Torrance. Black faces are rubber and mirror nothing. Buildings are bare: stains and streaks of
+rain on their walls, and dirt where they stand on the ground.
+
+No file has a word for glass. Blue faces are glass if all of that blue is less than an eighth of the model, which is right for nearly all canopies and
+windows, while the Blue Angels stay painted. The blue stripes of some airliners are glass too, and one can't see much of it.
+
+Edges are soft where the file says so (`R` of a vertex), also between two faces that have vertices of their own at the same place, because there one saw
+the seam between two colors. A model that never uses `R` gets soft edges where its faces meet at less than 35 degrees.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before

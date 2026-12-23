@@ -331,6 +331,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
   flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example
   grass that lies on a runway, is still a picture on top, unless it's so big that it's rather the land around it (`built_max` in `land_map_make()`). A color is water by `is_water()` of `terrain.h`.
+- **Materials** follow from `CanvasMeshKind`: aircraft and what moves are painted, buildings are bare, the inside of a cockpit has neither. `Face::is_glass` is guessed
+  by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
   moon, whatever `GNDSPECULAR` and `SPEC` of the file say.
 - **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
@@ -766,12 +768,13 @@ canvas_rendering_end          hand all to the GPU, which copies it to the window
 - Places of `canvas::hud` go from 0 to 1, y up, but radii are parts of the width. `HudPen` knows that. Lines and letters get bigger
   with the picture, `HUD_HEIGHT` is where a pixel is a pixel.
 - Lights that are too far away for `LIGHT_MIN_PIXELS` fade by day, and stay bright at night.
-- `mesh_vertices()` makes the triangles: the winding agrees with N, vertices with `R` are smooth, bright faces have no normal.
+- `mesh_vertices()` makes the triangles: the winding agrees with N, vertices with `R` are smooth, bright faces have no normal. If no vertex of a model has
+  `R` the angle between faces decides (`SmoothNormals`).
 - `MeshVertex::layer` counts on how many bigger faces a face lies, `_faces_layers()` finds them. The shader draws each a little nearer,
   or dials and markings would flicker.
 - Lines are quads by `_line_push()`, because those of the GPU are one pixel wide.
 - `canvas_size_on_screen()` is 0 for what is outside of the picture or lost in the fog. Below `COARSE_MODEL_SIZE` the coarse model
-  is drawn, below `TINY_MODEL_SIZE` nothing.
+  is drawn, below `TINY_MODEL_SIZE` nothing. `canvas_model_is_coarse()` knows that a shadow may be near when the aircraft itself is out of the picture.
 - By night the `SPOTS_MAX` nearest landing lights (CLA 33 and 34) shine on terrain, models and the ground (`spot_light()`).
 - Lamps (CLA 30-34) that are off keep their faces without light and lose their sprite, see `mesh_animate_switch()`.
 
@@ -803,7 +806,7 @@ Canvas {
 ### Canvas Draw Call Types
 | Type | Fields | Purpose |
 |------|--------|---------|
-| `canvas_add_mesh()` | Mesh, matrix around the camera | Opaque faces, transparent faces and lights of a mesh |
+| `canvas_add_mesh()` | Mesh, matrix around the camera, kind | Opaque faces, transparent faces and lights of a mesh |
 | `canvas::Mesh` | buf, buf_len, model (around the camera), texture, brightness, colors by height | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
 | `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail |
@@ -912,7 +915,7 @@ src/gpu.h:
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
 - Where the areas (`PST`) and the pictures of a file disagree one can stand on what looks like water, most in HAWAII.
 - How much forest there is, how high trees are, and all of the villages is invented.
-- Lamps and transparent faces throw no shadows.
+- Lamps and transparent faces throw no shadows. What is glass, how much paint shines and how dirty buildings are is guessed.
 - How big clouds are and how they look is guessed, files only have their altitudes. One sees through them only as a whole: what is behind some of a cloud and
   in front of the rest is hidden by a share that follows from the mean distance.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the

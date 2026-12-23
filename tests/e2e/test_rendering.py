@@ -83,10 +83,10 @@ class Rendering(unittest.TestCase):
         shutil.copytree(harness.FIXTURES, self.assets)
         self.pictures = 0
 
-    def add_ground_object(self, name, model):
+    def add_ground_object(self, name, model, dat=""):
         file = f"ground/{name.lower()}.{'dnm' if model.startswith('DYNAMODEL') else 'srf'}"
         (self.assets / file).write_text(model)
-        (self.assets / f"ground/{name.lower()}.dat").write_text(f"IDENTIFY {name}\n")
+        (self.assets / f"ground/{name.lower()}.dat").write_text(f"IDENTIFY {name}\n{dat}")
         with open(self.assets / "ground/ground_e2e.lst", "a") as out:
             out.write(f"ground/{name.lower()}.dat {file} aircraft/tetra.srf\n")
 
@@ -144,16 +144,42 @@ class Rendering(unittest.TestCase):
             text = srf(sides).splitlines()
             # both faces take the vertices of the ridge from the first one
             text = "\n".join(line.replace("V 4 5 6 7", "V 0 1 6 7") for line in text) + "\n"
-            self.add_ground_object(f"RIDGE_{smooth}".upper(), text)
-        counts = {}
+            self.add_ground_object(f"RIDGE_{smooth}".upper(), text, "MAXSPEED 40km/h\n")  # not as stained as a building
+        changes = {}
         for name in ("RIDGE_FALSE", "RIDGE_TRUE"):
             game = self.look_at(name)
             game.set("settings.antialiasing", 0)
             game.set("settings.fog", False)
-            row = self.pixels(game)[HEIGHT // 2 * WIDTH:][40:WIDTH - 40]
-            counts[name] = len(set(row))
-        self.assertLessEqual(counts["RIDGE_FALSE"], 4)
-        self.assertGreater(counts["RIDGE_TRUE"], 6, "the light changes from one side of the surface to the other")
+            side = [brightness([pixel]) for pixel in self.pixels(game)[HEIGHT // 2 * WIDTH:][40:WIDTH // 2 - 2]]
+            changes[name] = max(side) - min(side)
+        self.assertGreater(changes["RIDGE_TRUE"], 2 * changes["RIDGE_FALSE"], "the light changes from one side of the surface to the other")
+
+    def test_paint_mirrors_the_sky(self):
+        # one looks along a dark roof, which mirrors the sky as far as it's painted. Buildings are bare
+        for name, dat in ("BUILDING", ""), ("TRUCK", "MAXSPEED 40km/h\n"):
+            self.add_ground_object(name, srf([quad((60, 20, 20), tilt=100)]), dat)
+        building, truck = (self.center(self.pixels(self.look_at(name, distance=60))) for name in ("BUILDING", "TRUCK"))
+        self.assertGreater(truck[2], building[2] + 15)
+        self.assertGreater(truck[2] - building[2], truck[0] - building[0], "the sky is blue")
+
+    def test_glass(self):
+        body = quad((90, 90, 90), half=40, z=30)
+        self.add_ground_object("GLASS", srf([quad((0, 0, 255)), body]), "MAXSPEED 40km/h\n")
+        self.add_ground_object("BLUE", srf([quad((0, 0, 255), half=5), quad((0, 0, 255), half=40, z=30)]), "MAXSPEED 40km/h\n")
+        glass, paint = (self.center(self.pixels(self.look_at(name))) for name in ("GLASS", "BLUE"))
+        self.assertLess(glass[2], 0.75 * paint[2], "one looks into the dark behind it")
+        self.assertGreater(glass[2], glass[0], "it keeps its color")
+
+    def test_walls_are_not_new(self):
+        self.add_ground_object("WALL", srf([quad((200, 200, 200), half=10)]))
+        self.add_ground_object("NEW_WALL", srf([quad((200, 200, 200), half=10)]), "MAXSPEED 40km/h\n")
+        spots = {}
+        for name in ("WALL", "NEW_WALL"):
+            pixels = self.pixels(self.look_at(name))
+            row = lambda y: pixels[y * WIDTH + 50:(y + 1) * WIDTH - 50]
+            spots[name] = max(map(sum, row(30))) - min(map(sum, row(30)))
+            self.assertGreater(brightness(row(30)), 1.1 * brightness(row(HEIGHT // 2 + 5)), "dirty where it stands on the ground")
+        self.assertGreater(spots["WALL"], 1.5 * spots["NEW_WALL"])
 
     def test_night_and_bright_faces(self):
         self.add_ground_object("WALL", srf([quad((200, 100, 50))]))

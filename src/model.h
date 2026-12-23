@@ -22,6 +22,7 @@ struct Face {
 	glm::vec3 center, normal; // normal is zero if the face has no side that is the front
 	bool bright; // shines by itself, sun and night don't change its color
 	FaceTwin twin; // set by meshes_find_twins()
+	bool is_glass; // set by meshes_find_glass()
 };
 
 // faces of a mesh that aren't opaque have to be drawn one by one
@@ -38,6 +39,7 @@ struct MeshVertex {
 	glm::vec2 uv;      // models have no textures
 	float one_sided;   // 1 if there is another face at the same place that is seen from behind, 0 otherwise
 	float layer;       // on how many bigger faces it lies, like a marking on a wing or a dial on a panel
+	float glass;       // 1 if it mirrors like a window
 };
 
 // CLA: class of animation (aircraft or ground object or player controled ground vehicles)
@@ -254,6 +256,7 @@ struct Mesh {
 	mu::Str name; // name in SRF (not FIL)
 	mu::Vec<glm::vec3> vertices;
 	mu::Vec<bool> vertices_has_smooth_shading; // light it as if the faces around it were one round surface
+	bool is_smooth_by_angle; // no mesh of the model says which are, so what is nearly flat is. Set by _model_adjust_after_loading()
 	mu::Vec<Face> faces;
 	mu::Vec<uint64_t> gfs; // ???
 	mu::Vec<uint64_t> zls; // ids of faces to create a light sprite at the center of them
@@ -282,6 +285,9 @@ struct Mesh {
 
 // Set Face::twin of all faces, by where they are when nothing is animated.
 void meshes_find_twins(mu::Vec<Mesh>& meshes);
+
+// set Face::is_glass
+void meshes_find_glass(mu::Vec<Mesh>& meshes);
 
 // triangles of all faces, also sets num_opaque_vertices and transparent_faces
 mu::Vec<MeshVertex> mesh_vertices(Mesh& self);

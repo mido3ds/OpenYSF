@@ -340,8 +340,9 @@ namespace sys {
 				continue;
 			}
 
+			const auto kind = gro.motion.speed_max > 0 ? CanvasMeshKind::VEHICLE : CanvasMeshKind::BUILDING;
 			// the coarse one isn't placed by the simulation
-			const bool coarse = size < coarse_model_size(world.settings) && !gro.coarse_model.meshes.empty();
+			const bool coarse = canvas_model_is_coarse(world, size, shadow) && !gro.coarse_model.meshes.empty();
 			const auto moved = gro.damage.destroyed
 				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
 				: glm::translate(translation - gro.translation - world.camera.position);
@@ -361,7 +362,7 @@ namespace sys {
 
 				const auto mesh_placed = (coarse ? placed : moved) * mesh.transformation;
 				if (size >= TINY_MODEL_SIZE) {
-					canvas_add_mesh(world, mesh, mesh_placed, CanvasMeshKind::MODEL, brightness);
+					canvas_add_mesh(world, mesh, mesh_placed, kind, brightness, translation.y - world.camera.position.y);
 				}
 				canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, mesh_placed, shadow });
 				return true;
