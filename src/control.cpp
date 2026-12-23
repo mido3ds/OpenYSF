@@ -1298,6 +1298,9 @@ static const Command COMMANDS[] = {
 
 	{"save-mission", "<path.yfs>", 1, 1, "save the flight as it is now, load-mission goes on with it",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			if (const auto why_not = mission_why_not_saved(world); !why_not.empty()) {
+				return mu::Str(why_not);
+			}
 			return mission_save(mission_from_world(world), args[0]) ? mu::Str() : mu::str_format("can't write '{}'", args[0]);
 		}},
 

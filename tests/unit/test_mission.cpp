@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -513,7 +514,6 @@ TEST_SUITE(test_mission_dogfight_waits) {
 	mu_test(world.aircrafts[1].pilot.order.task == PilotTask::DOGFIGHT);
 }
 
-TEST_SUITE(test_mission_ground_attack_takes_the_next_target) {
 // somebody else shot down the one that it waits for
 TEST_SUITE(test_mission_dogfight_with_a_target_that_is_gone) {
 	World world {};
@@ -544,6 +544,7 @@ TEST_SUITE(test_mission_dogfight_with_a_target_that_is_gone) {
 	mu_test(world.mission.crews[2].intention == 2 && hunter.order.task == PilotTask::GO_TO && hunter.order.position.z == 90000);
 }
 
+TEST_SUITE(test_mission_ground_attack_takes_the_next_target) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -758,7 +759,7 @@ TEST_SUITE(test_mission_from_world) {
 	mu_test(mission_from_yfs_file(file.path.c_str(), again));
 	mu_test(again.aircrafts.size() == 3 && again.goals.size() == 1 && again.title == "a test");
 	mu_test(again.aircrafts[1].intentions.size() == 1 && again.aircrafts[1].intentions[0].formation.leader == 0);
-	mu_test(again.aircrafts[2].intentions.empty()); // its leader is gone
+	mu_test(again.aircrafts[2].intentions.size() == 1 && again.aircrafts[2].intentions[0].kind == MissionIntentionKind::GO_TO); // its leader is gone, it stays there
 
 	const auto position = player.translation;
 	const auto orientation = player.orientation;
@@ -772,13 +773,157 @@ TEST_SUITE(test_mission_from_world) {
 	mu_test(_near(world.wind, {5, 0, 2}));
 }
 
+// what a file says about the flight, after it's written and read
+static Mission _saved_and_read(const World& world, const char* name) {
+	const TmpFile file(name);
+	mu_test(mission_why_not_saved(world).empty());
+	mu_test(mission_save(mission_from_world(world), file.path.c_str()));
+	LogCounter logs;
+	Mission out;
+	mu_test(mission_from_yfs_file(file.path.c_str(), out) && logs.warnings == 0);
+	return out;
+}
+
+TEST_SUITE(test_mission_saved_in_the_middle) {
+	World world {};
+	_world_init(world);
+	auto mission = _mission_new();
+	mission.has_scenery_ground_objs = false;
+	for (const char* tag : {"DEAD", "ALIVE", "OTHER"}) {
+		mission.ground_objs.push_back({.name = "TEST_TANK", .pos = {(float) mission.ground_objs.size() * 500, 0, 3000}, .tag = tag, .iff = 1, .is_primary_target = true});
+	}
+	auto& driver = mission.ground_objs[2];
+	driver.path_points = {{1000, 0, 3000}, {1000, 0, 3100}, {1000, 0, 9000}};
+	driver.path_is_loop = false;
+	driver.speed_max = 15;
+	mission.goals = {
+		{.kind = MissionGoalKind::DESTROY_GROUND, .tag = "DEAD"}, {.kind = MissionGoalKind::DESTROY_GROUND, .tag = "ALIVE"},
+		{.kind = MissionGoalKind::DESTROY_PRIMARY, .count = 2},
+	};
+	mission.events = {{.time = 1, .visibility = 4000.0f}, {.time = 100, .visibility = 9000.0f}};
+	_start(world, mission);
+	sim_advance(world, 1);
+	_destroy_ground(world, "DEAD");
+	sim_advance(world, 20);
+	const auto driver_position = world.ground_objs[_find_ground(world, "OTHER")].translation;
+	mu_test(world.mission.goals[0] == MissionGoalState::DONE && driver_position.z > 3150);
+
+	const auto again = _saved_and_read(world, "middle.yfs");
+	mu_test(again.ground_objs.size() == 2 && again.goals.size() == 2); // what is destroyed doesn't come back
+	mu_test(again.goals[0].tag == "ALIVE" && again.goals[1].kind == MissionGoalKind::DESTROY_PRIMARY && again.goals[1].count == 1);
+	mu_test(again.events.size() == 1 && _near(again.events[0].time, 79, 0.1f) && *again.visibility == 4000);
+	_start(world, again);
+	sim_advance(world, 1);
+	const auto& later = world.ground_objs[_find_ground(world, "OTHER")];
+	mu_test(world.ground_objs.size() == 2 && _near(later.translation, driver_position, 20) && later.translation.z > driver_position.z);
+	mu_test(world.flight_result.outcome == FlightOutcome::NONE);
+	_destroy_ground(world, "ALIVE");
+	sim_advance(world, 1);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
+}
+
+// who has an order of the player, or none of the mission, does the same when the flight is opened again
+TEST_SUITE(test_mission_saved_with_orders) {
+	World world {};
+	_world_init(world);
+	auto mission = _mission_new();
+	for (int i = 0; i < 4; i++) {
+		mission.aircrafts.push_back(_aircraft_new("", 0, {500.0f * (i + 1), -1500, 0}));
+	}
+	mission.aircrafts.push_back(_aircraft_new("ENEMY", 1, {0, -3000, 60000}));
+	mission.aircrafts[1].intentions = {{.kind = MissionIntentionKind::GO_TO, .points = {{-90000, -1000, 0}}}};
+	_start(world, mission);
+	sim_advance(world, 0.5);
+	const auto player = world.aircrafts[0].id;
+	pilot_command(world.aircrafts[1], {.task = PilotTask::FORMATION, .target = player, .position = {40, 0, -40}});
+	pilot_command(world.aircrafts[2], {.task = PilotTask::COVER, .target = player});
+	pilot_command(world.aircrafts[3], {.task = PilotTask::LAND, .name = "36"});
+	pilot_command(world.aircrafts[4], {.task = PilotTask::HEADING, .heading = 1});
+	airfield_load_gun(world.aircrafts[2], 500); // who has nothing to fire goes home
+	airfield_load_gun(world.aircrafts[5], 500);
+	pilot_command(world.aircrafts[5], {.task = PilotTask::DOGFIGHT});
+	world.aircrafts[5].pilot.skill = 0.5f;
+	sim_advance(world, 0.5);
+
+	const auto again = _saved_and_read(world, "orders.yfs");
+	const auto kind = [&](int i) { return again.aircrafts[i].intentions.at(0).kind; };
+	mu_test(again.aircrafts.size() == 6 && again.aircrafts[0].intentions.empty());
+	const auto& formation = again.aircrafts[1].intentions[0].formation;
+	mu_test(kind(1) == MissionIntentionKind::FORMATION && formation.leader == 0 && _near(formation.place, {40, 0, -40}));
+	mu_test(kind(2) == MissionIntentionKind::DOGFIGHT && kind(3) == MissionIntentionKind::LAND && kind(4) == MissionIntentionKind::GO_TO);
+	mu_test(kind(5) == MissionIntentionKind::DOGFIGHT);
+	const float load_max = again.aircrafts[5].intentions[0].dogfight.load_max;
+	mu_test(load_max > 1 && _near(load_max, 0.5f * world.aircrafts[5].crash.load_max / LOAD_BREAKS));
+
+	_start(world, again);
+	sim_advance(world, 1);
+	mu_test(world.aircrafts[1].pilot.order.task == PilotTask::FORMATION && world.aircrafts[1].pilot.order.target == world.aircrafts[0].id);
+	mu_test(world.aircrafts[5].pilot.order.task == PilotTask::DOGFIGHT && world.aircrafts[5].iff == 1);
+}
+
+TEST_SUITE(test_mission_of_an_air_combat) {
+	World world {};
+	_world_init(world);
+	mu_test(mode_start(world, {.kind = ModeKind::AIR_COMBAT, .aircraft = "TEST_PLANE", .opponent = "TEST_PLANE", .opponents = 2, .wingmen = 1, .opponent_level = 2}).empty());
+	sim_load(world);
+	sim_advance(world, 2);
+	const int count = world.aircrafts.size();
+	const auto again = _saved_and_read(world, "combat.yfs");
+	mu_test((int) again.aircrafts.size() == count && again.goals.size() == 1 && !again.ground_fire && !mission_briefing(again).empty());
+	_start(world, again);
+	sim_advance(world, 2);
+	mu_test(!world.mode.is_running && world.mission.is_running && world.flight_result.outcome == FlightOutcome::NONE);
+	const int iff = world.aircrafts[0].iff;
+	for (int i = 0; i < count; i++) {
+		if (i != 0) {
+			mu_test(world.aircrafts[i].pilot.order.task == PilotTask::DOGFIGHT); // the wingman too, there are enemies
+		}
+		if (world.aircrafts[i].iff != iff) {
+			_destroy_aircraft(world, i);
+		}
+	}
+	sim_advance(world, 1);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
+}
+
+TEST_SUITE(test_mission_what_cannot_be_saved) {
+	World world {};
+	_world_init(world);
+	mu_test(mission_why_not_saved(world).empty());
+	world.mode = {.settings = {.kind = ModeKind::ENDURANCE}, .is_running = true};
+	mu_test(!mission_why_not_saved(world).empty());
+	world.mode.is_running = false; // it's over, what is left is a free flight
+	mu_test(mission_why_not_saved(world).empty());
+	_destroy_aircraft(world, 0);
+	mu_test(!mission_why_not_saved(world).empty());
+}
+
+// Nothing in a saved file may come from memory that nobody has written.
+TEST_SUITE(test_mission_begins_empty) {
+	const auto over_garbage = []<typename T>(T*, auto is_empty) {
+		alignas(T) unsigned char memory[sizeof(T)];
+		std::memset(memory, 0x5A, sizeof(memory));
+		auto* self = new (memory) T;
+		mu_test(is_empty(*self));
+		self->~T();
+	};
+	over_garbage((Mission*) nullptr, [](const Mission& self) {
+		return !self.night && self.scenery_position == glm::vec3{} && self.scenery_attitude == glm::vec3{};
+	});
+	over_garbage((MissionAircraft*) nullptr, [](const MissionAircraft& self) {
+		return !self.is_player && self.iff == 0 && self.tag_id == 0 && !self.ignores_radio && self.landed == 0
+			&& !self.loadout.unloads && !self.supply.unloads;
+	});
+}
+
 TEST_SUITE(test_mission_from_a_flight_without_one) {
 	World world {};
 	_world_init(world);
 	sim_advance(world, 1);
 	const int ground_objs = world.ground_objs.size();
 	const auto saved = mission_from_world(world);
-	mu_test(saved.scenery == "TEST_AIRFIELD" && saved.aircrafts.size() == 1 && saved.aircrafts[0].is_player && saved.ground_objs.empty());
+	mu_test(saved.scenery == "TEST_AIRFIELD" && saved.aircrafts.size() == 1 && saved.aircrafts[0].is_player);
+	mu_test((int) saved.ground_objs.size() == ground_objs && !saved.has_scenery_ground_objs); // as they are now, not as the scenery has them
 	mu_test(mission_start(world, saved));
 	sim_advance(world, 1);
 	mu_test((int) world.ground_objs.size() == ground_objs && aircraft_on_ground(world.aircrafts[0]));

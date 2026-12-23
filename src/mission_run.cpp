@@ -787,11 +787,145 @@ namespace sys {
 
 ///////////////////////////// save /////////////////////////////
 
+// see transformation_matrix()
+static glm::vec3 _rotation_of(const glm::quat& orientation) {
+	const auto attitude = attitude_from_orientation(orientation);
+	return glm::radians(glm::vec3{-attitude.heading, attitude.pitch, -attitude.bank});
+}
+
+// What a pilot does now, for one without an intention of the mission. saved: of all aircraft of the file, in their order
+static mu::Vec<MissionIntention> _intentions_of_pilot(const World& world, const Aircraft& self, const mu::Vec<ObjectId>& saved) {
+	const auto& pilot = self.pilot;
+	const auto& order = pilot.order;
+	MissionIntention out { .altitude_min = pilot.altitude_min };
+	const int ground_obj = world_find_ground_obj(world, order.target);
+	const int leader = std::find(saved.begin(), saved.end(), order.target) - saved.begin();
+	float distance;
+	if (order.task == PilotTask::DOGFIGHT || (order.task == PilotTask::COVER && _nearest_enemy(world, self.translation, self.iff, distance) != -1)) {
+		out.kind = MissionIntentionKind::DOGFIGHT;
+		if (pilot.load_max > 0 || pilot.skill < 1) { // files have only the g
+			const float allowed = self.crash.load_max / LOAD_BREAKS;
+			out.dogfight.load_max = pilot.skill * (pilot.load_max > 0 ? std::min(pilot.load_max, allowed) : allowed);
+		}
+	} else if ((order.task == PilotTask::COVER || order.task == PilotTask::FORMATION) && leader < (int) saved.size()) {
+		out.kind = MissionIntentionKind::FORMATION;
+		out.formation.leader = leader;
+		out.formation.place = order.position;
+	} else if (order.task == PilotTask::GROUND_ATTACK || order.task == PilotTask::BOMBING) {
+		out.kind = MissionIntentionKind::GROUND_ATTACK;
+		out.target = ground_obj == -1 ? mu::Str() : world.ground_objs[ground_obj].spawn.tag;
+		out.bomb_altitude = order.task == PilotTask::BOMBING ? pilot.altitude : 0;
+	} else if (order.task == PilotTask::LAND) {
+		out.kind = MissionIntentionKind::LAND;
+		out.landing[0] = out.landing[1] = 1;
+		out.target = order.name;
+	} else if (order.task != PilotTask::NONE || !aircraft_on_ground(self)) {
+		out.kind = MissionIntentionKind::GO_TO; // and circle there
+		out.points = {order.task == PilotTask::GO_TO ? glm::vec3{order.position.x, -pilot.altitude, order.position.z} : self.translation};
+	} else {
+		return {};
+	}
+	return {out};
+}
+
+// What is left of the intentions of the mission for this one.
+static mu::Vec<MissionIntention> _intentions_left(const World& world, int crew_index) {
+	const auto& crew = world.mission.crews[crew_index];
+	const auto& all = world.mission.data.aircrafts[crew_index].intentions;
+	mu::Vec<MissionIntention> left(all.begin() + std::min(crew.intention, (int) all.size()), all.end());
+	if (left.empty()) {
+		return left;
+	}
+	auto& now = left[0];
+	const auto skip = [&crew](auto& list) { list.erase(list.begin(), list.begin() + std::min(crew.step, (int) list.size())); };
+	switch (now.kind) {
+	case MissionIntentionKind::GO_TO:
+		skip(now.points);
+		if (now.points.empty()) {
+			left.erase(left.begin());
+		}
+		break;
+	case MissionIntentionKind::FORMATION:
+		now.formation.place = crew.has_begun ? crew.order.position : now.formation.place;
+		skip(now.formation.transitions);
+		break;
+	case MissionIntentionKind::DOGFIGHT:
+		now.dogfight.wait_secs = std::max(now.dogfight.wait_secs - (float) (world.sim.time - crew.intention_time), 0.0f);
+		if (crew.has_begun) {
+			now.dogfight.wait_secs = now.dogfight.hold_until = now.dogfight.wait_until = 0;
+		}
+		break;
+	default: break;
+	}
+	return left;
+}
+
+static GroundObjSpawn _ground_obj_saved(const GroundObj& self) {
+	auto out = self.spawn;
+	out.name = self.ground_obj_template.short_name;
+	out.pos = self.translation;
+	out.rotation = _rotation_of(glm::quat_cast(glm::mat3(local_euler_angles_matrix(self.angles, {}))));
+	if (const auto& motion = self.motion; !motion.path.empty()) { // on from here
+		out.path_tag.clear();
+		out.mps = false;
+		out.path_points = motion.path;
+		out.path_is_loop = motion.path_is_loop;
+		const auto next = out.path_points.begin() + std::min(motion.path_next, (int) motion.path.size());
+		if (motion.path_is_loop) {
+			std::rotate(out.path_points.begin(), next, out.path_points.end());
+		} else {
+			out.path_points.erase(out.path_points.begin(), next);
+			if (!out.path_points.empty()) {
+				out.path_points.insert(out.path_points.begin(), self.translation);
+			}
+		}
+	}
+	return out;
+}
+
+static void _keep_what_is_left(const World& world, Mission& out) {
+	const auto& self = world.mission;
+	const int player = player_index(world);
+	const int iff = player == -1 ? 0 : world.aircrafts[player].iff;
+	const int primary_lost = std::count_if(world.ground_objs.begin(), world.ground_objs.end(), [iff](const GroundObj& other) {
+		return other.spawn.is_primary_target && other.spawn.iff != iff && other.damage.destroyed;
+	});
+	out.goals.clear();
+	for (size_t i = 0; i < self.data.goals.size(); i++) {
+		if (i < self.goals.size() && self.goals[i] != MissionGoalState::PENDING) {
+			continue; // nobody can do anything about it anymore
+		}
+		auto goal = self.data.goals[i];
+		goal.count -= goal.kind == MissionGoalKind::DESTROY_PRIMARY ? primary_lost : 0; // they aren't in the file
+		out.goals.push_back(goal);
+	}
+	out.events.erase(out.events.begin(), out.events.begin() + self.next_event);
+	for (auto& event : out.events) {
+		event.time = std::max(event.time - (world.sim.time - self.start_time), 0.0);
+	}
+}
+
+mu::StrView mission_why_not_saved(const World& world) {
+	const auto& mode = world.mode;
+	if (mode.is_running && mode.settings.kind != ModeKind::FREE_FLIGHT && mode.settings.kind != ModeKind::AIR_COMBAT) {
+		return "This game can't be saved, files of flights have no waves of enemies, no time limit and no race";
+	}
+	if (world.camera.aircraft == nullptr || world.camera.aircraft->damage.destroyed) {
+		return "You have no aircraft that could fly on";
+	}
+	return "";
+}
+
 Mission mission_from_world(const World& world) {
 	const auto& self = world.mission;
 	Mission out;
 	if (self.is_running) {
 		out = self.data; // rules, goals and briefing
+		_keep_what_is_left(world, out);
+	} else if (world.mode.is_running && world.mode.settings.kind == ModeKind::AIR_COMBAT) {
+		out.goals = {{.kind = MissionGoalKind::DESTROY_ALL_AIR}};
+		out.texts = {{.text = mission_goal_text(out.goals[0])}};
+		out.ground_fire = false; // see mode_judge_combat()
 	}
 	out.scenery = world.scenery.scenery_template.name;
 	out.has_scenery_traffic = std::any_of(world.aircrafts.begin(), world.aircrafts.end(), [](const auto& other) { return other.is_traffic; });
@@ -800,33 +934,65 @@ Mission mission_from_world(const World& world) {
 	out.clouds = world.environment.clouds;
 	out.wind = world.wind;
 
-	out.aircrafts.clear();
-	mu::Vec<int> new_indices(self.crews.size(), -1); // of the crews that are left, others refer to them
-	for (const auto& aircraft : world.aircrafts) {
-		if (aircraft.is_traffic || aircraft.damage.destroyed) {
-			continue;
+	// all of them, because the format can't leave out one of the scenery
+	out.has_scenery_ground_objs = false;
+	out.scenery_iff.reset();
+	out.ground_objs.clear();
+	for (const auto& ground_obj : world.ground_objs) {
+		if (!ground_obj.damage.destroyed && !ground_obj.should_be_removed) {
+			out.ground_objs.push_back(_ground_obj_saved(ground_obj));
 		}
+	}
+
+	mu::Vec<ObjectId> ids;
+	for (const auto& aircraft : world.aircrafts) {
+		if (!aircraft.is_traffic && !aircraft.damage.destroyed) {
+			ids.push_back(aircraft.id);
+		}
+	}
+	// index in `out` for an index of the mission, -1 if it's gone
+	const auto new_index = [&](int crew) {
+		const auto it = crew < 0 || crew >= (int) self.crews.size() ? ids.end() : std::find(ids.begin(), ids.end(), self.crews[crew].id);
+		return it == ids.end() ? -1 : (int) (it - ids.begin());
+	};
+
+	out.aircrafts.clear();
+	for (const ObjectId id : ids) {
+		const auto& aircraft = world.aircrafts[world_find_aircraft(world, id)];
 		MissionAircraft saved;
 		for (size_t i = 0; self.is_running && i < self.crews.size(); i++) {
-			if (self.crews[i].id == aircraft.id) {
-				saved = self.data.aircrafts[i];
-				auto& intentions = saved.intentions;
-				intentions.erase(intentions.begin(), intentions.begin() + self.crews[i].intention);
-				new_indices[i] = out.aircrafts.size();
+			if (self.crews[i].id != id) {
+				continue;
 			}
+			saved = self.data.aircrafts[i];
+			saved.intentions = _intentions_left(world, i);
+			for (auto& intention : saved.intentions) {
+				for (int* index : {&intention.formation.leader, &intention.dogfight.partner}) {
+					*index = new_index(*index);
+				}
+				std::erase_if(intention.formation.followers, [&new_index](auto& follower) {
+					follower.aircraft = new_index(follower.aircraft);
+					return follower.aircraft == -1;
+				});
+			}
+			std::erase_if(saved.intentions, [](const auto& intention) {
+				return intention.kind == MissionIntentionKind::FORMATION && intention.formation.leader == -1;
+			});
 		}
 		const auto& weapons = aircraft.weapons;
-		const auto attitude = attitude_from_orientation(aircraft.orientation);
 		saved.name = aircraft.aircraft_template.short_name;
 		saved.is_player = &aircraft == world.camera.aircraft;
+		if (saved.intentions.empty() && !saved.is_player) {
+			saved.intentions = _intentions_of_pilot(world, aircraft, ids);
+		}
 		saved.iff = aircraft.iff;
 		saved.tag = aircraft.tag;
 		saved.position = aircraft.translation;
-		saved.attitude = glm::radians(glm::vec3{-attitude.heading, attitude.pitch, -attitude.bank});
+		saved.attitude = _rotation_of(aircraft.orientation);
 		saved.speed = aircraft_on_ground(aircraft) ? 0 : glm::length(aircraft.velocity);
 		saved.landing_gear_is_out = aircraft.controls.gear.command > 0.5f;
 		saved.start.clear();
-		if (aircraft.deck != -1 && !aircraft.start.carrier.empty()) { // ships begin where they did, so it does too
+		if (aircraft.deck != -1 && !aircraft.start.carrier.empty()) { // this place goes with the ship
 			saved.start = aircraft.start.name;
 			saved.position.reset();
 			saved.attitude.reset();
@@ -849,21 +1015,6 @@ Mission mission_from_world(const World& world) {
 			saved.loadout.items.push_back({.name = "IFLR", .count = weapons.flares});
 		}
 		out.aircrafts.push_back(std::move(saved));
-	}
-
-	for (auto& aircraft : out.aircrafts) {
-		for (auto& intention : aircraft.intentions) {
-			for (int* index : {&intention.formation.leader, &intention.dogfight.partner}) {
-				*index = *index >= 0 && *index < (int) new_indices.size() ? new_indices[*index] : -1;
-			}
-			std::erase_if(intention.formation.followers, [&new_indices](auto& follower) {
-				follower.aircraft = follower.aircraft < (int) new_indices.size() ? new_indices[follower.aircraft] : -1;
-				return follower.aircraft == -1;
-			});
-		}
-		std::erase_if(aircraft.intentions, [](const auto& intention) {
-			return intention.kind == MissionIntentionKind::FORMATION && intention.formation.leader == -1;
-		});
 	}
 	return out;
 }

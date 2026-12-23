@@ -156,8 +156,11 @@ static void _draw_save(World& world) {
 	const auto dir = _flights_dir(world);
 	std::error_code err;
 	const auto path = mu::str_format("{}/{}.yfs", dir, name);
-	const bool can_be_saved = !name.empty() && !dir.empty();
-	if (dir.empty()) {
+	const auto why_not = hook_flight_why_not_saved(world);
+	const bool can_be_saved = !name.empty() && !dir.empty() && why_not.empty();
+	if (!why_not.empty()) {
+		ui_note(self.ui, why_not, true);
+	} else if (dir.empty()) {
 		ui_note(self.ui, "This game has no directory for your files");
 	} else if (can_be_saved && std::filesystem::exists(std::filesystem::path(mu::StrView(path)), err)) {
 		ui_note(self.ui, "There is a flight with that name, it will be replaced");

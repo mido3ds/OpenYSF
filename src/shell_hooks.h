@@ -14,6 +14,7 @@ struct World;
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup);
 
 mu::Str hook_flight_open(World& world, mu::StrView yfs_path); // the world is that flight then
+mu::Str hook_flight_why_not_saved(const World& world); // empty if it can be saved
 mu::Str hook_flight_save(World& world, mu::StrView yfs_path);
 
 mu::Str hook_replay_begin(World& world); // of the flight that has just ended

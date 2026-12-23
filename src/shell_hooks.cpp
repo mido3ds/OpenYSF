@@ -32,7 +32,7 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 
 mu::Str hook_flight_open(World& world, mu::StrView yfs_path) {
 	Mission mission;
-	if (!mission_from_yfs_file(yfs_path, mission)) {
+	if (!mission_from_yfs_file(yfs_path, mission) || mission.scenery.empty()) {
 		return "This file is no flight";
 	}
 	if (!mission_start(world, mission)) {
@@ -45,6 +45,10 @@ mu::Str hook_flight_open(World& world, mu::StrView yfs_path) {
 		return "This flight has no aircraft for you";
 	}
 	return {};
+}
+
+mu::Str hook_flight_why_not_saved(const World& world) {
+	return mu::Str(mission_why_not_saved(world));
 }
 
 mu::Str hook_flight_save(World& world, mu::StrView yfs_path) {

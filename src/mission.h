@@ -22,11 +22,11 @@ struct World;
 struct MissionLoadout {
 	std::optional<float> fuel;      // INITFUEL, 0..1 of what it has place for
 	std::optional<float> smoke_oil; // SMOKEOIL, kg
-	bool unloads;                   // UNLOADWP, all but the rounds of the gun, before the items
+	bool unloads = false;           // UNLOADWP, all but the rounds of the gun, before the items
 	struct Item {
 		mu::Str name;  // see aircraft_load_weapon()
-		int count;
-		bool replaces; // INITIAAM and such: that many in place of what it has of the kind. Else LOADWEPN adds them.
+		int count = 0;
+		bool replaces = false; // INITIAAM and such: that many in place of what it has of the kind. Else LOADWEPN adds them.
 	};
 	mu::Vec<Item> items;
 };
@@ -85,17 +85,17 @@ struct MissionIntention {
 
 struct MissionAircraft {
 	mu::Str name;       // of the template
-	bool is_player;
-	int iff;            // IDENTIFY
+	bool is_player = false;
+	int iff = 0;        // IDENTIFY
 	mu::Str tag;        // IDANDTAG
-	int tag_id;         // the number there, unknown
+	int tag_id = 0;     // the number there, unknown
 	mu::Str start;      // STARTPOS, name in the .stp file of the scenery. What is below replaces parts of it.
 	int start_iff = 0;  // the number there, -1 for NA, unknown
 	std::optional<glm::vec3> position, attitude; // POSITION, ATTITUDE
 	std::optional<float> speed;                  // INITSPED, m/s
 	std::optional<bool> landing_gear_is_out;     // CTLLDGEA
-	bool ignores_radio; // AIRFLAGS 1
-	float landed;       // LANDLWFL, 0 or -1, unknown
+	bool ignores_radio = false; // AIRFLAGS 1
+	float landed = 0;   // LANDLWFL, 0 or -1, unknown
 	mu::Str home;       // HOMEBASE CARRIER, tag of the ship
 	MissionLoadout loadout, supply;
 	mu::Vec<MissionIntention> intentions;
@@ -139,7 +139,7 @@ struct Mission {
 	mu::Str title;
 
 	mu::Str scenery;   // FIELDNAM
-	glm::vec3 scenery_position, scenery_attitude; // always 0, nobody moves the scenery
+	glm::vec3 scenery_position {}, scenery_attitude {}; // always 0, nobody moves the scenery
 	bool has_scenery_ground_objs = true; // else ground_objs are all there are
 	bool has_scenery_traffic = true;     // LOADAIR
 	std::optional<int> scenery_iff;      // IFF: of all its ground objects
@@ -149,7 +149,7 @@ struct Mission {
 	// ALLOWGUN, ALLOWAAM, ALLOWAGM, ALLOWBOM, ALLOWRKT
 	struct { bool gun = true, aam = true, agm = true, bomb = true, rocket = true; } allowed;
 
-	bool night;                          // ENVIRONM
+	bool night = false;                  // ENVIRONM
 	std::optional<glm::vec3> wind;       // CONSTWIND, see World::wind
 	std::optional<float> visibility;     // VISIBILIT, m
 	mu::Vec<CloudLayer> clouds;          // CLOUDCFG, CLDLYR
@@ -228,8 +228,12 @@ bool mission_start(World& world, const Mission& mission);
 // The flight goes on, but nobody judges it, and the computer pilots go on with what they do now.
 void mission_end(World& world);
 
-// The flight as it is now, to save it. With all but the runways and other things of the scenery.
+// The flight as it is now, to save it: with all ground objects where they are, without what is destroyed and the goals that are
+// done. An air combat is a mission with the goal to shoot down all enemies.
 Mission mission_from_world(const World& world);
+
+// Why nobody could fly what mission_from_world() makes, for the user to read. Empty if it can be saved.
+mu::StrView mission_why_not_saved(const World& world);
 
 // Fuel and weapons of RELDCMND for an aircraft that lands to get some. False if the mission doesn't say what.
 bool mission_supply(World& world, int index);
