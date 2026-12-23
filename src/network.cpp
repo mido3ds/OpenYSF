@@ -58,7 +58,8 @@ bool net_budget_take(NetBudget& self, double now, float rate, float burst) {
 
 NetOptions net_options_from_cfg(mu::StrView file_path) {
 	NetOptions self;
-	if (!std::filesystem::exists(file_path)) {
+	std::error_code err;
+	if (!std::filesystem::exists(file_path, err)) {
 		return self; // the others are about flying
 	}
 	const auto cfg = datmap_from_dat_file(file_path);

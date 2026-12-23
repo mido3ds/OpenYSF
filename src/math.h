@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cfloat>
 #include <cmath>
 
 #include <glm/vec3.hpp> // glm::vec3
