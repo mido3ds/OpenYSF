@@ -85,6 +85,17 @@ TEST_SUITE(test_views_outside_angles) {
 	mu_test(glm::distance(camera.position, before) < 0.01f);
 	mu_test(glm::distance(turn(30), before) > 1);
 
+	// it leaves the others where they were
+	camera.pitch = 0;
+	turn(-120);
+	_press(world, &Events::outside_angle_toggle);
+	_press(world, &Events::outside_cycle);
+	mu_test(camera.mode == CameraMode::Chase);
+	const auto behind = plane.translation - camera.position;
+	mu_test(glm::dot(normalize_or_zero(glm::vec3{behind.x, 0, behind.z}), aircraft_angles(plane).front) > 0.99f);
+	camera.mode = CameraMode::Orbit;
+	camera.pitch = 0;
+
 	// keys turn both
 	for (const auto mode : {CameraMode::Orbit, CameraMode::FixedAngle}) {
 		camera.mode = mode;

@@ -80,14 +80,16 @@ class Effects(unittest.TestCase):
         shutil.copytree(harness.FIXTURES, assets)
         sheet = assets / "misc/particle_tile.png"
         fire = {}
-        for name, value in (("black", 0), ("white", 255)):
+        for name, value in (("dark", 1), ("white", 255), ("black", 0)):
             write_gray_png(sheet, 64, value)
             fire[name] = self.explode(self.game(assets=assets))
-        self.assertEqual(fire["black"], 0, "there is nothing in that picture")
+        self.assertEqual(fire["dark"], 0, "there is nearly nothing in that picture")
         self.assertGreater(fire["white"], 200)
+        self.assertGreater(fire["black"], 200, "nobody draws a black picture, that is a damaged file")
 
+        # some systems read what is there, and give no error
         sheet.write_bytes(sheet.read_bytes()[:50])
-        self.explode(self.game(assets=assets))  # some systems read what is there, and give no error
+        self.assertGreater(self.explode(self.game(assets=assets)), 200)
 
         for broken in (b"", b"not a picture"):
             sheet.write_bytes(broken)

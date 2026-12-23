@@ -109,6 +109,8 @@ struct Pilot {
 	int bombs_of_pass;      // that it dropped in this one
 	float ground_ahead;     // metres above y=0, the highest that it flies over in the next seconds
 	double trigger_time;    // World::sim.time when it may shoot again
+
+	glm::vec2 mouse_pull;   // how far the player moved the stick by the mouse in the last moments, 1 -> to its end
 };
 
 Pilot pilot_new(const PilotOrder& order);
@@ -124,6 +126,11 @@ void pilot_disengage(Aircraft& self);
 
 // Why the autopilot can't do that now, empty if it can. Landing needs an ILS with a long enough runway and not much wind.
 mu::StrView pilot_why_not(const World& world, const Aircraft& self, PilotTask task);
+
+// Where it goes to land when nobody says where: the best runway, long enough if there is one, else a ship of its team where
+// its brakes can stop it.
+// False if there is none. for_autopilot: only what the autopilot of the manual takes
+bool pilot_find_base(const World& world, const Aircraft& self, bool for_autopilot, Runway& runway);
 
 /////////////////////////// how to fly, pilot_flight.cpp ///////////////////////////
 

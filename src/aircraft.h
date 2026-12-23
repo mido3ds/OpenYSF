@@ -94,6 +94,7 @@ struct Pose {
 struct Aircraft {
 	ObjectId id; // another one after it respawns
 	int iff;     // team, 0 to 3, the others are enemies
+	int own_iff; // before a start put it in another team, see aircraft_set_start()
 	mu::Str tag; // how missions call it, may be empty
 	Pilot pilot; // the computer that flies it, if any
 	bool is_traffic; // came with the scenery and goes with it

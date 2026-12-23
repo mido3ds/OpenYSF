@@ -126,7 +126,7 @@ class Menus(Pilots):
         self.game.step(2)
         self.put(0, -8000, 1500, 0, 0, 140)
         self.put(wingman, -8200, 1500, -400, 0, 140)
-        self.assertEqual(self.press("Return")["rows"], ["1 TEST_PLANE "])
+        self.assertEqual(self.press("Return")["rows"], ["1 TEST_PLANE 7 O'CLOCK 0.2NM"])
         self.assertEqual(len(self.press("1")["rows"]), 6)
         self.press("4")
         self.assertEqual(self.aircraft(wingman)["pilot"]["task"], "formation")

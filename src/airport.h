@@ -29,6 +29,7 @@ struct Runway {
 	float glide;         // radians
 	float before, after; // metres of it on both sides of the touchdown
 	float width;
+	float middle;         // metres that its middle is right of the touchdown, 0 unless a pilot takes off beside it
 	bool has_ils;
 
 	ObjectId carrier_id;  // GroundObj::id of the ship that it is on, 0 -> on the ground

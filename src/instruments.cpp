@@ -310,7 +310,7 @@ WeaponsShown weapons_shown(const World& world, const Aircraft& self) {
 	for (int i = 0; i < WEAPON_KINDS; i++) {
 		const auto kind = (WeaponKind) i;
 		const bool selected = kind == weapons.selected;
-		if (kind != WeaponKind::FUEL && (weapons.counts[i] > 0 || selected)) {
+		if (weapons.counts[i] > 0 || selected) {
 			out.items.push_back({.name = weapon_spec(kind).label, .count = weapons.counts[i], .selected = selected});
 		}
 	}

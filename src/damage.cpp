@@ -232,6 +232,7 @@ void aircraft_respawn(World& world, int index) {
 		aircraft_set_start(fresh, world.scenery.start_infos[0]);
 	}
 	fresh.iff = self.iff; // not of the start
+	fresh.own_iff = self.own_iff;
 	fresh.weapons.kills = self.weapons.kills;
 	self = std::move(fresh);
 

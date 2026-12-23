@@ -109,7 +109,7 @@ mu::StrView pilot_why_not(const World& world, const Aircraft& self, PilotTask ta
 	}
 	if (task == PilotTask::LAND) {
 		Runway runway;
-		if (!runway_find_nearest(world, self.translation, AUTOLAND_RUNWAY_MIN, true, runway)) {
+		if (!pilot_find_base(world, self, true, runway)) {
 			return "no ILS and long runway";
 		}
 		if (glm::length(world.wind) > AUTOLAND_WIND_MAX) {
@@ -117,6 +117,37 @@ mu::StrView pilot_why_not(const World& world, const Aircraft& self, PilotTask ta
 		}
 	}
 	return "";
+}
+
+bool pilot_find_base(const World& world, const Aircraft& self, bool for_autopilot, Runway& runway) {
+	const auto pos = self.translation;
+	if (for_autopilot) {
+		return runway_find_nearest(world, pos, AUTOLAND_RUNWAY_MIN, true, runway);
+	}
+	if (runway_find_nearest(world, pos, pilot_landing_distance(self, pilot_flight_state(world, self)), false, runway)
+		|| runway_find_nearest(world, pos, 0, false, runway)) {
+		return true;
+	}
+	const auto can_stop = [&self](const GroundObj& ship, const Runway& deck) {
+		if (self.hook != glm::vec3{} && !ship.carrier.wires.vertices.empty()) {
+			return true;
+		}
+		float speed = 0;
+		datmap_get_floats(self.dat, "REFVLAND", {&speed});
+		speed = std::max(speed - glm::dot(deck.velocity, deck.dir), 0.0f);
+		return speed * speed / (2 * GRAVITY * std::max(self.brake_coeff, 0.01f)) < deck.after;
+	};
+	float best = INFINITY;
+	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
+		const auto& ship = world.ground_objs[i];
+		Runway deck;
+		if (const float distance = glm::distance(ship.translation, pos); ship.spawn.iff == self.iff && distance < best
+			&& runway_on_ground_obj(world, i, deck) && can_stop(ship, deck)) {
+			best = distance;
+			runway = deck;
+		}
+	}
+	return best < INFINITY;
 }
 
 float pilot_cruise_speed(const Pilot& self, const FlightState& state) {
@@ -357,6 +388,7 @@ static void _fly_formation(World& world, int index, const FlightState& state) {
 		return;
 	}
 	pilot.center = self.translation; // where it circles when the leader is gone
+	self.weapons.trigger_smoke = leader.weapons.smoke_on; // "other airplanes will draw a smoke with you"
 
 	const auto front = heading_dir(heading_of(leader.velocity));
 	const auto right = glm::vec3{front.z, 0, -front.x};
@@ -471,10 +503,8 @@ static void _fly(World& world, int index, const FlightState& state) {
 	case PilotTask::LAND: {
 		Runway runway;
 		const bool by_autopilot = index == player_index(world);
-		const float length = by_autopilot ? AUTOLAND_RUNWAY_MIN : pilot_landing_distance(self, state);
 		if (runway_find(world, pilot.order.name, runway)
-			|| runway_find_nearest(world, self.translation, length, by_autopilot, runway)
-			|| (!by_autopilot && runway_find_nearest(world, self.translation, 0, false, runway))) {
+			|| pilot_find_base(world, self, by_autopilot, runway)) {
 			pilot.runway = runway;
 			pilot_begin_approach(world, index, state, 0);
 		} else {
@@ -503,11 +533,20 @@ static void _fly(World& world, int index, const FlightState& state) {
 }
 
 // the human grabs the stick
-static bool _is_overridden(const Events& events) {
+static bool _is_overridden(const World& world, Pilot& pilot) {
+	if (world.camera.mode == CameraMode::Observer) {
+		return false; // the stick turns the camera
+	}
 	constexpr float MIN = 0.3f;
+	const auto& events = world.events;
 	const auto moved = [](const std::optional<float>& axis) { return std::abs(axis.value_or(0)) > MIN; };
+
+	// who only touches the mouse doesn't want to fly, so it counts what it moved in about a third of a second
+	constexpr float KEPT = 0.95f; // of it, from one step to the next
+	pilot.mouse_pull = KEPT * pilot.mouse_pull + MOUSE_SENSITIVITY * glm::vec2{events.mouse_dx, events.mouse_dy};
+
 	return events.stick_back || events.stick_front || events.stick_left || events.stick_right
-		|| moved(events.aileron_axis) || moved(events.elevator_axis);
+		|| moved(events.aileron_axis) || moved(events.elevator_axis) || glm::length(pilot.mouse_pull) > MIN;
 }
 
 namespace sys {
@@ -522,7 +561,7 @@ namespace sys {
 			if (pilot.order.task == PilotTask::NONE || !self.visible || self.damage.destroyed) {
 				continue;
 			}
-			if (i == player && _is_overridden(world.events)) {
+			if (i == player && _is_overridden(world, pilot)) {
 				pilot_disengage(self);
 				continue;
 			}

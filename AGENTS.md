@@ -250,7 +250,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Moving ground objects**: `sys::ground_objs_update` moves ships and vehicles along their ground path, and what stands on a deck
   goes with it. `Aircraft::deck_velocity` is that of the ground under the wheels.
 - **Airports**: `World::airports` is made when a scenery is loaded. Decks move, so find a runway again
-  (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now.
+  (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now. `pilot_find_base` finds where a pilot can land.
 - **Menus** of the receivers, autopilot, radio and sub window: one is open at a time, so whoever opens one calls `menus_close()`
   before. `menu_shown()` is what the HUD and `state` show, in every view. `events_collect` asks `menu_takes_digit()` and gives the
   digit to the menu as `Events::menu_digit` in place of the function of the key. The menu of the stations leaves out 7 and 8,

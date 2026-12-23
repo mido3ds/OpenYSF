@@ -69,6 +69,7 @@ struct Camera {
 
 	float yaw   = 15.0f / DEGREES_MAX * RADIANS_MAX;
 	float pitch = 0.0f / DEGREES_MAX * RADIANS_MAX;
+	float fixed_heading; // FixedAngle: radians clockwise from north, of the aircraft when it began
 
 	glm::ivec2 last_mouse_pos;
 

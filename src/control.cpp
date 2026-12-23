@@ -798,7 +798,8 @@ static mu::Str _cmd_key(World& world, const Args& args, mu::Str&) {
 		mu::str_push(name, " {}", args[i]);
 	}
 
-	SDL_Event event {};
+	SDL_Event event;
+	SDL_zero(event); // {} is only for the first member of a union
 	event.key.windowID = SDL_GetWindowID(world.sdl_window);
 	// by name and not from each other, that would depend on the keyboard layout of the user
 	event.key.keysym.scancode = SDL_GetScancodeFromName(name.c_str());
@@ -823,7 +824,8 @@ static mu::Str _cmd_key(World& world, const Args& args, mu::Str&) {
 }
 
 static mu::Str _cmd_mouse(World& world, const Args& args, mu::Str&) {
-	SDL_Event event {};
+	SDL_Event event;
+	SDL_zero(event);
 
 	if (args[0] == "move") {
 		double dx, dy;
@@ -1135,6 +1137,9 @@ static mu::Str _cmd_pilot(World& world, const Args& args, mu::Str&) {
 		}
 	}
 	order.heading = glm::radians(order.heading);
+	if ((order.task == PilotTask::FORMATION || order.task == PilotTask::COVER) && order.position == glm::vec3{}) {
+		order.position = pilot_formation_place_free(world, aircraft.id, order.target);
+	}
 
 	if (order.task == PilotTask::NONE) {
 		pilot_disengage(aircraft);
@@ -1209,7 +1214,8 @@ static const Command COMMANDS[] = {
 	{"set", "<path> <value>...", 2, 4, "change something at once", _cmd_set},
 
 	{"pilot", "<index> none|circle|straight|heading|go-to|fly-over|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
-		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target)", _cmd_pilot},
+		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target). "
+		"Without x, y and z a formation has a free place next to its leader", _cmd_pilot},
 	{"mode", "none|free-flight|air-combat|endurance|intercept|close-air-support|ground-to-air|race [<key>=<value>...]", 1, 12,
 		"begin a game mode, with the next step. Keys: scenery, aircraft, start, vehicle, opponent (names), opponents, wingmen, "
 		"wingman-level, opponent-level, waves, laps, minutes, seed, and 0 or 1 for missiles, stealth, heavy, bombs, escort", _cmd_mode},
