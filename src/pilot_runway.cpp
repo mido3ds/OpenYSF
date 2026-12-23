@@ -46,8 +46,9 @@ static void _runway_refresh(const World& world, Runway& self) {
 float pilot_landing_distance(const Aircraft& self, const FlightState& state) {
 	const float speed = std::max(1.3f * state.stall_speed, self.pilot.landing_speed);
 	const float brakes = GRAVITY * (self.brake_coeff > 0 ? self.brake_coeff : 0.25f);
-	constexpr float FLARE = 400;
-	return FLARE + 1.1f * speed * speed / (2 * brakes);
+	// drag and spoilers brake too, so all aircraft need less than 0.65 of what the brakes alone would
+	constexpr float FLARE = 250, PART = 0.75f;
+	return FLARE + PART * speed * speed / (2 * brakes);
 }
 
 static float _pattern_speed(const Pilot& pilot, const FlightState& state) {
