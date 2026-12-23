@@ -201,6 +201,7 @@ if(Python3_Interpreter_FOUND)
 	set(E2E_SHARDS_test_assets_aircraft 4) # takes long, runs as that many tests at once
 	set(E2E_SHARDS_test_assets_crash 2)
 	set(E2E_SHARDS_test_assets_missions 6)
+	set(E2E_SHARDS_test_assets_winning 2)
 	file(GLOB E2E_FILES CONFIGURE_DEPENDS tests/e2e/test_*.py)
 	foreach(E2E_FILE ${E2E_FILES})
 		get_filename_component(E2E_NAME ${E2E_FILE} NAME_WE)
