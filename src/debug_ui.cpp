@@ -322,7 +322,12 @@ namespace sys {
 			if (ImGui::Button("Add Clouds")) {
 				clouds.push_back(CloudLayer { .coverage = 0.5f, .bottom = 1000, .top = 1200 });
 			}
+			ImGui::Checkbox("Solid Clouds", &world.settings.rendering.solid_clouds);
 			ImGui::DragFloat3("Wind (m/s to east, down, north)", glm::value_ptr(world.wind), 0.1f, -100, 100);
+			ImGui::DragFloat("Turbulence (m/s)", &world.environment.turbulence, 0.1f, 0, 30);
+			ImGui::DragFloat("Smoke Time (s)", &world.settings.rendering.smoke_secs, 1, 1, 300);
+			ImGui::SliderInt("Smoke Steps", &world.settings.rendering.smoke_steps, 1, 30);
+			ImGui::Text("%d particles, %d trail points", effects_count_particles(world), effects_count_trail_points(world));
 
 			ImGui::TreePop();
 			}
@@ -334,34 +339,13 @@ namespace sys {
 
 				ImGui::Checkbox("Enable HUD", &world.settings.hud.enabled);
 				ImGui::Checkbox("Geoms Demo", &world.settings.hud.geoms_demo);
-
-				ImGui::Separator();
-				ImGui::Text("Heading Indicator");
-				ImGui::DragFloat2("Pos##hdg", glm::value_ptr(world.settings.hud.heading.position), 0.005f, 0.0f, 1.0f);
-				ImGui::DragFloat("Radius##hdg", &world.settings.hud.heading.radius, 0.002f, 0.01f, 0.5f);
-				ImGui::ColorEdit4("Color##hdg", glm::value_ptr(world.settings.hud.heading.color));
-
-				ImGui::Separator();
-				ImGui::Text("VSI");
-				ImGui::DragFloat2("Pos##vsi", glm::value_ptr(world.settings.hud.vsi.position), 0.005f, 0.0f, 1.0f);
-				ImGui::DragFloat("Radius##vsi", &world.settings.hud.vsi.radius, 0.002f, 0.01f, 0.5f);
-				ImGui::ColorEdit4("Color##vsi", glm::value_ptr(world.settings.hud.vsi.color));
-				ImGui::ColorEdit4("Arc Bg##vsi", glm::value_ptr(world.settings.hud.vsi.arc_color));
-
-				ImGui::Separator();
-				ImGui::Text("ADI");
-				ImGui::DragFloat2("Pos##adi", glm::value_ptr(world.settings.hud.adi.position), 0.005f, 0.0f, 1.0f);
-				ImGui::DragFloat("Radius##adi", &world.settings.hud.adi.radius, 0.002f, 0.01f, 0.5f);
-				ImGui::ColorEdit4("Outline##adi", glm::value_ptr(world.settings.hud.adi.color));
-
-				ImGui::Separator();
-				ImGui::Text("AoA Indicator");
-				ImGui::DragFloat2("Pos##aoa", glm::value_ptr(world.settings.hud.aoa.position), 0.005f, 0.0f, 1.0f);
-				ImGui::DragFloat("Height##aoa", &world.settings.hud.aoa.height, 0.005f, 0.05f, 0.5f);
-				ImGui::ColorEdit4("Ticks##aoa", glm::value_ptr(world.settings.hud.aoa.tick_color));
-				ImGui::ColorEdit4("Labels##aoa", glm::value_ptr(world.settings.hud.aoa.label_color));
-				ImGui::ColorEdit4("Indicator##aoa", glm::value_ptr(world.settings.hud.aoa.indicator_color));
-				ImGui::DragFloat2("Tri Offset##aoa", glm::value_ptr(world.settings.hud.aoa.indicator_offset), 0.002f, -0.1f, 0.1f);
+				ImGui::Checkbox("Always Show HUD", &world.settings.hud.always);
+				ImGui::Checkbox("Simple HUD", &world.settings.hud.simple);
+				ImGui::Checkbox("Instrument Panels", &world.settings.hud.panel);
+				ImGui::Checkbox("Indicated Airspeed", &world.settings.hud.indicated_airspeed);
+				ImGui::Checkbox("Black Out", &world.settings.hud.blackout);
+				ImGui::Checkbox("Lead Gunsight", &world.settings.hud.gunsight);
+				ImGui::DragFloat("Radar Minimum Altitude (m)", &world.settings.hud.radar_altitude_min, 1, 0, 10000);
 
 				ImGui::TreePop();
 			}
@@ -406,7 +390,7 @@ namespace sys {
 
 					ImGui::SameLine();
 					if (ImGui::Button("Loop")) {
-						audio_device_play_looped(world.audio_device, buf);
+						audio_device_play(world.audio_device, buf, {}, true);
 					}
 
 					ImGui::SameLine();

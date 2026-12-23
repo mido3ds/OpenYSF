@@ -1,0 +1,9 @@
+REM a made up ship that moves, not from YSFLIGHT
+IDENTIFY TEST_SHIP
+STRENGTH 100
+MINIDAMG 1
+HTRADIUS 200m
+CARRIER pilots/ship.acp
+MAXSPEED 10m/s
+MAXROTAT 5deg
+MAXACCEL 1m/s

@@ -81,11 +81,28 @@ static bool _polygon_has(const mu::Vec<glm::vec2>& polygon, glm::vec2 point) {
 	return inside;
 }
 
+static SceneryGround::Bounds _bounds_of(const glm::mat4& transformation, glm::vec2 min, glm::vec2 max) {
+	SceneryGround::Bounds self { .min = glm::vec2{INFINITY}, .max = glm::vec2{-INFINITY} };
+	if (transformation[1].y < 0.9999f) { // not level
+		return {glm::vec2{-INFINITY}, glm::vec2{INFINITY}};
+	}
+	constexpr float MARGIN = 1; // m, for the rounding
+	for (const auto corner : {min, max, glm::vec2{min.x, max.y}, glm::vec2{max.x, min.y}}) {
+		const auto p = transformation * glm::vec4{corner.x, 0, corner.y, 1};
+		self.min = glm::min(self.min, glm::vec2{p.x, p.z} - MARGIN);
+		self.max = glm::max(self.max, glm::vec2{p.x, p.z} + MARGIN);
+	}
+	return self;
+}
+
 static void _ground_add(SceneryGround& self, const Field& field) {
 	for (const auto& mesh : field.terr_meshes) {
 		if (mesh.visible) {
 			const auto m = field.transformation * transformation_matrix(mesh.translation, mesh.rotation);
-			self.terrains.push_back(SceneryGround::Terrain { .mesh = &mesh, .transformation = m, .inverse = glm::inverse(m) });
+			const auto size = mesh.scale * glm::vec2(mesh.blocks.empty() ? 0 : mesh.blocks[0].size(), mesh.blocks.size());
+			self.terrains.push_back(SceneryGround::Terrain {
+				.mesh = &mesh, .transformation = m, .inverse = glm::inverse(m), .bounds = _bounds_of(m, {0, 0}, size),
+			});
 			for (const auto& row : mesh.nodes_height) {
 				for (const float height : row) {
 					self.top = std::min(self.top, m[3].y - height);
@@ -96,11 +113,10 @@ static void _ground_add(SceneryGround& self, const Field& field) {
 
 	for (const auto& region : field.regions) {
 		if (region.id == FieldID::RUNWAY || region.id == FieldID::TAXIWAY || region.id == FieldID::AIRPORT_AREA) {
+			const auto m = field.transformation * region.transformation;
+			const auto min = glm::min(region.min, region.max), max = glm::max(region.min, region.max);
 			self.regions.push_back(SceneryGround::Region {
-				.id = region.id,
-				.min = glm::min(region.min, region.max),
-				.max = glm::max(region.min, region.max),
-				.inverse = glm::inverse(field.transformation * region.transformation),
+				.id = region.id, .min = min, .max = max, .inverse = glm::inverse(m), .bounds = _bounds_of(m, min, max),
 			});
 		}
 	}
@@ -141,6 +157,9 @@ GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 		if (out.region == FieldID::RUNWAY || (is_airport && out.region != FieldID::NONE)) {
 			continue;
 		}
+		if (!_box_has(region.bounds.min, region.bounds.max, {x, z})) {
+			continue;
+		}
 		const auto p = region.inverse * glm::vec4{x, 0, z, 1};
 		if (_box_has(region.min, region.max, {p.x, p.z})) {
 			out.region = region.id;
@@ -154,6 +173,9 @@ GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 	// shortcut: a terrain that has a pitch or a bank is solid as if it was level, intersect its triangles with
 	// the vertical line when a field has one, no original does
 	for (const auto& terrain : self.ground.terrains) {
+		if (!_box_has(terrain.bounds.min, terrain.bounds.max, {x, z})) {
+			continue;
+		}
 		const auto p = terrain.inverse * glm::vec4{x, 0, z, 1};
 		float y;
 		glm::vec3 normal;
@@ -197,6 +219,7 @@ namespace sys {
 		if (self.should_be_loaded) {
 			scenery_unload(self);
 			scenery_load(self);
+			effects_clear(world);
 			signal_fire(world.signals.scenery_loaded);
 			world.projectiles.clear();
 		}

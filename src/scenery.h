@@ -6,9 +6,15 @@
 
 // What scenery_surface_at() reads: everything solid of all the fields, placed in the world.
 struct SceneryGround {
+	// what is around it on the map, (X,Z), because most of them are far away from most places
+	struct Bounds {
+		glm::vec2 min, max;
+	};
+
 	struct Terrain {
 		const TerrMesh* mesh;
 		glm::mat4 transformation, inverse;
+		Bounds bounds;
 	};
 	mu::Vec<Terrain> terrains;
 
@@ -17,6 +23,7 @@ struct SceneryGround {
 		FieldID id;
 		glm::vec2 min, max; // (X,Z) in the coordinates of the region
 		glm::mat4 inverse;
+		Bounds bounds;
 	};
 	mu::Vec<Region> regions;
 
@@ -52,6 +59,7 @@ struct GroundSurface {
 	glm::vec3 normal; // unit length, points away from the ground
 	AreaKind area;    // water or land, NOAREA if the scenery doesn't say, which is dry too
 	FieldID region;   // RUNWAY, TAXIWAY, AIRPORT_AREA or NONE
+	int deck = -1;    // index in World::ground_objs if it is the deck of one, see world_surface_at()
 };
 
 // Ground at world x,z. The only place that knows the shape of the ground:

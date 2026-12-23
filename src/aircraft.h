@@ -7,11 +7,13 @@
 #include <mu/utils.h>
 
 #include "math.h"
-#include "audio.h"
 #include "collision_model.h"
 #include "damage.h"
+#include "instrument_panel.h"
 #include "dat.h"
+#include "effects.h"
 #include "model.h"
+#include "pilot.h"
 #include "propeller.h"
 #include "stp.h"
 #include "templates.h"
@@ -54,6 +56,8 @@ struct AircraftControls {
 	struct {
 		bool nav = true, beacon = true, strobe = true, landing = true;
 	} lights;
+
+	int smoke_selector = SMOKE_ALL; // index in AircraftEffects::smoke_generators, of what AircraftWeapons::smoke_on turns on
 };
 
 // move every device towards its command for dt seconds
@@ -87,13 +91,16 @@ struct Pose {
 
 struct Aircraft {
 	ObjectId id; // another one after it respawns
+	int iff;     // team, 0 to 3, the others are enemies
+	mu::Str tag; // how missions call it, may be empty
+	Pilot pilot; // the computer that flies it, if any
+	bool is_traffic; // came with the scenery and goes with it
+
 	AircraftTemplate aircraft_template;
 	Model model;
 	Model cockpit_model;
 	Model coarse_model; // drawn from far away, optional
 	DATMap dat;
-	AudioBuffer* engine_sound;
-	uint64_t audio_playback_id = 0;
 
 	AABB initial_aabb;
 	AABB current_aabb;
@@ -105,7 +112,7 @@ struct Aircraft {
 	bool visible = true;
 
 	glm::vec3 acceleration, velocity; // of the mass center, over the ground
-	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, same as World::wind
+	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, see wind_at()
 
 	float wing_area; // m^2
 	float half_span; // m, 0 if unknown
@@ -141,6 +148,20 @@ struct Aircraft {
 	mu::Vec<float> flap_positions; // of ControlDevice::command, where flaps stop when they move by steps, ascending
 
 	mu::Vec<Turret> turrets;
+
+	// what warns the pilot, see sounds.cpp
+	struct {
+		bool stall, gear;
+		float landing_speed; // m/s, 0 if unknown
+	} horns;
+
+	// what sounds_update() saw of it last time, changes make sounds
+	struct {
+		bool is_known; // false before the first time
+		bool on_ground;
+		float gear; // ControlDevice::command
+		double ground_time; // World::sim.time when it was on the ground last
+	} heard;
 
 	float wheel_distance; // metres that the wheels rolled so far
 
@@ -222,10 +243,12 @@ struct Aircraft {
 	bool has_start; // see Aircraft::start. It gave a gear and a throttle, so aircraft_load() must not
 
 	mu::Vec<ExternalCameraLocation> excameras;
+	InstrumentPanel panel;
 
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
 	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}
 	glm::vec2 screen_center; // where that is in the picture, see PerspectiveProjection::center
+	float initial_zoom = 1; // magnification of the views from the cockpit
 
 	AircraftWeapons weapons;
 
@@ -248,6 +271,12 @@ struct Aircraft {
 		bool was_on_ground;            // at the end of the last step, for a wreck too
 	} crash;
 
+	// the ship or bridge that the wheels are on, -1 if they are on the ground or in the air, see GroundSurface::deck
+	int deck = -1;
+	glm::vec3 deck_velocity; // m/s where the aircraft is, zero if the wheels are on the ground or in the air
+
+	AircraftEffects effects; // only effects.cpp needs it
+
 	StartInfo start; // where aircraft_set_start() put it last, to begin again from there
 };
 
@@ -268,6 +297,9 @@ inline float aircraft_airspeed(const Aircraft& self) { return glm::length(self.v
 // what it takes to crash: collision model and strength. The model, the .dat and the wheels must be there already.
 void aircraft_load_crash(Aircraft& self);
 
+// what it can leave in the air, the .dat must be there already
+void aircraft_load_effects(Aircraft& self);
+
 // from the coordinates of the aircraft to the ones of the world
 glm::mat4 aircraft_transformation(const Aircraft& self);
 
@@ -278,6 +310,9 @@ float aircraft_angle_of_attack(const Aircraft& self);
 float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude);
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack);
+
+// m/s through the air, slower than that the wings can't carry the aircraft with the weight and the flaps that it has now
+float aircraft_stall_speed(const Aircraft& self, float air_density);
 
 // newtons, throttle: 0..1 of what the engine can do. Negative if a slow propeller holds the aircraft back
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density);

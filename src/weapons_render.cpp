@@ -1,5 +1,4 @@
-// Weapons that hang on aircraft and that fly. Trails, explosions and smoke are particles, somebody else draws them from
-// World::projectiles, World::weapon_events and AircraftWeapons::smoke_on.
+// Weapons that hang on aircraft and that fly. What glows and smokes is in effects.cpp.
 
 #include <filesystem>
 
@@ -122,24 +121,15 @@ namespace sys {
 
 		for (const auto& aircraft : world.aircrafts) {
 			// the cockpit is drawn in place of the aircraft
-			const bool from_inside = world.camera.mode == CameraMode::Cockpit && &aircraft == world.camera.aircraft;
+			const bool from_inside = camera_eye_in_cockpit(world.camera) && &aircraft == world.camera.aircraft;
 			if (aircraft.visible && !aircraft.damage.destroyed && !from_inside) {
 				_draw_attached(world, aircraft);
 			}
 		}
 
 		for (const auto& projectile : world.projectiles) {
-			const auto position = glm::mix(projectile.step_start, projectile.position, sim_step_shown(world));
-			if (projectile.kind == WeaponKind::GUN) {
-				constexpr float TRACER_SECS = 0.01f; // that long is the line
-				canvas_add(world.canvas, canvas::Line {
-					.p0 = position - projectile.velocity * std::min(TRACER_SECS, projectile.secs),
-					.p1 = position,
-					.color = {1, 0.85f, 0.4f, 1},
-				});
-			} else if (projectile.kind == WeaponKind::FLR) {
-				canvas_add(world.canvas, canvas::ZLPoint { .center = position - world.camera.position, .color = {1, 0.9f, 0.7f} });
-			} else {
+			if (projectile.kind != WeaponKind::GUN && projectile.kind != WeaponKind::FLR) { // these only glow
+				const auto position = glm::mix(projectile.step_start, projectile.position, sim_step_shown(world));
 				_draw(world, projectile.kind, true, projectile.shape,
 					glm::translate(position - world.camera.position) * glm::mat4_cast(projectile.orientation));
 			}

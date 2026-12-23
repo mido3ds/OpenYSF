@@ -154,8 +154,10 @@ class Commands(unittest.TestCase):
         self.assertEqual(camera(), ("orbit", -1))
         for key, expected in (
             ("F1", ("cockpit", -1)), ("F1", ("external", 0)), ("F1", ("cockpit", -1)),  # it has one external camera
-            ("F2", ("orbit", -1)), ("F2", ("chase", -1)), ("F7", ("orbit", -1)),
-            ("F8", ("tower", 0)), ("F8", ("orbit", -1)), ("F8", ("tower", 0)), ("F1", ("cockpit", -1)),
+            ("F2", ("chase", -1)), ("F2", ("fixed-point", -1)), ("F2", ("variable-point", -1)), ("F2", ("chase", -1)),
+            ("F7", ("orbit", -1)), ("F7", ("fixed-angle", -1)), ("F7", ("orbit", -1)),
+            ("F3", ("orbit", -1)), ("F9", ("orbit", -1)),  # there is no other aircraft
+            ("F8", ("tower", 0)), ("F8", ("orbit", -1)), ("F8", ("tower", 0)), ("F10", ("observer", -1)), ("F1", ("cockpit", -1)),
         ):
             self.game.key("press", key)
             self.assertEqual(camera(), expected, key)

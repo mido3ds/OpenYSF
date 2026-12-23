@@ -67,7 +67,7 @@ int main(int argc, char* argv[]) {
 		sys::events_collect(world);
 		sim_advance(world, world.loop_timer.delta_time);
 		render_frame(world);
-		sys::aircrafts_update_audio(world);
+		sys::sounds_update(world);
 	}
 
 	return 0;

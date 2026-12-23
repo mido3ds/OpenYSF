@@ -96,11 +96,6 @@ TEST_SUITE(test_weapons_radar) {
 	self.translation.y = -200;
 	mu_test(aircraft_on_radar(world, near, self));
 	mu_test(!aircraft_on_radar(world, far, self));
-
-	for (const float miles : {5, 10, 50, 0, 5}) {
-		aircraft_next_radar_range(self);
-		mu_test(self.weapons.radar_range == miles * 1852);
-	}
 }
 
 ///////////////////////////// guns /////////////////////////////
@@ -562,8 +557,9 @@ TEST_SUITE(test_weapons_turret_of_gunner) {
 	auto& self = world.aircrafts[0];
 	auto& target = world.aircrafts[1];
 	bool fired_early = false;
+	auto& missiles = self.turrets[2].weapon.rounds;
+	const int missiles_loaded = std::exchange(missiles, 0);
 	weapons_run(world, 12, [&] {
-		aircraft_turret_aim(world, 0, 1, target.id);
 		fired_early = fired_early || (world.sim.time < 0.1 && !world.projectiles.empty());
 	});
 	mu_test(!fired_early); // it has to turn first
@@ -574,13 +570,13 @@ TEST_SUITE(test_weapons_turret_of_gunner) {
 	// not to the front
 	weapons_add(world, "fighter.dat", self.translation + glm::vec3{0, 0, 500}, 1, 200);
 	const int rounds = world.aircrafts[0].turrets[1].weapon.rounds;
-	weapons_run(world, 3, [&] { mu_test(!aircraft_turret_aim(world, 0, 1, world.aircrafts[2].id)); });
+	weapons_run(world, 3);
 	mu_test(world.aircrafts[0].turrets[1].weapon.rounds == rounds);
 
-	// but the launcher on top does, once it has a target
+	// but the launcher on top does
+	world.aircrafts[0].turrets[2].weapon.rounds = missiles_loaded;
 	int fired = 0;
-	weapons_run(world, 3, [&] {
-		aircraft_turret_aim(world, 0, 2, world.aircrafts[2].id);
+	weapons_run(world, 4, [&] {
 		fired = std::max(fired, weapons_projectiles(world, AIM120));
 	});
 	mu_test(fired == 1);
@@ -593,9 +589,9 @@ TEST_SUITE(test_weapons_aaa) {
 	weapons_add(world, "fighter.dat", {-1200, -600, 1000}, 1, 200, 90);
 	const auto& target = world.aircrafts[0];
 	auto& aaa = weapons_add_ground(world, "aaa.dat", {0, 0, 0});
+	aaa.turrets[1].weapon.rounds = 0; // only the gun
 	bool turned = false;
-	weapons_run(world, 6, [&] {
-		ground_obj_turret_aim(world, 0, 0, target.id);
+	weapons_run(world, 7, [&] {
 		meshes_foreach(aaa.model.meshes, [&](const Mesh& mesh) {
 			turned = turned || (mesh.name == "Gun" && glm::vec3(mesh.transformation[2]).y < -0.3f && glm::vec3(mesh.transformation[2]).x < -0.3f);
 			return true;
@@ -613,8 +609,24 @@ TEST_SUITE(test_weapons_aaa) {
 	ground_obj_damage(world, 0, 100, DamageCause::WEAPON, {});
 	weapons_run(world, 2);
 	weapons_add(world, "fighter.dat", {0, -600, 1000}, 1, 0);
-	weapons_run(world, 2, [&] { ground_obj_turret_aim(world, 0, 0, world.aircrafts[1].id); });
+	weapons_run(world, 2);
 	mu_test(world.projectiles.empty());
+}
+
+// Tanks fight each other all the time, and their rounds fly on for kilometres.
+TEST_SUITE(test_weapons_gunners_spare_their_team) {
+	for (const int iff : {0, 1}) {
+		World world {};
+		weapons_world_init(world);
+		weapons_add(world, "fighter.dat", {0, -600, 1000}, iff, 0);
+		const auto id = weapons_add_ground(world, "aaa.dat", {0, 0, -9000}).id;
+		world.projectiles.push_back(Projectile {
+			.id = object_id_next(), .kind = GUN, .position = {0, -600, 900}, .velocity = {0, 0, 1000}, .shooter = id, .damage = 1, .range_left = 500,
+		});
+		weapons_run(world, 0.2f);
+		mu_test(world.projectiles.empty()); // it hits
+		mu_test(world.aircrafts[0].damage.taken == iff);
+	}
 }
 
 TEST_SUITE(test_weapons_sam) {
@@ -625,9 +637,6 @@ TEST_SUITE(test_weapons_sam) {
 		weapons_add_ground(world, "aaa.dat", {0, 0, 0});
 		int fired = 0;
 		weapons_run(world, 14, [&] {
-			if (!world.aircrafts[0].damage.destroyed) {
-				ground_obj_turret_aim(world, 0, 1, world.aircrafts[0].id);
-			}
 			for (const auto& event : world.weapon_events) {
 				fired += event.kind == WeaponEventKind::FIRED && event.weapon == AIM120;
 			}
@@ -743,10 +752,7 @@ TEST_SUITE(test_weapons_deterministic) {
 		weapons_add(world, "fighter.dat", {-300, -3000, 2500}, 1, 230);
 		weapons_add_ground(world, "aaa.dat", {0, -2000, 500}, 0);
 		for (int i = 0; i < 600; i++) {
-			aircraft_turret_aim(world, 0, 1, world.aircrafts[1].id);
-			aircraft_turret_aim(world, 0, 2, world.aircrafts[2].id);
-			ground_obj_turret_aim(world, 0, 0, world.aircrafts[i % 200 < 100 ? 1 : 2].id);
-			world.aircrafts[1].weapons.trigger = true;
+			world.aircrafts[1].weapons.trigger = true; // gunners do the rest
 			sim_advance(world, SIM_DT);
 			for (const auto& projectile : world.projectiles) {
 				result.push_back(projectile.position);

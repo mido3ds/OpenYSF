@@ -70,10 +70,6 @@ int world_find_aircraft(const World& world, ObjectId id)   { return _find(world.
 int world_find_ground_obj(const World& world, ObjectId id) { return _find(world.ground_objs, id); }
 int world_find_projectile(const World& world, ObjectId id) { return _find(world.projectiles, id); }
 
-int aircraft_iff(const Aircraft& self) {
-	return std::max(self.start.iff, 0); // -1 is a start for everybody
-}
-
 static glm::mat4 _transformation(const GroundObj& self) {
 	return local_euler_angles_matrix(self.angles, self.translation);
 }
@@ -101,22 +97,6 @@ bool world_target_at(const World& world, ObjectId target, glm::vec3& position, g
 
 ///////////////////////////// radar /////////////////////////////
 
-// "OFF -> 5 miles -> 10 miles -> 50 miles -> (repeat)", nautical ones
-constexpr float RADAR_RANGES[] = {0, 5 * 1852, 10 * 1852, 50 * 1852};
-
-static int _radar_range_index(float range) {
-	int i = std::size(RADAR_RANGES) - 1;
-	while (i > 0 && range < RADAR_RANGES[i]) {
-		i--;
-	}
-	return i;
-}
-
-void aircraft_next_radar_range(Aircraft& self) {
-	auto& range = self.weapons.radar_range;
-	range = RADAR_RANGES[(_radar_range_index(range) + 1) % std::size(RADAR_RANGES)];
-}
-
 float aircraft_radar_cross_section(const Aircraft& self) {
 	const auto& weapons = self.weapons;
 	for (const auto& hardpoint : weapons.hardpoints) {
@@ -131,7 +111,7 @@ bool aircraft_on_radar(const World& world, const glm::vec3& from, const Aircraft
 	constexpr float ALTITUDE_MIN = 304.8f; // RADARALTI of config/flight.cfg
 	constexpr float STEALTH_ALTITUDE = 1000; // that much more if its radar cross section is 0
 	// shortcut: "far" says the manual, this is the shortest range of the radar
-	constexpr float FAR_AWAY = RADAR_RANGES[1];
+	constexpr float FAR_AWAY = 5 * NAUTICAL_MILE;
 
 	if (glm::distance(from, target.translation) < FAR_AWAY) {
 		return true;
@@ -154,7 +134,7 @@ static ObjectId _seek(const World& world, const Aircraft& self) {
 	}
 	const auto& spec = weapon_spec(self.weapons.selected);
 	const auto front = self.orientation * glm::vec3{0, 0, 1};
-	const int iff = aircraft_iff(self);
+	const int iff = self.iff;
 
 	ObjectId found = 0;
 	float found_cos = std::cos(spec.seeker_angle);
@@ -175,7 +155,7 @@ static ObjectId _seek(const World& world, const Aircraft& self) {
 
 	if (spec.seeker == WeaponSeeker::AIRCRAFT) {
 		for (const auto& other : world.aircrafts) {
-			if (&other != &self && other.visible && !other.damage.destroyed && aircraft_iff(other) != iff) {
+			if (&other != &self && other.visible && !other.damage.destroyed && other.iff != iff) {
 				look_at(other.id, other.translation, spec.lock_range * _lock_range_factor(other));
 			}
 		}
@@ -562,14 +542,6 @@ namespace sys {
 		}
 		if (events.dispense_flare) {
 			aircraft_fire_weapon(world, index, WeaponKind::FLR);
-		}
-
-		if (events.radar_range_cycle) {
-			aircraft_next_radar_range(self);
-		}
-		if (events.radar_range_up || events.radar_range_down) {
-			const int range = _radar_range_index(weapons.radar_range) + events.radar_range_up - events.radar_range_down;
-			weapons.radar_range = RADAR_RANGES[clamp(range, 0, (int) std::size(RADAR_RANGES) - 1)];
 		}
 	}
 

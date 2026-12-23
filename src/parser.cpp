@@ -84,6 +84,7 @@ double parser_accept_unit(Parser& self) {
 	if (parser_accept(self, "ft"))   { return 0.3048;    }
 	if (parser_accept(self, "kt"))   { return 0.514444;  }
 	if (parser_accept(self, "km/h")) { return 0.277778;  }
+	if (parser_accept(self, "km"))   { return 1000;      }
 	if (parser_accept(self, "MACH")) { return 340.29;    }
 	if (parser_accept(self, "kg"))   { return 1;         }
 	if (parser_accept(self, "t"))    { return 1000;      }

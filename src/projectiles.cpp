@@ -146,7 +146,10 @@ static float _distance_to_box(const AABB& box, const glm::vec3& point) {
 
 // Damage what is around the explosion. hit: what it touched, or null, it takes all of the damage.
 static void _explode(World& world, const Projectile& self, const SegmentHit* hit) {
-	if (hit) {
+	// tanks and guns shoot at each other for kilometres, whoever stands behind their enemy is safe from his own team
+	const int gunner = world_find_ground_obj(world, self.shooter);
+	const auto is_spared = [&](int iff) { return gunner != -1 && world.ground_objs[gunner].spawn.iff == iff; };
+	if (hit && !is_spared(hit->is_aircraft ? world.aircrafts[hit->index].iff : world.ground_objs[hit->index].spawn.iff)) {
 		(hit->is_aircraft ? aircraft_damage : ground_obj_damage)(world, hit->index, self.damage, DamageCause::WEAPON, self.position, self.shooter);
 	}
 	const float fuse_radius = weapon_spec(self.kind).fuse_radius;
@@ -159,12 +162,12 @@ static void _explode(World& world, const Projectile& self, const SegmentHit* hit
 		return distance <= fuse_radius ? self.damage : self.damage * std::max(1 - distance / radius, 0.0f);
 	};
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
-		if (world.aircrafts[i].visible && !(hit && hit->is_aircraft && hit->index == i)) {
+		if (world.aircrafts[i].visible && !is_spared(world.aircrafts[i].iff) && !(hit && hit->is_aircraft && hit->index == i)) {
 			aircraft_damage(world, i, damage_at(world.aircrafts[i].current_aabb), DamageCause::WEAPON, self.position, self.shooter);
 		}
 	}
 	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
-		if (world.ground_objs[i].visible && !(hit && !hit->is_aircraft && hit->index == i)) {
+		if (world.ground_objs[i].visible && !is_spared(world.ground_objs[i].spawn.iff) && !(hit && !hit->is_aircraft && hit->index == i)) {
 			ground_obj_damage(world, i, damage_at(world.ground_objs[i].current_aabb), DamageCause::WEAPON, self.position, self.shooter);
 		}
 	}
@@ -201,7 +204,7 @@ static bool _projectile_update(World& world, Projectile& self, const mu::Vec<Sph
 		_fly(world, self);
 		break;
 	default:
-		_fall(self.kind, self.position, self.velocity, world.wind, DT);
+		_fall(self.kind, self.position, self.velocity, wind_at(world, self.position), DT);
 		_turn_to(self, self.velocity, 1 * DT); // fins turn the nose to where it flies
 		break;
 	}

@@ -18,6 +18,23 @@ static Model _model_load(const mu::Str& path) {
 	return model;
 }
 
+static void _motion_load(GroundObj& self) {
+	auto& motion = self.motion;
+	const auto get = [&self](const char* key, float fallback) {
+		datmap_get_floats(self.dat, key, {&fallback});
+		return fallback;
+	};
+	// MAXSPEED 40km/h
+	motion.speed_max = get("MAXSPEED", 0);
+	// MAXROTAT 45deg
+	motion.turn_rate_max = glm::radians(get("MAXROTAT", 0));
+	// MAXACCEL 8km/h                 each second. Ships take minutes to get fast.
+	const bool is_ship = datmap_get_str(self.dat, "GRNDTYPE") == "NAVYSHIP";
+	motion.accel = get("MAXACCEL", is_ship ? 0.1f : 2.2f);
+	// HUGROUND TRUE
+	motion.hugs_ground = datmap_get_bool(self.dat, "HUGROUND", false);
+}
+
 void ground_obj_load(GroundObj& self) {
 	const auto& paths = self.ground_obj_template;
 	self.model = _model_load(paths.main);
@@ -32,6 +49,12 @@ void ground_obj_load(GroundObj& self) {
 
 	ground_obj_load_crash(self);
 	ground_obj_load_weapons(self);
+	self.nav_aid = nav_aid_from_dat(self.dat);
+	self.burning = 0;
+	// NOSHADOW TRUE
+	self.has_shadow = !datmap_get_bool(self.dat, "NOSHADOW", false);
+	self.glide_slope = glide_slope_from_dat(self.dat, self.deck);
+	_motion_load(self);
 
 	self.should_be_loaded = false;
 }
@@ -40,6 +63,132 @@ void ground_obj_unload(GroundObj& self) {
 	for (auto* model : {&self.model, &self.coarse_model}) {
 		for (auto& mesh : model->meshes) {
 			mesh_unload_from_gpu(mesh);
+		}
+	}
+}
+
+// "MPN" of the scenery. With MPS it goes along a path that is moved to where it stands, so tanks and fleets keep their
+// formation. Without it it goes to the path itself: sceneries put each of these on a point of the path.
+static void _motion_set_path(GroundObj& self, Scenery& scenery) {
+	auto& motion = self.motion;
+	motion.path.clear();
+	motion.path_next = 0;
+	motion.height = scenery_surface_at(scenery, self.translation.x, self.translation.z).y - self.translation.y;
+	if (self.spawn.path_tag.empty()) {
+		return;
+	}
+	for (const Field* field : field_list_recursively(scenery.root_fld, mu::memory::tmp())) {
+		for (const auto& path : field->ground_paths) {
+			if (path.tag != self.spawn.path_tag || path.points.size() < 2) {
+				continue;
+			}
+			const auto m = field->transformation * transformation_matrix(path.pos, path.rotation);
+			for (const auto& point : path.points) {
+				motion.path.push_back(glm::vec3(m * glm::vec4(point, 1)));
+			}
+			motion.path_is_loop = path.is_loop;
+		}
+		if (!motion.path.empty()) {
+			break;
+		}
+	}
+	const int count = motion.path.size();
+	if (count == 0) {
+		mu::log_warning("'{}' has no path '{}' to move along", self.ground_obj_template.short_name, self.spawn.path_tag);
+		return;
+	}
+
+	if (self.spawn.mps) {
+		const auto offset = self.translation - motion.path[0];
+		for (auto& point : motion.path) {
+			point += offset;
+		}
+		motion.path_next = 1;
+		return;
+	}
+	float nearest = INFINITY;
+	for (int i = 0; i < (motion.path_is_loop ? count : count - 1); i++) {
+		const auto a = motion.path[i], way = motion.path[(i+1) % count] - a;
+		const float t = clamp(glm::dot(self.translation - a, way) / std::max(glm::length2(way), 1e-6f), 0.0f, 1.0f);
+		const float distance = glm::distance(self.translation, a + t * way);
+		if (distance < nearest - 0.01f) {
+			nearest = distance;
+			motion.path_next = (i+1) % count;
+		}
+	}
+}
+
+void ground_obj_advance(GroundObj& self, const Scenery& scenery) {
+	constexpr float DT = SIM_DT;
+	auto& motion = self.motion;
+	const int count = motion.path.size();
+	motion.turn_rate = 0;
+
+	float speed = self.speed;
+	if (count > 0) {
+		speed = 0;
+		if (motion.path_next < count) {
+			speed = motion.speed_max;
+			const auto way = motion.path[motion.path_next] - self.translation;
+			const float distance = glm::length(glm::vec2(way.x, way.z));
+			const float heading = std::atan2(self.angles.front.x, self.angles.front.z);
+			const float turn = std::remainder(std::atan2(way.x, way.z) - heading, RADIANS_MAX);
+			motion.turn_rate = clamp(turn / DT, -motion.turn_rate_max, motion.turn_rate_max);
+
+			// start to turn before the corner, with the radius that it can
+			float reach = 2 * self.speed * DT + 1;
+			const bool is_last = !motion.path_is_loop && motion.path_next == count - 1;
+			if (!is_last && motion.turn_rate_max > 0) {
+				const auto next = motion.path[(motion.path_next+1) % count] - motion.path[motion.path_next];
+				const float corner = std::abs(std::remainder(std::atan2(next.x, next.z) - std::atan2(way.x, way.z), RADIANS_MAX));
+				reach = std::max(reach, self.speed / motion.turn_rate_max * std::tan(std::min(corner, 2.0f) / 2));
+			}
+			if (is_last) {
+				speed = std::min(speed, std::sqrt(2 * motion.accel * distance));
+			}
+			if (distance <= reach) {
+				motion.path_next = motion.path_is_loop ? (motion.path_next+1) % count : motion.path_next+1;
+			}
+		}
+		self.speed += clamp(speed - self.speed, -motion.accel * DT, motion.accel * DT);
+	}
+	if (self.speed == 0) {
+		motion.turn_rate = 0;
+		return; // most of them, and the ground costs time
+	}
+
+	// turn around the vertical axis
+	const glm::quat turned = glm::angleAxis(motion.turn_rate * DT, glm::vec3{0, 1, 0});
+	auto front = turned * self.angles.front;
+	auto up = turned * self.angles.up;
+	self.translation += DT * self.speed * front;
+	if (count > 0) {
+		const auto ground = scenery_surface_at(scenery, self.translation.x, self.translation.z);
+		self.translation.y = ground.y - motion.height;
+		if (motion.hugs_ground) {
+			up = ground.normal;
+			front = normalize_or_zero(front - glm::dot(front, up) * up);
+		}
+	}
+	self.angles = LocalEulerAngles { .up = up, .front = front };
+}
+
+glm::vec3 ground_obj_velocity_at(const GroundObj& self, const glm::vec3& pos) {
+	return self.angles.front * self.speed + glm::cross(glm::vec3{0, self.motion.turn_rate, 0}, pos - self.translation);
+}
+
+// Aircraft on a deck go where it goes. from: its pose before this step
+static void _carry_aircraft(World& world, int index, const glm::mat4& from, const glm::mat4& to) {
+	const auto& ground_obj = world.ground_objs[index];
+	const auto turned = glm::mat3(to) * glm::transpose(glm::mat3(from));
+	for (auto& aircraft : world.aircrafts) {
+		if (aircraft.deck == index) {
+			// by the difference, floats are too coarse for products of matrices far from the origin
+			aircraft.translation = ground_obj.translation + turned * (aircraft.translation - glm::vec3(from[3]));
+			aircraft.orientation = glm::normalize(glm::quat_cast(turned) * aircraft.orientation);
+			const auto velocity = ground_obj_velocity_at(ground_obj, aircraft.translation);
+			aircraft.velocity = turned * (aircraft.velocity - aircraft.deck_velocity) + velocity;
+			aircraft.deck_velocity = velocity;
 		}
 	}
 }
@@ -81,6 +230,7 @@ namespace sys {
 			if (world.ground_objs[i].should_be_removed) {
 				ground_obj_unload(world.ground_objs[i]);
 				world.ground_objs.erase(world.ground_objs.begin()+i);
+				instruments_ground_obj_removed(world.instruments, i);
 				i--;
 			}
 		}
@@ -96,11 +246,15 @@ namespace sys {
 				continue;
 			}
 
+			const auto from = local_euler_angles_matrix(gro.angles, gro.translation);
 			if (!gro.damage.destroyed) {
-				gro.translation += ((float)SIM_DT * gro.speed) * gro.angles.front;
+				ground_obj_advance(gro, world.scenery);
 			}
 
 			const auto model_transformation = local_euler_angles_matrix(gro.angles, gro.translation);
+			if (!gro.deck.vertices.empty() && model_transformation != from) {
+				_carry_aircraft(world, i, from, model_transformation);
+			}
 			gro.current_aabb = aabb_transform(gro.initial_aabb, model_transformation);
 			meshes_transform(gro.model.meshes, model_transformation);
 		}
@@ -110,6 +264,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		if (signal_handle(world.signals.scenery_loaded)) {
+			world.airports.should_be_loaded = true;
 			for (auto& gob : world.ground_objs) {
 				gob.should_be_removed = true;
 			}
@@ -121,6 +276,7 @@ namespace sys {
 						world.ground_objs.push_back(ground_obj_new(
 							tmpl_it->second, field->transformation * transformation_matrix(gob.pos, gob.rotation)));
 						world.ground_objs.back().spawn = gob;
+						_motion_set_path(world.ground_objs.back(), world.scenery);
 					} else {
 						mu::log_error("tryed to load {} but didn't find it in ground_obj_templates, ignore it", gob.name);
 					}
@@ -150,7 +306,11 @@ namespace sys {
 			}
 
 			const auto translation = glm::mix(gro.step_start.translation, gro.translation, sim_step_shown(world));
-			const auto placed = canvas_around_camera(world, local_euler_angles_matrix(gro.angles, translation));
+			// shortcut: every wreck is the object itself, burnt and crushed. No file has a model of one.
+			const auto shape = glm::scale(glm::vec3{1, gro.damage.destroyed ? 0.4f : 1, 1});
+			const float brightness = gro.damage.destroyed ? BURNT_BRIGHTNESS : 1;
+			const auto rotation = local_euler_angles_matrix(gro.angles, {});
+			const auto placed = glm::translate(translation - world.camera.position) * rotation * shape;
 			const float size = canvas_size_on_screen(world, world.mats.projection_rotation * placed, gro.initial_aabb);
 			if (size < TINY_MODEL_SIZE) {
 				continue;
@@ -158,7 +318,19 @@ namespace sys {
 
 			// the coarse one isn't placed by the simulation
 			const bool coarse = size < COARSE_MODEL_SIZE && !gro.coarse_model.meshes.empty();
-			const auto moved = glm::translate(glm::identity<glm::mat4>(), translation - gro.translation - world.camera.position);
+			const auto moved = gro.damage.destroyed
+				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
+				: glm::translate(translation - gro.translation - world.camera.position);
+
+			// shortcut: the ground around the object is flat and as high as its origin, clip it by the terrain when shadows on
+			// slopes look wrong
+			glm::mat4 to_ground;
+			const bool has_shadow = gro.has_shadow && size > SHADOW_MODEL_SIZE && world.settings.rendering.shadows
+				&& world.canvas.atmosphere.shadow_strength > 0.01f
+				&& canvas_shadow_matrix(world, translation, {0, -1, 0}, to_ground);
+			if (has_shadow) {
+				to_ground = world.mats.projection_rotation * to_ground;
+			}
 
 			meshes_foreach(coarse ? gro.coarse_model.meshes : gro.model.meshes, [&](const Mesh& mesh) {
 				if (!mesh.visible) {
@@ -173,7 +345,16 @@ namespace sys {
 					canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 				}
 
-				canvas_add_mesh(world, mesh, (coarse ? placed : moved) * mesh.transformation);
+				const auto mesh_placed = (coarse ? placed : moved) * mesh.transformation;
+				canvas_add_mesh(world, mesh, mesh_placed, CanvasMeshKind::MODEL, brightness);
+				if (has_shadow) {
+					canvas_add(world.canvas, canvas::Shadow {
+						.vao = mesh.gl_buf.vao,
+						.buf_len = mesh.num_opaque_vertices,
+						.projection_view_model = to_ground * mesh_placed,
+						.strength = std::min(world.canvas.atmosphere.shadow_strength, 1.0f),
+					});
+				}
 				return true;
 			});
 		}

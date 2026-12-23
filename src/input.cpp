@@ -18,6 +18,16 @@ static void _fullscreen_toggle(World& world) {
 
 ///////////////////////////// buttons /////////////////////////////
 
+// "In Observer View mode, you can rotate view angle by joystick, fire weapon button to move forward, and select weapon
+// button to move backward." So they don't do that to the aircraft then.
+static bool _is_observing(const World& world) {
+	return world.camera.aircraft && world.camera.mode == CameraMode::Observer;
+}
+
+static bool _moves_observer(const ButtonFunction& function) {
+	return function.name == mu::StrView("FIREWEAPON") || function.name == mu::StrView("SELECTWEAPON");
+}
+
 static void _button_changed(World& world, int device, int code, bool is_down) {
 	for (auto& button : world.input.assignment.buttons) {
 		if (button.device != device || button.code != code || button.is_down == is_down) {
@@ -26,6 +36,9 @@ static void _button_changed(World& world, int device, int code, bool is_down) {
 		const auto& function = *button.function;
 		button.is_down = is_down;
 		button.was_pressed = button.was_pressed || is_down;
+		if (_is_observing(world) && _moves_observer(function)) {
+			continue;
+		}
 		if (is_down && function.event && function.kind != ButtonFunction::LEVEL) {
 			world.events.*function.event = true;
 		}
@@ -49,6 +62,7 @@ static bool _key_is_assigned(const Input& self, SDL_Keycode key) {
 static void _levels_update(World& world) {
 	auto& events = world.events;
 	events.look_forward = events.look_back = events.look_left = events.look_right = false; // hats set them without any button
+	events.observer_forward = events.observer_back = false;
 	auto& buttons = world.input.assignment.buttons;
 	for (const auto& button : buttons) {
 		if (button.function->event && button.function->kind == ButtonFunction::LEVEL) {
@@ -56,7 +70,11 @@ static void _levels_update(World& world) {
 		}
 	}
 	for (auto& button : buttons) {
-		if (button.function->event && button.function->kind == ButtonFunction::LEVEL && (button.is_down || button.was_pressed)) {
+		const bool is_down = button.is_down || button.was_pressed;
+		if (_is_observing(world) && _moves_observer(*button.function)) {
+			auto& direction = button.function->name == mu::StrView("FIREWEAPON") ? events.observer_forward : events.observer_back;
+			direction = direction || is_down;
+		} else if (button.function->event && button.function->kind == ButtonFunction::LEVEL && is_down) {
 			world.events.*button.function->event = true;
 		}
 		button.was_pressed = false;
@@ -224,6 +242,11 @@ static void _axes_update(World& world) {
 // the mouse is the stick, unless a joystick is, then it's what the file gives it
 static void _mouse_moved(World& world, glm::ivec2 motion) {
 	auto& events = world.events;
+	if (_is_observing(world)) {
+		events.observer_mouse_dx += motion.x;
+		events.observer_mouse_dy += motion.y;
+		return;
+	}
 	if (!events.aileron_axis && !events.elevator_axis) {
 		events.mouse_dx += motion.x;
 		events.mouse_dy += motion.y;
@@ -303,7 +326,15 @@ namespace sys {
 			} else if (event.type == SDL_KEYDOWN && !event.key.repeat && !ImGui::GetIO().WantTextInput) {
 				const auto key = event.key.keysym.sym;
 				self.keys_down[event.key.keysym.scancode] = tapped[event.key.keysym.scancode] = true;
-				_button_changed(world, INPUT_KEYBOARD, key, true);
+				if (sub_window_menu_key(world, key)) {
+					continue;
+				}
+				const bool digits_only = world.pilot_menu.page != PilotMenu::Page::CLOSED && key >= SDLK_0 && key <= SDLK_9;
+				if (digits_only || (world.instruments.menu_is_open && ((key >= SDLK_0 && key <= SDLK_6) || key == SDLK_9))) {
+					self.menu_digit = key - SDLK_0;
+				} else {
+					_button_changed(world, INPUT_KEYBOARD, key, true);
+				}
 
 				if (key == SDLK_ESCAPE && input.quit_armed) {
 					signal_fire(world.signals.quit);

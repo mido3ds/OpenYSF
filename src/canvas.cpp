@@ -11,6 +11,7 @@
 
 #include "world.h"
 #include "canvas_shaders.h"
+#include "stroke_font.h"
 
 // 4 bytes for each pixel, all white if the file is malformed
 static SDL_Surface* _surface_load(mu::StrView relative_path) {
@@ -81,7 +82,7 @@ float canvas_size_on_screen(const World& world, const glm::mat4& projection_view
 	return std::max(size.x * world.projection.aspect, size.y);
 }
 
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind) {
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness) {
 	const auto projection_view_model = world.mats.projection_rotation * around_camera;
 	const glm::mat3 model_normal {around_camera}; // models only move and turn
 
@@ -93,6 +94,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 		.buf_len = mesh.num_opaque_vertices,
 		.projection_view_model = projection_view_model,
 		.model_normal = model_normal,
+		.brightness = brightness,
 	});
 
 	for (const auto& face : mesh.transparent_faces) {
@@ -102,10 +104,14 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.buf_len = face.len,
 			.projection_view_model = projection_view_model,
 			.model_normal = model_normal,
+			.brightness = brightness,
 			.distance = (projection_view_model * glm::vec4{face.center, 1}).w,
 		});
 	}
 
+	if (brightness < 1) {
+		return;
+	}
 	for (size_t zlid : mesh.zls) {
 		const Face& face = mesh.faces[zlid];
 		canvas_add(world.canvas, canvas::ZLPoint {
@@ -113,6 +119,22 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.color = face.color,
 		});
 	}
+}
+
+bool canvas_shadow_matrix(const World& world, const glm::vec3& point, const glm::vec3& normal, glm::mat4& out) {
+	const auto& to_sun = world.canvas.atmosphere.sun_dir;
+	const float slope = glm::dot(normal, to_sun);
+	if (slope < 0.1f) {
+		return false;
+	}
+
+	// v - to_sun * dot(normal, v - point) / slope
+	for (int column = 0; column < 3; column++) {
+		out[column] = glm::vec4{-to_sun * normal[column] / slope, 0};
+		out[column][column] += 1;
+	}
+	out[3] = glm::vec4{to_sun * glm::dot(normal, point - world.camera.position) / slope, 1};
+	return true;
 }
 
 canvas::Atmosphere canvas_atmosphere(const World& world) {
@@ -154,12 +176,14 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 		if (altitude < layer.bottom) {
 			self.sunlight *= 1 - 0.7f * coverage;
 			self.shadow_strength *= 1 - coverage;
-		} else if (altitude < layer.top && coverage > 0.9f) {
-			// shortcut: only overcast clouds hide what is around the camera, sample the noise of the shader here when
-			// it must happen inside every single cloud
-			constexpr float VISIBILITY_IN_CLOUDS = 80; // metres
-			self.haze_density = self.fog_density = FIVE_PERCENT / VISIBILITY_IN_CLOUDS;
 		}
+	}
+
+	constexpr float VISIBILITY_IN_CLOUDS = 80; // metres
+	if (const float density = cloud_density_at(world, world.camera.position); density > 0) {
+		// from kilometres to metres over the edge of the cloud, evenly to the eye
+		self.haze_density *= std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / self.haze_density, density);
+		self.fog_density = self.haze_density;
 	}
 	return self;
 }
@@ -175,6 +199,20 @@ static void _program_use(World& world, GLProgram& program) {
 	gl_program_uniform_set(program, "view_center", world.projection.center);
 	gl_program_uniform_set(program, "fog_density", atmosphere.fog_density);
 	gl_program_uniform_set(program, "haze_color", atmosphere.haze_color);
+
+	const auto& spots = world.canvas.list_spots;
+	const int count = std::min((int) spots.size(), SPOTS_MAX);
+	glm::vec3 positions[SPOTS_MAX], directions[SPOTS_MAX];
+	const glm::mat3 to_view {world.mats.view};
+	for (int i = 0; i < count; i++) {
+		positions[i] = to_view * spots[i].position;
+		directions[i] = to_view * spots[i].direction;
+	}
+	gl_program_uniform_set(program, "spots_count", count);
+	if (count > 0) {
+		glUniform3fv(glGetUniformLocation(program.id, "spots_position"), count, glm::value_ptr(positions[0]));
+		glUniform3fv(glGetUniformLocation(program.id, "spots_direction"), count, glm::value_ptr(directions[0]));
+	}
 }
 
 // replace what is in a buffer and draw it
@@ -185,6 +223,9 @@ static void _buf_draw(GLBuf& buf, const mu::Vec<T>& vertices, GLenum primitive_t
 	glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(T), vertices.data(), GL_STREAM_DRAW);
 	glDrawArrays(primitive_type, 0, vertices.size());
 }
+
+// Sizes on the HUD are pixels of a picture of that shape, and grow with the real one.
+constexpr float HUD_HEIGHT = 680, HUD_ASPECT = 1028 / 680.0f;
 
 // vertex of canvas.lines
 struct LineVertex {
@@ -370,6 +411,7 @@ static void _target_update(World& world) {
 
 	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &self.output);
 	glBindFramebuffer(GL_FRAMEBUFFER, self.framebuffer);
+	self.view_size = size;
 	glViewport(0, 0, size.x, size.y);
 }
 
@@ -381,6 +423,7 @@ namespace sys {
 		auto& self = world.canvas;
 
 		self.meshes.program   = gl_program_new(MESHES_VERTEX_SHADER, MESHES_FRAGMENT_SHADER);
+		self.sprites.program  = gl_program_new(SPRITES_VERTEX_SHADER, SPRITES_FRAGMENT_SHADER);
 		self.shadows.program  = gl_program_new(SHADOWS_VERTEX_SHADER, SHADOWS_FRAGMENT_SHADER);
 		self.gnd_pics.program = gl_program_new(GND_PICS_VERTEX_SHADER, GND_PICS_FRAGMENT_SHADER);
 		self.ground.program   = gl_program_new(RAYS_VERTEX_SHADER, GROUND_FRAGMENT_SHADER);
@@ -401,6 +444,8 @@ namespace sys {
 		self.zlpoints.gl_buf = gl_buf_new_dyn<glm::vec3, glm::vec3>(1);
 		self.lines.gl_buf    = gl_buf_new_dyn<glm::vec4, glm::vec4>(1);
 		self.text.gl_buf     = gl_buf_new_dyn<glm::vec4, glm::vec4, glm::vec2>(1);
+		self.sprites.gl_buf  = gl_buf_new_dyn<glm::vec3, glm::vec4, glm::vec3, float>(1);
+		self.sprites.texture = sprites_texture_new();
 
 		// groundtile
 		auto tile_surface = _surface_load("misc/groundtile.png");
@@ -437,14 +482,14 @@ namespace sys {
 
 		_target_free(self);
 
-		for (GLuint* texture : {&self.white_texture, &self.ground.tile_texture, &self.text.texture}) {
+		for (GLuint* texture : {&self.white_texture, &self.ground.tile_texture, &self.text.texture, &self.sprites.texture}) {
 			glDeleteTextures(1, texture);
 		}
 		for (GLProgram* program : {&self.meshes.program, &self.shadows.program, &self.gnd_pics.program, &self.ground.program,
-			&self.clouds.program, &self.zlpoints.program, &self.lines.program, &self.text.program}) {
+			&self.clouds.program, &self.zlpoints.program, &self.lines.program, &self.text.program, &self.sprites.program}) {
 			gl_program_free(*program);
 		}
-		for (GLBuf* buf : {&self.ground.gl_buf, &self.zlpoints.gl_buf, &self.lines.gl_buf, &self.text.gl_buf}) {
+		for (GLBuf* buf : {&self.ground.gl_buf, &self.zlpoints.gl_buf, &self.lines.gl_buf, &self.text.gl_buf, &self.sprites.gl_buf}) {
 			gl_buf_free(*buf);
 		}
 	}
@@ -472,6 +517,33 @@ namespace sys {
 		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 
 		gl_process_errors(__func__);
+	}
+
+	// All that is drawn until canvas_sub_window_end() goes to the lower right corner, over what is there.
+	void canvas_sub_window_begin(World& world, glm::ivec2 size) {
+		DEF_SYSTEM
+
+		constexpr int BORDER = 2; // pixels
+		auto& self = world.canvas.target;
+		self.view_size = size;
+		const int x = self.size.x - size.x;
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(x - BORDER, 0, size.x + BORDER, size.y + BORDER);
+		glClearColor(1, 1, 1, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glScissor(x, 0, size.x, size.y);
+		glViewport(x, 0, size.x, size.y);
+		glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+		gl_process_errors(__func__);
+	}
+
+	void canvas_sub_window_end(World& world) {
+		DEF_SYSTEM
+
+		auto& self = world.canvas.target;
+		self.view_size = self.size;
+		glDisable(GL_SCISSOR_TEST);
+		glViewport(0, 0, self.size.x, self.size.y);
 	}
 
 	// copy the picture to the window
@@ -511,8 +583,6 @@ namespace sys {
 	void canvas_rendering_end(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.canvas;
-
 		if (!world.screenshot_path.empty() && _screenshot_save(world)) {
 			world.screenshot_path.clear();
 		}
@@ -524,6 +594,11 @@ namespace sys {
 		}
 		gl_process_errors(__func__);
 
+		canvas_lists_clear(world);
+	}
+
+	void canvas_lists_clear(World& world) {
+		auto& self = world.canvas;
 		self.text.list_world         = mu::Vec<canvas::Text>(&self.arena);
 		self.text.list_hud           = mu::Vec<canvas::hud::Text>(&self.arena);
 		self.axes.list               = mu::Vec<canvas::Axis>(&self.arena);
@@ -536,12 +611,15 @@ namespace sys {
 		self.meshes.list_cockpit     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_transparent = mu::Vec<canvas::TransparentFace>(&self.arena);
 		self.shadows.list            = mu::Vec<canvas::Shadow>(&self.arena);
+		self.sprites.list            = mu::Vec<canvas::Sprite>(&self.arena);
+		self.list_spots              = mu::Vec<canvas::Spot>(&self.arena);
 		self.gnd_pics.list           = mu::Vec<canvas::GndPic>(&self.arena);
 		self.hud_geoms.list_circles          = mu::Vec<canvas::hud::Circle>(&self.arena);
 		self.hud_geoms.list_lines            = mu::Vec<canvas::hud::Line>(&self.arena);
 		self.hud_geoms.list_line_strips      = mu::Vec<canvas::hud::LineStrip>(&self.arena);
 		self.hud_geoms.list_filled_arcs      = mu::Vec<canvas::hud::FilledArc>(&self.arena);
 		self.hud_geoms.list_filled_triangles = mu::Vec<canvas::hud::FilledTriangle>(&self.arena);
+		self.hud_geoms.list_texts            = mu::Vec<canvas::hud::StrokeText>(&self.arena);
 		arena_reset(self.arena); // nothing of the lists is left in it
 	}
 
@@ -554,7 +632,7 @@ namespace sys {
 		}
 
 		// width in pixels of a light one metre away
-		const float pixels = LIGHT_RADIUS * world.mats.projection[1][1] * world.canvas.target.size.y;
+		const float pixels = LIGHT_RADIUS * world.mats.projection[1][1] * world.canvas.target.view_size.y;
 
 		_program_use(world, self.program);
 		gl_program_uniform_set(self.program, "pixels", pixels);
@@ -587,6 +665,7 @@ namespace sys {
 		gl_program_uniform_set(program, "ambient", atmosphere.ambient);
 		gl_program_uniform_set(program, "sunlight", atmosphere.sunlight);
 		gl_program_uniform_set(program, "gradient_enabled", false);
+		gl_program_uniform_set(program, "brightness", 1.0f);
 		glBindTexture(GL_TEXTURE_2D, world.canvas.white_texture);
 	}
 
@@ -655,6 +734,7 @@ namespace sys {
 
 		const GLint projection_view_model = glGetUniformLocation(self.program.id, "projection_view_model");
 		const GLint model_normal = glGetUniformLocation(self.program.id, "model_normal");
+		const GLint brightness = glGetUniformLocation(self.program.id, "brightness");
 
 		for (const auto& mesh : list) {
 			if (mesh.buf_len == 0) {
@@ -662,6 +742,7 @@ namespace sys {
 			}
 			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(mesh.projection_view_model));
 			glUniformMatrix3fv(model_normal, 1, GL_FALSE, glm::value_ptr(mesh.model_normal));
+			glUniform1f(brightness, mesh.brightness);
 			glBindTexture(GL_TEXTURE_2D, mesh.texture_id != 0 ? mesh.texture_id : world.canvas.white_texture);
 			glBindVertexArray(mesh.vao);
 			glDrawArrays(world.settings.rendering.primitives_type, 0, mesh.buf_len);
@@ -704,30 +785,100 @@ namespace sys {
 		_meshes_draw(world, world.canvas.meshes.list_cockpit);
 	}
 
+	static void _transparent_faces_draw(World& world, const canvas::TransparentFace* const* faces, size_t count) {
+		_meshes_program_use(world);
+		const auto id = world.canvas.meshes.program.id;
+		const GLint projection_view_model = glGetUniformLocation(id, "projection_view_model");
+		const GLint model_normal = glGetUniformLocation(id, "model_normal");
+		const GLint brightness = glGetUniformLocation(id, "brightness");
+
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		for (size_t i = 0; i < count; i++) {
+			const auto& face = *faces[i];
+			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(face.projection_view_model));
+			glUniformMatrix3fv(model_normal, 1, GL_FALSE, glm::value_ptr(face.model_normal));
+			glUniform1f(brightness, face.brightness);
+			glBindVertexArray(face.vao);
+			glDrawArrays(GL_TRIANGLES, face.first, face.buf_len);
+		}
+	}
+
+	static void _sprites_draw(World& world, size_t first_vertex, size_t count) {
+		auto& self = world.canvas.sprites;
+		const auto& atmosphere = world.canvas.atmosphere;
+		_program_use(world, self.program);
+		gl_program_uniform_set(self.program, "projection_view_model", world.mats.projection_rotation);
+		gl_program_uniform_set(self.program, "light", atmosphere.ambient + atmosphere.sunlight * 0.7f); // from all sides
+
+		glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, self.texture);
+		glBindVertexArray(self.gl_buf.vao);
+		glDrawArrays(GL_TRIANGLES, first_vertex, count);
+	}
+
 	// after all that isn't transparent, it doesn't hide what comes later
 	void canvas_render_transparent(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.canvas.meshes;
-		if (self.list_transparent.empty()) {
+		const auto& faces = world.canvas.meshes.list_transparent;
+		const auto& sprites = world.canvas.sprites.list;
+		if (faces.empty() && sprites.empty()) {
 			return;
 		}
 
-		std::stable_sort(self.list_transparent.begin(), self.list_transparent.end(), [](const auto& a, const auto& b) {
+		struct Item {
+			float distance;
+			uint32_t index; // of a face, then of a sprite
+		};
+		mu::Vec<Item> items(mu::memory::tmp());
+		items.reserve(faces.size() + sprites.size());
+		for (const auto& face : faces) {
+			items.push_back(Item { face.distance, (uint32_t) items.size() });
+		}
+		for (const auto& sprite : sprites) {
+			items.push_back(Item { sprite.distance, (uint32_t) items.size() });
+		}
+		std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
 			return a.distance > b.distance;
 		});
 
-		_meshes_program_use(world);
-		const GLint projection_view_model = glGetUniformLocation(self.program.id, "projection_view_model");
-		const GLint model_normal = glGetUniformLocation(self.program.id, "model_normal");
+		// all sprites go to the GPU at once
+		mu::Vec<canvas::Sprite::Vertex> vertices(sprites.size() * 6, mu::memory::tmp());
+		mu::Vec<const canvas::TransparentFace*> sorted_faces(mu::memory::tmp());
+		sorted_faces.reserve(faces.size());
+		auto* vertex = vertices.data();
+		for (const auto& item : items) {
+			if (item.index < faces.size()) {
+				sorted_faces.push_back(&faces[item.index]);
+			} else {
+				for (int i : {0, 1, 2, 2, 1, 3}) {
+					*vertex++ = sprites[item.index - faces.size()].vertices[i];
+				}
+			}
+		}
+		if (!vertices.empty()) {
+			glBindBuffer(GL_ARRAY_BUFFER, world.canvas.sprites.gl_buf.vbo);
+			glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(vertices[0]), vertices.data(), GL_STREAM_DRAW);
+		}
 
 		glDepthMask(GL_FALSE);
-		for (const auto& face : self.list_transparent) {
-			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(face.projection_view_model));
-			glUniformMatrix3fv(model_normal, 1, GL_FALSE, glm::value_ptr(face.model_normal));
-			glBindVertexArray(face.vao);
-			glDrawArrays(GL_TRIANGLES, face.first, face.buf_len);
+		size_t num_faces = 0, num_vertices = 0; // drawn so far
+		for (size_t i = 0; i < items.size();) {
+			const bool is_face = items[i].index < faces.size();
+			size_t count = 0; // of the same kind, one after the other
+			while (i < items.size() && (items[i].index < faces.size()) == is_face) {
+				i++;
+				count++;
+			}
+			if (is_face) {
+				_transparent_faces_draw(world, &sorted_faces[num_faces], count);
+				num_faces += count;
+			} else {
+				_sprites_draw(world, num_vertices, count * 6);
+				num_vertices += count * 6;
+			}
 		}
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		glDepthMask(GL_TRUE);
 		gl_process_errors(__func__);
 	}
@@ -782,7 +933,7 @@ namespace sys {
 			for (int i = 0; i < 3; i++) { // X is red, Y is green and Z is blue
 				glm::vec4 end {0, 0, 0, 1}, color {0, 0, 0, 1};
 				end[i] = color[i] = 1;
-				_line_push(vertices, to_clip[3], to_clip * end, color, self.line_width, world.canvas.target.size);
+				_line_push(vertices, to_clip[3], to_clip * end, color, self.line_width, world.canvas.target.view_size);
 			}
 		};
 
@@ -827,10 +978,11 @@ namespace sys {
 		DEF_SYSTEM
 
 		mu::Vec<TextVertex> vertices(mu::memory::tmp());
-		const glm::vec2 size = world.canvas.target.size;
+		const glm::vec2 size = world.canvas.target.view_size;
+		const glm::vec2 letter_size = std::min(size.x / size.y, HUD_ASPECT) / HUD_ASPECT * size.y / HUD_HEIGHT / size;
 		for (const auto& text : world.canvas.text.list_hud) {
 			_text_push(vertices, world, text.text, text.scale, text.color, [&](float x, float y) {
-				return glm::vec4{(text.p + glm::vec2{x, y} / size) * 2.0f - 1.0f, 0, 1};
+				return glm::vec4{(text.p + glm::vec2{x, y} * letter_size) * 2.0f - 1.0f, 0, 1};
 			});
 		}
 		if (!vertices.empty()) {
@@ -846,11 +998,12 @@ namespace sys {
 
 		auto& self = world.canvas.hud_geoms;
 		mu::Vec<LineVertex> vertices(mu::memory::tmp());
-		const glm::vec2 size = world.canvas.target.size;
+		const glm::vec2 size = world.canvas.target.view_size;
 
 		const auto to_clip = [](glm::vec2 p) { return glm::vec4{p * 2.0f - 1.0f, 0, 1}; };
-		const auto push_line = [&](glm::vec2 a, glm::vec2 b, const glm::vec4& color) {
-			_line_push(vertices, to_clip(a), to_clip(b), color, world.settings.rendering.hud_line_width, size);
+		const float line_width = world.settings.rendering.hud_line_width * std::max(size.y / HUD_HEIGHT, 1.0f);
+		const auto push_line = [&](glm::vec2 a, glm::vec2 b, const glm::vec4& color, float width) {
+			_line_push(vertices, to_clip(a), to_clip(b), color, width, size);
 		};
 		const auto push_triangle = [&](glm::vec2 a, glm::vec2 b, glm::vec2 c, const glm::vec4& color) {
 			for (const auto& p : {a, b, c}) {
@@ -880,17 +1033,36 @@ namespace sys {
 
 		for (const auto& c : self.list_circles) {
 			for (int i = 0; i < SEGMENTS; i++) {
-				push_line(on_circle(c.center, c.radius, i * RADIANS_MAX / SEGMENTS), on_circle(c.center, c.radius, (i+1) * RADIANS_MAX / SEGMENTS), c.color);
+				push_line(on_circle(c.center, c.radius, i * RADIANS_MAX / SEGMENTS), on_circle(c.center, c.radius, (i+1) * RADIANS_MAX / SEGMENTS), c.color, line_width);
 			}
 		}
 
 		for (const auto& l : self.list_lines) {
-			push_line(l.p0, l.p1, l.color);
+			push_line(l.p0, l.p1, l.color, line_width);
 		}
 
 		for (const auto& l : self.list_line_strips) {
 			for (size_t i = 1; i < l.points.size(); i++) {
-				push_line(l.points[i-1], l.points[i], l.color);
+				push_line(l.points[i-1], l.points[i], l.color, line_width);
+			}
+		}
+
+		for (const auto& text : self.list_texts) {
+			auto p = text.p;
+			const float width = std::min(line_width, 0.17f * glm::length(text.up * size)); // small letters would become a blot
+			for (const char c : text.text) {
+				const auto letter = stroke_font_letter(c);
+				const auto point = [&](size_t i) {
+					return p + (text.right * float(letter[i] - '0') + text.up * float(letter[i+1] - '0')) / 6.0f;
+				};
+				for (size_t i = 0; i + 3 < letter.size(); i += 2) {
+					if (letter[i+2] == ' ') {
+						i++; // the next stroke begins after it
+					} else {
+						push_line(point(i), point(i+2), text.color, width);
+					}
+				}
+				p += text.right * STROKE_FONT_ADVANCE;
 			}
 		}
 
@@ -908,7 +1080,7 @@ namespace sys {
 			return world.mats.projection_rotation * glm::vec4{p - world.camera.position, 1};
 		};
 		for (const auto& line : self.list) {
-			_line_push(vertices, to_clip(line.p0), to_clip(line.p1), line.color, self.line_width, world.canvas.target.size);
+			_line_push(vertices, to_clip(line.p0), to_clip(line.p1), line.color, self.line_width, world.canvas.target.view_size);
 		}
 		_lines_draw(world, vertices, false);
 	}
@@ -929,8 +1101,9 @@ namespace sys {
 		_rays_program_use(world, self.program);
 		gl_program_uniform_set(self.program, "haze_density", atmosphere.haze_density);
 		gl_program_uniform_set(self.program, "sky_color", atmosphere.sky_color);
-		gl_program_uniform_set(self.program, "ground_color", self.last_gnd.color
-			* (world.settings.rendering.lighting ? atmosphere.ambient + atmosphere.sunlight * -atmosphere.sun_dir.y : glm::vec3{1, 1, 1}));
+		gl_program_uniform_set(self.program, "ground_color", self.last_gnd.color);
+		gl_program_uniform_set(self.program, "ground_light",
+			world.settings.rendering.lighting ? atmosphere.ambient + atmosphere.sunlight * -atmosphere.sun_dir.y : glm::vec3{1, 1, 1});
 
 		glDisable(GL_DEPTH_TEST);
 		glBindTexture(GL_TEXTURE_2D, self.tile_texture);
@@ -948,7 +1121,7 @@ namespace sys {
 		};
 		mu::Vec<Side> sides(mu::memory::tmp());
 		for (const auto& layer : world.environment.clouds) {
-			if (layer.coverage > 0) {
+			if (layer.coverage > (world.settings.rendering.solid_clouds ? CLOUDS_OVERCAST : 0)) { // see clouds_prepare_render()
 				sides.push_back(Side { -layer.bottom, std::min(layer.coverage, 1.0f) });
 				sides.push_back(Side { -layer.top,    std::min(layer.coverage, 1.0f) });
 			}

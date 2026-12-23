@@ -1,119 +1,256 @@
-#include "world.h"
+#include "audio.h"
+
+#include <algorithm>
+
+#include "math.h"
+
+constexpr float SPEED_OF_SOUND = 340; // m/s
+constexpr float DISTANCE_MAX = 10000; // m, nothing is heard from farther away
+
+// quieter than that is the same as nothing, 16 bits can't say it
+constexpr float SILENT = 1 / 32768.0f;
+
+constexpr float LIMIT = 0.95f;
+
+///////////////////////////// buffers /////////////////////////////
+
+void audio_buffer_normalize(AudioBuffer& self) {
+	auto& samples = self.samples;
+	double sum = 0;
+	for (auto& s : samples) {
+		s = std::isfinite(s) ? s : 0; // of a file with floats
+		sum += s;
+	}
+	const float mean = samples.empty() ? 0 : sum / samples.size();
+	double squares = 0;
+	float peak = 0;
+	for (auto& s : samples) {
+		s -= mean;
+		squares += s * s;
+		peak = std::max(peak, std::abs(s));
+	}
+	if (peak <= SILENT) {
+		return;
+	}
+	const float gain = std::min(AUDIO_LOUDNESS / (float) std::sqrt(squares / samples.size()), 1 / peak);
+	for (auto& s : samples) {
+		s *= gain;
+	}
+}
 
 // silent if the file is missing or malformed
 AudioBuffer audio_buffer_from_wav(mu::StrView filename) {
 	AudioBuffer self { .file_path = mu::Str(filename) };
 	SDL_AudioSpec spec {};
-	if (SDL_LoadWAV(self.file_path.c_str(), &spec, &self.data, &self.len) == nullptr) {
+	uint8_t* data = nullptr;
+	uint32_t len = 0;
+	if (SDL_LoadWAV(self.file_path.c_str(), &spec, &data, &len) == nullptr) {
 		mu::log_error("failed to open wave file '{}', err: {}", filename, SDL_GetError());
 		return self;
 	}
+	mu_defer(SDL_FreeWAV(data));
 
-	// convert
-	SDL_AudioCVT cvt;
-	int err = SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_FORMAT, AUDIO_CHANNELS, AUDIO_FREQUENCY);
-	if (err >= 0 && cvt.needed) {
-		cvt.len = self.len;
-		cvt.buf = (Uint8*) SDL_malloc((size_t) cvt.len * cvt.len_mult);
-		SDL_memcpy(cvt.buf, self.data, cvt.len);
-		err = SDL_ConvertAudio(&cvt);
-
-		SDL_FreeWAV(self.data);
-		self.data = cvt.buf;
-		self.len = cvt.len_cvt;
-	}
-	if (err < 0) {
+	SDL_AudioCVT cvt {};
+	if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_F32SYS, 1, AUDIO_FREQUENCY) < 0) {
 		mu::log_error("failed to convert audio '{}', err: {}", filename, SDL_GetError());
-		self.len = 0;
+		return self;
 	}
-
+	if (len > (uint32_t) INT32_MAX / cvt.len_mult) {
+		mu::log_error("audio '{}' is too long", filename);
+		return self;
+	}
+	cvt.len = cvt.len_cvt = len;
+	mu::Vec<uint8_t> converted((size_t) len * cvt.len_mult);
+	std::copy_n(data, len, converted.data());
+	cvt.buf = converted.data();
+	if (cvt.needed && SDL_ConvertAudio(&cvt) < 0) {
+		mu::log_error("failed to convert audio '{}', err: {}", filename, SDL_GetError());
+		return self;
+	}
+	self.samples.resize(cvt.len_cvt / sizeof(float));
+	memcpy(self.samples.data(), converted.data(), self.samples.size() * sizeof(float));
+	audio_buffer_normalize(self);
 	return self;
 }
 
-void audio_buffer_free(AudioBuffer& self) {
-	SDL_FreeWAV(self.data);
+AudioBuffer audio_buffer_wind() {
+	constexpr int LENGTH = 3 * AUDIO_FREQUENCY, OVERLAP = AUDIO_FREQUENCY / 2;
+	mu::Vec<float> noise(LENGTH + OVERLAP);
+	uint32_t random = 1;
+	float low = 0;
+	for (auto& s : noise) {
+		random = random * 1664525 + 1013904223; // Numerical Recipes
+		const float white = random / (float) UINT32_MAX * 2 - 1;
+		low += (white - low) * 0.15f; // air has more of the low tones
+		s = low;
+	}
+
+	// what comes after the end fades into the beginning
+	AudioBuffer self { .file_path = "wind (made up)" };
+	self.samples.assign(noise.begin(), noise.begin() + LENGTH);
+	for (int i = 0; i < OVERLAP; i++) {
+		const float t = (float) i / OVERLAP;
+		self.samples[i] = noise[i] * std::sqrt(t) + noise[LENGTH + i] * std::sqrt(1 - t);
+	}
+	audio_buffer_normalize(self);
+	return self;
 }
+
+AudioBuffer audio_buffer_motor() {
+	AudioBuffer self { .file_path = "motor (made up)" };
+	self.samples.resize(AUDIO_FREQUENCY); // a second has whole waves of every tone
+	for (size_t i = 0; i < self.samples.size(); i++) {
+		const float t = (float) i / AUDIO_FREQUENCY * RADIANS_MAX;
+		for (int tone = 1; tone <= 5; tone++) {
+			self.samples[i] += std::sin(t * 140 * tone) / tone;
+		}
+		self.samples[i] *= 1 + 0.3f * std::sin(t * 12);
+	}
+	audio_buffer_normalize(self);
+	return self;
+}
+
+///////////////////////////// mixer /////////////////////////////
+
+struct Heard {
+	glm::vec2 gains; // left, right
+	float pitch;
+};
+
+static Heard _hear(const AudioListener& self, const AudioSource& source) {
+	Heard heard { .gains = glm::vec2{source.gain}, .pitch = source.pitch };
+	if (!source.is_everywhere) {
+		const auto way = source.position - self.position;
+		const float distance = glm::length(way);
+		const auto direction = normalize_or_zero(way);
+
+		heard.gains *= source.near / std::max(distance, source.near) * std::max(1 - distance / DISTANCE_MAX, 0.0f);
+		// what is near is on both sides, and one ear always hears a bit of what is on the other side
+		const float side = 0.8f * glm::dot(direction, self.right) * std::min(distance / source.near, 1.0f);
+		heard.gains *= glm::vec2{std::min(1 - side, 1.0f), std::min(1 + side, 1.0f)};
+
+		// https://en.wikipedia.org/wiki/Doppler_effect
+		// shortcut: what comes faster than its sound is heard at twice the pitch, and nothing is heard later because it's far
+		// away. Give voices a delay when sonic booms are wanted.
+		const float receiver = SPEED_OF_SOUND + glm::dot(self.velocity, direction);
+		const float sender   = SPEED_OF_SOUND + glm::dot(source.velocity, direction);
+		heard.pitch *= sender > 0 ? glm::clamp(receiver / sender, 0.5f, 2.0f) : 2;
+	}
+	if (!(heard.gains.x + heard.gains.y > SILENT) || !std::isfinite(heard.gains.x + heard.gains.y) || !std::isfinite(heard.pitch)) {
+		return { .pitch = 1 };
+	}
+	heard.pitch = glm::clamp(heard.pitch, 0.1f, 8.0f);
+	return heard;
+}
+
+static float _loudness(const AudioListener& self, const AudioSource& source) {
+	const auto gains = _hear(self, source).gains;
+	return gains.x + gains.y;
+}
+
+// false if it's over
+static bool _voice_mix(AudioVoice& self, const AudioListener& listener, float* out, int frames) {
+	const auto& samples = self.audio->samples;
+	const double size = samples.size();
+	auto heard = _hear(listener, self.source);
+	if (self.is_ending) {
+		heard.gains = {0, 0};
+	}
+	const auto from = self.gains;
+	self.gains = heard.gains;
+
+	if (from + heard.gains == glm::vec2{0, 0}) { // time goes on
+		self.pos += (double) heard.pitch * frames;
+	} else {
+		for (int i = 0; i < frames && self.pos < size; i++) {
+			const size_t index = self.pos;
+			const float next = index + 1 < samples.size() ? samples[index + 1] : self.is_loop ? samples[0] : 0;
+			const float sample = glm::mix(samples[index], next, float(self.pos - index));
+			const auto gains = glm::mix(from, heard.gains, (i + 1.0f) / frames);
+			out[2*i + 0] += sample * gains.x;
+			out[2*i + 1] += sample * gains.y;
+			self.pos += heard.pitch;
+			if (self.is_loop && self.pos >= size) {
+				self.pos = std::fmod(self.pos, size);
+			}
+		}
+	}
+	if (self.is_loop) {
+		self.pos = std::fmod(self.pos, size);
+		return !self.is_ending;
+	}
+	return self.pos < size && !self.is_ending;
+}
+
+void audio_mix(AudioMixer& self, float* out, int frames) {
+	std::fill_n(out, 2 * frames, 0.0f);
+	if (self.listener.is_deaf || frames <= 0) {
+		return;
+	}
+
+	for (int i = (int) self.voices.size() - 1; i >= 0; i--) {
+		if (!_voice_mix(self.voices[i], self.listener, out, frames)) {
+			mu::vec_remove_unordered(self.voices, i);
+		}
+	}
+
+	// too loud together: at once quieter, and slowly back
+	constexpr float RECOVERY = 0.5f / AUDIO_FREQUENCY; // of the whole, for each frame
+	constexpr float FADE_FRAMES = 32;
+	float peak = 0;
+	for (int i = 0; i < 2 * frames; i++) {
+		peak = std::max(peak, std::abs(out[i]));
+	}
+	const float allowed = peak > LIMIT ? LIMIT / peak : 1;
+	const float from = self.limiter;
+	self.limiter = std::min(allowed, self.limiter + RECOVERY * frames);
+	const float fade = self.limiter < from ? FADE_FRAMES : frames;
+	for (int i = 0; i < 2 * frames; i++) {
+		out[i] = glm::clamp(out[i] * glm::mix(from, self.limiter, std::min((i/2 + 1) / fade, 1.0f)), -1.0f, 1.0f);
+	}
+}
+
+///////////////////////////// device /////////////////////////////
+
+// SDL only complains about a device that isn't there
+struct AudioLock {
+	SDL_AudioDeviceID id;
+	AudioLock(const AudioDevice& device) : id(device.id) { if (id != 0) { SDL_LockAudioDevice(id); } }
+	~AudioLock() { if (id != 0) { SDL_UnlockAudioDevice(id); } }
+	AudioLock(const AudioLock&) = delete;
+};
 
 void audio_device_init(AudioDevice* self) {
 	const SDL_AudioSpec spec {
 		.freq = AUDIO_FREQUENCY,
-		.format = AUDIO_FORMAT,
-		.channels = AUDIO_CHANNELS,
+		.format = AUDIO_F32SYS,
+		.channels = 2,
 		.samples = AUDIO_STREAM_SIZE,
-		.callback = [](void* userdata, uint8_t* stream, int stream_len_int) {
-			auto dev = (AudioDevice*) userdata;
-			const uint32_t stream_len = stream_len_int;
-			const uint32_t num_u16 = stream_len / sizeof(uint16_t);
-
-			float accum[1024];
-			mu_assert(num_u16 <= 1024);
-			for (uint32_t i = 0; i < num_u16; i++)
-				accum[i] = 0.0f;
-
-			// one-shot playbacks
-			for (auto& playback : dev->playbacks) {
-				mu_assert(playback.pos < playback.audio->len);
-
-				uint32_t to_mix = min_u32(stream_len, playback.audio->len - playback.pos);
-				uint32_t num = to_mix / sizeof(uint16_t);
-				float gain = glm::clamp(playback.gain, 0.0f, 1.0f);
-				uint16_t* src = (uint16_t*)(playback.audio->data + playback.pos);
-				for (uint32_t i = 0; i < num; i++) {
-					float f = ((int)src[i] - 32767) / 32767.0f;
-					accum[i] += f * gain;
-				}
-				playback.pos += to_mix;
-			}
-			for (int i = dev->playbacks.size()-1; i >= 0; i--) {
-				mu_assert(dev->playbacks[i].pos <= dev->playbacks[i].audio->len);
-				if (dev->playbacks[i].pos == dev->playbacks[i].audio->len)
-					mu::vec_remove_unordered(dev->playbacks, i);
-			}
-
-			// looped playbacks
-			for (auto& playback : dev->looped_playbacks) {
-				mu_assert(playback.pos < playback.audio->len);
-
-				float gain = glm::clamp(playback.gain, 0.0f, 1.0f);
-				uint32_t stream_byte_pos = 0;
-				while (stream_byte_pos < stream_len) {
-					uint32_t to_mix = min_u32(stream_len - stream_byte_pos, playback.audio->len - playback.pos);
-					uint32_t num = to_mix / sizeof(uint16_t);
-					uint32_t accum_idx = stream_byte_pos / sizeof(uint16_t);
-					uint16_t* src = (uint16_t*)(playback.audio->data + playback.pos);
-					for (uint32_t i = 0; i < num; i++) {
-						float f = ((int)src[i] - 32767) / 32767.0f;
-						accum[accum_idx + i] += f * gain;
-					}
-					stream_byte_pos += to_mix;
-					playback.pos += to_mix;
-					playback.pos %= playback.audio->len;
-				}
-			}
-
-			// convert float accum back to U16
-			for (uint32_t i = 0; i < num_u16; i++) {
-				float s = glm::clamp(accum[i], -1.0f, 1.0f);
-				((uint16_t*)stream)[i] = (uint16_t)((int)(s * 32767.0f) + 32767);
-			}
+		.callback = [](void* userdata, uint8_t* stream, int len) {
+			audio_mix(((AudioDevice*) userdata)->mixer, (float*) stream, len / (2 * sizeof(float)));
 		},
 		.userdata = self,
 	};
 
+	self->mixer.voices.reserve(2 * AUDIO_VOICES_MAX);
 	self->id = SDL_OpenAudioDevice(nullptr, false, &spec, nullptr, 0);
 	if (self->id == 0) {
 		mu::log_warning("no sound, failed to open the audio device: {}", SDL_GetError());
 		return;
 	}
 
-	self->playbacks.reserve(32);
-	self->looped_playbacks.reserve(32);
-
 	// unpause
 	SDL_PauseAudioDevice(self->id, false);
 }
 
 void audio_device_free(AudioDevice& self) {
+	{ // the callback must not see the buffers after they are freed
+		const AudioLock lock(self);
+		self.mixer.voices.clear();
+	}
+	if (self.id == 0) {
+		return;
+	}
 	SDL_PauseAudioDevice(self.id, true);
 #ifndef OS_MACOS
 	// macOS: SDL_CloseAudioDevice blocks on CoreAudio AudioUnitUninitialize (many ms).
@@ -125,124 +262,101 @@ void audio_device_free(AudioDevice& self) {
 #endif
 }
 
-void audio_device_play(AudioDevice& self, const AudioBuffer& audio) {
-	if (audio.len == 0 || self.id == 0) {
+void audio_device_play(AudioDevice& self, const AudioBuffer& audio, const AudioSource& source, bool is_loop) {
+	if (audio.samples.empty()) {
 		return;
 	}
-	SDL_LockAudioDevice(self.id);
-	self.playbacks.push_back(AudioPlayback { .audio = &audio });
-    SDL_UnlockAudioDevice(self.id);
-}
-
-uint64_t audio_device_play_looped(AudioDevice& self, const AudioBuffer& audio) {
-	if (audio.len == 0 || self.id == 0) {
-		return 0;
+	const AudioLock lock(self);
+	auto& mixer = self.mixer;
+	const float loudness = _loudness(mixer.listener, source);
+	if (loudness <= 0 && !is_loop) {
+		return; // too far away
 	}
-	SDL_LockAudioDevice(self.id);
-	uint64_t id = self.next_playback_id++;
-	self.looped_playbacks.push_back(AudioPlayback{&audio, 0, 1.0f, id});
-	SDL_UnlockAudioDevice(self.id);
-	return id;
-}
 
-void audio_device_set_gain(AudioDevice& self, uint64_t playback_id, float gain) {
-	SDL_LockAudioDevice(self.id);
-	for (auto& pb : self.looped_playbacks) {
-		if (pb.id == playback_id) {
-			pb.gain = gain;
-			break;
+	int same = 0;
+	AudioVoice *quietest = nullptr, *quietest_same = nullptr;
+	const auto is_quieter = [&](const AudioVoice& a, const AudioVoice* b) {
+		return b == nullptr || _loudness(mixer.listener, a.source) < _loudness(mixer.listener, b->source);
+	};
+	int count = 0;
+	for (auto& voice : mixer.voices) {
+		if (voice.key != 0) {
+			continue; // audio_device_loops_set() counts them
+		}
+		count++;
+		if (is_quieter(voice, quietest)) {
+			quietest = &voice;
+		}
+		if (voice.audio == &audio) {
+			same++;
+			if (is_quieter(voice, quietest_same)) {
+				quietest_same = &voice;
+			}
 		}
 	}
-	SDL_UnlockAudioDevice(self.id);
+
+	const AudioVoice voice { .audio = &audio, .source = source, .is_loop = is_loop, .gains = _hear(mixer.listener, source).gains };
+	if (auto* other = same >= AUDIO_SAME_MAX ? quietest_same : count >= AUDIO_VOICES_MAX ? quietest : nullptr) {
+		if (loudness >= _loudness(mixer.listener, other->source)) {
+			*other = voice;
+		}
+	} else {
+		mixer.voices.push_back(voice);
+	}
 }
 
-void audio_device_stop_by_id(AudioDevice& self, uint64_t playback_id) {
-	SDL_LockAudioDevice(self.id);
-	for (int i = self.looped_playbacks.size() - 1; i >= 0; i--) {
-		if (self.looped_playbacks[i].id == playback_id) {
-			mu::vec_remove_unordered(self.looped_playbacks, i);
-			break;
+void audio_device_loops_set(AudioDevice& self, const mu::Vec<AudioLoop>& loops) {
+	const AudioLock lock(self);
+	auto& mixer = self.mixer;
+
+	// the loudest of them
+	mu::Vec<std::pair<float, const AudioLoop*>> heard(mu::memory::tmp());
+	for (const auto& loop : loops) {
+		const float loudness = loop.audio && !loop.audio->samples.empty() ? _loudness(mixer.listener, loop.source) : 0;
+		if (loudness > 0) {
+			heard.push_back({loudness, &loop});
 		}
 	}
-	SDL_UnlockAudioDevice(self.id);
+	if (heard.size() > AUDIO_VOICES_MAX) {
+		std::nth_element(heard.begin(), heard.begin() + AUDIO_VOICES_MAX, heard.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+		heard.resize(AUDIO_VOICES_MAX);
+	}
+
+	for (int i = (int) mixer.voices.size() - 1; i >= 0; i--) {
+		auto& voice = mixer.voices[i];
+		if (voice.is_ending && voice.gains == glm::vec2{0, 0}) { // nobody mixes them if there is no device
+			mu::vec_remove_unordered(mixer.voices, i);
+		} else {
+			voice.is_ending = voice.is_ending || voice.key != 0;
+		}
+	}
+	for (const auto& [_, loop] : heard) {
+		const auto voice = std::find_if(mixer.voices.begin(), mixer.voices.end(), [&](const auto& voice) {
+			return voice.key == loop->key && voice.audio == loop->audio;
+		});
+		if (voice != mixer.voices.end()) {
+			voice->source = loop->source;
+			voice->is_ending = false;
+		} else {
+			mixer.voices.push_back(AudioVoice { .audio = loop->audio, .source = loop->source, .is_loop = true, .key = loop->key });
+		}
+	}
+}
+
+void audio_device_listener_set(AudioDevice& self, const AudioListener& listener) {
+	const AudioLock lock(self);
+	self.mixer.listener = listener;
 }
 
 bool audio_device_is_playing(const AudioDevice& self, const AudioBuffer& audio) {
-	SDL_LockAudioDevice(self.id);
-	mu_defer(SDL_UnlockAudioDevice(self.id));
-
-	for (const auto& playback : self.playbacks) {
-		if (playback.audio == &audio) {
-			return true;
-		}
-	}
-	for (const auto& playback : self.looped_playbacks) {
-		if (playback.audio == &audio) {
-			return true;
-		}
-	}
-	return false;
+	const AudioLock lock(self);
+	const auto& voices = self.mixer.voices;
+	return std::any_of(voices.begin(), voices.end(), [&](const auto& voice) { return voice.audio == &audio && !voice.is_ending; });
 }
 
 void audio_device_stop(AudioDevice& self, const AudioBuffer& audio) {
-    SDL_LockAudioDevice(self.id);
-	mu_defer(SDL_UnlockAudioDevice(self.id));
-
-	for (size_t i = 0; i < self.playbacks.size(); i++) {
-		if (self.playbacks[i].audio == &audio) {
-			self.playbacks.erase(self.playbacks.begin()+i);
-			return;
-		}
+	const AudioLock lock(self);
+	for (auto& voice : self.mixer.voices) {
+		voice.is_ending = voice.is_ending || voice.audio == &audio;
 	}
-
-	for (size_t i = 0; i < self.looped_playbacks.size(); i++) {
-		if (self.looped_playbacks[i].audio == &audio) {
-			self.looped_playbacks.erase(self.looped_playbacks.begin()+i);
-			return;
-		}
-	}
-
-	mu::log_warning("didn't find audio '{}' to stop", mu::file_get_base_name(audio.file_path));
 }
-
-namespace sys {
-
-	void audio_init(World& world) {
-		DEF_SYSTEM
-
-		audio_device_init(&world.audio_device);
-
-		// load audio buffers
-		auto file_paths = mu::dir_list_files_with(assets_path("sound"), [](const auto& s) { return s.ends_with(".wav"); });
-		for (const auto& file_path : file_paths) {
-			auto base = mu::file_get_base_name(file_path);
-			base.remove_suffix(mu::StrView(".wav").length());
-
-			world.audio_buffers[mu::Str(base)] = audio_buffer_from_wav(file_path);
-		}
-	}
-
-	void audio_free(World& world) {
-		DEF_SYSTEM
-
-		// the callback must not see the buffers after they are freed
-		SDL_PauseAudioDevice(world.audio_device.id, true);
-		SDL_LockAudioDevice(world.audio_device.id);
-		world.audio_device.playbacks.clear();
-		world.audio_device.looped_playbacks.clear();
-		SDL_UnlockAudioDevice(world.audio_device.id);
-
-		for (auto& [_, buf] : world.audio_buffers) {
-			audio_buffer_free(buf);
-		}
-
-		audio_device_free(world.audio_device);
-#ifdef OS_MACOS
-		// audio_device_free leaves it open, but only one can be open, and tests start many games in one process
-		if (world.headless) {
-			SDL_CloseAudioDevice(world.audio_device.id);
-		}
-#endif
-	}
-
-} // namespace sys

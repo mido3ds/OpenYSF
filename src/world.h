@@ -18,6 +18,11 @@
 #include "scenery.h"
 #include "ground_obj.h"
 #include "aircraft.h"
+#include "effects.h"
+#include "instruments.h"
+#include "pilot_menu.h"
+#include "airport.h"
+#include "pilot.h"
 #include "audio.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
@@ -74,9 +79,14 @@ struct Events {
 	bool doors_toggle, left_door_toggle, right_door_toggle, rear_door_toggle;
 	bool lights_toggle, nav_lights_toggle, beacon_toggle, strobe_toggle, landing_lights_toggle;
 	bool sensitivity_up, sensitivity_down, sensitivity_cycle;
+	bool smoke_selector_cycle;
 	bool turret_center;
+	bool nav_menu, adf_menu, nav_switch; // stations of NAV1, NAV2, ADF and heading bug in turn, or of ADF. NAV1 or NAV2 is current
+	bool hud_color_cycle, velocity_vector_toggle;
 	int turret_mouse_dx, turret_mouse_dy;
 	bool respawn; // the player, if it's destroyed
+	bool autopilot_menu, radio_menu;
+	std::optional<int> menu_digit; // 0..9, only while a menu is open, then the key doesn't do what it does otherwise
 	bool select_weapon, fire_aam, fire_agm, fire_rocket, drop_bomb, dispense_flare;
 	bool radar_range_cycle, radar_range_up, radar_range_down;
 	bool pause_toggle; // the only one that events_collect() handles itself, because nothing else runs in a pause
@@ -88,9 +98,17 @@ struct Events {
 
 	// happened once: stay set until the camera handles them
 	bool cockpit_cycle; // cockpit, then the external cameras of the aircraft
-	bool outside_cycle; // orbit, then chase
-	bool tower_cycle;
+	bool outside_cycle; // chase, fixed point, variable point
+	bool outside_angle_toggle; // orbit, or the same from a fixed angle
+	bool outside_relative;     // orbit
+	bool computer_cycle;       // from another aircraft to the player
+	bool tower_cycle, ils_cycle;
+	bool view_target_cycle;    // the aircraft that is seen
+	bool observer_view;
+	bool weapon_view;
+	bool sub_window_menu;      // open or close it
 	bool zoom_in, zoom_out;
+	int observer_mouse_dx, observer_mouse_dy;
 
 	// aircraft control, as long as it's pressed
 	bool stick_right;
@@ -105,11 +123,12 @@ struct Events {
 	bool trim_down;
 	bool turret_left, turret_right, turret_up, turret_down;
 	bool fire_weapon, fire_gun, smoke;
+	bool obs_left, obs_right; // of the current NAV, or the heading bug
 
 	// where the joystick is now, -1..1, empty if none has that function. +ve is to the right or back
 	std::optional<float> aileron_axis, elevator_axis, rudder_axis, turret_heading_axis, turret_pitch_axis;
 
-	bool cycle_backward; // Shift: tower_cycle goes to the previous one
+	bool cycle_backward; // Shift: views and aircraft to look at go to the previous one
 
 	// where the pilot looks, more than one at once is between them, as long as it's pressed
 	bool look_forward, look_back, look_left, look_right, look_up, look_down;
@@ -125,11 +144,26 @@ struct Events {
 	bool camera_flying_right;
 	bool camera_flying_left;
 	bool camera_flying_rotate_enabled;
+	bool observer_forward, observer_back; // trigger, and what chooses weapons otherwise
 
 	glm::ivec2 mouse_pos;
 
 	bool keys_down[SDL_NUM_SCANCODES]; // what the keyboard looks like now
 };
+
+// A second picture in the corner of the first one, from a camera of its own that has the same player.
+struct SubWindow {
+	bool is_open;
+	bool menu_is_open; // the list of what it can show, which takes the number keys
+	Camera camera;
+	Events events;     // of its camera only
+};
+
+// it needs a player
+bool sub_window_is_shown(const World& world);
+
+// false if the menu isn't open or doesn't know the key
+bool sub_window_menu_key(World& world, SDL_Keycode key);
 
 struct Signal {
 	uint16_t _num_listeners, _num_handles;
@@ -200,11 +234,12 @@ struct SegmentHit {
 	int index;               // in World::aircrafts or World::ground_objs
 };
 
-// Time of day and weather. Whoever simulates weather writes it, rendering reads it.
+// Time of day and weather, see wind_at() and canvas_atmosphere()
 struct Environment {
 	bool night;
 	float visibility = 20000; // metres, 5% of the color of a thing is left there. The default of config/flight.cfg
 	mu::Vec<CloudLayer> clouds;
+	float turbulence; // m/s, the wind changes by about that much from place to place, more in clouds
 };
 
 struct World {
@@ -243,10 +278,14 @@ struct World {
 	mu::Vec<Aircraft> aircrafts;
 	mu::Vec<GroundObj> ground_objs;
 	Scenery scenery;
-	glm::vec3 wind; // m/s, where the air goes to, the same everywhere
+	Airports airports;
+	PilotMenu pilot_menu;
+	glm::vec3 wind; // m/s, where the air goes to, without turbulence, see wind_at()
 	Environment environment;
+	Instruments instruments; // of the player
 
 	mu::Vec<Collision> collisions; // of the last simulation step
+	Effects effects;
 	mu::Vec<DamageEvent> damage_events; // since the last but one sim_advance(), read them after each sim_advance()
 
 	mu::Vec<Projectile> projectiles;
@@ -254,6 +293,7 @@ struct World {
 	mu::Map<mu::Str, Model> weapon_models; // .srf file -> model, only rendering uses and fills it
 
 	Camera camera;
+	SubWindow sub_window;
 	PerspectiveProjection projection;
 	CachedMatrices mats;
 
@@ -317,6 +357,12 @@ void aircraft_respawn(World& world, int index);
 // Move a destroyed aircraft by one simulation step: it falls, slides and stays there.
 void aircraft_wreck_advance(World& world, int index);
 
+// m/s, where the air goes to at a point of the world, with turbulence. What flies must use it and not World::wind.
+glm::vec3 wind_at(const World& world, const glm::vec3& pos);
+
+// How much of the view the clouds around a point hide, 0..1. Clouds go with the wind.
+float cloud_density_at(const World& world, const glm::vec3& pos);
+
 // The ground, or the deck of a ground object that is higher, under a point of the world. Decks are where YSFLIGHT lets
 // aircraft stand on ships, bridges and islands. Up to 1 m above the point is still under it, because wheels sink in.
 GroundSurface world_surface_at(const World& world, const glm::vec3& pos);
@@ -326,6 +372,7 @@ GroundSurface world_surface_at(const World& world, const glm::vec3& pos);
 // ignored_aircraft, ignored_ground_obj: index of the one that shot, or -1
 bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit,
 	int ignored_ground_obj = -1);
+
 
 // index of the aircraft that the user flies and the camera follows, -1 if none
 int player_index(const World& world);
@@ -344,9 +391,11 @@ namespace sys {
 	void input_free(World& world);
 	void events_collect(World& world);
 	void input_prepare_render(World& world);
+	void sub_window_prepare_render(World& world);
 
 	void audio_init(World& world);
 	void audio_free(World& world);
+	void sounds_update(World& world); // once after each sim_advance() and after the camera has moved
 
 	void imgui_init(World& world);
 	void imgui_free(World& world);
@@ -360,18 +409,22 @@ namespace sys {
 	void projection_init(World& world);
 	void projection_update(World& world);
 	void camera_update(World& world);
+	void bomb_sight_prepare_render(World& world);
 	void cached_matrices_recalc(World& world);
 
 	void aircrafts_init(World& world);
 	void aircrafts_free(World& world);
 	void _aircrafts_apply_user_controls(World& world);
+	void pilots_update(World& world);
+	void gunners_update(World& world);
+	void pilot_menu_update(World& world);
+	void pilot_menu_prepare_render(World& world);
 	void _aircrafts_update_systems(World& world);
 	void _aircrafts_apply_physics(World& world);
 	void _aircrafts_animate(World& world);
 	void aircrafts_load(World& world);
 	void aircrafts_park(World& world);
 	void aircrafts_update(World& world);
-	void aircrafts_update_audio(World& world);
 	void aircrafts_prepare_render(World& world);
 
 	void _weapons_apply_user_controls(World& world);
@@ -380,6 +433,7 @@ namespace sys {
 	void weapons_prepare_render(World& world);
 	void weapons_free(World& world);
 
+	void instruments_update(World& world);
 	void hud_prepare_render(World& world);
 
 	void ground_objs_init(World& world);
@@ -387,6 +441,7 @@ namespace sys {
 	void _ground_objs_animate(World& world);
 	void _ground_objs_apply_physics(World& world);
 	void ground_objs_load(World& world);
+	void airports_load(World& world);
 	void ground_objs_update(World& world);
 	void ground_objs_prepare_render(World& world);
 
@@ -400,10 +455,17 @@ namespace sys {
 	void aircrafts_handle_crashes(World& world);
 	void collisions_prepare_render(World& world);
 
+	void effects_update(World& world);
+	void effects_prepare_render(World& world);
+	void clouds_prepare_render(World& world);
+
 	void canvas_init(World& world);
 	void canvas_free(World& world);
 	void canvas_rendering_begin(World& world);
 	void canvas_rendering_end(World& world);
+	void canvas_lists_clear(World& world); // forget what was added
+	void canvas_sub_window_begin(World& world, glm::ivec2 size);
+	void canvas_sub_window_end(World& world);
 	void canvas_resolve(World& world);
 	void canvas_render_ground(World& world);
 	void canvas_render_gnd_pictures(World& world);

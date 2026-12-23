@@ -501,11 +501,24 @@ void aircraft_load(Aircraft& self) {
 	datmap_get_floats(self.dat, "SCRNCNTR", {&self.screen_center.x, &self.screen_center.y});
 	self.screen_center = glm::clamp(self.screen_center, -1.0f, 1.0f);
 
+	// INITZOOM 1.7, only cessna172r.dat has it
+	self.initial_zoom = 1;
+	datmap_get_floats(self.dat, "INITZOOM", {&self.initial_zoom});
+	self.initial_zoom = glm::clamp(self.initial_zoom, 0.1f, 10.0f);
+
 	self.excameras = datmap_get_excameras(self.dat);
+	self.panel = instrument_panel_from_dat(self.dat);
+
+	// STALHORN TRUE                 #STALL WARNING HORN
+	self.horns.stall = datmap_get_bool(self.dat, "STALHORN", true);
+	// GEARHORN FALSE                #NO LANDING-GEAR WARNING HORN (for low-altitude aerobatics)
+	self.horns.gear = datmap_get_bool(self.dat, "GEARHORN", true);
+	self.horns.landing_speed = get("REFVLAND", 0);
 
 	aircraft_load_weapons(self);
 
 	aircraft_load_crash(self);
+	aircraft_load_effects(self);
 
 	self.should_be_loaded = false;
 }
@@ -532,6 +545,11 @@ void aircraft_unload(Aircraft& self) {
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.start = start_info;
+	if (start_info.iff != -1) {
+		self.iff = start_info.iff;
+	}
+	self.deck = -1;
+	self.deck_velocity = {};
 	self.has_start = true;
 	self.damage.taken = 0;
 	self.damage.destroyed = false;
@@ -547,6 +565,7 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.step_start = {self.translation, self.velocity, self.orientation}; // nobody sees it on the way there
 	self.angular_velocity = {};
 	self.forces.ground = 0;
+	self.heard = {};
 	self.should_be_parked = start_info.landing_gear_is_out && start_info.speed == 0;
 }
 
@@ -600,12 +619,8 @@ namespace sys {
 
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			if (world.aircrafts[i].should_be_removed) {
-				if (world.aircrafts[i].audio_playback_id != 0) {
-					audio_device_stop_by_id(world.audio_device, world.aircrafts[i].audio_playback_id);
-					world.aircrafts[i].audio_playback_id = 0;
-				}
-
 				const int tracked_model_index = player_index(world);
+				camera_aircraft_removed(world, i);
 
 				aircraft_unload(world.aircrafts[i]);
 				world.aircrafts.erase(world.aircrafts.begin()+i);
@@ -639,10 +654,6 @@ namespace sys {
 		DEF_SYSTEM
 
 		for (auto& aircraft : world.aircrafts) {
-			if (aircraft.audio_playback_id != 0) {
-				audio_device_stop_by_id(world.audio_device, aircraft.audio_playback_id);
-				aircraft.audio_playback_id = 0;
-			}
 			aircraft_unload(aircraft);
 		}
 	}
@@ -652,11 +663,15 @@ namespace sys {
 
 		if (const int player = player_index(world); world.events.respawn && player != -1 && world.aircrafts[player].damage.destroyed) {
 			world.events.respawn = false;
+			world.events.radio_menu = false; // it has the same key
 			aircraft_respawn(world, player);
 		}
 
 		if (signal_handle(world.signals.scenery_loaded)) {
 			for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+				if (world.aircrafts[i].is_traffic) {
+					continue; // airports_load() removes it
+				}
 				if (i < (int) world.scenery.start_infos.size()) {
 					aircraft_set_start(world.aircrafts[i], world.scenery.start_infos[i]);
 				} else {
@@ -669,6 +684,22 @@ namespace sys {
 		_aircrafts_remove(world);
 	}
 
+	// a start on a ship is where the ship is now
+	static void _go_to_carrier(const World& world, Aircraft& self) {
+		if (!self.has_start || self.start.carrier.empty()) {
+			return;
+		}
+		for (const auto& ground_obj : world.ground_objs) {
+			if (ground_obj.spawn.tag == self.start.carrier) {
+				const auto pose = local_euler_angles_matrix(ground_obj.angles, ground_obj.translation)
+					* transformation_matrix(self.start.carrier_position, self.start.carrier_attitude);
+				self.translation = glm::vec3(pose[3]);
+				self.orientation = glm::quat_cast(glm::mat3(pose));
+				return;
+			}
+		}
+	}
+
 	void aircrafts_park(World& world) {
 		DEF_SYSTEM
 
@@ -677,9 +708,15 @@ namespace sys {
 		for (auto& aircraft : world.aircrafts) {
 			if (aircraft.should_be_parked) {
 				aircraft.should_be_parked = false;
+				_go_to_carrier(world, aircraft);
 				const auto ground = world_surface_at(world, aircraft.translation);
 				if (aircraft_altitude(aircraft, ground.y) < aircraft.landing_gear.rest_height + NEAR) {
 					aircraft_park(aircraft, ground);
+					aircraft.deck = ground.deck;
+					if (ground.deck != -1) {
+						aircraft.velocity = aircraft.deck_velocity
+							= ground_obj_velocity_at(world.ground_objs[ground.deck], aircraft.translation);
+					}
 				}
 			}
 		}
@@ -689,6 +726,9 @@ namespace sys {
 		DEF_SYSTEM
 
 		_aircrafts_apply_user_controls(world);
+		pilot_menu_update(world);
+		pilots_update(world);
+		gunners_update(world);
 		_aircrafts_update_systems(world);
 		_aircrafts_apply_physics(world);
 		_aircrafts_animate(world);

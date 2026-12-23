@@ -75,14 +75,24 @@ class Start(unittest.TestCase):
         self.assertIn(b"OpenYSF needs the data files of YSFLIGHT", done.stderr)
 
     def test_a_missing_file(self):
-        for file in ("misc/groundtile.png", "sound/prop3.wav"):
-            with self.subTest(file=file), tempfile.TemporaryDirectory() as directory:
-                assets = Path(directory) / "assets"
-                shutil.copytree(harness.FIXTURES, assets)
-                (assets / file).unlink()
-                done = run("--assets", str(assets), "--headless", "--control")
-                self.assertEqual(done.returncode, 1)
-                self.assertIn(file.encode(), done.stderr)
+        with tempfile.TemporaryDirectory() as directory:
+            assets = Path(directory) / "assets"
+            shutil.copytree(harness.FIXTURES, assets)
+            (assets / "misc/groundtile.png").unlink()
+            done = run("--assets", str(assets), "--headless", "--control")
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(b"misc/groundtile.png", done.stderr)
+
+    def test_missing_sounds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            assets = Path(directory) / "assets"
+            shutil.copytree(harness.FIXTURES, assets)
+            for file in (assets / "sound").iterdir():
+                file.unlink()
+            done = run("--assets", str(assets), "--headless", "--control", commands="step 30\n")
+            self.assertEqual(done.returncode, 0)
+            self.assertTrue(json.loads(done.stdout)["ok"])
+            self.assertIn(b"prop3.wav", done.stderr)  # the user is told what is silent
 
     def test_malformed_files(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,5 +1,5 @@
 # OpenYSF Agent Knowledge Base
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Project Overview
 OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
@@ -28,16 +28,39 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/aircraft_physics.cpp` | Engine, fuel, forces, torques, ground contact |
 | `src/propeller.{h,cpp}` | Thrust of the `REALPROP` engines |
 | `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
-| `src/aircraft_audio.cpp`, `src/audio.{h,cpp}` | Engine sounds, audio device and mixing |
-| `src/aircraft_render.cpp`, `src/hud.cpp` | Push aircraft and HUD to the canvas |
+| `src/audio.{h,cpp}` | Audio device, buffers and the mixer, knows nothing of the world |
+| `src/sounds.cpp` | All sounds of the world: loops of aircraft, and what the event lists say |
+| `src/aircraft_render.cpp` | Push aircraft to the canvas |
+| `src/hud.{h,cpp}` | Which view has a HUD or a panel (`hud_shown`), standard and simple HUD, messages, menu, black-out |
+| `src/hud_pen.{h,cpp}`, `src/stroke_font.h` | Lines, filled shapes and letters on the picture, on the glass of the HUD or on a panel |
+| `src/instrument_panel.{h,cpp}` | `INSTPANL`: `.ist` files and all the gauges |
+| `src/instruments.{h,cpp}` | `Instruments` of the player, `flight_data` (what gauges show, in kt and ft), receivers and their menu, warnings, strain by g |
+| `src/nav.{h,cpp}` | VOR, NDB, ILS and DME: stations from ground objects, what a receiver shows |
+| `src/radar.{h,cpp}` | What the radar sees and its picture |
 | `src/ground_obj.{h,cpp}`, `src/ground_obj_animation.cpp` | Ground objects, all systems |
 | `src/scenery.{h,cpp}` | `Scenery`, `scenery_surface_at`, load, place and draw fields |
 | `src/collision.cpp` | Who touches whom to `World::collisions`, decks of ground objects, `world_segment_hit`, draw boxes |
 | `src/collision_model.{h,cpp}` | Triangles of a collision model, do two of them touch on their way, segment against one |
 | `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
-| `src/camera.{h,cpp}` | Camera modes, projection, cached matrices |
+| `src/effects.{h,cpp}` | Particles and trails: explosions, fire, smoke, vapor, contrails, tracers, landing lights |
+| `src/weather.cpp` | `wind_at` (turbulence), single clouds and `cloud_density_at` |
+| `src/camera.{h,cpp}` | All views, projection, cached matrices |
+| `src/sub_window.cpp` | Menu of the second picture in the corner, `render_frame` draws it |
+| `src/airport.{h,cpp}` | `World::airports`: runways, their ILS, decks to land on, ways to taxi |
+| `src/pilot.{h,cpp}` | Computer pilots: orders, and what they do first in each step |
+| `src/pilot_flight.cpp` | How pilots fly: `pilot_steer`, `pilot_follow`, circles and lines |
+| `src/pilot_runway.cpp`, `src/pilot_tasks.h` | Taxi, take off, approach, landing, terrain ahead |
+| `src/pilot_combat.cpp` | Dogfight, ground attack, bombing, get out of the way of missiles, the ground and others |
+| `src/pilot_menu.{h,cpp}` | Autopilot and radio menus |
+| `src/gunners.cpp` | Targets of turrets, those of aircraft and those on the ground |
+| `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
+| `src/weapons.{h,cpp}` | What each weapon is like (`weapon_spec`), lock on, aim, fire, the keys |
+| `src/loadout.cpp` | What aircraft and ground objects carry: `HRDPOINT`, `LOADWEPN`, `INIT*`, turrets, `AAA`, `SAM` and cannons |
+| `src/projectiles.cpp` | How rounds, missiles, bombs and flares fly, seekers, fuses, what they hit, `aircraft_bomb_impact` |
+| `src/weapons_render.cpp` | Models of weapons under the wings and in the air |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
 | `src/canvas_shaders.h` | All GLSL |
+| `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
 | `src/field.{h,cpp}` | `.fld` |
 | `src/dat.{h,cpp}`, `src/stp.{h,cpp}`, `src/templates.{h,cpp}` | `.dat`, `.stp`, `.lst` |
@@ -92,8 +115,16 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   A slow file gets shards by `E2E_SHARDS_<name>` in CMakeLists.txt and `harness.shard(items)`.
 - `tests/fixtures/systems/` has an aircraft with every device and a part of every animation class, and a `ctlassign.cfg`.
   `test_systems.py` copies it over a copy of `tests/fixtures`, so that the others don't see it.
+- `tests/fixtures/pilots/` has an airfield with an ILS, a ridge, a road, a ship and an air route. `tests/airfield.h` makes a world
+  of it with aircraft in the air. A flight of minutes takes seconds, run `open-ysf-tests test_pilot` after any change of the flight
+  model, and `test_assets_pilot` flies the original aircraft.
 - `tests/fixtures/` has the layout of a YSFLIGHT installation with a few made up files, `open-ysf --assets tests/fixtures` works.
   The text files are written by hand, `generate.py` writes the images and sounds.
+- `tests/fixtures/instruments/` has radio stations, a scenery with them and an aircraft with a panel, `test_instruments.py` copies
+  its `.lst` files into a copy of `tests/fixtures`.
+- `tests/fixtures/weapons/` has a fighter, a bomber, a gunship and an anti-aircraft gun, `tests/weapons.h` puts them in an empty world.
+  Guns on the ground and gunners fire by themselves when `iff` differs. `test_assets_weapons` fires all that the original files carry.
+- What is on the HUD is in `tests/unit/test_hud.cpp`: `canvas.hud_geoms.list_texts` and `list_lines`, no window needed.
 - Never commit an original file, or a part or a screenshot of one.
 
 ## Control protocol
@@ -113,10 +144,23 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `damage` of each aircraft: `taken`, `strength`, `destroyed` and `cause`.
 - `set settings.mid_air_collision`, `no_tail_strike`, `can_land_anywhere` and `overstress` are the rules of crashes,
   `set settings.collision 0` turns all of them off.
+- `state` has `instruments`: what the player reads on the HUD and the panel, in kt, ft and nautical miles, the stations, the menu and
+  the radar. `message <text>` shows a line to the player.
+- `set settings.hud_always 1` shows the HUD from outside too, where the game begins. `hud_simple`, `instrument_panel`,
+  `indicated_airspeed`, `blackout`, `gunsight` and `radar_altitude_min` are options of the manual.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
+- `pilot <index> land name=<runway>` gives an order to the pilot of an aircraft, `help` has all of them, `pilot <index> none` ends it.
+  `state` has `pilot` (task, phase, runway) of each aircraft and `pilot_menu`. `runways` lists names to land at,
+  `ground-objects` what there is to attack. `set aircraft.<index>.iff` (0 to 3) makes enemies of those that have another one.
+- `select-weapon <index> <name>`, `load-weapon <index> <name> <count>` (`none` takes all off but the gun) and `fire <index> [name]` are for
+  any aircraft. `state` has `weapons` of each one (selected, counts, locked, kills) and all `projectiles`.
+- `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
-- `environment.night`, `environment.visibility` and `environment.clouds` (coverage 0..1, bottom and top in metres) change light and
-  weather, `settings.antialiasing` (samples), `settings.shadows` and `settings.fog` how it is drawn.
+- `environment.night`, `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
+  metres) change light and weather, `settings.antialiasing` (samples), `settings.shadows`, `settings.fog`, `settings.light_dir` and
+  `settings.solid_clouds` how it is drawn.
+- `damage-ground <index> <points>` damages a ground object. `effects` of `state` counts the particles and points of trails that are
+  visible, a picture is as before an explosion when both are 0 again.
 - `frame-time <n>` draws n frames as fast as possible and returns the milliseconds of one, to compare before and after a change.
   Use a Release build, and the same `--size`.
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
@@ -125,6 +169,17 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay, doors) and of `Aircraft::turrets`. Physics, animation and
   HUD read `actual`. `aircraft_controls_advance` and `turret_advance` move `actual`.
+- **Pilots**: `pilot_command(aircraft, order)` lets a computer fly, `pilot_disengage` ends it. Who moves the stick of the player
+  ends it too. Pilots only write `controls`, the commands of turrets and `weapons`, never the place or the speed of an aircraft.
+  A new task has a case in `sys::pilots_update`, bends the path by `pilot_steer` or `pilot_follow`, and stays away from the ground.
+- **Ids**: `Aircraft::id` and `GroundObj::id` name one that may be gone, `world_find_aircraft` and `world_find_ground_obj` find it. Indices
+  change when something is removed. A respawned aircraft has a new id, and orders about it follow.
+- **Friend or foe**: `iff` of aircraft and ground objects, two are hostile when it differs. That goes for traffic too.
+- **Moving ground objects**: `sys::ground_objs_update` moves ships and vehicles along their ground path, and what stands on a deck
+  goes with it. `Aircraft::deck_velocity` is that of the ground under the wheels.
+- **Airports**: `World::airports` is made when a scenery is loaded. Decks move, so find a runway again
+  (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now.
+- **Menus**: digits go to an open menu as `Events::menu_digit` in place of their own functions.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
   and after a key it goes back to the center.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
@@ -137,15 +192,34 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Wheels**: the origin of an aircraft isn't at its wheels. `aircraft_park(aircraft, ground)` puts it on them, `sim_load` does it
   for `should_be_parked`. `forces.ground` tells how strong all are pressed, and `aircraft_on_ground(aircraft)` if one is. The flight
   model survives any landing, `aircrafts_handle_crashes` decides that it was a crash.
-- **Wind**: `World::wind` moves the air. `velocity` is over the ground, `aircraft_airspeed()` and `aircraft_angle_of_attack()` are to
-  the air.
+- **Wind**: `World::wind` moves the air, and `wind_at(world, pos)` adds the turbulence. What flies must use that one, aircraft have it
+  in `Aircraft::wind`. Clouds, smoke and gusts go with `World::wind`. `velocity` is over the ground, `aircraft_airspeed()` and
+  `aircraft_angle_of_attack()` are to the air.
 - **Damage**: only `aircraft_damage` and `ground_obj_damage` change `damage`. Both add to `World::damage_events` (hit, destroyed,
   wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
   `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it, loaded and on its wheels, so a
   frame may come before the next step. `Events::respawn` (Enter) does that to a destroyed player, also in a pause.
 - **g limit**: `crash.load_max` and `load_min` are what the wings break at, `LOAD_BREAKS` times what `CATEGORY` allows. The stick
   can't ask for more than what is allowed, only a gust or a collision can.
-- **Weapons**: `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the way of a bullet in one step.
+- **Weapons**: `src/weapons.h` is the whole interface. Who controls an aircraft sets `trigger`, `trigger_gun`, `trigger_smoke` and
+  `selected` before `weapons_update`, which clears the triggers, or calls `aircraft_fire_weapon`. `aircraft_turret_aim` and
+  `ground_obj_turret_aim` turn a turret and pull its trigger once it points there, call them in each step. Change what is loaded only by
+  `aircraft_load_weapon` and `aircraft_unload_weapons`, because weight and drag go with it. The tests of the flight model take it off,
+  the numbers of `.dat` files are of a clean aircraft.
+- **Projectiles**: live in `World::projectiles`, find one by its id. What they do is in `World::weapon_events`. Nothing about weapons is
+  random, and nothing may depend on the value of an id, so the same fight ends in the same way. What ground objects fire doesn't hurt
+  their own team, what aircraft fire does. `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the
+  way in one step.
+- **Messages**: `message_show(world, text)` shows a line to the player for some seconds, whatever he looks at.
+- **Navigation**: the ground object is the station: `VORRANGE`, `NDBRANGE` and `DISTMESR` of its `.dat`, `ILS` of its `.acp`. Bearings
+  and courses are radians from true north, only OBS, heading bug and what gauges show are degrees from magnetic north, which is
+  true - `MAGVAR`. `Instruments::stations` are indices in `World::ground_objs`, whoever removes one there calls
+  `instruments_ground_obj_removed()`.
+- **Instruments**: gauges, HUD and `state` take their numbers from `flight_data()`, and what they show of weapons from
+  `weapons_shown()`, which reads `Aircraft::weapons`. `World::instruments` is only for the player.
+- **HUD**: draw with a `HudPen`, never with places on the canvas. 0 is the middle of its plane and 1 its upper edge, x is as long as y.
+  In the cockpit the plane is the glass, so the pitch ladder, the velocity vector and the target are where they are outside.
+- **Digits**: while a menu is open `Events::menu_digit` has 0-6 and 9, and these keys do nothing else.
 - **step_start** of aircraft and ground objects is the pose when the step began, after loading. Collisions are searched on the
   way from there, so nothing is too fast for them, and moving something by hand between two steps is never a collision.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
@@ -161,8 +235,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   multiply `mats.projection_view` with a place in the world, floats are too coarse for that a few kilometres from the origin.
 - **Shaders** start with `GLSL_WORLD_FUNCTIONS` and are used by `_program_use()`. What has a place in the world writes
   `gl_FragDepth = depth_at(w)`, because the depth buffer is logarithmic, and mixes with `haze_color` by `fog_visible()`.
-- **Light and weather**: `World::environment` has night, visibility and cloud layers. Weather and time of day write it, only
-  `canvas_atmosphere()` reads it, and drawing reads `Canvas::atmosphere`.
+- **Light and weather**: `World::environment` has night, visibility, turbulence and cloud layers. Missions and menus write it.
+  `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads. A layer up to `CLOUDS_OVERCAST` consists of
+  single clouds, each square of a grid always has the same one, and `cloud_density_at()` says how much one hides.
+- **Effects**: `effects_update` is the last system of a step. It reads what happened, `World::damage_events` and
+  `World::weapon_events` with the time of this step, and what is there: `World::projectiles`, `AircraftWeapons::smoke_on`, damage,
+  forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their
+  place follows from their age. Both have a fixed budget, the new ones replace the old ones. Whatever leaves a trail keeps the
+  serial of its end and gives it to `effects_trail()` in each step.
+- **Sprites**: smoke, fire and clouds are quads around the camera (`canvas::Sprite`), and `canvas_render_transparent` sorts them
+  together with the transparent faces of models. `glow` 1 only adds light, 0 covers what is behind and is lit by the sun.
 - **OpenGL errors**: each pass ends with `gl_process_errors(__func__)`, which panics in debug builds. Culling stays off, some
   shipped models are open. A sampler always has a texture, `Canvas::white_texture` if there is none.
 - **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
@@ -180,7 +262,12 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `transformation_matrix(translation, rotation)` is the only place that knows it.
 - **Memory**: `mu::memory::tmp()` and the arena of the canvas are freed after each frame, so nothing may keep what it got from
   them. Reset them by `memory_reset_tmp()` and `arena_reset()`, because `mu::memory::reset_tmp()` and `arena = {}` leak.
-- **Sound**: there may be no audio device, then `AudioDevice::id` is 0 and everything else works.
+- **Sound**: only `sounds.cpp` plays something, once after each `sim_advance`, and it only reads. To add a sound for something that
+  happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
+  anymore, so nobody has to stop it. There may be no audio device or no file in `sound/`, then everything else works.
+- **Views**: `Camera::aircraft` is the player and nothing else, `camera_viewed_aircraft()` is what the picture is about, and
+  `camera_shows_hud()` and `camera_eye_in_cockpit()` say what belongs in it. Never compare `Camera::mode` for that. Everything
+  that `*_prepare_render` does may happen twice in a frame, the second time with the camera of the sub window in `World::camera`.
 - **Files of the user**: a malformed one logs a warning and is skipped, at most the object that needs it is missing.
   `assets_missing_message()` lists the few files that the program can't start without.
 
@@ -214,15 +301,18 @@ struct World {
   Scenery scenery                          // current loaded scenery
   mu::Vec<Collision> collisions            // of the last simulation step
   mu::Vec<DamageEvent> damage_events       // read them after each sim_advance
+  Effects effects                          // particles and points of trails, in rings
 
-  Camera                                   // Tracking (orbit) or Flying (FPS)
+  Camera                                   // see Camera System
+  SubWindow { is_open, menu_is_open, Camera, Events }
   PerspectiveProjection                    // near=0.01, far=100000, fovy=45°, center (SCRNCNTR), magnification
   CachedMatrices                           // view, proj, view·proj + inverses
 
   Signals                                  // quit, wnd_configs_changed, scenery_loaded
   Events                                   // input (keyboard/mouse/scripts)
+  Instruments                              // stations, OBS, warnings, messages of the player
   Settings                                 // fullscreen, fps limit, rendering options
-  Environment { night, visibility, clouds } // read by canvas_atmosphere()
+  Environment { night, visibility, clouds, turbulence }
 
   Canvas                                   // deferred render command buffer (arena-allocated)
   mu::Str screenshot_path                  // render_frame saves the frame there
@@ -289,7 +379,7 @@ Field {                                   // recursive FLD node
   mu::Vec<GroundObjSpawn> gobs            // GOB, and those of the .yfs file in the root
   mu::Vec<FieldGroundPath> ground_paths   // PST: coasts and lakes (area), taxiways, ways of ships and vehicles
   mu::Vec<AirRoute> air_routes            // AIRROUTE
-  mu::Vec<AircraftSpawn> aircraft_spawns  // AOB, not used yet
+  mu::Vec<AircraftSpawn> aircraft_spawns  // AOB, traffic
   base_elevation, magnetic_variation, version, title, can_resume  // of the root only
   mat4 transformation; vec3 translation/rotation
 }
@@ -300,7 +390,6 @@ FieldID: NONE=0, RUNWAY=1, TAXIWAY=2, AIRPORT_AREA=4,
 
 Aircraft {                                // per-instance
   AircraftTemplate; Model; cockpit_model; coarse_model; DATMap
-  AudioBuffer* engine_sound
   AABB initial_aabb, current_aabb
   vec3 translation; quat orientation; vec3 angular_velocity
   vec3 acceleration, velocity, wind
@@ -311,7 +400,7 @@ Aircraft {                                // per-instance
   cl_consts, cd_consts, maneuver           // from the REF*, C*MAN*, C*STAB and MXIPT* keys
   Engine { speed_percent, thrust_mili, thrust_abrn, propeller_power, propellers, nozzle_dirs, fuel_mili, ... }
   mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side, ground }
-  excameras, cockpit_pos, cockpit_angles, screen_center
+  excameras, InstrumentPanel panel, cockpit_pos, cockpit_angles, screen_center
   collision_model, Damage damage, crash, StartInfo start
   step_start                               // pose before the last step, for collisions and aircraft_pose_shown()
 }
@@ -321,6 +410,7 @@ Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo>; SceneryGround ground 
 GroundObj { GroundObjTemplate; Model; DATMap
   AABB initial/current; vec3 translation; LocalEulerAngles angles
   float speed; bool visible
+  NavAid nav_aid                          // what it sends to receivers
   GroundObjSpawn spawn                    // tag, iff, path_tag... of the scenery
 }
 ```
@@ -334,17 +424,23 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
     scenery_update        load, place fields, fire `scenery_loaded`
     aircrafts_load        start positions, reload, remove
     ground_objs_load      spawn from Field.gobs, reload, remove
+    airports_load         runways of a new scenery, its traffic
     aircrafts_park        put aircraft on their wheels, on the ground or a deck
   collisions_begin_step   remember where everything is, in step_start
-  aircrafts_update        controls, physics, animation
-  ground_objs_update      move
+  aircrafts_update        user controls, menus, pilots, gunners, physics, animation
+  ground_objs_update      move ships and vehicles, and who stands on them
   models_handle_collision who touched whom to World::collisions, damage
   aircrafts_handle_crashes damage by the ground
+  projectiles_update      missiles, rounds and bombs fly and hit
+  weapons_update          lock on, fire what the triggers want
+  instruments_update      keys of receivers, menu, radar and HUD, strain by g, warnings, old messages
+  effects_update          smoke, fire and trails of all that happened, after everybody else
 render_frame
   projection_update, camera_update, cached_matrices_recalc
-  scenery/aircrafts/hud/ground_objs/collisions _prepare_render
+  scenery/aircrafts/hud/ground_objs/collisions/effects/clouds _prepare_render
   canvas_render_*, imgui windows, swap, reset tmp memory
-aircrafts_update_audio  engine sounds by distance to the camera
+  the same again from cached_matrices_recalc on for the sub window, if it's open
+sounds_update           loops and events to the mixer, as they are heard at the camera
 ```
 With `--control` the loop is `control_loop()`, and `step` does the same for each of its frames, but draws only if the window is visible.
 
@@ -394,6 +490,8 @@ _animate: _aircraft_mesh_animate has every animation class, and says which STA i
 Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are.
 
 **DAT Keys → Aircraft Fields** (`src/aircraft.cpp`, the comments in the files describe them):
+- `HRDPOINT`, `LOADWEPN`, `UNLOADWP`, `INIT*`, `MAXN*`, `*SLOT_`, `GUNPOWER`, `GUNINTVL`, `MACHNGUN`, `SMOKEOIL`, `RADARCRS`... → weapons
+  (`src/loadout.cpp` describes them all)
 - `WEIGHCLN`, `WEIGFUEL`, `WEIGLOAD`, `INITFUEL`, `INITLOAD` → mass
 - `THRMILIT`, `THRAFTBN`, `AFTBURNR`, `THRSTREV`, `TRSTDIR0`, `TRSTDIR1` → jet
 - `PROPELLR`, `PROPEFCY`, `PROPVMIN` → propeller, or `NREALPRP` and the `REALPROP` blocks if they are complete
@@ -404,15 +502,22 @@ Don't add a factor to make something feel right: the numbers of the `.dat` files
 - `CRITSPED`, `MAXSPEED` → drag at high speed
 - `REFLNRWY`, `TIREFRIC` → brakes and rolling wheels
 - `HTRADIUS`, `VAPORPO1` → inertia, and half of the span
+- `VAPORPO0`, `VAPORPO1` → tips of the swept and spread wings, vapor comes from there (`src/effects.cpp`)
+- `SMOKEGEN` (up to 4), `SMOKECOL` (generator, red, green, blue) → smoke to draw in the sky, and contrails (`src/effects.cpp`)
+- `NOSHADOW` of ground objects → no shadow
 - `CLBYFLAP`, `CDBYFLAP`, `CDBYGEAR`, `CDSPOILR`, `CLVARGEO`, `CDVARGEO` → what devices change
 - `CTLATVGW`, `CTLINVGW`, `VGWSPED1`, `VGWSPED2` → variable wing
 - `MXIPTAOA`, `MXIPTSSA`, `MXIPTROL`, `MANESPD1`, `MANESPD2`, `CPITMANE`, `CPITSTAB`, `CYAWMANE`, `CYAWSTAB`, `CROLLMAN` → turning
 - `PSTMPTCH`, `PSTMYAW_`, `PSTMROLL`, `PSTMSPD1`, `PSTMSPD2`, `PSTMPWR1`, `PSTMPWR2` → turning by thrust where the air is too slow
 - `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR` → wheels and how the parked aircraft stands on them
 - `STRENGTH`, `HTRADIUS`, `CATEGORY`, `MAXSPEED` → damage it survives, sphere around it, g and speed it survives
-- of ground objects: `STRENGTH`, `HTRADIUS`, `MINIDAMG` (weaker hits do nothing), `CARRIER` (`.acp`, its first line is the deck)
-- `COCKPITP`, `EXCAMERA` → places in the aircraft
+- of ground objects: `STRENGTH`, `HTRADIUS`, `MINIDAMG` (weaker hits do nothing), `CARRIER` (`.acp`, its first line is the deck,
+  `ILS` is where aircraft come down), `VORRANGE`, `NDBRANGE`, `DISTMESR`
+- `COCKPITP`, `EXCAMERA` → places in the aircraft. `INSIDE` sees the cockpit, `NOHUD` and `CABIN` have no HUD
+- `INITZOOM` → magnification that the cockpit begins with
+- `STALHORN`, `GEARHORN` → horns, on without the key
 - `COCKPITA`, `SCRNCNTR` → where the pilot looks to, and where that is in the picture
+- `INSTPANL` (`.ist`), `ISPNLPOS`, `ISPNLSCL`, `ISPNLATT`, `ISPNLHUD`, `CKPITIST`, `CKPITHUD` → instrument panel, and if there is a HUD too
 - `RETRGEAR`, `HASSPOIL`, `VARGEOMW`, `TRSTVCTR`, `VRGMNOSE`, `THRSTREV`, `BOMINBAY` → `Aircraft::has`
 - `CTLLDGEA`, `CTLTHROT` (without a start position), `CTLBRAKE`, `CTLSPOIL`, `CTLABRNR`, `CTLIFLAP` → controls when it's loaded
 - `FLAPPOSI`, `NMTURRET`, `TURRETHD`, `TURRETPT`, `TURRETNM`, `TURRETNH`, `TURRETNP`, `TURRETCT` → flap steps and turrets, these
@@ -427,10 +532,10 @@ canvas_rendering_begin        bind Canvas::target, a multisampled framebuffer, a
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
   → canvas_render_scenery        terrains, field meshes, pictures on terrains
   → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
-  → canvas_render_shadows        flattened aircraft, each pixel gets dark once (stencil), on decks too
+  → canvas_render_shadows        flattened aircraft and ground objects, each pixel gets dark once (stencil), on decks too
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
-  → canvas_render_clouds         both sides of each cloud layer
-  → canvas_render_transparent    transparent faces of everything, the farthest first
+  → canvas_render_clouds         both sides of overcast layers, and of all without settings.solid_clouds
+  → canvas_render_transparent    transparent faces and sprites (smoke, fire, single clouds), the farthest first
   → canvas_render_axes, _lines, _text       debug gizmos, force vectors and their labels
   → canvas_render_hud_geoms, _hud_text      HUD, [0,1] coordinates
 canvas_resolve                copy to the window
@@ -438,12 +543,14 @@ canvas_resolve                copy to the window
 canvas_rendering_end          save the screenshot, swap, arena_reset
 ```
 - Sun: `settings.rendering.light_dir`, default of `config/flight.cfg` (`LIGHTSRCD`). Level ground has exactly the colors of the files.
-- Places of the HUD go from 0 to 1, y up, but lengths and radii are parts of the width. `on_screen` in `hud.cpp` converts them.
+- Places of `canvas::hud` go from 0 to 1, y up, but radii are parts of the width. `HudPen` knows that. Lines and letters get bigger
+  with the picture, `HUD_HEIGHT` is where a pixel is a pixel.
 - Lights that are too far away for `LIGHT_MIN_PIXELS` fade by day, and stay bright at night.
 - `mesh_vertices()` makes the triangles: the winding agrees with N, vertices with `R` are smooth, bright faces have no normal.
 - Lines are quads by `_line_push()`, because `glLineWidth()` does nothing on macOS.
 - `canvas_size_on_screen()` is 0 for what is outside of the picture or lost in the fog. Below `COARSE_MODEL_SIZE` the coarse model
   is drawn, below `TINY_MODEL_SIZE` nothing.
+- By night the `SPOTS_MAX` nearest landing lights (CLA 33 and 34) shine on terrain, models and the ground (`spot_light()`).
 - Lamps (CLA 30-34) that are off keep their faces without light and lose their sprite, see `_lights_are_on()`.
 
 ### Canvas Struct
@@ -455,6 +562,8 @@ Canvas {
 
   meshes:   { GLProgram, list_scenery, list_gradient, list_regular, list_cockpit, list_transparent }
   shadows:  { GLProgram, list (Shadow[]) }
+  sprites:  { GLProgram, GLBuf, texture (array of SPRITE_*), list (Sprite[]) }
+  list_spots (Spot[])                                         // landing lights
   ground:   { GLProgram, GLBuf, tile_texture, last_gnd (Ground) }
   clouds:   { GLProgram }
   gnd_pics: { GLProgram, GndPic[] }
@@ -462,7 +571,7 @@ Canvas {
   axes:     { list (Axis[]), line_width, on_top }
   lines:    { GLProgram, GLBuf, list (Line[]), line_width }   // also draws axes and hud_geoms
   text:     { GLProgram, GLBuf, texture of all glyphs, Glyph[128], list_world, list_hud }
-  hud_geoms: circles, lines, line strips, filled arcs, filled triangles
+  hud_geoms: circles, lines, line strips, filled arcs, filled triangles, texts (StrokeText, letters made of lines)
 }
 ```
 
@@ -470,8 +579,10 @@ Canvas {
 | Type | Fields | Purpose |
 |------|--------|---------|
 | `canvas_add_mesh()` | Mesh, matrix around the camera | Opaque faces, transparent faces and lights of a mesh |
-| `canvas::Mesh` | vao, buf_len, projection_view_model, texture | Opaque triangles |
+| `canvas::Mesh` | vao, buf_len, projection_view_model, texture, brightness | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
+| `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail or cloud |
+| `canvas::Spot` | position, direction | Landing light |
 | `canvas::GradientMesh` | + gradient_bottom/top_y + colors | Height-based gradient mesh |
 | `canvas::Shadow` | vao, buf_len, projection_view_model, strength | Model flattened to the ground |
 | `canvas::Ground` | color | Infinite ground plane |
@@ -483,33 +594,47 @@ Canvas {
 | `canvas::Line` | p0, p1, color | Debug line |
 | `canvas::Text` | str, world_pos, scale, color | World-space billboard text |
 | `canvas::hud::Text` | str, [0,1] pos, scale, color | Screen-space text |
+| `canvas::hud::StrokeText` | str, [0,1] pos, right, up, color | Letters of the HUD and of gauges, of any size and direction |
 | `canvas::Vector` | label, origin, dir, len, color | Force vector (→ Line + Text) |
 
 ## Camera System
 ```
-CameraMode of Camera::aircraft, the player:
-  Orbit     around the aircraft, U, M, H and K turn it
-  Chase     behind the aircraft, level
-  Cockpit   eye of the pilot (COCKPITP), draws cockpit_model of this aircraft in place of its model
-  EXCAMERA  cameras of the .dat file, Camera::camera_index
-  Tower     viewpoints of the scenery, Camera::camera_index
-Without an aircraft the camera flies by W, A, S, D, and the right mouse button turns it.
+CameraMode, keys are the default ones of BUTTON_FUNCTIONS:
+  Cockpit       F1  eye of the pilot (COCKPITP), draws cockpit_model of this aircraft in place of its model
+  EXCAMERA      F1  cameras of the .dat file, Camera::camera_index
+  BombingAim    F1  after them, as long as there are bombs without high drag
+  Chase         F2  behind the player, level
+  FixedPoint    F2  the player flies by
+  VariablePoint F2  same, but the camera goes ahead whenever it has passed
+  Computer      F3  from another aircraft (view_target) to the player
+  Weapon        F4  behind what the player fired last, stays where that hit something
+  Orbit         F7  around the aircraft and turns with it, U, M, H and K turn it
+  FixedAngle    F7  same, but it doesn't turn with the aircraft
+  Tower, ILS    F8  viewpoints of the scenery, then ground objects `ILS`, Camera::camera_index
+  Observer      F10 stands where the last view was, stick, trigger and SELECTWEAPON fly it and not the aircraft
+Without a player the camera flies by W, A, S, D, and the right mouse button turns it.
 ```
-Zoom moves Orbit and Chase (`Camera::zoom_multiplier`). The others stay where they are and magnify the picture, each mode by its own
-`Camera::magnifications`. Orbit and Chase never get below the ground or the deck under the aircraft.
+F9 chooses `Camera::view_target` of Orbit, FixedAngle, Tower, ILS and Computer. Shift cycles F3, F8 and F9 backward.
+Zoom moves Orbit, Chase and FixedAngle (`Camera::zoom_multiplier`). The others stay where they are and magnify the picture, each mode
+by its own `Camera::zoom_steps`. `_place()` is the only place that keeps cameras above the ground or a deck, for all modes.
+O opens the menu of the sub window: each number sends the event of a key above to its own camera.
+Where an instrument panel is in view the picture shows as much as it needs for all gauges, see `hud_panel_fovy()`.
 
 ## Events & Input
 ```
 Events (see Contracts), `BUTTON_FUNCTIONS` and `AXIS_FUNCTIONS` say what sets them:
   One-shot, simulation: afterburner_toggle, brake, landing_gear_toggle, flap_toggle, flap_step_{up/down}, bomb_bay_toggle,
                         reverser_toggle, nozzle_to_{cruise/vertical}, rudder_center, trim_by_stick, mouse_dx, mouse_dy,
-                        respawn (not in BUTTON_FUNCTIONS, always Enter)
-  One-shot, camera:     cockpit_cycle, outside_cycle, tower_cycle
+                        respawn (not in BUTTON_FUNCTIONS, always Enter), nav_menu, adf_menu, nav_switch, autopilot_menu, radio_menu,
+                        menu_digit, radar_range_{cycle/up/down}, hud_color_cycle, velocity_vector_toggle
+  One-shot, camera:     cockpit_cycle, outside_cycle, outside_angle_toggle, computer_cycle, weapon_view, tower_cycle, ils_cycle,
+                        view_target_cycle, observer_view, sub_window_menu, zoom_{in/out}
   Levers of joysticks, simulation: *_lever, empty unless they moved
-  Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}, trim_{up/down}, turret_*
+  Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}, trim_{up/down}, turret_*,
+            obs_{left/right}
   Joystick: *_axis, empty if none has the function
   Pilot's head: look_{forward/back/left/right/up/down}
-  Camera:   camera_tracking_{up/down/right/left}, camera_flying_{up/down/right/left}
+  Camera:   camera_tracking_{up/down/right/left}, camera_flying_{up/down/right/left}, observer_{forward/back}
   vec2 mouse_pos, bool keys_down[]
 
 Signals (persistent until handled):
@@ -518,17 +643,16 @@ Signals (persistent until handled):
 
 ## Audio System
 ```
-AudioDevice              // SDL audio device handle + spec
-AudioBuffer {            // loaded from assets/sound/*.wav
-  Str file_path
-  uint8_t* data; uint32_t len
-}
-
-Format: AUDIO_U16SYS, 22050Hz, stereo, stream size=512
-Silence value: 0x7FFF (from silence.wav)
-Engine sounds: engine0-9.wav, prop0-9.wav, burner.wav
+AudioBuffer { Str file_path; Vec<float> samples }  // one channel, 22050 Hz, all have the same RMS (AUDIO_LOUDNESS)
+AudioMixer { AudioVoice voices[]; AudioListener; limiter }
+  audio_mix(mixer, out, frames)   // stereo floats, no SDL and no allocation, tests call it
+AudioDevice { SDL_AudioDeviceID id; AudioMixer mixer }
+  its thread calls audio_mix(), all audio_device_*() take the lock of the device
 ```
-Audio mixing happens in SDL callback — cumulative sample mixing with per-source gain.
+- Each voice has gain, pitch, and a place or none: inverse distance, pan and Doppler, seen from `AudioListener` (the camera).
+- At most `AUDIO_SAME_MAX` of the same buffer and `AUDIO_VOICES_MAX` played once, the quietest gives way. Same for loops.
+- Gains change gradually over a block of 512 samples, so loops fade in and out. The limiter turns all down when the sum is too loud.
+- `sounds.cpp` lists the files that are played. Wind and the motor of the flaps have no file and are made up by `audio_buffer_*()`.
 
 ## Asset Pipeline
 ```
@@ -559,18 +683,28 @@ OpenGL wrappers (graphics.h):
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu.
-- Shadows fall on one plane, the ground under the aircraft, and ground objects have none (`NOSHADOW`).
+- Shadows fall on one plane: the ground under the aircraft, or the level of the origin of a ground object.
+- How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
+  ground, clouds have no shadows, and wrecks are the same model, burnt and crushed.
 - `SPEC` and `GNDSPECULAR` of `.fld` files are read but nothing shines.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
   model decides about crashes.
 - The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
 - `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,
   `LOWFUEL`. They are read into fields with a comment that says so.
-- Only the deck is read from `.acp` files, arresting wires, catapults and the ILS of ships do nothing.
-- Destroyed ground objects are still drawn, and `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the
-  shipped one.
+- Only the deck and the ILS are read from `.acp` files, arresting wires and catapults do nothing.
+- `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the shipped one.
 - Helicopters have no rotor model, their thrust lifts them.
-- Weapons, radar, menus and views without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.
+- `LOOKOFST` isn't read, nobody knows what it means. The colors of the HUD, how fast g make the pilot black out and how early the
+  stall and pull-up warnings come are guessed.
+- `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and
+  `warning.wav` sound and how loud everything is are guessed.
+- `notice.wav` isn't played.
+- Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
+  mountains.
+- "Fly heading bug" holds the heading of now, there is no heading bug yet.
+- Pilots don't fly helicopters, don't use catapults and wires, and don't see ground objects in their way when they taxi.
+- A route of a scenery isn't checked for other traffic in the air, only runways are.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.

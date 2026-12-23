@@ -12,6 +12,8 @@
 #include <string>
 
 #include "world.h"
+#include "hud.h"
+#include "radar.h"
 
 using Args = mu::Vec<mu::Str>;
 
@@ -163,38 +165,6 @@ static const StartInfo* _find_start(const World& world, mu::StrView name) {
 	return nullptr;
 }
 
-///////////////////////////// attitude /////////////////////////////
-
-// Degrees. Heading is clockwise from +z towards +x as on the HUD, pitch is nose up, bank is right wing down.
-struct Attitude {
-	float heading, pitch, bank;
-};
-
-static Attitude _attitude_from_orientation(const Aircraft& aircraft) {
-	const auto angles = aircraft_angles(aircraft);
-	const float heading = std::atan2(angles.front.x, angles.front.z);
-	const float pitch = std::asin(glm::clamp(-angles.front.y, -1.0f, 1.0f));
-	const glm::vec3 level_right {std::cos(heading), 0, -std::sin(heading)};
-	const glm::vec3 level_up = glm::cross(level_right, angles.front);
-	const float bank = std::atan2(glm::dot(angles.up, level_right), glm::dot(angles.up, level_up));
-	return Attitude {
-		.heading = glm::degrees(heading < 0 ? heading + RADIANS_MAX : heading),
-		.pitch = glm::degrees(pitch),
-		.bank = glm::degrees(bank),
-	};
-}
-
-static glm::quat _orientation_from_attitude(const Attitude& self) {
-	const float heading = glm::radians(self.heading), pitch = glm::radians(self.pitch), bank = glm::radians(self.bank);
-	const glm::vec3 level_front {std::sin(heading), 0, std::cos(heading)};
-	const glm::vec3 level_right {std::cos(heading), 0, -std::sin(heading)};
-	const glm::vec3 world_up {0, -1, 0};
-
-	const auto front = std::cos(pitch) * level_front + std::sin(pitch) * world_up;
-	const auto up = std::cos(bank) * (std::cos(pitch) * world_up - std::sin(pitch) * level_front) + std::sin(bank) * level_right;
-	return glm::quat_cast(local_euler_angles_matrix(LocalEulerAngles { .up = up, .front = front }, {}));
-}
-
 ///////////////////////////// set /////////////////////////////
 
 #define AIRCRAFT_SETTER(statement) [](World&, Aircraft* aircraft, const float* v) { auto& self = *aircraft; statement; }
@@ -203,7 +173,7 @@ static glm::quat _orientation_from_attitude(const Attitude& self) {
 static const Property PROPERTIES[] = {
 	{"aircraft.position",         3, -1e6, 1e6, AIRCRAFT_SETTER((self.translation = {v[0], v[1], v[2]}))}, // m, +y is down
 	{"aircraft.velocity",         3, -1e4, 1e4, AIRCRAFT_SETTER((self.velocity = {v[0], v[1], v[2]}))},    // m/s
-	{"aircraft.attitude",         3, -360, 360, AIRCRAFT_SETTER((self.orientation = _orientation_from_attitude({v[0], v[1], v[2]})))},
+	{"aircraft.attitude",         3, -360, 360, AIRCRAFT_SETTER((self.orientation = orientation_from_attitude({v[0], v[1], v[2]})))},
 	{"aircraft.angular_velocity", 3, -100, 100, AIRCRAFT_SETTER((self.angular_velocity = {v[0], v[1], v[2]}))}, // rad/s around right, down, front
 	{"aircraft.throttle",         1,  0, 1, AIRCRAFT_SETTER(self.controls.throttle = v[0])},
 	{"aircraft.engine_speed",     1,  0, 1, AIRCRAFT_SETTER(self.engine.speed_percent = v[0])},
@@ -229,33 +199,50 @@ static const Property PROPERTIES[] = {
 	{"aircraft.strobe",           1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.strobe = v[0] != 0)},
 	{"aircraft.landing_lights",   1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.landing = v[0] != 0)},
 	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0])}, // kg
-	{"aircraft.iff",              1,  0, 3, AIRCRAFT_SETTER(self.start.iff = v[0])}, // team
 	{"aircraft.radar_range",      1,  0, 1e6, AIRCRAFT_SETTER(self.weapons.radar_range = v[0])}, // m
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
+	{"aircraft.iff",              1,  0, 3, AIRCRAFT_SETTER(self.iff = v[0])}, // team
 
 	{"wind",                      3, -100, 100,  WORLD_SETTER((world.wind = {v[0], v[1], v[2]}))}, // m/s, where the air goes to
 
 	{"camera.zoom",               1,  0.1, 1000, WORLD_SETTER(world.camera.zoom_multiplier = v[0])},
 	{"camera.yaw",                1, -89, 89,    WORLD_SETTER(world.camera.yaw = glm::radians(v[0]))},   // up and down
 	{"camera.pitch",              1, -360, 360,  WORLD_SETTER(world.camera.pitch = glm::radians(v[0]))}, // around
+	{"camera.view_target",        1, -1, 1e4,    WORLD_SETTER(world.camera.view_target = v[0])}, // index of an aircraft, -1 is the player
+
+	{"instruments.obs1",          1,  0, 359, WORLD_SETTER(world.instruments.obs[0] = v[0])}, // degrees from magnetic north
+	{"instruments.obs2",          1,  0, 359, WORLD_SETTER(world.instruments.obs[1] = v[0])},
+	{"instruments.heading_bug",   1,  0, 359, WORLD_SETTER(world.instruments.heading_bug = v[0])},
+	{"instruments.strain",        1, -1, 1, WORLD_SETTER(world.instruments.strain = v[0])}, // 1 is a black-out
 
 	{"input.stick_sensitivity",   1,  STICK_SENSITIVITY_STEP, 1, WORLD_SETTER(world.input.stick_sensitivity = v[0])},
 	{"sim.paused",                1,  0, 1, WORLD_SETTER(world.sim.paused = v[0] != 0)},
 
 	{"environment.night",         1,  0, 1, WORLD_SETTER(world.environment.night = v[0] != 0)},
 	{"environment.visibility",    1,  1, 1e6, WORLD_SETTER(world.environment.visibility = v[0])}, // metres
+	{"environment.turbulence",    1,  0, 30, WORLD_SETTER(world.environment.turbulence = v[0])}, // m/s
 	{"environment.clouds",        3,  0, 1e5, WORLD_SETTER((world.environment.clouds = {CloudLayer { v[0], v[1], v[2] }}))}, // coverage 0..1, bottom and top in metres
 
 	{"settings.debug_ui",         1,  0, 1, WORLD_SETTER(world.settings.debug_ui = v[0] != 0)},
 	{"settings.hud",              1,  0, 1, WORLD_SETTER(world.settings.hud.enabled = v[0] != 0)},
+	{"settings.hud_always",       1,  0, 1, WORLD_SETTER(world.settings.hud.always = v[0] != 0)},
+	{"settings.hud_simple",       1,  0, 1, WORLD_SETTER(world.settings.hud.simple = v[0] != 0)},
+	{"settings.instrument_panel", 1,  0, 1, WORLD_SETTER(world.settings.hud.panel = v[0] != 0)},
+	{"settings.indicated_airspeed", 1, 0, 1, WORLD_SETTER(world.settings.hud.indicated_airspeed = v[0] != 0)},
+	{"settings.blackout",         1,  0, 1, WORLD_SETTER(world.settings.hud.blackout = v[0] != 0)},
+	{"settings.gunsight",         1,  0, 1, WORLD_SETTER(world.settings.hud.gunsight = v[0] != 0)},
+	{"settings.radar_altitude_min", 1, 0, 1e5, WORLD_SETTER(world.settings.hud.radar_altitude_min = v[0])}, // metres
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
 	{"settings.antialiasing",     1,  0, 16, WORLD_SETTER(world.settings.rendering.samples = v[0])}, // samples of each pixel
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
+	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun, +y is down
+	{"settings.solid_clouds",     1,  0, 1, WORLD_SETTER(world.settings.rendering.solid_clouds = v[0] != 0)},
 	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
 	{"settings.mid_air_collision", 1, 0, 1, WORLD_SETTER(world.settings.mid_air_collision = v[0] != 0)},
 	{"settings.no_tail_strike",   1,  0, 1, WORLD_SETTER(world.settings.no_tail_strike = v[0] != 0)},
 	{"settings.can_land_anywhere", 1, 0, 1, WORLD_SETTER(world.settings.can_land_anywhere = v[0] != 0)},
+	{"settings.traffic",          1,  0, 1, WORLD_SETTER(world.settings.traffic = v[0] != 0)}, // from the next load-scenery on
 	{"settings.overstress",       1,  0, 1, WORLD_SETTER(world.settings.overstress = v[0] != 0)},
 };
 
@@ -301,7 +288,88 @@ static mu::Str _cmd_set(World& world, const Args& args, mu::Str&) {
 
 ///////////////////////////// commands /////////////////////////////
 
-constexpr const char* CAMERA_MODES[] = {"orbit", "chase", "tower", "external", "cockpit"}; // same order as CameraMode
+// what the player reads on the HUD and the panel
+static void _put_instruments(World& world, mu::Str& out) {
+	const auto& self = world.instruments;
+	const auto put_optional = [&out](mu::StrView key, const std::optional<float>& value) {
+		value ? _put(out, key, *value) : _put(out, key, nullptr);
+	};
+
+	_open(out, "instruments", '{');
+		constexpr const char* SOURCES[] {"nav1", "nav2", "adf", "heading_bug"};
+		_put(out, "current", SOURCES[(int) self.current]);
+		for (const auto source : {NavSource::NAV1, NavSource::NAV2, NavSource::ADF}) {
+			const auto station = nav_station_tuned(world, source);
+			const auto reading = nav_reading_tuned(world, source);
+			_open(out, SOURCES[(int) source], '{');
+				station ? _put(out, "station", station->name) : _put(out, "station", nullptr);
+				if (source != NavSource::ADF) {
+					_put(out, "obs", self.obs[(int) source]);
+				}
+				_put(out, "received", reading.received);
+				if (reading.received) {
+					_put(out, "bearing", glm::degrees(reading.bearing)); // from true north
+					_put(out, "to", reading.to);
+					_put(out, "deviation", reading.deviation);
+					put_optional("glide_slope", reading.glide_slope);
+					put_optional("distance", reading.distance); // nautical miles
+				}
+			out += '}';
+		}
+		_put(out, "heading_bug", self.heading_bug);
+		_open(out, "menu", '[');
+		if (self.menu_is_open) {
+			const auto menu = nav_menu(world);
+			_put(out, "", menu.title);
+			for (const auto& row : menu.rows) {
+				_put(out, "", row);
+			}
+		}
+		out += ']';
+		_put(out, "hud_color", self.hud_color);
+		_put(out, "velocity_vector", self.velocity_vector);
+		_put(out, "strain", self.strain);
+		_put(out, "stall", self.stall);
+		_put(out, "pull_up", self.pull_up);
+		_open(out, "messages", '[');
+		for (const auto& message : self.messages) {
+			_put(out, "", message.text);
+		}
+		out += ']';
+
+		const auto shown = hud_shown(world);
+		_put(out, "hud_is_shown", shown.hud);
+		_put(out, "panel_is_shown", shown.panel);
+		if (const int player = player_index(world); player != -1) { // in the units of aviation, unlike the rest of `state`
+			const auto data = flight_data(world, world.aircrafts[player]);
+			_put(out, "airspeed_kt", data.airspeed);
+			_put(out, "mach", data.mach);
+			_put(out, "altitude_ft", data.altitude);
+			_put(out, "radio_altitude_ft", data.radio_altitude);
+			_put(out, "vertical_speed_fpm", data.vertical_speed);
+			_put(out, "heading", data.heading); // from magnetic north
+			_put(out, "turn_rate", data.turn_rate);
+			_put(out, "fuel", data.fuel);
+			_put(out, "radar_range", std::round(world.aircrafts[player].weapons.radar_range / NAUTICAL_MILE)); // nautical miles
+			_open(out, "radar", '[');
+			for (const auto& contact : radar_contacts(world, world.aircrafts[player], world.aircrafts[player].weapons.radar_range / NAUTICAL_MILE)) {
+				_open(out, "", '{');
+				_put(out, "right", contact.pos.x);
+				_put(out, "front", contact.pos.y);
+				_put(out, "is_aircraft", contact.is_aircraft);
+				_put(out, "is_friend", contact.is_friend);
+				out += '}';
+			}
+			out += ']';
+		}
+	out += '}';
+}
+
+constexpr const char* CAMERA_MODES[] = { // same order as CameraMode
+	"orbit", "chase", "tower", "external", "cockpit", "fixed-angle", "fixed-point", "variable-point", "computer", "weapon", "ils",
+	"bombing", "observer",
+};
+static_assert(std::size(CAMERA_MODES) == (size_t) CameraMode::COUNT);
 
 static void _put_weapon(mu::Str& out, mu::StrView key, WeaponKind kind) {
 	if (kind == WeaponKind::NONE) {
@@ -343,14 +411,32 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "player", player);
 	}
 
+	const auto menu = pilot_menu_text(world);
+	_open(out, "pilot_menu", '{');
+		_put(out, "title", menu.title);
+		_open(out, "rows", '[');
+		for (const auto& row : menu.rows) {
+			_put(out, "", row);
+		}
+		out += ']';
+		_put(out, "message", world.sim.time < world.pilot_menu.message_until ? mu::StrView(world.pilot_menu.message) : mu::StrView());
+	out += '}';
+
 	_open(out, "aircraft", '[');
 	for (const auto& aircraft : world.aircrafts) {
 		const auto& controls = aircraft.controls;
-		const auto attitude = _attitude_from_orientation(aircraft);
+		const auto attitude = attitude_from_orientation(aircraft.orientation);
 		const float ground_y = world_surface_at(world, aircraft.translation).y;
 
 		_open(out, "", '{');
 		_put(out, "name", aircraft.aircraft_template.short_name);
+		_put(out, "iff", aircraft.iff);
+		_put(out, "is_traffic", aircraft.is_traffic);
+		_open(out, "pilot", '{');
+			_put(out, "task", pilot_task_name(aircraft.pilot.order.task)); // none if it's a human
+			_put(out, "phase", pilot_phase_name(aircraft.pilot.phase));
+			_put(out, "runway", aircraft.pilot.runway.name);
+		out += '}';
 		_put(out, "position", aircraft.translation);
 		_put(out, "velocity", aircraft.velocity);
 		_open(out, "attitude", '{');
@@ -378,6 +464,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "right_door", controls.right_door);
 			_put(out, "rear_door", controls.rear_door);
 			_put(out, "arrester", controls.arrester);
+			_put(out, "smoke_selector", controls.smoke_selector); // -1 is all of them
 			_open(out, "lights", '{');
 				_put(out, "nav", controls.lights.nav);
 				_put(out, "beacon", controls.lights.beacon);
@@ -408,7 +495,6 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "cause", damage_cause_name(aircraft.damage.cause)); // of the last damage
 		out += '}';
 		_put(out, "visible", aircraft.visible);
-		_put(out, "iff", aircraft_iff(aircraft));
 		_open(out, "weapons", '{');
 			const auto& weapons = aircraft.weapons;
 			_put_weapon(out, "selected", weapons.selected);
@@ -445,13 +531,17 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	}
 	out += ']';
 
+	_put_instruments(world, out);
+
 	_open(out, "camera", '{');
 		_put(out, "mode", CAMERA_MODES[(int) world.camera.mode]);
 		_put(out, "index", world.camera.camera_index);
 		_put(out, "position", world.camera.position);
 		_put(out, "target", world.camera.target_pos);
 		_put(out, "zoom", world.camera.zoom_multiplier);
-		_put(out, "magnification", world.camera.magnifications[(int) world.camera.mode]);
+		_put(out, "magnification", camera_magnification(world.camera));
+		_put(out, "view_target", world.camera.view_target); // index of the aircraft that F9 chose, -1 is the player
+		_put(out, "sub_window", world.sub_window.is_open ? CAMERA_MODES[(int) world.sub_window.camera.mode] : "closed");
 		_put(out, "yaw", glm::degrees(world.camera.yaw));
 		_put(out, "pitch", glm::degrees(world.camera.pitch));
 	out += '}';
@@ -466,6 +556,11 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "aircraft", world.aircrafts.size());
 		_put(out, "ground_objects", world.ground_objs.size());
 		_put(out, "collisions", world.collisions.size());
+	out += '}';
+
+	_open(out, "effects", '{'); // that are visible now
+		_put(out, "particles", effects_count_particles(world));
+		_put(out, "trail_points", effects_count_trail_points(world));
 	out += '}';
 	return {};
 }
@@ -492,7 +587,7 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 		} else {
 			render_frame(world);
 		}
-		sys::aircrafts_update_audio(world);
+		sys::sounds_update(world);
 	}
 
 	_put(out, "time", world.sim.time);
@@ -696,6 +791,112 @@ static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 	return {};
 }
 
+static mu::Str _cmd_pilot(World& world, const Args& args, mu::Str&) {
+	int index;
+	if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+		return err;
+	}
+	auto& aircraft = world.aircrafts[index];
+	PilotOrder order { .task = pilot_task_from_name(args[1]) };
+	if (order.task == PilotTask::NONE && args[1] != "none") {
+		return mu::str_format("no task '{}'", args[1]);
+	}
+
+	for (int i = 2; i < (int) args.size(); i++) {
+		const auto equals = args[i].find('=');
+		const auto key = args[i].substr(0, equals), value = equals == mu::Str::npos ? "" : args[i].substr(equals + 1);
+		const struct { mu::StrView key; float* out; } NUMBERS[] = {
+			{"altitude", &order.altitude}, {"speed", &order.speed}, {"heading", &order.heading},
+			{"x", &order.position.x}, {"y", &order.position.y}, {"z", &order.position.z},
+		};
+		bool found = false;
+		for (const auto& number : NUMBERS) {
+			if (key == number.key) {
+				double num;
+				if (auto err = _parse_num(value, -1e6, 1e6, num); !err.empty()) {
+					return err;
+				}
+				*number.out = num;
+				found = true;
+			}
+		}
+		if (key == "name") {
+			order.name = value;
+		} else if (key == "aircraft") {
+			int target;
+			if (auto err = _parse_index(value, world.aircrafts.size(), target); !err.empty()) {
+				return err;
+			}
+			order.target = world.aircrafts[target].id;
+		} else if (key == "ground") {
+			int target;
+			if (auto err = _parse_index(value, world.ground_objs.size(), target); !err.empty()) {
+				return err;
+			}
+			order.target = world.ground_objs[target].id;
+		} else if (!found) {
+			return mu::str_format("a pilot doesn't know '{}'", args[i]);
+		}
+	}
+	order.heading = glm::radians(order.heading);
+
+	if (order.task == PilotTask::NONE) {
+		pilot_disengage(aircraft);
+	} else {
+		if (const auto why = pilot_why_not(world, aircraft, PilotTask::NONE); !why.empty()) {
+			return mu::Str(why);
+		}
+		pilot_command(aircraft, order);
+	}
+	return {};
+}
+
+static mu::Str _cmd_ground(World& world, const Args&, mu::Str& out) {
+	_open(out, "ground_objects", '[');
+	for (const auto& ground_obj : world.ground_objs) {
+		_open(out, "", '{');
+		_put(out, "name", ground_obj.ground_obj_template.short_name);
+		_put(out, "tag", ground_obj.spawn.tag);
+		_put(out, "iff", ground_obj.spawn.iff);
+		_put(out, "position", ground_obj.translation);
+		_put(out, "heading", glm::degrees(heading_of(ground_obj.angles.front)));
+		_put(out, "speed", ground_obj.speed);
+		_put(out, "path_points", ground_obj.motion.path.size());
+		_put(out, "path_next", ground_obj.motion.path_next);
+		_put(out, "destroyed", ground_obj.damage.destroyed);
+		out += '}';
+	}
+	out += ']';
+	return {};
+}
+
+static mu::Str _cmd_runways(World& world, const Args&, mu::Str& out) {
+	auto runways = world.airports.runways;
+	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
+		if (Runway runway; runway_on_ground_obj(world, i, runway)) {
+			runways.push_back(runway);
+		}
+	}
+	_open(out, "runways", '[');
+	for (const auto& runway : runways) {
+		_open(out, "", '{');
+		_put(out, "name", runway.name);
+		_put(out, "touchdown", runway.touchdown);
+		_put(out, "heading", glm::degrees(heading_of(runway.dir)));
+		_put(out, "glide", glm::degrees(runway.glide));
+		_put(out, "before", runway.before); // metres of it on both sides of the touchdown
+		_put(out, "after", runway.after);
+		_put(out, "width", runway.width);
+		_put(out, "has_ils", runway.has_ils);
+		_put(out, "on_ship", runway.carrier_id != 0);
+		out += '}';
+	}
+	out += ']';
+	_put(out, "ways_to_runways", world.airports.to_runway.size());
+	_put(out, "ways_from_runways", world.airports.from_runway.size());
+	return {};
+}
+
 static mu::Str _cmd_help(World& world, const Args& args, mu::Str& out);
 
 static const Command COMMANDS[] = {
@@ -707,6 +908,11 @@ static const Command COMMANDS[] = {
 	{"joystick", "connect [controller] | disconnect | axis <n> <value> | button <n> down|up|press | hat <x> <y>", 1, 3,
 		"a virtual joystick or game controller, seen by the next step", _cmd_joystick},
 	{"set", "<path> <value>...", 2, 4, "change something at once", _cmd_set},
+
+	{"pilot", "<index> none|circle|straight|heading|go-to|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
+		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target)", _cmd_pilot},
+	{"ground-objects", "", 0, 0, "all ground objects of the world, in the order of their indices", _cmd_ground},
+	{"runways", "", 0, 0, "all runways, both directions of each, and decks where they are now", _cmd_runways},
 
 	{"list", "aircraft|scenery|starts|ground", 1, 1, "names that spawn, load-scenery, start and spawn-ground take",
 		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
@@ -838,6 +1044,12 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
+	{"message", "<text>", 1, 1, "show a line of text to the player for some seconds",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			message_show(world, args[0]);
+			return {};
+		}},
+
 	{"damage", "<index> <points>", 2, 2, "damage an aircraft, `state` tells how much it can take",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			int index;
@@ -899,6 +1111,20 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
+	{"damage-ground", "<index> <points>", 2, 2, "damage a ground object",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.ground_objs.size(), index); !err.empty()) {
+				return err;
+			}
+			double points;
+			if (auto err = _parse_num(args[1], 0, 1e6, points); !err.empty()) {
+				return err;
+			}
+			ground_obj_damage(world, index, points, DamageCause::WEAPON, world.ground_objs[index].translation);
+			return {};
+		}},
+
 	{"respawn", "<index>", 1, 1, "begin again with a new aircraft of the same kind, at the last start of this one",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			int index;
@@ -924,7 +1150,8 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
-	{"camera", "orbit|chase|cockpit|tower [i]|external [i]", 1, 2, "look at the aircraft of the player from somewhere else",
+	{"camera", "orbit|chase|cockpit|tower [i]|external [i]|ils [i]|fixed-angle|fixed-point|variable-point|computer|weapon|bombing|observer",
+		1, 2, "look at the aircraft of the player from somewhere else, see CameraMode",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			auto& camera = world.camera;
 			const auto name = std::find(std::begin(CAMERA_MODES), std::end(CAMERA_MODES), args[0]);
@@ -937,8 +1164,9 @@ static const Command COMMANDS[] = {
 
 			const auto mode = (CameraMode) (name - std::begin(CAMERA_MODES));
 			int index = -1;
-			if (mode == CameraMode::Tower || mode == CameraMode::EXCAMERA) {
-				const auto count = mode == CameraMode::Tower ? camera.tower_viewpoints.size() : camera.aircraft->excameras.size();
+			if (mode == CameraMode::Tower || mode == CameraMode::EXCAMERA || mode == CameraMode::ILS) {
+				const size_t count = mode == CameraMode::Tower ? camera.tower_viewpoints.size()
+					: mode == CameraMode::ILS ? camera_ils_count(world) : camera.aircraft->excameras.size();
 				if (auto err = _parse_index(args.size() > 1 ? args[1] : "0", count, index); !err.empty()) {
 					return err;
 				}

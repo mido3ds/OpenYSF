@@ -67,6 +67,13 @@ TEST_SUITE(test_parser) {
 	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 2000));
 	parser_expect(parser, ' ');
 	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 453.592f));
+
+	// kilometres aren't kilometres per hour
+	parser = parser_from_str("160km 36km/h", mu::memory::tmp());
+	mu_test(almost_equal(parser_token_float(parser) * parser_accept_unit(parser), 160000));
+	parser_expect(parser, ' ');
+	mu_test(std::abs(parser_token_float(parser) * parser_accept_unit(parser) - 10) < 0.001f);
+	mu_test(parser_finished(parser));
 }
 
 TEST_SUITE(test_parser_fork) {

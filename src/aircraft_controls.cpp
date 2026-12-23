@@ -254,10 +254,15 @@ namespace sys {
 			return;
 		}
 		auto& aircraft = *world.camera.aircraft;
-		_apply_stick(events, world.input, aircraft.controls);
+		_apply_stick(world.camera.mode == CameraMode::Observer ? Events{} : events, world.input, aircraft.controls); // it turns the camera then
 		_apply_engine_controls(events, aircraft);
 		_apply_brakes_and_wings(events, aircraft);
 		_apply_doors_and_lights(events, aircraft.controls);
+		if (events.smoke_selector_cycle) { // all together, then each one
+			const int count = aircraft.effects.smoke_generators.size();
+			auto& selector = aircraft.controls.smoke_selector;
+			selector = count > 1 && selector + 1 < count ? selector + 1 : SMOKE_ALL;
+		}
 		_apply_turrets(events, aircraft);
 		_weapons_apply_user_controls(world);
 	}

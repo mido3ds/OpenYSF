@@ -158,6 +158,7 @@ struct Projectile {
 	float range_left;     // m
 	float secs;           // since it was fired
 	mu::Str shape;        // see AircraftWeapons::tank_shape
+	uint32_t trail;       // that effects_trail() continues
 };
 
 enum class WeaponEventKind {
@@ -211,9 +212,6 @@ void aircraft_select_next_weapon(Aircraft& self);
 // closed. A missile without a lock flies straight on, and a lock needs a missile of the same seeker to be selected.
 bool aircraft_fire_weapon(World& world, int index, WeaponKind kind);
 
-// OFF, 5, 10 and 50 miles
-void aircraft_next_radar_range(Aircraft& self);
-
 // Turn a turret to a target, as much ahead of it as the flight of a round takes, and pull the trigger once it points there
 // and the target is in range. Call it in every step. Returns if the trigger is pulled.
 bool aircraft_turret_aim(World& world, int aircraft, int turret, ObjectId target);
@@ -225,9 +223,6 @@ bool ground_obj_turret_aim(World& world, int ground_obj, int turret, ObjectId ta
 int world_find_aircraft(const World& world, ObjectId id);
 int world_find_ground_obj(const World& world, ObjectId id);
 int world_find_projectile(const World& world, ObjectId id);
-
-// Team. Nobody can lock on one of the same.
-int aircraft_iff(const Aircraft& self);
 
 // Where to aim at to hit an aircraft, a ground object or a flare, and how fast that moves. False if it's gone or destroyed.
 bool world_target_at(const World& world, ObjectId target, glm::vec3& position, glm::vec3& velocity);

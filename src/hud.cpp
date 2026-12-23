@@ -1,247 +1,545 @@
+#include "hud.h"
+
+#include "hud_pen.h"
+#include "radar.h"
 #include "world.h"
+
+bool hud_panel_in_view(const World& world) {
+	const auto& camera = world.camera;
+	if (camera.aircraft == nullptr || !camera.aircraft->panel.exists || !world.settings.hud.panel) {
+		return false;
+	}
+	return camera_eye_in_cockpit(camera) && (camera.mode != CameraMode::Cockpit || camera.aircraft->panel.in_cockpit);
+}
+
+float hud_panel_fovy(const World& world) {
+	const auto& aircraft = *world.camera.aircraft;
+	const auto& panel = aircraft.panel;
+	const float normal = std::tan(world.projection.fovy / 2);
+	if (!panel.in_aircraft) {
+		return world.projection.fovy;
+	}
+
+	glm::vec3 pos = aircraft.cockpit_pos, angles = aircraft.cockpit_angles;
+	if (world.camera.mode == CameraMode::EXCAMERA) {
+		const auto& excamera = aircraft.excameras[world.camera.camera_index];
+		pos = excamera.pos;
+		angles = excamera.angles;
+	}
+	const auto to_eye = glm::inverse(transformation_matrix(pos, angles)) * panel.transformation;
+
+	// ISPNLPOS, ISPNLSCL and SCRNCNTR of most aircraft put the lowest gauge to the bottom of a picture that is 90 degrees high
+	constexpr float TAN_MAX = 1;
+	float tangent = normal;
+	const auto& center = world.projection.center;
+	for (const auto& gauge : panel.gauges) {
+		for (const auto& corner : {gauge.min, gauge.max}) {
+			const glm::vec3 eye = to_eye * glm::vec4{corner, 0, 1};
+			if (eye.z < 0.01f) {
+				continue;
+			}
+			const float x = eye.x / eye.z / world.projection.aspect, y = -eye.y / eye.z;
+			tangent = std::max({tangent, x > 0 ? x / (1 - center.x) : -x / (1 + center.x), y > 0 ? y / (1 - center.y) : -y / (1 + center.y)});
+		}
+	}
+	return 2 * std::atan(std::isfinite(tangent) ? std::min(tangent, std::max(TAN_MAX, normal)) : TAN_MAX);
+}
+
+HudShown hud_shown(const World& world) {
+	const auto& settings = world.settings.hud;
+	const auto& camera = world.camera;
+	if (camera.aircraft == nullptr || !camera.aircraft->visible || !settings.enabled) {
+		return {};
+	}
+	const auto& aircraft = *camera.aircraft;
+	const bool panel = hud_panel_in_view(world);
+
+	if (camera.mode == CameraMode::Cockpit) {
+		// CKPITHUD TRUE  #HUD in the cockpit, although there is a panel
+		const bool hud = !panel || aircraft.panel.with_hud || datmap_get_bool(aircraft.dat, "CKPITHUD", false);
+		return HudShown { .hud = hud, .panel = panel, .on_glass = true };
+	}
+	if (camera_eye_in_cockpit(camera)) {
+		return HudShown { .hud = camera_shows_hud(camera) && (!panel || aircraft.panel.with_hud), .panel = panel };
+	}
+	// "Always show HUD", "even when you are looking at your airplane from the outside"
+	return HudShown { .hud = settings.always && camera_shows_hud(camera) };
+}
+
+///////////////////////////// parts /////////////////////////////
+
+// red, and as visible as the rest
+static HudPen _warning(const HudPen& pen) {
+	return pen_with(pen, {1, 0.2f, 0.2f, pen.color.a});
+}
+
+// The HUD of one frame. All places are in halves of the height of the picture, from where the nose points to.
+struct Hud {
+	HudPen pen;
+	const World& world;
+	const Aircraft& aircraft;
+	const FlightData& data;
+	glm::mat3 to_eye; // from directions in the aircraft to {right, down, front} of the pilot who looks straight ahead
+	float focus;      // that far away is the plane of the HUD
+};
+
+// where the pilot sees what is in that direction of the aircraft, empty if it's behind
+static std::optional<glm::vec2> _direction_on_hud(const Hud& self, const glm::vec3& direction) {
+	const auto eye = self.to_eye * direction;
+	if (eye.z < 0.01f * glm::length(eye)) {
+		return {};
+	}
+	return glm::vec2{eye.x, -eye.y} / eye.z * self.focus;
+}
+
+// a direction of the world from degrees, in the aircraft as it is drawn
+static std::optional<glm::vec2> _angles_on_hud(const Hud& self, const glm::mat3& to_aircraft, float heading, float pitch) {
+	const float h = glm::radians(heading), p = glm::radians(pitch);
+	return _direction_on_hud(self, to_aircraft * glm::vec3{std::sin(h) * std::cos(p), -std::sin(p), std::cos(h) * std::cos(p)});
+}
+
+// The part of the HUD around the nose. Tapes and lists are around it.
+constexpr float LADDER_RADIUS = 0.5f;
+
+// how much of the way from a, which is inside, to b is inside of the ladder
+static float _part_inside_ladder(glm::vec2 a, glm::vec2 b) {
+	const auto along = b - a;
+	const float aa = glm::dot(along, along), half_b = glm::dot(a, along), c = glm::dot(a, a) - LADDER_RADIUS * LADDER_RADIUS;
+	return aa > 0 ? std::min((-half_b + std::sqrt(half_b * half_b - aa * c)) / aa, 1.0f) : 1;
+}
+
+static void _pitch_ladder(const Hud& self, float text) {
+	const auto pose = aircraft_pose_shown(self.world, self.aircraft);
+	const auto to_aircraft = glm::transpose(glm::mat3_cast(pose.orientation));
+	const float heading = attitude_from_orientation(pose.orientation).heading;
+
+	for (int pitch = -85; pitch <= 85; pitch += 5) {
+		const float half_width = (pitch == 0 ? 12 : 6) / std::cos(glm::radians((float) pitch)); // degrees of heading
+		const float gap = half_width * 0.3f;
+		for (const float side : {-1, 1}) {
+			const auto inner = _angles_on_hud(self, to_aircraft, heading + side * gap, pitch);
+			auto outer = _angles_on_hud(self, to_aircraft, heading + side * std::min(half_width, 80.0f), pitch);
+			if (!inner || !outer || glm::length(*inner) > LADDER_RADIUS) {
+				continue;
+			}
+			outer = glm::mix(*inner, *outer, _part_inside_ladder(*inner, *outer));
+			if (pitch < 0) { // dashed below the horizon
+				for (int i = 0; i < 3; i++) {
+					pen_line(self.pen, glm::mix(*inner, *outer, i * 0.4f), glm::mix(*inner, *outer, i * 0.4f + 0.2f));
+				}
+			} else {
+				pen_line(self.pen, *inner, *outer);
+			}
+			pen_text(self.pen, mu::str_tmpf("{}", pitch), *outer + glm::vec2{side * text * 0.4f, -text / 2}, text,
+				side < 0 ? PenAlign::RIGHT : PenAlign::LEFT);
+		}
+	}
+}
+
+static void _velocity_vector(const Hud& self) {
+	const auto p = _direction_on_hud(self, self.data.direction);
+	if (!self.world.instruments.velocity_vector || !p || glm::length(*p) > LADDER_RADIUS) {
+		return;
+	}
+	constexpr float R = 0.022f;
+	pen_arc(self.pen, *p, R);
+	pen_line(self.pen, *p - glm::vec2{R, 0}, *p - glm::vec2{3 * R, 0});
+	pen_line(self.pen, *p + glm::vec2{R, 0}, *p + glm::vec2{3 * R, 0});
+	pen_line(self.pen, *p + glm::vec2{0, R}, *p + glm::vec2{0, 2 * R});
+}
+
+static void _bank_scale(const Hud& self, glm::vec2 center, float radius) {
+	for (const float degrees : {-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60}) {
+		const float length = degrees == 0 || std::abs(degrees) == 30 || std::abs(degrees) == 60 ? 0.05f : 0.03f;
+		pen_line(self.pen, on_dial(center, radius, glm::radians(degrees)), on_dial(center, radius + length, glm::radians(degrees)));
+	}
+	const float bank = glm::radians(clamp(self.data.bank, -65.0f, 65.0f));
+	const auto tip = on_dial(center, radius - 0.005f, bank);
+	const auto left = on_dial(center, radius - 0.04f, bank - 0.03f), right = on_dial(center, radius - 0.04f, bank + 0.03f);
+	pen_line(self.pen, tip, left);
+	pen_line(self.pen, left, right);
+	pen_line(self.pen, right, tip);
+}
+
+struct Tape {
+	float x, y_min, y_max;
+	float side;       // -1: ticks and numbers are left of the line, 1: right
+	float scale;      // of the value for a unit of height
+	float tick;       // of the value
+	int label_every;  // so many ticks
+	float text;
+	int digits;       // that have a place in the box
+	bool below_zero;
+};
+
+static void _tape(const HudPen& pen, const Tape& self, float value) {
+	if (!std::isfinite(value)) {
+		return;
+	}
+	const float middle = (self.y_min + self.y_max) / 2, half = (self.y_max - self.y_min) / 2;
+	const auto align = self.side < 0 ? PenAlign::RIGHT : PenAlign::LEFT;
+	const float box = self.text * 0.85f;
+	pen_line(pen, {self.x, self.y_min}, {self.x, self.y_max});
+
+	const int64_t first = std::ceil((value - half * self.scale) / self.tick);
+	for (int64_t i = first; i * self.tick <= value + half * self.scale; i++) {
+		const float y = middle + (i * self.tick - value) / self.scale;
+		if ((i < 0 && !self.below_zero) || std::abs(y - middle) < box) {
+			continue;
+		}
+		const bool labelled = i % self.label_every == 0;
+		pen_line(pen, {self.x, y}, {self.x + self.side * (labelled ? 0.04f : 0.02f), y});
+		if (labelled && std::abs(y - middle) > box + self.text * 0.6f && std::abs(y - middle) < half - self.text * 0.4f) {
+			pen_text(pen, mu::str_tmpf("{:.0f}", i * self.tick), {self.x + self.side * 0.055f, y - self.text / 2}, self.text, align);
+		}
+	}
+
+	// the value itself, in a box with an arrow
+	const float x = self.x + self.side * 0.03f, width = self.side * (self.digits * self.text * 0.92f + 0.02f);
+	const glm::vec2 corners[] {{self.x, middle}, {x, middle + box}, {x + width, middle + box}, {x + width, middle - box}, {x, middle - box}};
+	for (int i = 0; i < 5; i++) {
+		pen_line(pen, corners[i], corners[(i+1) % 5]);
+	}
+	pen_text(pen, mu::str_tmpf("{:.0f}", value), {x + self.side * 0.015f, middle - self.text / 2}, self.text, align);
+}
+
+// thousands or hundreds of ft/min
+static void _climb_scale(const HudPen& pen, float x, float y_min, float y_max, float range, float unit, float text, float value) {
+	const float middle = (y_min + y_max) / 2, half = (y_max - y_min) / 2;
+	pen_line(pen, {x, y_min}, {x, y_max});
+	constexpr int TICKS = 5;
+	for (int i = -TICKS; i <= TICKS; i++) {
+		const float y = middle + half * i / TICKS;
+		pen_line(pen, {x, y}, {x + 0.025f, y});
+		if (i == 0 || std::abs(i) == TICKS) {
+			pen_text(pen, mu::str_tmpf("{:.0f}", range * std::abs(i) / TICKS / unit), {x + 0.04f, y - text / 2}, text);
+		}
+	}
+	const float y = middle + half * clamp(value / range, -1.0f, 1.0f);
+	pen_line(pen, {x, y}, {x - 0.035f, y + 0.02f});
+	pen_line(pen, {x - 0.035f, y + 0.02f}, {x - 0.035f, y - 0.02f});
+	pen_line(pen, {x - 0.035f, y - 0.02f}, {x, y});
+}
+
+static void _bar(const HudPen& pen, glm::vec2 min, glm::vec2 max, float value, mu::StrView name, float text) {
+	pen_rect(pen, min, max);
+	pen_fill_rect(pen, min, {max.x, glm::mix(min.y, max.y, clamp(value, 0.0f, 1.0f))});
+	pen_text(pen, name, {(min.x + max.x) / 2, min.y - text * 1.4f}, text, PenAlign::CENTER);
+}
+
+// the stick is a cross in the square, and pedals move the line below it
+static void _control_positions(const Hud& self, glm::vec2 min, glm::vec2 max) {
+	const auto& controls = self.aircraft.controls;
+	const auto& pen = self.pen;
+	const auto middle = (min + max) / 2.0f, half = (max - min) / 2.0f;
+	pen_rect(pen, min, max);
+	pen_line(pen, {middle.x, min.y}, {middle.x, max.y});
+	pen_line(pen, {min.x, middle.y}, {max.x, middle.y});
+	const auto stick = middle + half * glm::vec2{controls.aileron, controls.elevator}; // forward is up
+	pen_arc(pen, stick, 0.015f);
+	const float trim = middle.y + half.y * controls.trim;
+	pen_line(pen, {max.x, trim}, {max.x + 0.03f, trim});
+	const float y = min.y - 0.03f, rudder = middle.x + half.x * controls.rudder;
+	pen_line(pen, {min.x, y}, {max.x, y});
+	pen_line(pen, {rudder, y - 0.018f}, {rudder, y + 0.018f});
+}
+
+static void _ammunition(const Hud& self, const WeaponsShown& weapons, glm::vec2 p, float text) {
+	for (const auto& item : weapons.items) {
+		// the names stay in a column
+		const auto line = item.selected ? mu::str_tmpf(">>{}:{}<<", item.name, item.count) : mu::str_tmpf("  {}:{}", item.name, item.count);
+		pen_text(self.pen, line, p, text);
+		p.y -= text * 1.35f;
+	}
+}
+
+// what NAV1, or NAV2 if that isn't one, receives of an ILS
+static void _ils_needles(const Hud& self, float text) {
+	for (const auto source : {NavSource::NAV1, NavSource::NAV2}) {
+		const auto station = nav_station_tuned(self.world, source);
+		const auto reading = nav_reading_tuned(self.world, source);
+		if (!station || station->kind != NavKind::ILS || !reading.received) {
+			continue;
+		}
+		constexpr float SIZE = 0.3f; // of the whole scale to one side
+		const int course = mod((int) std::lround(glm::degrees(reading.course - self.world.scenery.root_fld.magnetic_variation)), 360);
+		const float x = reading.deviation * SIZE;
+		pen_line(self.pen, {x, -SIZE}, {x, SIZE});
+		pen_text(self.pen, mu::str_tmpf("LOC[{:03}DEG]", course ? course : 360), {x, SIZE + text * 0.4f}, text, PenAlign::CENTER);
+		if (reading.glide_slope) {
+			const float y = *reading.glide_slope * SIZE;
+			pen_line(self.pen, {-SIZE, y}, {SIZE, y});
+			pen_text(self.pen, "GS", {-SIZE - text * 0.4f, y - text / 2}, text, PenAlign::RIGHT);
+		}
+		if (reading.distance) {
+			pen_text(self.pen, mu::str_tmpf("DME {:.1f}", *reading.distance), {x, SIZE + text * 1.8f}, text, PenAlign::CENTER);
+		}
+		return;
+	}
+}
+
+static void _target_and_gunsight(const Hud& self, const WeaponsShown& weapons, float text) {
+	constexpr float CROSS = 0.02f;
+	if (const auto nose = _direction_on_hud(self, {0, 0, 1})) {
+		pen_line(self.pen, *nose - glm::vec2{CROSS, 0}, *nose + glm::vec2{CROSS, 0});
+		pen_line(self.pen, *nose - glm::vec2{0, CROSS}, *nose + glm::vec2{0, CROSS});
+	}
+	if (!weapons.target) {
+		return;
+	}
+
+	const auto pose = aircraft_pose_shown(self.world, self.aircraft);
+	const auto to_aircraft = glm::inverse(pose.orientation);
+	const auto eye = pose.translation + pose.orientation * self.aircraft.cockpit_pos;
+	const float distance = glm::distance(weapons.target->pos, eye);
+	const auto p = _direction_on_hud(self, to_aircraft * (weapons.target->pos - eye));
+	if (p && glm::length(*p) < 0.9f) { // target designator box
+		constexpr float HALF = 0.045f;
+		pen_rect(self.pen, *p - HALF, *p + HALF);
+		pen_text(self.pen, weapons.target->name, {p->x, p->y - HALF - text * 1.4f}, text, PenAlign::CENTER);
+		pen_text(self.pen, mu::str_tmpf("{:.1f}NM", distance / NAUTICAL_MILE), {p->x, p->y - HALF - text * 2.8f}, text, PenAlign::CENTER);
+	} else { // which way to turn
+		const auto to = to_aircraft * (weapons.target->pos - eye);
+		const float angle = std::atan2(to.x, -to.y);
+		pen_line(self.pen, on_dial({}, 0.06f, angle), on_dial({}, 0.2f, angle));
+	}
+
+	constexpr float GUN_RANGE = 3000; // metres
+	if (self.world.settings.hud.gunsight && weapons.bullet_speed > 0 && distance < GUN_RANGE) {
+		// seen from the aircraft, because rounds have its speed too
+		if (glm::vec3 lead; intercept_point(eye, weapons.bullet_speed, weapons.target->pos, weapons.target->velocity - self.aircraft.velocity, lead)) {
+			const auto aim = _direction_on_hud(self, to_aircraft * (lead - eye));
+			if (aim && glm::length(*aim) < 0.9f) {
+				pen_arc(self.pen, *aim, 0.04f);
+				pen_fill_arc(self.pen, *aim, 0.006f);
+			}
+		}
+	}
+}
+
+static mu::StrView _device_state(const ControlDevice& device, mu::StrView on, mu::StrView off) {
+	return device.actual >= 1 ? on : device.actual <= 0 ? off : "MOVE";
+}
+
+///////////////////////////// layouts /////////////////////////////
+
+static void _standard_hud(const Hud& self, const WeaponsShown& weapons) {
+	const auto& [pen, world, aircraft, data, _to_eye, _focus] = self;
+	const auto& controls = aircraft.controls;
+	constexpr float TEXT = 0.045f;
+
+	_ammunition(self, weapons, {-1.22f, 0.90f}, TEXT);
+	_bank_scale(self, {0, -0.1f}, 0.66f);
+	_pitch_ladder(self, TEXT * 0.85f);
+
+	const Tape airspeed { .x = -0.70f, .y_min = -0.35f, .y_max = 0.45f, .side = -1, .scale = 100, .tick = 5, .label_every = 2, .text = TEXT, .digits = 4 };
+	_tape(pen, airspeed, data.airspeed);
+	const Tape altitude { .x = 0.70f, .y_min = -0.35f, .y_max = 0.45f, .side = 1, .scale = 1000, .tick = 50, .label_every = 2, .text = TEXT, .digits = 5, .below_zero = true };
+	_tape(pen, altitude, data.altitude);
+	_climb_scale(pen, 1.10f, -0.35f, 0.45f, 5000, 1000, TEXT, data.vertical_speed);
+	pen_text(pen, mu::str_tmpf("{:+.0f}", std::round(data.vertical_speed) + 0.0f), {1.24f, -0.44f}, TEXT, PenAlign::RIGHT);
+
+	pen_text(pen, mu::str_tmpf("{:.2f}M", data.mach), {-1.22f, 0.12f}, TEXT);
+	pen_text(pen, mu::str_tmpf("{:.1f}G", data.load), {-1.22f, 0.05f}, TEXT);
+
+	_bar(pen, {-1.16f, -0.80f}, {-1.10f, -0.42f}, data.throttle, "THR", TEXT * 0.8f);
+	_bar(pen, {-1.00f, -0.80f}, {-0.94f, -0.42f}, data.fuel, "FUEL", TEXT * 0.8f);
+	pen_text(pen, mu::str_tmpf("{:.0f}%", 100 * data.fuel), {-0.97f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
+	pen_text(pen, controls.afterburner ? "AB" : mu::str_tmpf("{:.0f}%", 100 * data.throttle), {-1.13f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
+	_control_positions(self, {-0.80f, -0.80f}, {-0.54f, -0.54f});
+
+	// heading
+	constexpr glm::vec2 ROSE {0, -0.72f};
+	constexpr float RADIUS = 0.2f;
+	constexpr const char* NAMES[] {"N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33"};
+	pen_arc(pen, ROSE, RADIUS);
+	for (int i = 0; i < 36; i++) {
+		const float angle = glm::radians(i * 10 - data.heading);
+		pen_line(pen, on_dial(ROSE, RADIUS, angle), on_dial(ROSE, RADIUS * (i % 3 ? 0.93f : 0.86f), angle));
+		if (i % 3 == 0) {
+			pen_text(pen, NAMES[i / 3], on_dial(ROSE, RADIUS * 0.7f, angle) - glm::vec2{0, TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
+		}
+	}
+	const float bug = glm::radians(world.instruments.heading_bug - data.heading);
+	pen_fill_triangle(pen, on_dial(ROSE, RADIUS, bug), on_dial(ROSE, RADIUS * 1.12f, bug - 0.08f), on_dial(ROSE, RADIUS * 1.12f, bug + 0.08f));
+	const int heading = mod((int) std::lround(data.heading), 360);
+	pen_text(pen, mu::str_tmpf("{:03}", heading ? heading : 360), {0, ROSE.y + RADIUS * 1.2f}, TEXT, PenAlign::CENTER);
+
+	// devices
+	constexpr float RADIO_ALTITUDE_MAX = 2500; // ft, radio altimeters don't measure more
+	if (data.radio_altitude < RADIO_ALTITUDE_MAX) {
+		pen_text(pen, mu::str_tmpf("RA {:.0f}", data.radio_altitude), {0.70f, -0.35f - TEXT * 1.6f}, TEXT);
+	}
+	pen_text(pen, mu::str_tmpf("GEAR {}", _device_state(controls.gear, "DOWN", "UP")), {0.54f, -0.52f}, TEXT);
+	pen_text(controls.wheel_brake ? _warning(pen) : pen, controls.wheel_brake ? "BRK ON" : "BRK OFF", {0.54f, -0.60f}, TEXT);
+	_bar(pen, {1.02f, -0.64f}, {1.07f, -0.49f}, controls.flap.actual, "FLP", TEXT * 0.8f);
+	_bar(pen, {1.16f, -0.64f}, {1.21f, -0.49f}, controls.spoiler.actual, "SPL", TEXT * 0.8f);
+}
+
+static void _simple_hud(const Hud& self, const WeaponsShown& weapons) {
+	const auto& [pen, world, aircraft, data, _to_eye, _focus] = self;
+	const auto& controls = aircraft.controls;
+	constexpr float TEXT = 0.07f;
+
+	_ammunition(self, weapons, {-1.22f, 0.88f}, TEXT);
+	_bank_scale(self, {0, -0.1f}, 0.66f);
+	_pitch_ladder(self, TEXT * 0.8f);
+
+	// heading, as "09" for 90 degrees
+	constexpr float HALF = 0.38f, DEGREE = HALF / 15, Y = 0.76f;
+	pen_line(pen, {-HALF, Y}, {HALF, Y});
+	for (int i = std::ceil((data.heading - 15) / 5); i * 5 <= data.heading + 15; i++) {
+		const float x = (i * 5 - data.heading) * DEGREE;
+		pen_line(pen, {x, Y}, {x, Y + (i % 2 ? 0.02f : 0.04f)});
+		if (i % 2 == 0) {
+			const int tens = mod(i / 2, 36);
+			pen_text(pen, mu::str_tmpf("{:02}", tens ? tens : 36), {x, Y + 0.055f}, TEXT * 0.8f, PenAlign::CENTER);
+		}
+	}
+	pen_line(pen, {0, Y}, {-0.02f, Y - 0.03f});
+	pen_line(pen, {0, Y}, {0.02f, Y - 0.03f});
+
+	const Tape airspeed { .x = -0.62f, .y_min = -0.35f, .y_max = 0.45f, .side = -1, .scale = 125, .tick = 10, .label_every = 2, .text = TEXT, .digits = 4 };
+	_tape(pen, airspeed, data.airspeed);
+	const Tape altitude { .x = 0.62f, .y_min = -0.35f, .y_max = 0.45f, .side = 1, .scale = 1250, .tick = 100, .label_every = 2, .text = TEXT, .digits = 5, .below_zero = true };
+	_tape(pen, altitude, data.altitude);
+	_climb_scale(pen, 1.12f, -0.35f, 0.45f, 1500, 100, TEXT * 0.8f, data.vertical_speed);
+	pen_text(pen, "CLIMB", {1.24f, -0.44f}, TEXT * 0.7f, PenAlign::RIGHT);
+
+	pen_text(pen, mu::str_tmpf("{:.1f}M", data.mach), {-1.22f, 0.27f}, TEXT);
+	pen_text(pen, mu::str_tmpf("{:.1f}G", data.load), {-1.22f, 0.16f}, TEXT);
+	_bar(pen, {-1.16f, -0.72f}, {-1.08f, -0.42f}, data.throttle, "THR", TEXT * 0.7f);
+	_control_positions(self, {-0.90f, -0.76f}, {-0.60f, -0.46f});
+	pen_text(pen, mu::str_tmpf("FUEL:{:.2f}%", 100 * data.fuel), {-1.22f, -0.94f}, TEXT);
+
+	pen_text(pen, mu::str_tmpf("LDG:{}", _device_state(controls.gear, "DWN", "UP")), {0.62f, -0.50f}, TEXT);
+	pen_text(controls.wheel_brake ? _warning(pen) : pen, controls.wheel_brake ? "BRK:ON" : "BRK:OFF", {0.62f, -0.61f}, TEXT);
+	pen_text(pen, mu::str_tmpf("FLP:{:.0f}", 100 * controls.flap.actual), {0.62f, -0.72f}, TEXT);
+	pen_text(pen, mu::str_tmpf("SPL:{:.0f}", 100 * controls.spoiler.actual), {0.62f, -0.83f}, TEXT);
+}
+
+///////////////////////////// what is on the picture, with a HUD or a panel /////////////////////////////
+
+static void _nav_gauges(const HudPen& pen, const World& world, const HudShown& shown, float y) {
+	const auto& panel = world.camera.aircraft->panel;
+	const std::pair<NavSource, bool> gauges[] {
+		{NavSource::NAV1, instrument_panel_has(panel, GaugeKind::ILS) || instrument_panel_has(panel, GaugeKind::HSI)},
+		{NavSource::NAV2, instrument_panel_has(panel, GaugeKind::VOR)},
+		{NavSource::ADF, instrument_panel_has(panel, GaugeKind::ADF)},
+	};
+	constexpr float RADIUS = 0.13f;
+	float x = world.settings.hud.simple ? -0.28f : 0.62f; // the simple HUD has nothing in the middle
+	for (const auto& [source, on_panel] : gauges) {
+		if (nav_station_tuned(world, source) && !(shown.panel && on_panel)) {
+			gauge_nav_draw(pen_with(pen, {1, 1, 1, pen.color.a}), world, source, {x, y}, RADIUS);
+			x += 2.15f * RADIUS;
+		}
+	}
+}
+
+static void _menu(const HudPen& pen, const NavMenu& menu) {
+	constexpr float TEXT = 0.05f, ROW = TEXT * 1.6f, MARGIN = TEXT * 0.8f;
+	float width = pen_text_width(menu.title, TEXT);
+	for (const auto& row : menu.rows) {
+		width = std::max(width, pen_text_width(row, TEXT));
+	}
+	const glm::vec2 top {-width / 2, 0.42f};
+	const float height = ROW * (menu.rows.size() + 1);
+	pen_fill_rect(pen_with(pen, {0, 0, 0, 0.7f}), {top.x - MARGIN, top.y - height - MARGIN / 2}, {-top.x + MARGIN, top.y + MARGIN / 2});
+	auto p = top - glm::vec2{0, TEXT * 1.2f};
+	pen_text(pen, menu.title, p, TEXT);
+	for (const auto& row : menu.rows) {
+		p.y -= ROW;
+		pen_text(pen, row, p, TEXT);
+	}
+}
 
 namespace sys {
 
 	void hud_prepare_render(World& world) {
 		DEF_SYSTEM
 
-		if (world.camera.aircraft == nullptr || !world.camera.aircraft->visible
-			|| !world.settings.hud.enabled || world.camera.mode == CameraMode::Tower) {
+		if (world.camera.aircraft == nullptr) {
 			return;
 		}
 		const Aircraft& aircraft = *world.camera.aircraft;
+		const auto& instruments = world.instruments;
+		const auto shown = hud_shown(world);
 
-		// Lengths and radii are parts of the width of the picture, as in canvas::hud::Circle, but places go from 0 to 1 in
-		// both directions.
-		const auto on_screen = [&](glm::vec2 v) { return glm::vec2{v.x, v.y * world.projection.aspect}; };
+		// the pilot sees less and less, the instruments too
+		const float darkness = camera_eye_in_cockpit(world.camera) ? glm::smoothstep(0.3f, 1.0f, std::abs(instruments.strain)) : 0;
+		const float alpha = 0.9f * (1 - darkness);
+		const glm::vec4 color {HUD_COLORS[instruments.hud_color], alpha};
 
-		float airspeed_kt = aircraft_airspeed(aircraft) * 1.94384f;
-		const float ground_y = world_surface_at(world, aircraft.translation).y;
-		float altitude_ft = aircraft_altitude(aircraft, ground_y) * 3.28084f;
+		// the layout is that wide, a narrower picture has a smaller one
+		constexpr float WIDTH = 1.27f;
+		const float fits = std::min(world.projection.aspect / WIDTH, 1.0f);
+		const auto on_picture = hud_pen_on_picture(world, color, fits);
 
-		canvas_add(world.canvas, canvas::hud::Text {
-			.text = mu::str_tmpf("SPD {:0.2f} kt", airspeed_kt),
-			.p = {0.02f, 0.95f},
-			.scale = 0.5f,
-			.color = {1,1,1,0.8f}
-		});
-		canvas_add(world.canvas, canvas::hud::Text {
-			.text = mu::str_tmpf("ALT {:3.2f} ft", altitude_ft),
-			.p = {0.02f, 0.90f},
-			.scale = 0.5f,
-			.color = {1,1,1,0.8f}
-		});
-		canvas_add(world.canvas, canvas::hud::Text {
-			.text = mu::str_tmpf("THR {:0.0f}%", aircraft.controls.throttle * 100.0f),
-			.p = {0.02f, 0.85f},
-			.scale = 0.5f,
-			.color = {1,1,1,0.8f}
-		});
-		canvas_add(world.canvas, canvas::hud::Text {
-			.text = mu::str_tmpf("GEAR {}", aircraft.controls.gear.actual < 0.5f ? "UP" : "DOWN"),
-			.p = {0.02f, 0.80f},
-			.scale = 0.5f,
-			.color = {1,1,1,0.8f}
-		});
-		if (aircraft.controls.wheel_brake) {
-			canvas_add(world.canvas, canvas::hud::Text {
-				.text = mu::str_tmpf("BRK"),
-				.p = {0.02f, 0.75f},
-				.scale = 0.5f,
-				.color = {1,0.2f,0.2f,0.8f}
-			});
-		}
+		if (shown.hud || shown.panel) {
+			const auto data = flight_data(world, aircraft);
+			const auto weapons = weapons_shown(world, aircraft);
+			if (shown.panel) {
+				instrument_panel_draw(world, aircraft, data, 1 - darkness);
+			}
+			if (shown.hud) {
+				const float half_height = world.projection.magnification / world.mats.projection[1][1]; // of the picture, at a distance of 1
+				const auto cockpit = shown.on_glass ? glm::mat3(transformation_matrix({}, aircraft.cockpit_angles)) : glm::mat3(1);
 
-		if (aircraft.damage.taken > 0) {
-			canvas_add(world.canvas, canvas::hud::Text {
-				.text = mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft.damage.taken / aircraft.damage.strength, 100.0f),
-					damage_cause_name(aircraft.damage.cause)),
-				.p = {0.02f, 0.70f},
-				.scale = 0.5f,
-				.color = {1,0.2f,0.2f,0.8f}
-			});
+				// what the pilot looks at may be nearer to an edge of the picture
+				const auto center = glm::abs(world.projection.center);
+				const float scale = fits * (shown.on_glass ? 1 - std::max(center.x, center.y) : 1);
+				auto pen = hud_pen_on_picture(world, color, scale);
+				if (shown.on_glass) {
+					const auto axes = glm::mat3_cast(aircraft_pose_shown(world, aircraft).orientation) * cockpit;
+					pen = hud_pen_in_world(world, color, axes[2], axes[0] * half_height * scale, -axes[1] * half_height * scale);
+				}
+				const Hud hud { pen, world, aircraft, data, glm::transpose(cockpit), 1 / (half_height * scale) };
+				(world.settings.hud.simple ? _simple_hud : _standard_hud)(hud, weapons);
+				_velocity_vector(hud);
+				_ils_needles(hud, 0.045f);
+				_target_and_gunsight(hud, weapons, 0.04f);
+			}
+
+			_nav_gauges(on_picture, world, shown, shown.panel ? -0.05f : -0.84f);
+			radar_draw(on_picture, world, aircraft, weapons.radar_mode, {1.02f, 0.74f}, 0.22f);
+
+			const auto warning = _warning(on_picture);
+			const float below = shown.panel ? 0.3f : -0.34f; // of the nose, or above it if gauges are there
+			if (instruments.stall) {
+				pen_text(warning, "STALL", {0, below}, 0.09f, PenAlign::CENTER);
+			}
+			if (instruments.pull_up) {
+				pen_text(warning, "PULL UP", {0, below + 0.12f}, 0.09f, PenAlign::CENTER);
+			}
 		}
 
 		// The mouse is the stick, but nobody sees the cursor. In the middle of the picture is the middle of the stick.
-		if (world.input.elevator_by_mouse || world.input.aileron_by_mouse) {
-			const glm::vec2 stick {aircraft.controls.aileron, aircraft.controls.elevator};
-			canvas_add(world.canvas, canvas::hud::Circle{0.5f + on_screen(stick * world.settings.hud.adi.radius), 0.006f, {1,1,0,0.9f}});
+		if (world.settings.hud.enabled && aircraft.visible && camera_shows_hud(world.camera)
+			&& (world.input.elevator_by_mouse || world.input.aileron_by_mouse)) {
+			constexpr float STICK_RANGE = 0.47f, RADIUS = 0.018f;
+			pen_arc(pen_with(on_picture, {1, 1, 0, alpha}), glm::vec2{aircraft.controls.aileron, aircraft.controls.elevator} * STICK_RANGE, RADIUS);
 		}
 
-		// AoA indicator — vertical strip gauge
-		{
-			auto& aoa_st = world.settings.hud.aoa;
-			float aoa = aircraft_angle_of_attack(aircraft);
-			float aoa_min = -5.0f, aoa_max = 25.0f;
-			float bar_x = aoa_st.position.x;
-			float bar_bot = aoa_st.position.y - aoa_st.height * 0.5f;
-			float bar_h = aoa_st.height;
-			auto aoa_y = [&](float deg) { return bar_bot + bar_h * (deg - aoa_min) / (aoa_max - aoa_min); };
-
-			float aoa_labels[] = {-5.0f, 0.0f, 10.0f, 20.0f, 25.0f};
-			for (float deg : aoa_labels) {
-				float y = aoa_y(deg);
-				bool major = (deg == 0.0f || deg == 10.0f || deg == 20.0f);
-				float tick_w = major ? 0.012f : 0.007f;
-				canvas_add(world.canvas, canvas::hud::Line{
-					.p0 = {bar_x - tick_w, y},
-					.p1 = {bar_x + tick_w, y},
-					.color = aoa_st.tick_color,
-				});
-				if (major) {
-					canvas_add(world.canvas, canvas::hud::Text{
-						.text = mu::str_tmpf("{:.0f}", deg),
-						.p = {bar_x + 0.014f, y - 0.01f},
-						.scale = 0.3f,
-						.color = aoa_st.label_color,
-					});
-				}
-			}
-
-			float clamped_aoa = glm::clamp(aoa, aoa_min, aoa_max);
-			float iy = aoa_y(clamped_aoa);
-			float tri_h = 0.012f;
-			float tx = bar_x + aoa_st.indicator_offset.x;
-			float ty = iy + aoa_st.indicator_offset.y;
-			canvas_add(world.canvas, canvas::hud::FilledTriangle{
-				.p0 = {tx, ty},
-				.p1 = {tx + tri_h, ty + tri_h * 0.6f},
-				.p2 = {tx + tri_h, ty - tri_h * 0.6f},
-				.color = aoa_st.indicator_color,
-			});
+		if (darkness > 0) {
+			const auto pen = hud_pen_on_picture(world, instruments.strain > 0 ? glm::vec4{0, 0, 0, darkness} : glm::vec4{0.5f, 0, 0, darkness});
+			pen_fill_rect(pen, {-world.projection.aspect, -1}, {world.projection.aspect, 1});
 		}
 
-		// Heading indicator (compass rose)
-		auto ang = aircraft_angles(aircraft);
-		float heading_rad = std::atan2(ang.front.x, ang.front.z);
-		if (heading_rad < 0) heading_rad += RADIANS_MAX;
-
-		auto& hdg = world.settings.hud.heading;
-
-		canvas_add(world.canvas, canvas::hud::Circle{hdg.position, hdg.radius, hdg.color});
-
-		for (int i = 0; i < 36; i++) {
-			float tick_compass_rad = (i * 10.0f) / 360.0f * RADIANS_MAX;
-			float screen_angle = RADIANS_MAX/4 - tick_compass_rad + heading_rad; // y is up here, and the nose is at the top
-			bool major = (i % 3 == 0);
-			float inner = major ? hdg.radius * 0.78f : hdg.radius * 0.88f;
-			glm::vec2 dir = on_screen({std::cos(screen_angle), std::sin(screen_angle)});
-			canvas_add(world.canvas, canvas::hud::Line{
-				.p0 = hdg.position + dir * inner,
-				.p1 = hdg.position + dir * hdg.radius,
-				.color = hdg.color,
-			});
+		// whatever the player looks at
+		constexpr glm::vec4 TEXT_COLOR {1, 1, 1, 0.95f};
+		const auto pen = pen_with(on_picture, TEXT_COLOR);
+		if (world.settings.hud.enabled && aircraft.visible && aircraft.damage.taken > 0) {
+			pen_text(_warning(pen), mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft.damage.taken / aircraft.damage.strength, 100.0f),
+				damage_cause_name(aircraft.damage.cause)), {0, 0.92f}, 0.045f, PenAlign::CENTER);
 		}
-
-		const char* card_names[] = {"N", "E", "S", "W"};
-		for (int c = 0; c < 4; c++) {
-			float card_compass_rad = (c * 90.0f) / 360.0f * RADIANS_MAX;
-			float screen_angle = RADIANS_MAX/4 - card_compass_rad + heading_rad;
-			glm::vec2 lp = hdg.position + on_screen({std::cos(screen_angle), std::sin(screen_angle)}) * (hdg.radius * 0.68f);
-			canvas_add(world.canvas, canvas::hud::Text{
-				.text = mu::str_tmpf("{}", card_names[c]),
-				.p = lp - glm::vec2{0.012f, 0.018f},
-				.scale = 0.4f,
-				.color = {1,0,0,0.9f},
-			});
+		float y = 0.83f;
+		for (const auto& message : instruments.messages) {
+			pen_text(pen, message.text, {0, y}, 0.045f, PenAlign::CENTER);
+			y -= 0.07f;
 		}
-
-		float heading_deg = heading_rad / RADIANS_MAX * 360.0f;
-		canvas_add(world.canvas, canvas::hud::Text{
-			.text = mu::str_tmpf("{:03.0f}", heading_deg),
-			.p = {hdg.position.x - 0.02f, hdg.position.y - on_screen({0, hdg.radius}).y - 0.03f},
-			.scale = 0.4f,
-			.color = hdg.color,
-		});
-
-		// VSI (Vertical Speed Indicator)
-		float vsi_ftmin = -aircraft.velocity.y * 196.8504f;
-		auto& vsi = world.settings.hud.vsi;
-
-		canvas_add(world.canvas, canvas::hud::FilledArc{
-			.center = vsi.position, .radius = vsi.radius,
-			.start_angle = 3*RADIANS_MAX/8, .end_angle = 5*RADIANS_MAX/8,
-			.color = vsi.arc_color,
-		});
-
-		for (int t = 0; t <= 12; t++) {
-			float val = (t - 6) * 1.0f;
-			float angle = RADIANS_MAX/2 - val / 6.0f * RADIANS_MAX/8;
-			bool major = (val == 0 || val == 6 || val == -6);
-			float inner = major ? vsi.radius * 0.78f : vsi.radius * 0.88f;
-			glm::vec2 dir = on_screen({std::cos(angle), std::sin(angle)});
-			canvas_add(world.canvas, canvas::hud::Line{
-				.p0 = vsi.position + dir * inner,
-				.p1 = vsi.position + dir * vsi.radius,
-				.color = vsi.color,
-			});
-			if (val != 0) {
-				canvas_add(world.canvas, canvas::hud::Text{
-					.text = mu::str_tmpf("{:.0f}", std::abs(val)),
-					.p = vsi.position + dir * (vsi.radius * 0.65f) - glm::vec2{0.01f, 0.012f},
-					.scale = 0.3f,
-					.color = vsi.color,
-				});
-			}
-		}
-
-		float vsi_angle = RADIANS_MAX/2 - glm::clamp(vsi_ftmin, -6000.0f, 6000.0f) / 6000.0f * RADIANS_MAX/8;
-		glm::vec2 needle_dir = on_screen({std::cos(vsi_angle), std::sin(vsi_angle)});
-		canvas_add(world.canvas, canvas::hud::Line{
-			.p0 = vsi.position - needle_dir * 0.008f,
-			.p1 = vsi.position + needle_dir * vsi.radius * 0.85f,
-			.color = {1,0.8f,0.2f,0.9f},
-		});
-		canvas_add(world.canvas, canvas::hud::Circle{vsi.position, 0.008f, {1,0.8f,0.2f,0.9f}});
-
-		// ADI (Artificial Horizon)
-		{
-			auto ang = aircraft_angles(aircraft);
-
-			float pitch_rad = std::asin(glm::clamp(-ang.front.y, -1.0f, 1.0f));
-			float pitch_deg = pitch_rad / RADIANS_MAX * 360.0f;
-
-			glm::vec3 world_up = {0,-1,0};
-			glm::vec3 right_dir = glm::normalize(glm::cross(ang.front, world_up));
-			glm::vec3 vert_dir = glm::normalize(glm::cross(right_dir, ang.front));
-			float roll_rad = std::atan2(glm::dot(ang.up, right_dir), glm::dot(ang.up, vert_dir));
-
-			auto& adi = world.settings.hud.adi;
-
-			float pitch_scale = adi.radius * 0.85f / 30.0f;
-			float horizon_off = -pitch_deg * pitch_scale;
-			glm::vec2 up_dir = on_screen({-std::sin(roll_rad), std::cos(roll_rad)});
-			glm::vec2 h_dir = on_screen({std::cos(roll_rad), std::sin(roll_rad)});
-			glm::vec2 h_center = adi.position + up_dir * glm::clamp(horizon_off, -adi.radius, adi.radius);
-			canvas_add(world.canvas, canvas::hud::Line{
-				.p0 = h_center - h_dir * (adi.radius * 0.95f),
-				.p1 = h_center + h_dir * (adi.radius * 0.95f),
-				.color = adi.color,
-			});
-
-			for (int rel = -25; rel <= 25; rel += 5) {
-				if (rel == 0) continue;
-				float off = -(pitch_deg - rel) * pitch_scale;
-				if (std::abs(off) > adi.radius * 1.1f) continue;
-				glm::vec2 lc = adi.position + up_dir * off;
-				bool is_10 = (std::abs(rel) % 10 == 0);
-				float hl = is_10 ? adi.radius * 0.35f : adi.radius * 0.20f;
-				canvas_add(world.canvas, canvas::hud::Line{
-					.p0 = lc - h_dir * hl,
-					.p1 = lc + h_dir * hl,
-					.color = adi.color,
-				});
-			}
-
-			glm::vec2 ct = adi.position + up_dir * (adi.radius + 0.012f);
-			float cs = 0.012f;
-			canvas_add(world.canvas, canvas::hud::FilledTriangle{
-				.p0 = ct,
-				.p1 = ct - up_dir * cs + h_dir * cs * 0.7f,
-				.p2 = ct - up_dir * cs - h_dir * cs * 0.7f,
-				.color = {1,0.6f,0,0.9f},
-			});
-			canvas_add(world.canvas, canvas::hud::Circle{adi.position, adi.radius, adi.color});
+		if (instruments.menu_is_open) {
+			_menu(pen, nav_menu(world));
 		}
 	}
 

@@ -74,7 +74,7 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"DROPBOMB",          &Events::drop_bomb,             ButtonFunction::ONCE},
 	{"DISPENSEFLARE",     &Events::dispense_flare,        ButtonFunction::ONCE},
 	{"SMOKE",             &Events::smoke,                 ButtonFunction::LEVEL},
-	{"CYCLESMOKESELECTOR"},
+	{"CYCLESMOKESELECTOR", &Events::smoke_selector_cycle, ButtonFunction::ONCE},
 	{"SELECTWEAPON",      &Events::select_weapon,         ButtonFunction::ONCE},
 	{"RADAR",             &Events::radar_range_cycle,     ButtonFunction::ONCE},
 	{"RADARRANGEUP",      &Events::radar_range_up,        ButtonFunction::ONCE},
@@ -82,8 +82,8 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 
 	{"COCKPITVIEW",       &Events::cockpit_cycle,         ButtonFunction::ONCE_CAMERA},
 	{"OUTSIDEPLAYERVIEW", &Events::outside_cycle,         ButtonFunction::ONCE_CAMERA},
-	{"OUTSIDEPLAYERVIEW2", &Events::outside_cycle,        ButtonFunction::ONCE_CAMERA},
-	{"OUTSIDEPLAYERVIEW3", &Events::outside_cycle,        ButtonFunction::ONCE_CAMERA},
+	{"OUTSIDEPLAYERVIEW2", &Events::outside_angle_toggle, ButtonFunction::ONCE_CAMERA},
+	{"OUTSIDEPLAYERVIEW3", &Events::outside_relative,     ButtonFunction::ONCE_CAMERA},
 	{"CONTROLTOWERVIEW",  &Events::tower_cycle,           ButtonFunction::ONCE_CAMERA},
 	{"VIEWZOOM",          &Events::zoom_in,               ButtonFunction::ONCE_CAMERA},
 	{"VIEWMOOZ",          &Events::zoom_out,              ButtonFunction::ONCE_CAMERA},
@@ -93,23 +93,23 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"LOOKBACK",          &Events::look_back,             ButtonFunction::LEVEL},
 	{"LOOKUP",            &Events::look_up,               ButtonFunction::LEVEL},
 	{"LOOKDOWN",          &Events::look_down,             ButtonFunction::LEVEL},
-	{"COMPUTERAIRPLANEVIEW"},
-	{"WEAPONVIEW"},
-	{"ILSVIEW"},
-	{"GHOSTVIEW"},
-	{"CHANGEAIRPLANE"},
+	{"COMPUTERAIRPLANEVIEW", &Events::computer_cycle,     ButtonFunction::ONCE_CAMERA},
+	{"WEAPONVIEW",        &Events::weapon_view,           ButtonFunction::ONCE_CAMERA},
+	{"ILSVIEW",           &Events::ils_cycle,             ButtonFunction::ONCE_CAMERA},
+	{"GHOSTVIEW",         &Events::observer_view,         ButtonFunction::ONCE_CAMERA},
+	{"CHANGEAIRPLANE",    &Events::view_target_cycle,     ButtonFunction::ONCE_CAMERA},
 
 	{"PAUSESIMULATION",   &Events::pause_toggle,          ButtonFunction::ONCE},
-	{"ILS"},
-	{"VELOCITYINDICATOR"},
-	{"CHANGEHUDCOLOR"},
-	{"ROTATEVORLEFT"},
-	{"ROTATEVORRIGHT"},
-	{"OPENVORMENU"},
-	{"OPENADFMENU"},
-	{"OPENAUTOPILOTMENU"},
-	{"OPENRADIOCOMMMENU"},
-	{"OPENSUBWINDOWMENU"},
+	{"ILS",               &Events::nav_switch,            ButtonFunction::ONCE},
+	{"VELOCITYINDICATOR", &Events::velocity_vector_toggle, ButtonFunction::ONCE},
+	{"CHANGEHUDCOLOR",    &Events::hud_color_cycle,       ButtonFunction::ONCE},
+	{"ROTATEVORLEFT",     &Events::obs_left,              ButtonFunction::LEVEL},
+	{"ROTATEVORRIGHT",    &Events::obs_right,             ButtonFunction::LEVEL},
+	{"OPENVORMENU",       &Events::nav_menu,              ButtonFunction::ONCE},
+	{"OPENADFMENU",       &Events::adf_menu,              ButtonFunction::ONCE},
+	{"OPENAUTOPILOTMENU", &Events::autopilot_menu,        ButtonFunction::ONCE},
+	{"OPENRADIOCOMMMENU", &Events::radio_menu,            ButtonFunction::ONCE},
+	{"OPENSUBWINDOWMENU", &Events::sub_window_menu,       ButtonFunction::ONCE_CAMERA},
 	{"OPENSUPPLYDLG"},
 	{"INFLIGHTCFG"},
 	{"INFLTMESSAGE"},
@@ -172,6 +172,7 @@ void events_clear_once(Events& self) {
 	}
 	self.mouse_dx = self.mouse_dy = self.turret_mouse_dx = self.turret_mouse_dy = 0;
 	self.respawn = false;
+	self.menu_digit.reset();
 }
 
 void events_clear_once_camera(Events& self) {
@@ -180,6 +181,7 @@ void events_clear_once_camera(Events& self) {
 			self.*function.event = false;
 		}
 	}
+	self.observer_mouse_dx = self.observer_mouse_dy = 0;
 }
 
 ///////////////////////////// file /////////////////////////////

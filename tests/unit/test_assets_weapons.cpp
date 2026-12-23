@@ -75,10 +75,14 @@ TEST_SUITE(test_assets_weapons_of_ground_objects) {
 
 	int shooters = 0;
 	for (const auto& name : _sorted_names(templates)) {
-		world.ground_objs = {ground_obj_new(templates.at(name), glm::identity<glm::mat4>())};
-		world.ground_objs[0].spawn.iff = 1;
-		sim_load(world);
+		const auto renew = [&] { // loaded, nothing fired yet
+			world.ground_objs = {ground_obj_new(templates.at(name), glm::identity<glm::mat4>())};
+			world.ground_objs[0].spawn.iff = 1;
+			sim_load(world);
+		};
+		renew();
 		for (int i = 0; i < (int) world.ground_objs[0].turrets.size(); i++) {
+			renew();
 			const auto weapon = world.ground_objs[0].turrets[i].weapon;
 			if (!weapon.anti_air || weapon.rounds == 0) {
 				continue;
@@ -97,7 +101,6 @@ TEST_SUITE(test_assets_weapons_of_ground_objects) {
 				target.translation = place + glm::vec3{step * 0.5f, 0, 0};
 				target.velocity = {30, 0, 0};
 				target.damage = {.strength = 1000};
-				ground_obj_turret_aim(world, 0, i, target.id);
 				sim_advance(world, SIM_DT);
 				rounds = std::max(rounds, weapon.rounds - world.ground_objs[0].turrets[i].weapon.rounds);
 			}
