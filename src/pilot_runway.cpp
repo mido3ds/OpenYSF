@@ -728,7 +728,7 @@ void pilot_use_runway(World& world, int index, const FlightState& state) {
 		if (_plan_departure(world, index, state)) {
 			pilot_set_phase(pilot, PilotPhase::TAXI_OUT);
 		} else {
-			pilot.phase_time = -20; // look again later
+			pilot.phase_time = PILOT_WAITS; // look again later
 		}
 		break;
 	}

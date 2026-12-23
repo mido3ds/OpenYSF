@@ -60,6 +60,8 @@ enum class PilotPhase {
 mu::StrView pilot_phase_name(PilotPhase phase);
 
 // A pilot flies by Aircraft::controls as a human does, sys::pilots_update() writes them before the physics reads them.
+constexpr float PILOT_WAITS = -20; // seconds until it looks again
+
 struct Pilot {
 	PilotOrder order;
 	bool ignores_radio;  // AIRFLAGS 1: traffic of the scenery
@@ -73,7 +75,7 @@ struct Pilot {
 	bool never_evades;
 
 	PilotPhase phase;
-	float phase_time; // seconds that it's in the phase
+	float phase_time; // seconds that it's in the phase, or PILOT_WAITS if it's PARKED and has found no way to take off
 
 	float altitude, speed;  // what it holds, see PilotOrder
 	float heading;          // the same

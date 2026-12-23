@@ -63,6 +63,32 @@ bool carrier_on_catapult(const World& world, const Aircraft& self) {
 	return _is_over(ship.carrier.catapult, _on_ship(ship, self.translation)) && glm::dot(aircraft_angles(self).front, ship.angles.front) > AIMED;
 }
 
+bool carrier_bring_to_catapult(World& world, Aircraft& self) {
+	if (self.deck == -1 || self.rotor.exists || self.damage.destroyed) {
+		return false;
+	}
+	const auto& ship = world.ground_objs[self.deck];
+	const auto to_world = local_euler_angles_matrix(ship.angles, ship.translation);
+	const auto& area = ship.carrier.catapult.vertices;
+	for (size_t i = 0; i + 2 < area.size(); i += 3) {
+		const auto pos = glm::vec3(to_world * glm::vec4((area[i] + area[i+1] + area[i+2]) / 3.0f, 1));
+		const bool is_free = std::none_of(world.aircrafts.begin(), world.aircrafts.end(), [&](const Aircraft& other) {
+			constexpr float MARGIN = 3; // m
+			return other.id != self.id && other.visible && glm::distance(other.translation, pos) < self.half_span + other.half_span + MARGIN;
+		});
+		if (is_free) {
+			self.translation = pos;
+			self.orientation = glm::quat_cast(glm::mat3(to_world));
+			aircraft_park(self, world_surface_at(world, pos - glm::vec3{0, 1, 0}));
+			self.velocity = self.deck_velocity = ground_obj_velocity_at(ship, pos);
+			self.angular_velocity = {};
+			self.step_start = {self.translation, self.velocity, self.orientation}; // it touched nobody on the way
+			return true;
+		}
+	}
+	return false;
+}
+
 // m of the deck in front of it
 static float _deck_ahead(const World& world, const Aircraft& self, const glm::vec3& dir) {
 	constexpr float STEP = 5, MAX = 500;

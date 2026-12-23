@@ -634,6 +634,42 @@ TEST_SUITE(test_mission_defenders_take_off) {
 	mu_test(fights);
 }
 
+// they stand anywhere on the deck of a ship, and only one place has a catapult
+TEST_SUITE(test_mission_defenders_leave_the_ship) {
+	World world {};
+	_world_init(world);
+	world.aircraft_templates["TEST_PLANE"].dat = fixture_path("aircraft/jet.dat");
+	auto& ship = world.ground_obj_templates["TEST_CARRIER"];
+	ship.short_name = "TEST_CARRIER";
+	ship.dat = fixture_path("modes/carrier.dat");
+	ship.main = ship.coll_srf = fixture_path("crash/ship.srf");
+	auto mission = _mission_new();
+	mission.ground_objs.push_back({.name = "TEST_CARRIER", .pos = {-6000, 0, 0}, .tag = "SHIP", .iff = 1});
+	const mu::Vec<mu::Str> team {"D1", "D2", "D3"};
+	for (int i = 0; i < 3; i++) {
+		mission.aircrafts.push_back(_aircraft_new(team[i].c_str(), 1, {-6015, -21, 25 * i - 70}));
+		auto& defender = mission.aircrafts.back();
+		defender.attitude = glm::vec3{i, 0, 0};
+		defender.speed = 0.0f;
+		defender.landing_gear_is_out = true;
+		defender.intentions = {{.kind = MissionIntentionKind::DEFEND, .defender = {.team = team, .in_the_air = 3, .altitude = 1000}}};
+	}
+	_start(world, mission);
+	sim_advance(world, 1);
+	for (int i = 1; i < 4; i++) {
+		mu_test(world.aircrafts[i].deck != -1);
+	}
+	int flying = 0;
+	for (int i = 0; i < 180 && flying < 3; i++) {
+		sim_advance(world, 1);
+		flying = std::count_if(world.aircrafts.begin() + 1, world.aircrafts.end(), [](const Aircraft& self) { return self.translation.y < -100; });
+	}
+	mu_test(flying == 3);
+	for (const auto& aircraft : world.aircrafts) {
+		mu_test(aircraft.damage.taken == 0);
+	}
+}
+
 TEST_SUITE(test_mission_controller_guides) {
 	World world {};
 	_world_init(world);
