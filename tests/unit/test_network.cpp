@@ -303,6 +303,11 @@ TEST_SUITE(test_network_full_server) {
 	}
 	mu_test(!join() && clients.back()->network.error == "it is full");
 	party.wait([&] { return clients[0]->aircrafts.size() == NET_PLAYERS_MAX && clients[0]->network.players.size() == NET_PLAYERS_MAX; });
+	int crashed = 0; // there are fewer starts than players
+	for (const auto& aircraft : clients[0]->aircrafts) {
+		crashed += aircraft.damage.taken > 0;
+	}
+	mu_test(crashed == 0);
 
 	// what the server needs for all of them
 	double millis = 0;

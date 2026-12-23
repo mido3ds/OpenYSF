@@ -101,9 +101,13 @@ static void _handle_welcome(World& world, const NetWelcome& welcome) {
 		return;
 	}
 	if (const int i = _own_index(world); i != -1) {
-		const auto& starts = world.scenery.start_infos;
-		if (!starts.empty()) { // players that begin at the same place would crash
-			aircraft_set_start(world.aircrafts[i], starts[(std::max<int>(welcome.player, 1) - 1) % starts.size()]);
+		if (const auto& starts = world.scenery.start_infos; !starts.empty()) {
+			// players that begin at the same place would crash, so they stand side by side if there aren't enough
+			constexpr float SPACE = 50; // metres
+			const int number = std::max<int>(welcome.player, 1) - 1, count = starts.size();
+			auto start = starts[number % count];
+			start.position += glm::vec3(transformation_matrix({}, start.attitude) * glm::vec4(SPACE * (number / count), 0, 0, 0));
+			aircraft_set_start(world.aircrafts[i], start);
 		}
 		if (net.options.iff_join != -1) {
 			world.aircrafts[i].iff = net.options.iff_join;
