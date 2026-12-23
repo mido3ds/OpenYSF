@@ -29,6 +29,7 @@ struct CarrierPull {
 	ObjectId ship;  // GroundObj::id
 	float accel;    // m/s^2, along the nose, or against the way that it rolls
 	bool was_ready; // it stood on the catapult in the last step
+	bool was_over_wires; // it rolled over them in the last step
 };
 
 // Does it stand on a catapult and look to where that goes?

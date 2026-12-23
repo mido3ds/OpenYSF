@@ -172,7 +172,12 @@ glm::vec3 carrier_pull(World& world, Aircraft& self) {
 		}
 
 		const auto hook = _on_ship(ship, self.translation + self.orientation * self.hook);
-		if (controls.arrester.actual > 0.5f && speed > WIRE_SPEED_MIN && _is_over(ship.carrier.wires, hook)) {
+		const bool over_wires = speed > WIRE_SPEED_MIN && _is_over(ship.carrier.wires, hook);
+		if (over_wires && !pull.was_over_wires && controls.arrester.command < 0.5f) {
+			_say(world, self, "NO WIRE: BRAKE BEFORE YOU LAND, THAT LOWERS THE HOOK");
+		}
+		pull.was_over_wires = over_wires;
+		if (over_wires && controls.arrester.actual > 0.5f) {
 			const float length = std::min(WIRE_LENGTH, 0.8f * _deck_ahead(world, self, along / speed));
 			pull = { .kind = Kind::WIRE, .ship = ship.id,
 				.accel = clamp(speed * speed / (2 * std::max(length, 1.0f)), WIRE_ACCEL_MIN, WIRE_ACCEL_MAX) };

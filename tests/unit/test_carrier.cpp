@@ -155,6 +155,7 @@ TEST_SUITE(test_carrier_wire) {
 			mu_test(self.deck == ship);
 		} else {
 			mu_test(self.deck == -1); // over the bow
+			mu_test(_was_told(world, "THAT LOWERS THE HOOK"));
 		}
 	}
 }
