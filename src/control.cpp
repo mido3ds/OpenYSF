@@ -434,6 +434,14 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 
 	_put_mission(world, out);
 
+	const auto& replay = world.replay;
+	_open(out, "replay", '{');
+		_put(out, "is_on", replay.is_on);
+		_put(out, "time", replay.is_on ? replay.time - replay.begin : 0);
+		_put(out, "duration", std::max(replay.end - replay.begin, 0.0));
+		_put(out, "speed", replay.is_on ? replay.speed : 0);
+	out += '}';
+
 	const auto menu = menu_shown(world);
 	_open(out, "menu", '{');
 		_put(out, "title", menu.title);
@@ -999,6 +1007,33 @@ static const Command COMMANDS[] = {
 	{"save-mission", "<path.yfs>", 1, 1, "save the flight as it is now, load-mission goes on with it",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			return mission_save(mission_from_world(world), args[0]) ? mu::Str() : mu::str_format("can't write '{}'", args[0]);
+		}},
+
+	{"replay", "<command>", 1, 1, "start, stop, play, pause, rewind, fast-rewind, fast-forward, very-fast-forward, begin, end, next-aircraft",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			constexpr std::pair<const char*, ReplayCommand> REPLAY_COMMANDS[] = {
+				{"play", ReplayCommand::PLAY}, {"pause", ReplayCommand::PAUSE}, {"rewind", ReplayCommand::REWIND},
+				{"fast-rewind", ReplayCommand::FAST_REWIND}, {"fast-forward", ReplayCommand::FAST_FORWARD},
+				{"very-fast-forward", ReplayCommand::VERY_FAST_FORWARD}, {"begin", ReplayCommand::TO_BEGIN},
+				{"end", ReplayCommand::TO_END}, {"next-aircraft", ReplayCommand::NEXT_AIRCRAFT},
+			};
+			if (args[0] == "start") {
+				return replay_start(world) ? "" : "there is nothing to replay, or it's shown already";
+			}
+			if (!world.replay.is_on) {
+				return "no replay is shown";
+			}
+			if (args[0] == "stop") {
+				replay_stop(world);
+				return {};
+			}
+			for (const auto& [name, command] : REPLAY_COMMANDS) {
+				if (args[0] == name) {
+					replay_command(world, command);
+					return {};
+				}
+			}
+			return mu::str_format("no command '{}'", args[0]);
 		}},
 
 	{"start", "<name>", 1, 1, "move the aircraft of the player to a start of the scenery",

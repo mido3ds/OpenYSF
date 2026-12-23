@@ -22,6 +22,7 @@ namespace {
 
 		MissionAircraft* aircraft;    // the last AIRPLANE, or
 		GroundObjSpawn* ground_obj;   // the last GROUNDOB
+		bool reads_ground_obj;        // the line belongs to it
 		MissionIntention* intention;  // INTENTIO to ENDINTEN
 		bool intention_has_kind;
 		MissionEvent* event;          // VISCHG or CLDCHG to ENDEVT
@@ -494,10 +495,15 @@ static bool _read_line(Reader& self, mu::StrView str) {
 		}
 		return true;
 	}
-	return (self.intention && _read_intention_line(self, line))
-		|| (self.aircraft && _read_aircraft_line(self, line))
-		|| (self.ground_obj && _read_ground_obj_line(self, line))
-		|| _read_mission_line(self, line);
+	if ((self.intention && _read_intention_line(self, line)) || (self.aircraft && _read_aircraft_line(self, line))) {
+		return true;
+	}
+	self.reads_ground_obj = self.ground_obj != nullptr;
+	if (self.reads_ground_obj && _read_ground_obj_line(self, line)) {
+		return true;
+	}
+	self.reads_ground_obj = false;
+	return _read_mission_line(self, line);
 }
 
 bool mission_from_yfs_file(mu::StrView path, Mission& out) {
@@ -517,7 +523,7 @@ bool mission_from_yfs_file(mu::StrView path, Mission& out) {
 				}
 			} catch (const ParserError& e) {
 				mu::log_warning("{}:{}: skip '{}', {}", path, reader.line, line.substr(0, 80), e.what());
-				if (reader.ground_obj) { // nobody knows where it is or whose, the others are fine
+				if (reader.ground_obj && reader.reads_ground_obj) { // nobody knows where it is or whose, the others are fine
 					out.ground_objs.pop_back();
 					reader.ground_obj = nullptr;
 				}
@@ -882,12 +888,16 @@ static mu::Str _mission_to_str(const Mission& self) {
 }
 
 bool mission_save(const Mission& self, mu::StrView path) {
-	const mu::Str path_str(path); // for its \0
+	const mu::Str path_str(path), new_path = path_str + ".new"; // the old one stays until all is written
 	const auto str = _mission_to_str(self);
-	auto* file = fopen(path_str.c_str(), "wb");
+	auto* file = fopen(new_path.c_str(), "wb");
 	const bool written = file && fwrite(str.data(), 1, str.size(), file) == str.size();
 	const bool closed = file && fclose(file) == 0;
-	if (!written || !closed) {
+	std::error_code err;
+	if (written && closed) {
+		std::filesystem::rename(new_path.c_str(), path_str.c_str(), err);
+	}
+	if (!written || !closed || err) {
 		mu::log_error("failed to write '{}'", path);
 		return false;
 	}

@@ -231,7 +231,7 @@ namespace sys {
 			.position = camera.position,
 			.velocity = camera.velocity,
 			.right = normalize_or_zero(glm::cross(camera.front, camera.up)),
-			.is_deaf = world.sim.paused,
+			.is_deaf = world.sim.paused || (world.replay.is_on && world.replay.speed != 1),
 		});
 
 		mu::Vec<AudioLoop> loops(mu::memory::tmp());

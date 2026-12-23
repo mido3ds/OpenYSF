@@ -184,6 +184,7 @@ namespace sys {
 			scenery_unload(self);
 			scenery_load(self);
 			mission_change_scenery(world);
+			replay_clear(world);
 			effects_clear(world);
 			signal_fire(world.signals.scenery_loaded);
 			world.projectiles.clear();

@@ -22,6 +22,7 @@
 #include "flight_result.h"
 #include "instruments.h"
 #include "mission.h"
+#include "replay.h"
 #include "pilot_menu.h"
 #include "airport.h"
 #include "pilot.h"
@@ -293,6 +294,7 @@ struct World {
 	Environment environment;
 	Instruments instruments; // of the player
 	MissionRun mission;
+	Replay replay; // the recording of this flight, and how it is shown again
 	FlightResult flight_result;
 
 	mu::Vec<Collision> collisions; // of the last simulation step
@@ -444,6 +446,7 @@ namespace sys {
 
 	void mission_load(World& world);
 	void mission_update(World& world);
+	void replay_record(World& world);
 
 	void instruments_update(World& world);
 	void hud_prepare_render(World& world);

@@ -54,6 +54,9 @@ void game_free(World& world) {
 }
 
 void sim_load(World& world) {
+	if (world.replay.is_on && world.scenery.should_be_loaded) {
+		replay_stop(world); // another flight begins
+	}
 	sys::scenery_update(world);
 	sys::aircrafts_load(world);
 	sys::ground_objs_load(world);
@@ -76,6 +79,7 @@ static void _sim_step(World& world) {
 	sys::weapons_update(world);
 	sys::instruments_update(world);
 	sys::effects_update(world);
+	sys::replay_record(world);
 
 	events_clear_once(world.events);
 
@@ -100,7 +104,7 @@ void sim_advance(World& world, double dt) {
 		auto& remaining = world.sim._time_remaining;
 		remaining += dt;
 		while (remaining > SIM_DT - EPSILON) {
-			_sim_step(world);
+			world.replay.is_on ? replay_advance(world) : _sim_step(world);
 			remaining -= SIM_DT;
 		}
 	}
