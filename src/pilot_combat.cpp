@@ -353,7 +353,7 @@ static void _attack_ground(World& world, int index, const FlightState& state, co
 		return;
 	}
 
-	const float off = std::abs(heading_turn(state.track, heading_of(way)));
+	const float off = std::abs(angle_between(state.track, heading_of(way)));
 	if (has_missiles) {
 		_fire_missile(world, index, WeaponKind::AGM65, way, 1000, 4500, 0.3f);
 	}

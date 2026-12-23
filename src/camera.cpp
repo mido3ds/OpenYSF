@@ -66,7 +66,7 @@ int camera_ils_count(const World& world) {
 
 void camera_aircraft_removed(World& world, int index) {
 	for (int* target : {&world.camera.view_target, &world.sub_window.camera.view_target}) {
-		*target = *target == index ? -1 : *target > index ? *target - 1 : *target;
+		*target = index_after_removal(*target, index);
 	}
 }
 
@@ -89,10 +89,6 @@ static int _last_weapon(const World& world, const Camera& self) {
 static void _mode_set(Camera& self, CameraMode mode, int index = -1) {
 	self.mode = mode;
 	self.camera_index = index;
-}
-
-static float _heading(const glm::vec3& front) {
-	return std::atan2(front.x, front.z);
 }
 
 // Where a bomb would hit the ground if it was dropped now. False if there is none, or it falls for more than a minute.
@@ -138,7 +134,7 @@ static void _cockpit_cycle(const World& world, Camera& self) {
 // the camera stays where it is, what changes is if it turns with the aircraft
 static void _outside_angle_toggle(const World& world, Camera& self) {
 	const auto* aircraft = camera_viewed_aircraft(world, self);
-	const float heading = _heading(aircraft_angles(aircraft ? *aircraft : *self.aircraft).front);
+	const float heading = heading_of(aircraft_angles(aircraft ? *aircraft : *self.aircraft).front);
 	if (self.mode == CameraMode::Orbit) {
 		self.pitch -= heading;
 		_mode_set(self, CameraMode::FixedAngle);
@@ -300,7 +296,7 @@ static void _place_around(const World& world, Camera& self, const Events& events
 	const auto angles = local_euler_angles_from_quat(pose.orientation);
 	const bool turns_with_aircraft = self.mode == CameraMode::Orbit;
 	auto transformation = turns_with_aircraft ? local_euler_angles_matrix(angles, pose.translation)
-		: transformation_matrix(pose.translation, {self.mode == CameraMode::FixedAngle ? 0 : -_heading(angles.front), 0, 0});
+		: transformation_matrix(pose.translation, {self.mode == CameraMode::FixedAngle ? 0 : -heading_of(angles.front), 0, 0});
 	transformation = glm::rotate(transformation, self.pitch, glm::vec3{0, -1, 0});
 	transformation = glm::rotate(transformation, self.yaw, glm::vec3{-1, 0, 0});
 	self.position = transformation * glm::vec4{0, 0, -distance, 1};
@@ -395,7 +391,7 @@ static void _place_observer(const World& world, Camera& self, const Events& even
 	const auto turn = stick * OBSERVER_TURN_SPEED * dt + glm::vec2{events.observer_mouse_dx, events.observer_mouse_dy} * self.mouse_sensitivity / 1000.0f;
 
 	constexpr float PITCH_MAX = 89.0f / DEGREES_MAX * RADIANS_MAX;
-	const float heading = _heading(self.front) + turn.x;
+	const float heading = heading_of(self.front) + turn.x;
 	const float pitch = clamp(std::asin(clamp(-self.front.y, -1.0f, 1.0f)) + turn.y, -PITCH_MAX, PITCH_MAX);
 	self.front = {std::sin(heading) * std::cos(pitch), -std::sin(pitch), std::cos(heading) * std::cos(pitch)};
 
@@ -520,7 +516,9 @@ namespace sys {
 		DEF_SYSTEM
 
 		if (world.events.sub_window_menu) {
-			world.sub_window.menu_is_open = !world.sub_window.menu_is_open;
+			const bool is_open = world.sub_window.menu_is_open;
+			menus_close(world);
+			world.sub_window.menu_is_open = !is_open;
 		}
 		_move(world, world.camera, world.events);
 

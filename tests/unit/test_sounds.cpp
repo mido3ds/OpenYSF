@@ -21,7 +21,7 @@ static Aircraft& _sounds_world(World& world, int others = 0) {
 	}
 	for (const char* name : {
 		"burner", "touchdwn", "extendldg", "retractldg", "stallhorn", "gearhorn", "hit", "damage", "blast", "blast2", "wind", "motor",
-		"gun", "missile", "rocket", "bombsaway", "bang", "warning",
+		"gun", "missile", "rocket", "bombsaway", "bang", "warning", "notice",
 	}) {
 		world.audio_buffers[name] = AudioBuffer { .samples = mu::Vec<float>(1000, 0.1f) };
 	}
@@ -303,6 +303,18 @@ TEST_SUITE(test_sounds_wind) {
 	plane.velocity = {0, 0, 200};
 	world.camera.mode = CameraMode::FixedPoint; // stands on the ground
 	mu_test(wind() == 0);
+}
+
+TEST_SUITE(test_sounds_of_messages) {
+	World world {};
+	_sounds_world(world);
+	mu_test(_count_after_frame(world, "notice") == 0);
+	message_show(world, "one");
+	message_show(world, "two");
+	mu_test(_count_after_frame(world, "notice") == 1);
+	mu_test(_count_after_frame(world, "notice") == 0);
+	message_show(world, "three");
+	mu_test(_count_after_frame(world, "notice") == 1);
 }
 
 // an installation without sounds is silent, that is all

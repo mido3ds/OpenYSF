@@ -7,7 +7,7 @@ constexpr float KNOTS = 3600.0f / NAUTICAL_MILE; // in a m/s
 
 Attitude attitude_from_orientation(const glm::quat& orientation) {
 	const auto angles = local_euler_angles_from_quat(orientation);
-	const float heading = std::atan2(angles.front.x, angles.front.z);
+	const float heading = heading_of(angles.front);
 	const float pitch = std::asin(glm::clamp(-angles.front.y, -1.0f, 1.0f));
 	const glm::vec3 level_right {std::cos(heading), 0, -std::sin(heading)};
 	const glm::vec3 level_up = glm::cross(level_right, angles.front);
@@ -102,11 +102,7 @@ void message_show(World& world, mu::StrView text, double seconds) {
 
 void instruments_ground_obj_removed(Instruments& self, int ground_obj) {
 	for (int& station : self.stations) {
-		if (station == ground_obj) {
-			station = -1;
-		} else if (station > ground_obj) {
-			station--;
-		}
+		station = index_after_removal(station, ground_obj);
 	}
 }
 
@@ -129,6 +125,10 @@ NavReading nav_reading_tuned(const World& world, NavSource source) {
 	return reading;
 }
 
+float heading_bug_course(const World& world) {
+	return angle_wrap(glm::radians((float) world.instruments.heading_bug) + world.scenery.root_fld.magnetic_variation);
+}
+
 static mu::Vec<NavStation> _menu_stations(const World& world) {
 	const int player = player_index(world);
 	const auto& self = world.instruments;
@@ -142,16 +142,16 @@ static int _menu_pages(int stations) {
 	return std::max((stations + NAV_MENU_ROWS - 1) / NAV_MENU_ROWS, 1);
 }
 
-NavMenu nav_menu(const World& world) {
+Menu nav_menu(const World& world) {
 	constexpr const char* TITLES[] {"NAV1", "NAV2", "ADF"};
 	const auto& self = world.instruments;
 	if (self.current == NavSource::HEADING_BUG) {
-		return NavMenu { .title = mu::str_format("HEADING BUG {:03}", self.heading_bug ? self.heading_bug : 360), .rows = {"7 LEFT", "8 RIGHT"} };
+		return Menu { .title = mu::str_format("HEADING BUG {:03}", self.heading_bug ? self.heading_bug : 360), .rows = {"7 LEFT", "8 RIGHT"} };
 	}
 
 	const auto stations = _menu_stations(world);
 	const int pages = _menu_pages(stations.size()), page = std::min(self.menu_page, pages - 1);
-	NavMenu menu { .title = TITLES[(int) self.current] };
+	Menu menu { .title = TITLES[(int) self.current] };
 	if (pages > 1) {
 		mu::str_push(menu.title, " {}/{}", page + 1, pages);
 	}
@@ -243,6 +243,7 @@ namespace sys {
 		// L: NAV1, NAV2, ADF, heading bug, nothing
 		if (events.nav_menu) {
 			const int next = self.menu_is_open ? (int) self.current + 1 : 0;
+			menus_close(world);
 			self.menu_is_open = next < (int) NavSource::COUNT;
 			self.menu_page = 0;
 			if (self.menu_is_open) {
@@ -250,7 +251,9 @@ namespace sys {
 			}
 		}
 		if (events.adf_menu) {
-			self.menu_is_open = !(self.menu_is_open && self.current == NavSource::ADF);
+			const bool is_open = self.menu_is_open && self.current == NavSource::ADF;
+			menus_close(world);
+			self.menu_is_open = !is_open;
 			self.menu_page = 0;
 			self.current = NavSource::ADF;
 		}
@@ -292,11 +295,7 @@ namespace sys {
 		_radar_range_update(aircraft.weapons.radar_range, events);
 		self.strain = world.settings.hud.blackout ? strain_advance(self.strain, aircraft_load_factor(aircraft), SIM_DT) : 0;
 
-		// 14 CFR 23.207: early enough to do something against it
-		constexpr float STALL_WARNING = 0.9f; // of the critical angle of attack
-		const float aoa = aircraft_angle_of_attack(aircraft);
-		self.stall = !aircraft_on_ground(aircraft) && aircraft_airspeed(aircraft) > 1
-			&& (aoa > STALL_WARNING * aircraft.cl_consts.aoa_crit_pos || aoa < STALL_WARNING * aircraft.cl_consts.aoa_crit_neg);
+		self.stall = aircraft_is_near_stall(aircraft);
 		self.pull_up = ground_is_close_ahead(world, aircraft);
 	}
 

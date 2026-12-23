@@ -1,4 +1,4 @@
-// All sounds of the world. This only reads: what aircraft do now, and the lists of what has happened.
+// All sounds of the world. What aircraft do now, and the lists of what has happened.
 
 #include "world.h"
 
@@ -6,7 +6,7 @@
 constexpr const char* SOUNDS_BY_POWER[] = {"engine", "prop"};
 constexpr const char* SOUNDS[] = {
 	"burner", "touchdwn", "extendldg", "retractldg", "stallhorn", "gearhorn", "hit", "damage", "blast", "blast2",
-	"gun", "missile", "rocket", "bombsaway", "bang", "warning",
+	"gun", "missile", "rocket", "bombsaway", "bang", "warning", "notice",
 };
 
 // loops of an aircraft, AudioLoop::key is made of one of them and the index of the aircraft
@@ -34,12 +34,9 @@ static AudioSource _source_at(const glm::vec3& position, const glm::vec3& veloci
 
 ///////////////////////////// loops /////////////////////////////
 
-// soon it has no lift anymore
+// the sensor is only on the lower side of the wing
 static bool _stall_horn_is_on(const Aircraft& self) {
-	constexpr float WARNING = 0.9f; // of the critical angle, 14 CFR 23.207 wants it at least 5 kt before the stall
-	constexpr float SPEED_MIN = 10; // m/s, a helicopter that hovers has any angle
-	return self.horns.stall && !aircraft_on_ground(self) && aircraft_airspeed(self) > SPEED_MIN
-		&& aircraft_angle_of_attack(self) > WARNING * self.cl_consts.aoa_crit_pos;
+	return self.horns.stall && aircraft_is_near_stall(self) && aircraft_angle_of_attack(self) > 0;
 }
 
 // it's about to land without wheels
@@ -250,6 +247,16 @@ namespace sys {
 		}
 		for (const auto& event : world.weapon_events) {
 			_weapon_sound(world, event);
+		}
+
+		// shortcut: guessed from the name of the file, nothing says when YSFLIGHT plays it
+		bool is_new = false;
+		for (auto& message : world.instruments.messages) {
+			is_new |= !message.is_heard;
+			message.is_heard = true;
+		}
+		if (is_new) {
+			_play(world, "notice", { .gain = 0.5f });
 		}
 	}
 

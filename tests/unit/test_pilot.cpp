@@ -101,6 +101,15 @@ TEST_SUITE(test_ground_obj_ship_carries_aircraft) {
 	mu_test(ship.translation.z > start.z + 400);
 	mu_test(glm::distance(plane.translation - ship.translation, place) < 0.5f);
 	mu_test(plane.damage.taken == 0);
+
+	// it's still the same ship when others are gone
+	mu_assert(index > 0 && plane.deck == index);
+	world.ground_objs[0].should_be_removed = true;
+	sim_load(world);
+	mu_test(plane.deck == index - 1);
+	world.ground_objs[plane.deck].should_be_removed = true;
+	sim_load(world);
+	mu_test(plane.deck == -1);
 }
 
 ///////////////////////////// autopilot /////////////////////////////
@@ -113,13 +122,13 @@ TEST_SUITE(test_pilot_straight_and_circle) {
 	pilot_command(plane, {.task = PilotTask::STRAIGHT});
 	sim_advance(world, 60);
 	mu_test(std::abs(plane.translation.y + 1500) < 20);
-	mu_test(std::abs(heading_turn(heading_of(plane.velocity), glm::radians(30.0f))) < glm::radians(1.0f));
+	mu_test(std::abs(angle_between(heading_of(plane.velocity), glm::radians(30.0f))) < glm::radians(1.0f));
 	mu_test(std::abs(aircraft_airspeed(plane) - 140) < 5);
 
 	pilot_command(plane, {.task = PilotTask::HEADING, .altitude = 2000, .speed = 160, .heading = glm::radians(270.0f)});
 	sim_advance(world, 120);
 	mu_test(std::abs(plane.translation.y + 2000) < 20);
-	mu_test(std::abs(heading_turn(heading_of(aircraft_angles(plane).front), glm::radians(270.0f))) < glm::radians(1.0f));
+	mu_test(std::abs(angle_between(heading_of(aircraft_angles(plane).front), glm::radians(270.0f))) < glm::radians(1.0f));
 	mu_test(std::abs(aircraft_airspeed(plane) - 160) < 5);
 
 	pilot_command(plane, {.task = PilotTask::CIRCLE});
@@ -128,7 +137,7 @@ TEST_SUITE(test_pilot_straight_and_circle) {
 	for (int i = 0; i < 300; i++) {
 		const float heading = heading_of(plane.velocity);
 		sim_advance(world, 1);
-		turned += heading_turn(heading, heading_of(plane.velocity));
+		turned += angle_between(heading, heading_of(plane.velocity));
 		farthest = std::max(farthest, _level_distance(plane.translation, start));
 		altitude_error = std::max(altitude_error, std::abs(plane.translation.y - start.y));
 	}
@@ -483,28 +492,41 @@ TEST_SUITE(test_pilot_menu_autopilot) {
 	auto& plane = world.aircrafts[0];
 	airfield_put_in_air(plane, {-8000, -1500, 0}, 0, 140);
 
-	mu_test(pilot_menu_text(world).rows.empty());
+	mu_test(pilot_menu(world).rows.empty());
 	_press(world, &Events::autopilot_menu);
-	mu_test(pilot_menu_text(world).rows.size() == 5);
-	mu_test(pilot_menu_text(world).rows[0] == "1 CIRCLE");
+	mu_test(pilot_menu(world).rows.size() == 5);
+	mu_test(pilot_menu(world).rows[0] == "1 CIRCLE");
 	_press(world, &Events::autopilot_menu);
-	mu_test(pilot_menu_text(world).rows.empty());
+	mu_test(pilot_menu(world).rows.empty());
 
 	const PilotTask tasks[] {PilotTask::CIRCLE, PilotTask::STRAIGHT, PilotTask::LAND, PilotTask::HEADING, PilotTask::NONE};
 	for (int i = 0; i < 5; i++) {
 		_press(world, &Events::autopilot_menu);
 		_press_digit(world, 9); // no such row
-		mu_test(!pilot_menu_text(world).rows.empty());
+		mu_test(!pilot_menu(world).rows.empty());
 		_press_digit(world, i + 1);
 		mu_test(plane.pilot.order.task == tasks[i]);
-		mu_test(pilot_menu_text(world).rows.empty());
+		mu_test(pilot_menu(world).rows.empty());
 	}
 
 	world.airports.runways.clear();
 	_press(world, &Events::autopilot_menu);
 	_press_digit(world, 3);
 	mu_test(plane.pilot.order.task == PilotTask::NONE);
-	mu_test(world.pilot_menu.message.starts_with("AUTOPILOT: no ILS"));
+	mu_test(world.instruments.messages.back().text.starts_with("AUTOPILOT: no ILS"));
+
+	// it goes where the bug is, also when that is turned later
+	world.scenery.root_fld.magnetic_variation = glm::radians(10.0f);
+	world.instruments.heading_bug = 80;
+	_press(world, &Events::autopilot_menu);
+	_press_digit(world, 4);
+	const auto heads_to = [&](float degrees) {
+		sim_advance(world, 60);
+		return std::abs(angle_between(heading_of(aircraft_angles(plane).front), glm::radians(degrees))) < glm::radians(1.0f);
+	};
+	mu_test(heads_to(90));
+	world.instruments.heading_bug = 20;
+	mu_test(heads_to(30));
 }
 
 TEST_SUITE(test_pilot_menu_radio) {
@@ -516,9 +538,9 @@ TEST_SUITE(test_pilot_menu_radio) {
 	const int second = airfield_add_plane(world, 0, {-7900, -1500, -300}, 0, 140);
 
 	_press(world, &Events::radio_menu);
-	mu_test(pilot_menu_text(world).rows.size() == 2);
+	mu_test(pilot_menu(world).rows.size() == 2);
 	_press_digit(world, 1);
-	mu_test(pilot_menu_text(world).rows.size() == 6);
+	mu_test(pilot_menu(world).rows.size() == 6);
 	_press_digit(world, 4);
 	const auto& order = world.aircrafts[wingman].pilot.order;
 	mu_test(order.task == PilotTask::FORMATION && order.target == world.aircrafts[0].id);
@@ -543,5 +565,5 @@ TEST_SUITE(test_pilot_menu_radio) {
 	// who doesn't listen isn't there
 	world.aircrafts[wingman].pilot.ignores_radio = world.aircrafts[second].pilot.ignores_radio = true;
 	_press(world, &Events::radio_menu);
-	mu_test(pilot_menu_text(world).rows.size() == 1 && pilot_menu_text(world).rows[0] == "NOBODY");
+	mu_test(pilot_menu(world).rows.size() == 1 && pilot_menu(world).rows[0] == "NOBODY");
 }

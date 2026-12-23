@@ -44,7 +44,7 @@ class Pilots(unittest.TestCase):
     def press(self, key):
         self.game.key("press", key)
         self.game.step()
-        return self.game.state()["pilot_menu"]
+        return self.game.state()["menu"]
 
 
 class Commands(Pilots):
@@ -88,8 +88,8 @@ class Menus(Pilots):
         self.assertEqual(self.press("Backspace")["title"], "AUTOPILOT")
         self.assertEqual(self.press("Backspace")["title"], "")
         self.press("Backspace")
-        menu = self.press("3")
-        self.assertEqual((menu["title"], menu["message"]), ("", "AUTOPILOT: LANDING"))
+        self.assertEqual(self.press("3")["title"], "")
+        self.assertEqual(self.game.state()["instruments"]["messages"], ["AUTOPILOT: LANDING"])
         self.assertEqual(self.aircraft()["pilot"]["task"], "land")
         for _ in range(30):
             self.game.step(600)
@@ -117,7 +117,7 @@ class Menus(Pilots):
         self.press("Backspace")
         self.press("1")
         self.assertEqual(self.aircraft(index)["controls"]["bomb_bay"]["command"], 0)
-        self.assertEqual(self.game.state()["pilot_menu"]["message"], "AUTOPILOT: CIRCLE")
+        self.assertEqual(self.game.state()["instruments"]["messages"], ["AUTOPILOT: CIRCLE"])
         self.press("1")
         self.assertEqual(self.aircraft(index)["controls"]["bomb_bay"]["command"], 1)
 

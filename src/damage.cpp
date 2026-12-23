@@ -215,7 +215,6 @@ void aircraft_respawn(World& world, int index) {
 			other.pilot.order.target = fresh.id; // its wingmen come back to it, and its enemies too
 		}
 	}
-	fresh.iff = self.iff;
 	fresh.tag = self.tag;
 	fresh.is_traffic = self.is_traffic;
 	if (index != player_index(world)) {
@@ -228,6 +227,7 @@ void aircraft_respawn(World& world, int index) {
 	} else if (!world.scenery.start_infos.empty()) {
 		aircraft_set_start(fresh, world.scenery.start_infos[0]);
 	}
+	fresh.iff = self.iff; // not of the start
 	fresh.weapons.kills = self.weapons.kills;
 	self = std::move(fresh);
 
