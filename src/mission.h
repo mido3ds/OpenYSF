@@ -195,7 +195,6 @@ struct MissionRun {
 	int next_event;                  // index in Mission::events
 	int next_text;                   // of the briefing, line by line
 	double text_time;                // World::sim.time of the next lines
-	ObjectId lost;                   // the last aircraft of the player that was destroyed
 
 	// of each of Mission::aircrafts
 	struct Crew {

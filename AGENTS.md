@@ -161,7 +161,7 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   Guns on the ground and gunners fire by themselves when `iff` differs. `test_assets_weapons` fires all that the original files carry.
 - `tests/fixtures/missions/all_tokens.yfs` has every keyword of missions, `tests/fixtures/mission/` is the directory that the game
   finds missions in. `test_assets_missions` flies all original ones for a minute, saves them and loads them again, and
-  `test_assets_winning` lets the autopilot win two of them.
+  `test_assets_winning` lets the autopilot win two of them, and most of the duels.
 - What is on the HUD is in `tests/unit/test_hud.cpp`: `canvas.hud_geoms.list_texts` and `list_lines`, no window needed.
 - `tests/unit/test_fuzz.cpp` loads, flies and draws the fixtures with random mistakes in them, and `test_net_codec` and
   `test_network_survives_garbage` do that with packets. `OPENYSF_FUZZ=50` makes 50 times as many, `OPENYSF_FUZZ_SEED=2` others, and

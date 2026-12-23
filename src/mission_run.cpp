@@ -778,12 +778,6 @@ namespace sys {
 		if (!self.is_running) {
 			return;
 		}
-		if (const auto* player = world.camera.aircraft; player && player->damage.destroyed && self.lost != player->id) {
-			self.lost = player->id;
-			if (self.data.can_continue && result.outcome == FlightOutcome::NONE) {
-				message_show(world, "YOU LOST YOUR AIRCRAFT, PRESS ENTER FOR ANOTHER ONE", 15);
-			}
-		}
 
 		_events_update(world);
 		_briefing_update(world);

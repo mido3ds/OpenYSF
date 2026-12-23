@@ -731,7 +731,7 @@ static mu::Str _cmd_menu(World& world, const Args& args, mu::Str& out) {
 			return mu::str_format("no screen '{}', there are{}", args[1], names);
 		}
 		const bool is_about_flight = screen == ShellScreen::SAVE || screen >= ShellScreen::PAUSE;
-		if (is_about_flight && !(self.enabled ? self.in_flight : world.camera.aircraft != nullptr)) {
+		if (is_about_flight && !(self.enabled ? self.in_flight : world.camera.aircraft != nullptr || world.vehicle.id != 0)) {
 			return "there is no flight";
 		}
 		shell_open(world, screen);
