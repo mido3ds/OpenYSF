@@ -169,26 +169,53 @@ TEST_SUITE(test_fuzz_files) {
 	}
 }
 
+// all aircraft, sceneries and ground objects of the files
+struct FuzzTemplates {
+	mu::Map<mu::Str, AircraftTemplate> aircrafts;
+	mu::Map<mu::Str, SceneryTemplate> sceneries;
+	mu::Map<mu::Str, GroundObjTemplate> ground_objs;
+
+	explicit FuzzTemplates(const Fuzz& fuzz) {
+		// fixtures for one topic have lists of their own that the game doesn't find
+		for (const auto& file : fuzz.files_with({".lst"})) {
+			const auto name = file.filename().string();
+			const char* to = name.starts_with("air") ? "aircraft" : name.starts_with("sce") ? "scenery" : "ground";
+			fs::copy_file(fuzz.source / file, fuzz.dir / to / name, fs::copy_options::overwrite_existing);
+		}
+		aircrafts = aircraft_templates_from_dir(assets_path("aircraft"));
+		sceneries = scenery_templates_from_dir(assets_path("scenery"));
+		ground_objs = ground_obj_templates_from_dir(assets_path("ground"));
+		mu_test(!aircrafts.empty() && !sceneries.empty() && !ground_objs.empty());
+	}
+
+	void world_init(World& world) const {
+		world.headless = true;
+		world.projection.aspect = 4 / 3.0f;
+		signal_listen(world.signals.scenery_loaded); // aircrafts
+		signal_listen(world.signals.scenery_loaded); // ground objects
+		world.aircraft_templates = aircrafts;
+		world.scenery_templates = sceneries;
+		world.ground_obj_templates = ground_objs;
+	}
+};
+
+static bool _is_somewhere(const World& world) {
+	return std::all_of(world.aircrafts.begin(), world.aircrafts.end(), [](const Aircraft& self) {
+		return _is_finite(self.translation) && _is_finite(self.velocity);
+	});
+}
+
 // everything of a flight but the window: a player who does this and that, a computer who fights him, a tank, and a frame
 TEST_SUITE(test_fuzz_flights) {
 	Fuzz fuzz;
-	// fixtures for one topic have lists of their own that the game doesn't find
-	for (const auto& file : fuzz.files_with({".lst"})) {
-		const auto name = file.filename().string();
-		const char* to = name.starts_with("air") ? "aircraft" : name.starts_with("sce") ? "scenery" : "ground";
-		fs::copy_file(fuzz.source / file, fuzz.dir / to / name, fs::copy_options::overwrite_existing);
-	}
-	const auto aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
-	const auto scenery_templates = scenery_templates_from_dir(assets_path("scenery"));
-	const auto ground_obj_templates = ground_obj_templates_from_dir(assets_path("ground"));
-	mu_test(!aircraft_templates.empty() && !scenery_templates.empty() && !ground_obj_templates.empty());
+	const FuzzTemplates templates(fuzz);
 	const auto others = fuzz.files_with({".acp", ".ist"});
 	const auto one_of = [&](const auto& map) { return std::next(map.begin(), fuzz.below(map.size()))->second; };
 
 	for (int i = 0; i < 60 * test_fuzz_factor(); i++) {
-		const auto plane = one_of(aircraft_templates), enemy = one_of(aircraft_templates);
-		const auto scenery = one_of(scenery_templates);
-		const auto thing = one_of(ground_obj_templates);
+		const auto plane = one_of(templates.aircrafts), enemy = one_of(templates.aircrafts);
+		const auto scenery = one_of(templates.sceneries);
+		const auto thing = one_of(templates.ground_objs);
 
 		std::vector<fs::path> broken;
 		for (int n = 1 + fuzz.below(2); n > 0; n--) {
@@ -204,15 +231,10 @@ TEST_SUITE(test_fuzz_flights) {
 		}
 
 		World world {};
-		world.headless = true;
-		world.projection.aspect = 4 / 3.0f;
-		signal_listen(world.signals.scenery_loaded); // aircrafts
-		signal_listen(world.signals.scenery_loaded); // ground objects
-		world.aircraft_templates = aircraft_templates;
-		world.scenery_templates = scenery_templates;
-		world.ground_obj_templates = ground_obj_templates;
+		templates.world_init(world);
 		world.scenery = scenery_new(scenery);
 		world.camera.aircraft = &aircraft_add(world, plane);
+		world.environment.turbulence = fuzz.below(2);
 		world.environment.clouds = {CloudLayer { .coverage = 0.3f, .bottom = 500, .top = 900 }};
 		sim_load(world);
 		aircraft_add(world, enemy).iff = 1;
@@ -249,16 +271,44 @@ TEST_SUITE(test_fuzz_flights) {
 				memory_reset_tmp();
 			}
 		}
-		for (const auto& self : world.aircrafts) {
-			if (!_is_finite(self.translation) || !_is_finite(self.velocity)) {
-				for (const auto& file : broken) {
-					fmt::print(stderr, "{} {}, broken: {}\n{}\n", i, self.aircraft_template.short_name, file.string(), fuzz.read(fuzz.dir / file));
-				}
-				mu::panic("an aircraft is nowhere");
+		if (!_is_somewhere(world)) {
+			for (const auto& file : broken) {
+				fmt::print(stderr, "{}, broken: {}\n{}\n", i, file.string(), fuzz.read(fuzz.dir / file));
 			}
+			mu::panic("an aircraft is nowhere");
 		}
 		for (const auto& file : broken) {
 			fuzz.write(file, fuzz.read(fuzz.source / file));
 		}
+	}
+}
+
+TEST_SUITE(test_fuzz_missions) {
+	Fuzz fuzz;
+	const FuzzTemplates templates(fuzz);
+	for (const auto& file : fuzz.files_with({".yfs"})) {
+		const auto right = fuzz.read(fuzz.source / file);
+		const auto path = mu::Str((fuzz.dir / file).string());
+		for (int i = 0; i < 20 * test_fuzz_factor(); i++) {
+			fuzz.write(file, fuzz.mutated(right));
+			World world {};
+			templates.world_init(world);
+			Mission mission;
+			if (mission_from_yfs_file(path, mission) && mission_start(world, mission)) {
+				for (int step = 0; step < 60; step++) {
+					sim_advance(world, SIM_DT);
+				}
+				if (!world.aircrafts.empty()) {
+					mission_supply(world, 0);
+				}
+				mission_end(world);
+				if (!_is_somewhere(world)) {
+					fmt::print(stderr, "{}, broken: {}\n{}\n", i, file.string(), fuzz.read(fuzz.dir / file));
+					mu::panic("an aircraft is nowhere");
+				}
+			}
+			memory_reset_tmp();
+		}
+		fuzz.write(file, right);
 	}
 }

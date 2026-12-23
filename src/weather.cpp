@@ -13,7 +13,8 @@ static float _hash(int x, int y, int z, int seed) {
 }
 
 // -1..1, smooth, changes from one whole number to the next
-static float _noise(const glm::dvec3& p, int seed) {
+static float _noise(glm::dvec3 p, int seed) {
+	p = glm::clamp(p, -1e9, 1e9); // so that it has a whole number
 	const auto corner = glm::floor(p);
 	const glm::ivec3 i {corner};
 	glm::vec3 f {p - corner};
@@ -63,6 +64,11 @@ static glm::dvec2 _cloud_grid_origin(const World& world) {
 	return glm::dvec2(world.wind.x, world.wind.z) * world.sim.time;
 }
 
+// index of the square that a place is in, along one axis. Whoever is beyond the end of the numbers is in the last one.
+static int _cloud_cell(double distance) {
+	return clamp(std::floor(distance / CLOUD_CELL), -1e9, 1e9);
+}
+
 // calls f(puff) for the cloud in a square of the grid, if there is one
 template<typename F>
 static void _cloud_puffs(const CloudLayer& layer, int layer_index, int x, int z, const glm::dvec2& origin, F f) {
@@ -107,7 +113,7 @@ float cloud_density_at(const World& world, const glm::vec3& pos) {
 			density += std::min(altitude - layer.bottom, layer.top - altitude) / std::min(EDGE, (layer.top - layer.bottom) / 2);
 			continue;
 		}
-		const int x = std::floor((pos.x - origin.x) / CLOUD_CELL), z = std::floor((pos.z - origin.y) / CLOUD_CELL);
+		const int x = _cloud_cell(pos.x - origin.x), z = _cloud_cell(pos.z - origin.y);
 		for (int dx = -1; dx <= 1; dx++) {
 			for (int dz = -1; dz <= 1; dz++) {
 				_cloud_puffs(layer, i, x + dx, z + dz, origin, [&](const CloudPuff& puff) {
@@ -134,7 +140,7 @@ namespace sys {
 		const auto& camera = world.camera.position;
 		const glm::vec3 back = world.mats.view_inverse[2];
 		const auto origin = _cloud_grid_origin(world);
-		const int x = std::floor((camera.x - origin.x) / CLOUD_CELL), z = std::floor((camera.z - origin.y) / CLOUD_CELL);
+		const int x = _cloud_cell(camera.x - origin.x), z = _cloud_cell(camera.z - origin.y);
 
 		for (int i = 0; i < (int) world.environment.clouds.size(); i++) {
 			const auto& layer = world.environment.clouds[i];

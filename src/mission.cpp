@@ -90,7 +90,7 @@ static bool _read_command(Reader& self, const Line& line, MissionLoadout& loadou
 	} else if (name == "LOADWEPN") {
 		loadout.items.push_back({.name = _word(line, 2), .count = _int(line, 3)});
 	} else if (name == "SMOKEOIL") {
-		loadout.smoke_oil = std::max(_num(line, 2), 0.0f);
+		loadout.smoke_oil = clamp(_num(line, 2), 0.0f, 1e6f);
 	} else if (name == "POSITION") {
 		aircraft.position = _position(line, 2);
 	} else if (name == "ATTITUDE") {
