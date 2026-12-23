@@ -218,16 +218,15 @@ void aircraft_respawn(World& world, int index) {
 	fresh.tag = self.tag;
 	fresh.is_traffic = self.is_traffic;
 	if (index != player_index(world)) {
-		fresh.pilot = pilot_new(self.pilot.order);
-		fresh.pilot.ignores_radio = self.pilot.ignores_radio;
-		fresh.pilot.returns_to_base = self.pilot.returns_to_base;
+		fresh.pilot = self.pilot;
+		pilot_restart(fresh.pilot);
 	}
 	if (self.has_start) {
 		aircraft_set_start(fresh, self.start);
 	} else if (!world.scenery.start_infos.empty()) {
 		aircraft_set_start(fresh, world.scenery.start_infos[0]);
 	}
-	fresh.iff = self.iff; // not that of the start
+	fresh.iff = self.iff; // not of the start
 	fresh.weapons.kills = self.weapons.kills;
 	self = std::move(fresh);
 

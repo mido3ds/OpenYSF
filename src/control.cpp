@@ -317,15 +317,6 @@ static void _put_instruments(World& world, mu::Str& out) {
 			out += '}';
 		}
 		_put(out, "heading_bug", self.heading_bug);
-		_open(out, "menu", '[');
-		if (self.menu_is_open) {
-			const auto menu = nav_menu(world);
-			_put(out, "", menu.title);
-			for (const auto& row : menu.rows) {
-				_put(out, "", row);
-			}
-		}
-		out += ']';
 		_put(out, "hud_color", self.hud_color);
 		_put(out, "velocity_vector", self.velocity_vector);
 		_put(out, "strain", self.strain);
@@ -411,15 +402,14 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "player", player);
 	}
 
-	const auto menu = pilot_menu_text(world);
-	_open(out, "pilot_menu", '{');
+	const auto menu = menu_shown(world);
+	_open(out, "menu", '{');
 		_put(out, "title", menu.title);
 		_open(out, "rows", '[');
 		for (const auto& row : menu.rows) {
 			_put(out, "", row);
 		}
 		out += ']';
-		_put(out, "message", world.sim.time < world.pilot_menu.message_until ? mu::StrView(world.pilot_menu.message) : mu::StrView());
 	out += '}';
 
 	_open(out, "aircraft", '[');

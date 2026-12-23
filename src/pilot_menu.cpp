@@ -40,54 +40,48 @@ static mu::Vec<int> _receivers(const World& world, int player) {
 	return all;
 }
 
-PilotMenuText pilot_menu_text(const World& world) {
+Menu pilot_menu(const World& world) {
 	const auto& self = world.pilot_menu;
 	const int player = player_index(world);
-	PilotMenuText text;
+	Menu menu;
 	if (self.page == Page::CLOSED || player == -1) {
-		return text;
+		return menu;
 	}
-	const auto add = [&text](mu::StrView row) {
-		text.rows.push_back(mu::str_format("{} {}", text.rows.size() + 1, row));
+	const auto add = [&menu](mu::StrView row) {
+		menu.rows.push_back(mu::str_format("{} {}", menu.rows.size() + 1, row));
 	};
 	if (self.page == Page::AUTOPILOT) {
-		text.title = "AUTOPILOT";
+		menu.title = "AUTOPILOT";
 		for (const auto& row : AUTOPILOT_ROWS) {
 			add(row.name);
 		}
 	} else if (self.page == Page::RADIO) {
-		text.title = "RADIO: TO";
+		menu.title = "RADIO: TO";
 		const auto all = _receivers(world, player);
 		for (int i = self.first; i < std::min((int) all.size(), self.first + RECEIVERS_MAX); i++) {
 			const auto& other = world.aircrafts[all[i]];
 			add(mu::str_tmpf("{} {}", other.aircraft_template.short_name, other.tag));
 		}
 		if ((int) all.size() > RECEIVERS_MAX) {
-			text.rows.push_back("9 MORE");
+			menu.rows.push_back("9 MORE");
 		}
 		if (all.empty()) {
-			text.rows.push_back("NOBODY");
+			menu.rows.push_back("NOBODY");
 		}
 	} else {
 		const int index = world_find_aircraft(world, self.receiver);
-		text.title = mu::str_format("RADIO: {}", index == -1 ? "NOBODY" : world.aircrafts[index].aircraft_template.short_name);
+		menu.title = mu::str_format("RADIO: {}", index == -1 ? "NOBODY" : world.aircrafts[index].aircraft_template.short_name);
 		for (const auto& row : RADIO_ROWS) {
 			add(row.name);
 		}
 	}
-	return text;
-}
-
-static void _say(World& world, mu::StrView message) {
-	constexpr double SECONDS = 5;
-	world.pilot_menu.message = message;
-	world.pilot_menu.message_until = world.sim.time + SECONDS;
+	return menu;
 }
 
 static void _choose_autopilot(World& world, Aircraft& self, PilotTask task, mu::StrView name) {
 	if (task == PilotTask::NONE) {
 		pilot_disengage(self);
-		_say(world, "AUTOPILOT OFF");
+		message_show(world, "AUTOPILOT OFF");
 		return;
 	}
 	auto why_not = pilot_why_not(world, self, task);
@@ -95,12 +89,11 @@ static void _choose_autopilot(World& world, Aircraft& self, PilotTask task, mu::
 		why_not = "on the ground";
 	}
 	if (!why_not.empty()) {
-		_say(world, mu::str_tmpf("AUTOPILOT: {}", why_not));
+		message_show(world, mu::str_tmpf("AUTOPILOT: {}", why_not));
 		return;
 	}
-	// shortcut: the heading of now, because the receivers of the HUD have the heading bug. Take theirs when both are in one branch
-	pilot_command(self, {.task = task, .heading = heading_of(aircraft_angles(self).front)});
-	_say(world, mu::str_tmpf("AUTOPILOT: {}", name));
+	pilot_command(self, {.task = task, .follows_heading_bug = task == PilotTask::HEADING});
+	message_show(world, mu::str_tmpf("AUTOPILOT: {}", name));
 }
 
 static bool _is_enemy(const World& world, const Aircraft& self, ObjectId target, bool on_ground) {
@@ -111,7 +104,7 @@ static bool _is_enemy(const World& world, const Aircraft& self, ObjectId target,
 static void _choose_command(World& world, const Aircraft& self, PilotTask task, mu::StrView name) {
 	const int index = world_find_aircraft(world, world.pilot_menu.receiver);
 	if (index == -1 || world.aircrafts[index].damage.destroyed) {
-		_say(world, "NO ANSWER");
+		message_show(world, "NO ANSWER");
 		return;
 	}
 	PilotOrder order { .task = task };
@@ -130,7 +123,7 @@ static void _choose_command(World& world, const Aircraft& self, PilotTask task, 
 	auto& other = world.aircrafts[index];
 	pilot_command(other, order);
 	other.pilot.returns_to_base = task != PilotTask::FORMATION && task != PilotTask::COVER;
-	_say(world, mu::str_tmpf("{}: {}", other.aircraft_template.short_name, name));
+	message_show(world, mu::str_tmpf("{}: {}", other.aircraft_template.short_name, name));
 }
 
 namespace sys {
@@ -146,10 +139,14 @@ namespace sys {
 			return;
 		}
 		if (events.autopilot_menu) {
-			self.page = self.page == Page::AUTOPILOT ? Page::CLOSED : Page::AUTOPILOT;
+			const auto page = self.page == Page::AUTOPILOT ? Page::CLOSED : Page::AUTOPILOT;
+			menus_close(world);
+			self.page = page;
 		}
 		if (events.radio_menu) {
-			self.page = self.page == Page::RADIO || self.page == Page::RADIO_COMMAND ? Page::CLOSED : Page::RADIO;
+			const auto page = self.page == Page::RADIO || self.page == Page::RADIO_COMMAND ? Page::CLOSED : Page::RADIO;
+			menus_close(world);
+			self.page = page;
 			self.first = 0;
 		}
 		if (self.page == Page::CLOSED || !events.menu_digit) {
@@ -182,28 +179,6 @@ namespace sys {
 				_choose_command(world, world.aircrafts[player], RADIO_ROWS[row].task, RADIO_ROWS[row].name);
 			}
 			break;
-		}
-	}
-
-	void pilot_menu_prepare_render(World& world) {
-		DEF_SYSTEM
-
-		constexpr float LEFT = 0.6f, TOP = 0.89f, ROW = 0.04f, SCALE = 0.35f;
-		const auto add = [&world](mu::StrView text, glm::vec2 p) {
-			canvas_add(world.canvas, canvas::hud::Text {
-				.text = mu::Str(text, mu::memory::tmp()), .p = p, .scale = SCALE, .color = {0.4f, 1, 0.4f, 1},
-			});
-		};
-		const auto text = pilot_menu_text(world);
-		float y = TOP;
-		if (!text.rows.empty()) {
-			add(text.title, {LEFT, y});
-			for (const auto& row : text.rows) {
-				add(row, {LEFT, y -= ROW});
-			}
-		}
-		if (world.sim.time < world.pilot_menu.message_until) {
-			add(world.pilot_menu.message, {LEFT, TOP + 1.5f * ROW});
 		}
 	}
 

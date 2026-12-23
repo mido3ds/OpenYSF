@@ -51,6 +51,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/pilot_flight.cpp` | How pilots fly: `pilot_steer`, `pilot_follow`, circles and lines |
 | `src/pilot_runway.cpp`, `src/pilot_tasks.h` | Taxi, take off, approach, landing, terrain ahead |
 | `src/pilot_combat.cpp` | Dogfight, ground attack, bombing, get out of the way of missiles, the ground and others |
+| `src/menu.{h,cpp}` | Which menu is open, and what gets the number keys |
 | `src/pilot_menu.{h,cpp}` | Autopilot and radio menus |
 | `src/gunners.cpp` | Targets of turrets, those of aircraft and those on the ground |
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
@@ -144,13 +145,13 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `damage` of each aircraft: `taken`, `strength`, `destroyed` and `cause`.
 - `set settings.mid_air_collision`, `no_tail_strike`, `can_land_anywhere` and `overstress` are the rules of crashes,
   `set settings.collision 0` turns all of them off.
-- `state` has `instruments`: what the player reads on the HUD and the panel, in kt, ft and nautical miles, the stations, the menu and
-  the radar. `message <text>` shows a line to the player.
+- `state` has `instruments`: what the player reads on the HUD and the panel, in kt, ft and nautical miles, the stations, messages and
+  the radar. `message <text>` shows a line to the player. `menu` is the title and the rows of the menu that is open.
 - `set settings.hud_always 1` shows the HUD from outside too, where the game begins. `hud_simple`, `instrument_panel`,
   `indicated_airspeed`, `blackout`, `gunsight` and `radar_altitude_min` are options of the manual.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
 - `pilot <index> land name=<runway>` gives an order to the pilot of an aircraft, `help` has all of them, `pilot <index> none` ends it.
-  `state` has `pilot` (task, phase, runway) of each aircraft and `pilot_menu`. `runways` lists names to land at,
+  `state` has `pilot` (task, phase, runway) of each aircraft. `runways` lists names to land at,
   `ground-objects` what there is to attack. `set aircraft.<index>.iff` (0 to 3) makes enemies of those that have another one.
 - `select-weapon <index> <name>`, `load-weapon <index> <name> <count>` (`none` takes all off but the gun) and `fire <index> [name]` are for
   any aircraft. `state` has `weapons` of each one (selected, counts, locked, kills) and all `projectiles`.
@@ -174,12 +175,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   A new task has a case in `sys::pilots_update`, bends the path by `pilot_steer` or `pilot_follow`, and stays away from the ground.
 - **Ids**: `Aircraft::id` and `GroundObj::id` name one that may be gone, `world_find_aircraft` and `world_find_ground_obj` find it. Indices
   change when something is removed. A respawned aircraft has a new id, and orders about it follow.
-- **Friend or foe**: `iff` of aircraft and ground objects, two are hostile when it differs. That goes for traffic too.
+- **Friend or foe**: `iff` of aircraft and ground objects, two are hostile when it differs. That goes for traffic and the radar too.
+  A start with `IFF` makes the aircraft a member of that team.
 - **Moving ground objects**: `sys::ground_objs_update` moves ships and vehicles along their ground path, and what stands on a deck
   goes with it. `Aircraft::deck_velocity` is that of the ground under the wheels.
 - **Airports**: `World::airports` is made when a scenery is loaded. Decks move, so find a runway again
   (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now.
-- **Menus**: digits go to an open menu as `Events::menu_digit` in place of their own functions.
+- **Menus** of the receivers, autopilot, radio and sub window: one is open at a time, so whoever opens one calls `menus_close()`
+  before. `menu_shown()` is what the HUD and `state` show, in every view. `events_collect` asks `menu_takes_digit()` and gives the
+  digit to the menu as `Events::menu_digit` in place of the function of the key. The menu of the stations leaves out 7 and 8,
+  which turn the OBS. Escape closes any of them.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
   and after a key it goes back to the center.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
@@ -210,16 +215,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   random, and nothing may depend on the value of an id, so the same fight ends in the same way. What ground objects fire doesn't hurt
   their own team, what aircraft fire does. `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the
   way in one step.
-- **Messages**: `message_show(world, text)` shows a line to the player for some seconds, whatever he looks at.
+- **Messages**: `message_show(world, text)` is the only way to tell the player something: a line for some seconds, whatever he looks
+  at, and `notice.wav`.
 - **Navigation**: the ground object is the station: `VORRANGE`, `NDBRANGE` and `DISTMESR` of its `.dat`, `ILS` of its `.acp`. Bearings
   and courses are radians from true north, only OBS, heading bug and what gauges show are degrees from magnetic north, which is
   true - `MAGVAR`. `Instruments::stations` are indices in `World::ground_objs`, whoever removes one there calls
-  `instruments_ground_obj_removed()`.
+  `instruments_ground_obj_removed()`. Other lists of indices use `index_after_removal()`.
 - **Instruments**: gauges, HUD and `state` take their numbers from `flight_data()`, and what they show of weapons from
   `weapons_shown()`, which reads `Aircraft::weapons`. `World::instruments` is only for the player.
 - **HUD**: draw with a `HudPen`, never with places on the canvas. 0 is the middle of its plane and 1 its upper edge, x is as long as y.
   In the cockpit the plane is the glass, so the pitch ladder, the velocity vector and the target are where they are outside.
-- **Digits**: while a menu is open `Events::menu_digit` has 0-6 and 9, and these keys do nothing else.
 - **step_start** of aircraft and ground objects is the pose when the step began, after loading. Collisions are searched on the
   way from there, so nothing is too fast for them, and moving something by hand between two steps is never a collision.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
@@ -698,11 +703,9 @@ OpenGL wrappers (graphics.h):
 - `LOOKOFST` isn't read, nobody knows what it means. The colors of the HUD, how fast g make the pilot black out and how early the
   stall and pull-up warnings come are guessed.
 - `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and
-  `warning.wav` sound and how loud everything is are guessed.
-- `notice.wav` isn't played.
+  `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
   mountains.
-- "Fly heading bug" holds the heading of now, there is no heading bug yet.
 - Pilots don't fly helicopters, don't use catapults and wires, and don't see ground objects in their way when they taxi.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.

@@ -391,7 +391,9 @@ TEST_SUITE(test_respawn) {
 	sim_advance(world, 5);
 	mu_test(player.damage.destroyed);
 
+	player.iff = 2;
 	aircraft_respawn(world, 0);
+	mu_test(player.iff == 2);
 	// a frame may come before the next step
 	sys::camera_update(world);
 	sys::cached_matrices_recalc(world);

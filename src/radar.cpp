@@ -13,7 +13,7 @@ mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, f
 		if (distance <= range) {
 			out.push_back(RadarContact {
 				.pos = on_dial({}, distance, std::atan2(to.x, to.y) - heading),
-				.heading = std::atan2(front.x, front.z) - heading,
+				.heading = heading_of(front) - heading,
 				.is_aircraft = is_aircraft,
 				.is_friend = iff == self.iff,
 			});
@@ -104,7 +104,7 @@ void radar_draw(const HudPen& pen, const World& world, const Aircraft& self, Rad
 	if (mode == RadarMode::BOMBING && !aircraft_on_ground(self) && aircraft_bomb_impact(world, self, self.weapons.selected, impact)) {
 		const auto to = impact - self.translation;
 		const float heading = glm::radians(attitude_from_orientation(self.orientation).heading);
-		const auto p = origin + on_dial({}, glm::length(glm::vec2{to.x, to.z}) / NAUTICAL_MILE, std::atan2(to.x, to.z) - heading) * scale;
+		const auto p = origin + on_dial({}, glm::length(glm::vec2{to.x, to.z}) / NAUTICAL_MILE, heading_of(to) - heading) * scale;
 		if (is_inside(p, size * 2)) {
 			pen_arc(white, p, size * 2);
 		}

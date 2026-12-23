@@ -38,6 +38,14 @@ float aircraft_angle_of_attack(const Aircraft& self) {
 	return glm::degrees(std::atan2(v.y, v.z));
 }
 
+bool aircraft_is_near_stall(const Aircraft& self) {
+	constexpr float WARNING = 0.9f; // of the critical angle, 14 CFR 23.207 wants it at least 5 kt before the stall
+	constexpr float SPEED_MIN = 10; // m/s, a helicopter that hovers has any angle
+	const float aoa = aircraft_angle_of_attack(self);
+	return !aircraft_on_ground(self) && aircraft_airspeed(self) > SPEED_MIN
+		&& (aoa > WARNING * self.cl_consts.aoa_crit_pos || aoa < WARNING * self.cl_consts.aoa_crit_neg);
+}
+
 float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude) {
 	const auto& c = self.cd_consts;
 

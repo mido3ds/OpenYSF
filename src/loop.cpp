@@ -168,8 +168,6 @@ void render_frame(World& world) {
 	_view_prepare(world);
 	sys::hud_prepare_render(world);
 	sys::input_prepare_render(world);
-	sys::sub_window_prepare_render(world);
-	sys::pilot_menu_prepare_render(world);
 	sys::bomb_sight_prepare_render(world);
 	sys::hud_geoms_demo(world);
 

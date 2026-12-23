@@ -437,7 +437,7 @@ static void _nav_gauges(const HudPen& pen, const World& world, const HudShown& s
 	}
 }
 
-static void _menu(const HudPen& pen, const NavMenu& menu) {
+static void _menu(const HudPen& pen, const Menu& menu) {
 	constexpr float TEXT = 0.05f, ROW = TEXT * 1.6f, MARGIN = TEXT * 0.8f;
 	float width = pen_text_width(menu.title, TEXT);
 	for (const auto& row : menu.rows) {
@@ -538,8 +538,8 @@ namespace sys {
 			pen_text(pen, message.text, {0, y}, 0.045f, PenAlign::CENTER);
 			y -= 0.07f;
 		}
-		if (instruments.menu_is_open) {
-			_menu(pen, nav_menu(world));
+		if (const auto menu = menu_shown(world); !menu.rows.empty()) {
+			_menu(pen, menu);
 		}
 	}
 

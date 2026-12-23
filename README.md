@@ -64,6 +64,13 @@ Without that file they are the default ones of the manual of YSFLIGHT:
 | F9, Shift+F9 | Which aircraft F3, F7 and F8 are about: next, previous |
 | F10 | Fly the camera: the stick turns it, Space moves it forward, 2 back |
 | O | Menu of a second picture in the corner |
+| L | Menu of radio stations: NAV1, NAV2, ADF, and the heading bug |
+| 7, 8 | OBS of NAV1 or NAV2, or the heading bug: left, right |
+| Backspace | Menu of the autopilot |
+| Enter | Menu of the radio, to tell others what to do |
+| Number keys, Escape | Choose from the menu that is open, close it |
+| 3 | Range of the radar |
+| 9, V | HUD: color, velocity vector |
 | U, M, H, K, J, N, hat of a joystick | Look to the front, back, left, right, up, down, or turn the camera around the aircraft |
 | Mouse wheel | Zoom, each view has its own |
 | Mouse, if a joystick is the stick | Gun turret |

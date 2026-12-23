@@ -306,6 +306,9 @@ glm::mat4 aircraft_transformation(const Aircraft& self);
 // degrees between the nose and where the air comes from, +ve -> air comes from below, 0 if it stands still
 float aircraft_angle_of_attack(const Aircraft& self);
 
+// soon it has no lift anymore, upside down too
+bool aircraft_is_near_stall(const Aircraft& self);
+
 // altitude: m above the ground, wings that are near to it have less drag
 float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude);
 

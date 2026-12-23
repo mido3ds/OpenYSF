@@ -111,7 +111,7 @@ static bool _clear_to_take_off(const World& world, int index) {
 // turn the wheels so that it rolls through the target, by a part of a circle
 static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 	const auto way = target - self.translation;
-	const float turn = heading_turn(heading_of(aircraft_angles(self).front), heading_of(way));
+	const float turn = angle_between(heading_of(aircraft_angles(self).front), heading_of(way));
 	const float distance = std::max(glm::length(glm::vec2(way.x, way.z)), 1.0f);
 	const float angle = std::abs(turn) > RADIANS_MAX / 4 ? std::copysign(MAX_WHEEL_STEER_ANGLE, turn)
 		: std::atan(2 * self.landing_gear.wheelbase * std::sin(turn) / distance);
@@ -186,7 +186,7 @@ static bool _taxi(World& world, int index, const FlightState& state) {
 	const float distance = glm::length(glm::vec2(way.x, way.z));
 	const float radius = self.landing_gear.wheelbase / std::tan(MAX_WHEEL_STEER_ANGLE);
 	const bool is_last = pilot.taxi_next + 1 == (int) path.size();
-	const float turn = std::abs(heading_turn(heading_of(aircraft_angles(self).front), heading_of(way)));
+	const float turn = std::abs(angle_between(heading_of(aircraft_angles(self).front), heading_of(way)));
 
 	// a point that is inside of its smallest circle can't be reached
 	if (distance < (is_last ? 3 : std::max(1.2f * radius, 8.0f)) || (distance < 2.5f * radius && turn > RADIANS_MAX / 4)) {
@@ -470,14 +470,14 @@ void pilot_begin_approach(World& world, int index, const FlightState& state, flo
 		}
 		const float sign = left ? -1 : 1;
 		const float tangent = heading_of(way) - sign * std::asin(radius / d);
-		float arc = sign * heading_turn(tangent, heading_of(runway.dir));
+		float arc = sign * angle_between(tangent, heading_of(runway.dir));
 		arc = arc < -0.05f ? arc + RADIANS_MAX : arc;
 		return std::sqrt(d * d - radius * radius) + arc * radius;
 	};
 	pilot.turns_left = length_by(true) < length_by(false);
 
 	const auto place = _place(runway, self.translation);
-	const float off = std::abs(heading_turn(state.track, heading_of(runway.dir)));
+	const float off = std::abs(angle_between(state.track, heading_of(runway.dir)));
 	const float height = state.altitude + runway.touchdown.y;
 	const bool on_final = -place.along > 2500 && -place.along < pilot.final_length + 2 * radius && off < 0.4f
 		&& std::abs(place.across) < 0.15f * -place.along && height < 1.2f * -place.along * slope + 50;
@@ -509,7 +509,7 @@ static void _approach(World& world, int index, const FlightState& state) {
 	course.climb = pilot_climb_to(state, clamp(state.altitude, altitude, altitude + farther), course.speed);
 
 	const auto place = _place(runway, self.translation);
-	const float off = std::abs(heading_turn(state.track, heading_of(runway.dir)));
+	const float off = std::abs(angle_between(state.track, heading_of(runway.dir)));
 	if (off < 0.6f && std::abs(place.across) < 0.3f * radius && -place.along > 0.45f * pilot.final_length
 		&& -place.along < pilot.final_length + 2 * radius && state.altitude < altitude + 0.25f * height && _clear_to_land(world, index, runway)) {
 		pilot_set_phase(pilot, PilotPhase::FINAL);
@@ -561,7 +561,7 @@ static void _final(World& world, int index, const FlightState& state) {
 	float climb = clamp(-closing * slope + 0.25f * (altitude - state.altitude), -2 * closing * slope, 0.0f);
 
 	if (height < GO_AROUND_HEIGHT && height > 15) {
-		const float off = std::abs(heading_turn(state.track, heading_of(runway.dir)));
+		const float off = std::abs(angle_between(state.track, heading_of(runway.dir)));
 		if (std::abs(place.across) > runway.width / 2 + 5 || off > 0.15f) {
 			_go_around(self, "not lined up");
 			return;
@@ -706,7 +706,7 @@ void pilot_use_runway(World& world, int index, const FlightState& state) {
 			break;
 		}
 		const auto place = _place(pilot.runway, self.translation);
-		const float off = std::abs(heading_turn(heading_of(aircraft_angles(self).front), heading_of(pilot.runway.dir)));
+		const float off = std::abs(angle_between(heading_of(aircraft_angles(self).front), heading_of(pilot.runway.dir)));
 		const bool lined_up = left <= 1 && off < 0.06f && std::abs(place.across) < pilot.runway.width / 4;
 		if (_taxi(world, index, state) || lined_up) {
 			if (off > 0.2f) {

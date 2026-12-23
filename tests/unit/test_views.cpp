@@ -376,31 +376,31 @@ TEST_SUITE(test_views_sub_window) {
 	World world {};
 	auto& plane = _views_world(world, 2);
 	auto& sub = world.sub_window;
-	const auto key = [&](SDL_Keycode code) {
-		const bool taken = sub_window_menu_key(world, code);
+	// false if the menu doesn't take it
+	const auto key = [&](int digit) {
+		const bool taken = menu_takes_digit(world, digit);
+		if (taken) {
+			world.events.menu_digit = digit;
+			sub_window_menu_choose(world);
+			mu_test(!world.events.menu_digit);
+		}
 		sys::camera_update(world);
 		return taken;
 	};
-	const auto texts = [&] {
-		sys::sub_window_prepare_render(world);
-		const int count = world.canvas.text.list_hud.size();
-		world.canvas.text.list_hud.clear();
-		return count;
-	};
 
-	mu_test(!key(SDLK_1) && !sub.is_open && texts() == 0); // digits have other jobs
+	mu_test(!key(1) && !sub.is_open && menu_shown(world).rows.empty()); // digits have other jobs
 	_press(world, &Events::sub_window_menu);
-	mu_test(sub.menu_is_open && !sub.is_open && texts() > 5);
-	mu_test(!key(SDLK_g) && key(SDLK_9) && sub.menu_is_open && !sub.is_open);
-	mu_test(key(SDLK_3) && !sub.menu_is_open && sub.is_open);
+	mu_test(sub.menu_is_open && !sub.is_open && menu_shown(world).title == "SUB-WINDOW" && menu_shown(world).rows.size() == 7);
+	mu_test(key(9) && sub.menu_is_open && !sub.is_open);
+	mu_test(key(3) && !sub.menu_is_open && sub.is_open);
 	mu_test(sub.camera.mode == CameraMode::Computer && sub.camera.view_target == 1);
 	mu_test(world.camera.mode == CameraMode::Orbit && world.camera.view_target == -1);
 	mu_test(sub.camera.target_pos == plane.translation && sub.camera.position != world.camera.position);
-	mu_test(!key(SDLK_1));
+	mu_test(!key(1));
 
 	// once more is the next one
 	_press(world, &Events::sub_window_menu);
-	mu_test(key(SDLK_KP_3) && sub.camera.view_target == 2);
+	mu_test(key(3) && sub.camera.view_target == 2);
 
 	// it follows the player, whatever happens to the others
 	world.aircrafts[1].should_be_removed = true;
@@ -415,17 +415,48 @@ TEST_SUITE(test_views_sub_window) {
 	mu_test(world.camera.mode == CameraMode::Cockpit && sub.camera.mode == CameraMode::Computer);
 
 	_press(world, &Events::sub_window_menu);
-	mu_test(key(SDLK_ESCAPE) && !sub.menu_is_open && sub.is_open);
-	mu_test(!key(SDLK_ESCAPE));
 	_press(world, &Events::sub_window_menu);
-	mu_test(key(SDLK_0) && !sub.menu_is_open && !sub.is_open);
+	mu_test(!sub.menu_is_open && sub.is_open);
+	_press(world, &Events::sub_window_menu);
+	mu_test(key(0) && !sub.menu_is_open && !sub.is_open);
 
 	// without a player it has nothing to show
 	_press(world, &Events::sub_window_menu);
-	mu_test(key(SDLK_2) && sub.camera.mode == CameraMode::Chase);
+	mu_test(key(2) && sub.camera.mode == CameraMode::Chase);
 	world.camera.aircraft = nullptr;
 	sys::camera_update(world);
 	mu_test(!sub_window_is_shown(world));
+	_press(world, &Events::sub_window_menu);
+	mu_test(menu_shown(world).rows.empty() && !key(1));
+}
+
+// they share the number keys
+TEST_SUITE(test_views_one_menu_at_a_time) {
+	World world {};
+	_views_world(world);
+	const auto title = [&](bool Events::* event) {
+		world.events.*event = true;
+		sim_advance(world, SIM_DT);
+		sys::camera_update(world);
+		const int open = world.sub_window.menu_is_open + world.instruments.menu_is_open + (world.pilot_menu.page != PilotMenu::Page::CLOSED);
+		mu_test(open == 1);
+		return menu_shown(world).title;
+	};
+	for (int i = 0; i < 2; i++) { // from each to each other one
+		mu_test(title(&Events::nav_menu) == "NAV1");
+		mu_test(title(&Events::autopilot_menu) == "AUTOPILOT");
+		mu_test(title(&Events::sub_window_menu) == "SUB-WINDOW");
+		mu_test(title(&Events::radio_menu) == "RADIO: TO");
+		mu_test(title(&Events::adf_menu) == "ADF");
+		mu_test(title(&Events::sub_window_menu) == "SUB-WINDOW");
+		mu_test(title(&Events::autopilot_menu) == "AUTOPILOT");
+		mu_test(menu_takes_digit(world, 7) && menu_takes_digit(world, 0));
+	}
+	mu_test(title(&Events::nav_menu) == "NAV1");
+	mu_test(!menu_takes_digit(world, 7) && !menu_takes_digit(world, 8) && menu_takes_digit(world, 9)); // they turn the OBS
+
+	menus_close(world);
+	mu_test(menu_shown(world).rows.empty() && !menu_takes_digit(world, 1));
 }
 
 // F1 after the cameras of the aircraft, as long as it has bombs
