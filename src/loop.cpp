@@ -47,6 +47,7 @@ void game_init(World& world) {
 }
 
 void game_free(World& world) {
+	net_leave(world);
 	window_remember(world);
 	quick_settings_end(world); // only of the flight
 	if (const auto error = config_save(world); !error.empty()) {
@@ -83,6 +84,7 @@ void sim_load(World& world) {
 }
 
 static void _sim_step(World& world) {
+	sys::network_receive(world);
 	sim_load(world);
 	sys::collisions_begin_step(world);
 	sys::mission_update(world);
@@ -195,6 +197,7 @@ void render_frame(World& world) {
 		if (!shell_is_open(world.shell)) {
 			sys::input_prepare_render(world);
 		}
+		sys::network_prepare_render(world);
 		sys::bomb_sight_prepare_render(world);
 	}
 	sys::hud_geoms_demo(world);

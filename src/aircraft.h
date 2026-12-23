@@ -97,6 +97,7 @@ struct Aircraft {
 	mu::Str tag; // how missions call it, may be empty
 	Pilot pilot; // the computer that flies it, if any
 	bool is_traffic; // came with the scenery and goes with it
+	bool is_remote;  // another computer simulates it, see network.h
 
 	AircraftTemplate aircraft_template;
 	Model model;

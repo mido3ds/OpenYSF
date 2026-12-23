@@ -347,7 +347,7 @@ namespace sys {
 
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
-			if (shell_capture_event(world, event)) {
+			if (shell_capture_event(world, event) || net_chat_event(world, event)) {
 				continue;
 			}
 			if (event.type == SDL_KEYUP && tapped_for_imgui[event.key.keysym.scancode]) {
@@ -458,6 +458,11 @@ namespace sys {
 		const bool mouse_is_free = is_down(SDL_SCANCODE_GRAVE) && !_key_is_assigned(input, SDLK_BACKQUOTE);
 		if (!mouse_is_free) {
 			_mouse_moved(world, mouse_motion);
+		}
+
+		if (self.chat) {
+			self.chat = false;
+			net_chat_open(world);
 		}
 
 		if (self.pause_toggle) {

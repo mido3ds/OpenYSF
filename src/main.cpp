@@ -1,6 +1,7 @@
 // without the following define, SDL will come with its main()
 #define SDL_MAIN_HANDLED
 #include "world.h"
+#include "net_launch.h"
 
 static int _usage() {
 	fmt::print(stderr,
@@ -9,6 +10,7 @@ static int _usage() {
 		"  --headless  hidden window, no sound, draws to a picture of the given size\n"
 		"  --control   obey commands from stdin, one per line, send `help` to list them\n"
 	);
+	fmt::print(stderr, "{}", NET_LAUNCH_USAGE);
 	return 1;
 }
 
@@ -22,6 +24,7 @@ int main(int argc, char* argv[]) {
 	World world {};
 	bool size_given = false;
 	mu::Str mission_path;
+	NetLaunch multiplayer {};
 
 	for (int i = 1; i < argc; i++) {
 		const mu::StrView arg = argv[i];
@@ -34,6 +37,8 @@ int main(int argc, char* argv[]) {
 			i++;
 		} else if (arg == "--control") {
 			world.controlled = true;
+		} else if (net_launch_parse(multiplayer, argc, argv, i)) {
+			continue;
 		} else if (arg == "-flyyfs" && i+1 < argc) { // by the manual
 			mission_path = argv[++i];
 		} else if (arg.ends_with(".yfs")) {
@@ -53,6 +58,9 @@ int main(int argc, char* argv[]) {
 
 	mu::log_global_logger = (mu::ILogger*) &world.imgui_window_logger;
 
+	if (multiplayer.what == NetLaunch::DEDICATED) {
+		return net_dedicated_run(world, multiplayer);
+	}
 	Mission mission;
 	if (!mission_path.empty() && !mission_from_yfs_file(mission_path_find(mission_path), mission)) {
 		return 1;
@@ -64,6 +72,10 @@ int main(int argc, char* argv[]) {
 	if (flies) {
 		sim_load(world);
 	}
+	if (const auto error = net_launch(world, multiplayer); !error.empty()) {
+		mu::log_error("{}", error);
+		return 1;
+	}
 
 	signal_listen(world.signals.quit);
 
@@ -72,7 +84,7 @@ int main(int argc, char* argv[]) {
 		return 0;
 	}
 
-	shell_begin(world, flies);
+	shell_begin(world, flies || multiplayer.what != NetLaunch::NOTHING);
 	while (!signal_handle(world.signals.quit)) {
 		sys::loop_timer_update(world);
 		if (!world.loop_timer.ready) {
@@ -83,6 +95,7 @@ int main(int argc, char* argv[]) {
 		sys::events_collect(world);
 		shell_update(world);
 		sim_advance(world, world.loop_timer.delta_time);
+		sys::network_update(world);
 		render_frame(world);
 		sys::sounds_update(world);
 	}

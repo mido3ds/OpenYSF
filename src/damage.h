@@ -49,4 +49,6 @@ struct DamageEvent {
 	glm::vec3 position, velocity; // where it was hit, and how fast it was then
 	float damage;
 	ObjectId attacker;            // who shot at it, or 0. The one with DESTROYED gets the kill.
+	ObjectId target;              // Aircraft::id or GroundObj::id
+	bool from_network;            // another computer says so, see network.h
 };

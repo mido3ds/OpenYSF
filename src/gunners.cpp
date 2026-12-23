@@ -55,7 +55,7 @@ namespace sys {
 
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			auto& self = world.aircrafts[i];
-			if (self.damage.destroyed || !self.visible) {
+			if (self.damage.destroyed || !self.visible || self.is_remote) {
 				continue;
 			}
 			for (int t = 0; t < (int) self.turrets.size(); t++) {
@@ -74,7 +74,7 @@ namespace sys {
 			}
 		}
 
-		const bool is_quiet = world.mission.is_running && !world.mission.data.ground_fire;
+		const bool is_quiet = net_is_client(world.network) || (world.mission.is_running && !world.mission.data.ground_fire);
 		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			auto& self = world.ground_objs[i];
 			if (self.turrets.empty() || self.damage.destroyed || !self.visible || is_quiet || self.id == world.vehicle.id) {

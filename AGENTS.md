@@ -72,6 +72,10 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/mission_run.cpp` | `World::mission`: place all of a mission, its crews, events, controller and goals, and make one of the flight as it is now |
 | `src/flight_result.h` | `World::flight_result`: how the flight ended, kills and score |
 | `src/replay.{h,cpp}` | `World::replay`: records every flight in memory and shows it again |
+| `src/network.{h,cpp}` | Multiplayer: the interface for all others, options, chat, names on the picture. Read `docs/network.md` first |
+| `src/net_server.cpp`, `src/net_client.cpp`, `src/net_world.cpp` | Both sides, and what is between messages and the world |
+| `src/net_codec.{h,cpp}`, `src/net_channel.{h,cpp}`, `src/net_socket.{h,cpp}` | Messages as bytes, reliable messages, UDP sockets |
+| `src/net_launch.{h,cpp}` | `--host`, `--join`, `--dedicated` |
 | `src/weapons.{h,cpp}` | What each weapon is like (`weapon_spec`), lock on, aim, fire, the keys |
 | `src/loadout.cpp` | What aircraft and ground objects carry: `HRDPOINT`, `LOADWEPN`, `INIT*`, turrets, `AAA`, `SAM` and cannons |
 | `src/projectiles.cpp` | How rounds, missiles, bombs and flares fly, seekers, fuses, what they hit, `aircraft_bomb_impact` |
@@ -112,7 +116,7 @@ New files in src/, tests/ and tests/unit/ are found by a glob, no need to edit C
 Build:
   cmake -S. -Bbuild
   cmake --build build -j
-  ./build/bin/Debug/open-ysf [--assets <dir>] [--headless [--size <w>x<h>]] [--control]
+  ./build/bin/Debug/open-ysf [--assets <dir>] [--headless [--size <w>x<h>]] [--control] [--host | --join <host> | --dedicated]
   ctest --test-dir build -j4
 ```
 
@@ -142,6 +146,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   its `.lst` files into a copy of `tests/fixtures`.
 - `tests/fixtures/modes/` has a base with a race around it, a carrier, a fuel truck, a tank, a gun on wheels and a helicopter.
   `test_modes.py` plays every mode to its outcome, `test_assets_modes.py` begins them on the original sceneries.
+- `tests/unit/test_network.cpp` has a server and clients in one process, `tests/e2e/test_network.py` one process for each, all on the
+  loopback with any free port. A test never listens anywhere else.
 - `tests/fixtures/weapons/` has a fighter, a bomber, a gunship and an anti-aircraft gun, `tests/weapons.h` puts them in an empty world.
   Guns on the ground and gunners fire by themselves when `iff` differs. `test_assets_weapons` fires all that the original files carry.
 - `tests/fixtures/missions/all_tokens.yfs` has every keyword of missions, `tests/fixtures/mission/` is the directory that the game
@@ -176,6 +182,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `set settings.hud_always 1` shows the HUD from outside too, where the game begins. `hud_simple`, `instrument_panel`,
   `indicated_airspeed`, `blackout`, `gunsight` and `radar_altitude_min` are options of the manual.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
+- `net host port=0`, `net join 127.0.0.1:<port> name=<name>`, `net chat <text>`... play with others, `network` of `state` has the players and the
+  chat. Two games of a test only hear each other when both `step`. `set network.loss`, `network.latency` and `network.jitter` make the
+  network bad. `text <text>` types, for example a line of the chat after `key press F12`.
 - `pilot <index> land name=<runway>` gives an order to the pilot of an aircraft, `help` has all of them, `pilot <index> none` ends it.
   `state` has `pilot` (task, phase, runway) of each aircraft. `runways` lists names to land at,
   `ground-objects` what there is to attack. `set aircraft.<index>.iff` (0 to 3) makes enemies of those that have another one.
@@ -339,6 +348,12 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Sound**: only `sounds.cpp` plays something, once after each `sim_advance`, and it only reads. To add a sound for something that
   happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
   anymore, so nobody has to stop it. There may be no audio device or no file in `sound/`, then everything else works.
+- **Network**: whoever flies an aircraft simulates it, the server does all the rest and decides what weapons hit. `Aircraft::is_remote`
+  is flown by another computer: only `net_aircraft_advance` moves it, and pilots, gunners and crashes leave it alone. `net_may_damage`
+  is asked by `aircraft_damage` and `ground_obj_damage`, so callers don't have to. Nobody has to tell the network anything: after each
+  `sim_advance` it looks for new or removed aircraft, reads the event lists, and compares weather, rules and loadouts. What others say
+  happens at the start of a step. New rules that all must share go to `NetEnvironment`, and `NET_VERSION` changes with every message.
+  Whatever arrives is hostile until `net_sync` and the server have checked it, never use a name from there as a path.
 - **Views**: `Camera::aircraft` is the player and nothing else, `camera_viewed_aircraft()` is what the picture is about, and
   `camera_shows_hud()` and `camera_eye_in_cockpit()` say what belongs in it. Never compare `Camera::mode` for that. Everything
   that `*_prepare_render` does may happen twice in a frame, the second time with the camera of the sub window in `World::camera`.
@@ -499,6 +514,7 @@ events_collect          SDL events to Events, or to the screen that is open
 shell_update            what the menus asked for: begin, end or pause a flight
 sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
   replay_advance          in a replay this and nothing else
+  network_receive         what other computers say
   sim_load
     scenery_update        load, place fields, fire `scenery_loaded`
     aircrafts_load        start positions, reload, remove
@@ -520,6 +536,7 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
   instruments_update      keys of receivers, menu, radar and HUD, strain by g, warnings, old messages
   effects_update          smoke, fire and trails of all that happened, after everybody else
   replay_record           what a replay needs, every third step
+network_update          tell them what happened
 render_frame
   projection_update, camera_update, cached_matrices_recalc
   scenery/aircrafts/hud/ground_objs/collisions/effects/clouds _prepare_render
@@ -800,6 +817,8 @@ OpenGL wrappers (graphics.h):
   mountains.
 - Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. Weak ones like that of the P-51 hardly climb
   after they took off.
+- Multiplayer is only tested on one computer and with simulated loss and latency, and the Winsock part of `src/net_socket.cpp` was never compiled.
+  What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
 - Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. The pictures of a briefing are read and
   not shown, letters that aren't ASCII are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,

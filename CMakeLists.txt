@@ -86,6 +86,7 @@ CPMAddPackage(
 )
 
 find_package(OpenGL REQUIRED)
+find_package(Threads REQUIRED)
 
 # glad
 add_library(_glad STATIC extern/glad/src/glad.c extern/glad/include/glad/glad.h)
@@ -145,6 +146,8 @@ target_link_libraries(open-ysf-lib
 		_implot
 		portable_file_dialogs
 		$<$<PLATFORM_ID:Windows>:dbghelp>
+		$<$<PLATFORM_ID:Windows>:ws2_32>
+		Threads::Threads
 		${CMAKE_DL_LIBS}
 )
 

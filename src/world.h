@@ -30,6 +30,7 @@
 #include "audio.h"
 #include "vehicle.h"
 #include "modes.h"
+#include "network.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
 struct ImGuiWindowLogger : public mu::ILogger {
@@ -97,6 +98,7 @@ struct Events {
 	std::optional<int> menu_digit; // 0..9, for the menu that is open, see menu_takes_digit(). Then the key does nothing else
 	bool select_weapon, fire_aam, fire_agm, fire_rocket, drop_bomb, dispense_flare;
 	bool radar_range_cycle, radar_range_up, radar_range_down;
+	bool chat; // write to the other players, events_collect() handles it too
 	bool pause_toggle; // the only one that events_collect() handles itself, because nothing else runs in a pause
 
 	// a lever of the joystick has moved to there: stay set until the next simulation step handles them, 0..1
@@ -306,6 +308,7 @@ struct World {
 
 	mu::Vec<Collision> collisions; // of the last simulation step
 	Effects effects;
+	Network network; // multiplayer
 	mu::Vec<DamageEvent> damage_events; // since the last but one sim_advance(), read them after each sim_advance()
 
 	mu::Vec<Projectile> projectiles;

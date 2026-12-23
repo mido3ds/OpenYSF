@@ -159,6 +159,7 @@ static bool _damage_add(World& world, Damage& self, DamageEvent event) {
 
 	event.kind = self.destroyed ? DamageEventKind::DESTROYED : DamageEventKind::HIT;
 	event.time = world.sim.time;
+	event.from_network = world.network.is_applying;
 	world.damage_events.push_back(event);
 	if (self.destroyed) {
 		const int attacker = world_find_aircraft(world, event.attacker);
@@ -171,10 +172,13 @@ static bool _damage_add(World& world, Damage& self, DamageEvent event) {
 }
 
 void aircraft_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position, ObjectId attacker) {
+	if (!net_may_damage(world, true, index, cause)) {
+		return;
+	}
 	auto& self = world.aircrafts[index];
 	const bool destroyed = _damage_add(world, self.damage, DamageEvent {
 		.cause = cause, .is_aircraft = true, .index = index, .position = position, .velocity = self.velocity, .damage = damage,
-		.attacker = attacker,
+		.attacker = attacker, .target = self.id,
 	});
 	if (destroyed) {
 		mu::log_info("'{}' is destroyed, cause: {}", self.aircraft_template.short_name, damage_cause_name(cause));
@@ -192,12 +196,12 @@ void ground_obj_damage(World& world, int index, float damage, DamageCause cause,
 	auto& self = world.ground_objs[index];
 	// "GUN has no effect against a huge target like bridges and aircraft carriers", they have MINIDAMG 1,
 	// "except the gun loaded on A-10A", it has GUNPOWER 5
-	if (!(damage > self.min_damage)) {
+	if (!(damage > self.min_damage) || !net_may_damage(world, false, index, cause)) {
 		return;
 	}
 	const bool destroyed = _damage_add(world, self.damage, DamageEvent {
 		.cause = cause, .is_aircraft = false, .index = index, .position = position,
-		.velocity = self.angles.front * self.speed, .damage = damage, .attacker = attacker,
+		.velocity = self.angles.front * self.speed, .damage = damage, .attacker = attacker, .target = self.id,
 	});
 	if (destroyed) {
 		mu::log_info("'{}' is destroyed, cause: {}", self.ground_obj_template.short_name, damage_cause_name(cause));
@@ -298,7 +302,7 @@ void aircraft_wreck_advance(World& world, int index) {
 			on_ground = true;
 			world.damage_events.push_back(DamageEvent {
 				.kind = DamageEventKind::WRECK_LANDED, .cause = self.damage.cause, .time = world.sim.time,
-				.is_aircraft = true, .index = index, .position = lowest.pos, .velocity = self.velocity,
+				.is_aircraft = true, .index = index, .position = lowest.pos, .velocity = self.velocity, .target = self.id,
 			});
 		}
 		// The ground takes all of the speed into it, and friction a part of that from the speed along it. So steep mountains
@@ -410,6 +414,9 @@ namespace sys {
 
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			const auto& aircraft = world.aircrafts[i];
+			if (aircraft.is_remote) {
+				continue; // whoever simulates it says when it crashes
+			}
 			if (aircraft.visible && !aircraft.damage.destroyed) {
 				_handle_ground(world, i);
 			}

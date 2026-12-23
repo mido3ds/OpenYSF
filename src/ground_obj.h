@@ -47,6 +47,7 @@ struct GroundObj {
 
 	NavAid nav_aid;
 	GroundObjSpawn spawn; // team, tag and path that the scenery gives it, all empty if it came by other means
+	int scenery_index = -1; // which one of the scenery it is, the same on all computers. -1 if it came by other means
 
 	CollisionModel collision_model;
 	CollisionModel deck;      // where aircraft can stand on it, has no vertices if there is no such place

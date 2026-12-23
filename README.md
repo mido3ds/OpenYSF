@@ -80,6 +80,7 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 | Home | Fuel and weapons, when the aircraft stands on the ground |
 | Ctrl | Quick configuration: graphics and HUD, for this flight only |
 | Enter, after a crash | Start again |
+| F12 | Write to the other players: Enter sends it, Escape doesn't. Shows who they are, too |
 
 A game controller works like a joystick: left stick, right trigger for the throttle, right stick for the rudder, and D-pad as the hat.
 
@@ -127,6 +128,15 @@ python3 tests/e2e/test_commands.py
 Both have their own made up data in `tests/fixtures`. Tests that need the original game files are skipped when the files are missing.
 
 The hidden window still needs OpenGL. On a Linux machine without a display run `xvfb-run ctest --test-dir build`.
+
+# Multiplayer
+```sh
+open-ysf --host --bind 0.0.0.0 --name Anna      # others can join you
+open-ysf --join 192.168.0.5 --name Bob          # by your address
+open-ysf --dedicated --bind 0.0.0.0             # a server without a window
+```
+Without `--bind` only games on the same computer can join. It is for OpenYSF only, YSFLIGHT talks another language.
+There is no encryption and no password, so play with people you know. [docs/network.md](docs/network.md) has the rest.
 
 # Control the game from a script
 `open-ysf --control` obeys commands from stdin, one per line, and prints one line of JSON for each. The log goes to stderr.
