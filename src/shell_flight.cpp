@@ -82,31 +82,31 @@ static void _draw_aircraft(World& world) {
 	}
 }
 
-// Returns if the user changed it. aircraft: it tells what there is place for
-static bool _draw_loading(ShellUi& ui, Aircraft& aircraft, FlightLoadout& loadout) {
+// Returns if the user changed it. aircraft: it tells what there is place for. offer: what can be changed
+static bool _draw_loading(ShellUi& ui, Aircraft& aircraft, FlightLoadout& loadout, const SupplyHook& offer) {
 	constexpr WeaponKind KINDS[] {
 		WeaponKind::AIM9, WeaponKind::AIM9X, WeaponKind::AIM120, WeaponKind::AGM65, WeaponKind::RKT, WeaponKind::B500, WeaponKind::B250,
 		WeaponKind::B500HD, WeaponKind::FLR, WeaponKind::FUEL,
 	};
 	constexpr int FLARES_MAX = 100;
-	bool changed = ui_number(ui, "Fuel", loadout.fuel, 0, 100, "%d%%");
+	bool changed = ui_number(ui, "Fuel", loadout.fuel, 0, 100, "%d%%", offer.fuel);
 	ui_heading(ui, "Weapons");
 	for (const auto kind : KINDS) {
 		auto& count = loadout.counts[(int) kind];
 		const int max = std::max(flight_loadout_max(aircraft, loadout, kind), count);
 		if (max > 0) {
 			const char* label = kind == WeaponKind::FLR ? "Pods of flares" : kind == WeaponKind::FUEL ? "Fuel tanks" : weapon_spec(kind).label;
-			changed = ui_number(ui, label, count, 0, max, "%d") || changed;
+			changed = ui_number(ui, label, count, 0, max, "%d", offer.weapons) || changed;
 		}
 	}
-	changed = ui_number(ui, "Flares", loadout.flares, 0, std::max(FLARES_MAX, loadout.flares), "%d") || changed;
+	changed = ui_number(ui, "Flares", loadout.flares, 0, std::max(FLARES_MAX, loadout.flares), "%d", offer.weapons) || changed;
 	ui_heading(ui, "Smoke");
-	changed = ui_toggle(ui, "Smoke oil", loadout.has_smoke) || changed;
+	changed = ui_toggle(ui, "Smoke oil", loadout.has_smoke, offer.weapons) || changed;
 	mu::Vec<mu::Str> colors;
 	for (const auto& color : SMOKE_COLORS) {
 		colors.push_back(color.name);
 	}
-	return ui_choice(ui, "Smoke color", loadout.smoke_color, colors, loadout.has_smoke) || changed;
+	return ui_choice(ui, "Smoke color", loadout.smoke_color, colors, loadout.has_smoke && offer.weapons) || changed;
 }
 
 static void _draw_player_loading(World& world) {
@@ -118,7 +118,7 @@ static void _draw_player_loading(World& world) {
 		return;
 	}
 	auto loadout = member.loadout.is_custom ? member.loadout : flight_loadout_of(*shown);
-	if (_draw_loading(self.ui, *shown, loadout)) {
+	if (_draw_loading(self.ui, *shown, loadout, {.fuel = true, .weapons = true})) {
 		loadout.is_custom = true;
 		member.loadout = flight_loadout_apply(*shown, loadout);
 	}
@@ -265,19 +265,28 @@ void shell_draw_mode_setup(World& world) {
 void shell_draw_supply(World& world) {
 	auto& self = world.shell;
 	auto* player = world.camera.aircraft;
-	if (!self.error.empty()) {
-		ui_note(self.ui, self.error, true);
+	const auto offer = hook_supply(world);
+	if (!offer.why_not.empty()) {
+		ui_note(self.ui, offer.why_not, true);
 	}
 	if (player) {
-		_draw_loading(self.ui, *player, self.supply);
+		_draw_loading(self.ui, *player, self.supply, offer);
 	}
 	ui_footer(self.ui);
 	if (ui_button(self.ui, "Cancel", true, 160)) {
 		shell_back(world);
 	}
 	ui_same_line(self.ui);
-	if (ui_button(self.ui, "OK", player != nullptr, 160)) {
-		flight_loadout_apply(*player, self.supply);
+	if (ui_button(self.ui, "OK", player && offer.why_not.empty(), 160)) {
+		const float fuel = player->mass.fuel;
+		if (offer.weapons) {
+			flight_loadout_apply(*player, self.supply);
+		}
+		if (offer.fuel) {
+			flight_fuel_apply(*player, self.supply.fuel);
+		} else {
+			player->mass.fuel = fuel;
+		}
 		self.request = ShellRequest::RESUME;
 	}
 }

@@ -16,8 +16,12 @@ mu::Str hook_flight_save(World& world, mu::StrView yfs_path);
 
 mu::Str hook_replay_begin(World& world); // of the flight that has just ended
 
-// Why the player gets neither fuel nor weapons where he is, empty -> he can.
-mu::Str hook_supply_why_not(const World& world);
+// What the player can get where he is, some trucks have only fuel.
+struct SupplyHook {
+	mu::Str why_not; // empty if he gets something
+	bool fuel, weapons;
+};
+SupplyHook hook_supply(const World& world);
 
 struct NetworkForm {
 	mu::Str user_name = "Pilot";

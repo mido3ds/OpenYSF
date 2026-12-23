@@ -72,6 +72,9 @@ FlightLoadout flight_loadout_of(const Aircraft& self);
 // Take off everything and load that. Returns what there was place for.
 FlightLoadout flight_loadout_apply(Aircraft& self, const FlightLoadout& loadout);
 
+// only its own tanks, percent: 0..100
+void flight_fuel_apply(Aircraft& self, int percent);
+
 // that many could be there, if all the others stay
 int flight_loadout_max(Aircraft& self, const FlightLoadout& loadout, WeaponKind kind);
 

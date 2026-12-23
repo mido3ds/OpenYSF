@@ -54,7 +54,7 @@ static void _draw_pause(World& world) {
 	_button_for(self, "Resume", ShellRequest::RESUME);
 	ui_default_focus();
 	_button_for(self, "Begin again", ShellRequest::RETRY);
-	if (ui_button(self.ui, "Refuel and reload", hook_supply_why_not(world).empty())) {
+	if (ui_button(self.ui, "Refuel and reload", hook_supply(world).why_not.empty())) {
 		shell_open(world, ShellScreen::SUPPLY);
 	}
 	_button_to(world, "Save flight", ShellScreen::SAVE);
@@ -290,7 +290,7 @@ static void _prepare(World& world, ShellScreen screen) {
 		break;
 	case ShellScreen::SUPPLY:
 		self.supply = world.camera.aircraft ? flight_loadout_of(*world.camera.aircraft) : FlightLoadout {};
-		self.supply.fuel = 100;
+		self.supply.fuel = hook_supply(world).fuel ? 100 : self.supply.fuel;
 		break;
 	case ShellScreen::CONTROLS:
 		self.assignment = world.input.assignment;
@@ -512,7 +512,7 @@ void shell_update(World& world) {
 		events.menu_digit.reset();
 	}
 	if (events.supply && !shell_is_open(self)) {
-		if (const auto why_not = hook_supply_why_not(world); !why_not.empty()) {
+		if (const auto why_not = hook_supply(world).why_not; !why_not.empty()) {
 			message_show(world, why_not);
 		} else {
 			shell_open(world, ShellScreen::SUPPLY);

@@ -44,11 +44,15 @@ static void _load(Aircraft& self, WeaponKind kind, int count) {
 	for (int i = 0; i < count && aircraft_load_weapon(self, weapon_spec(kind).name, FULL) > 0; i++) {}
 }
 
+void flight_fuel_apply(Aircraft& self, int percent) {
+	self.mass.fuel = _fuel_capacity(self) * clamp(percent, 0, 100) / 100;
+}
+
 FlightLoadout flight_loadout_apply(Aircraft& self, const FlightLoadout& loadout) {
 	constexpr float SMOKE_OIL = 100; // kg
 	auto& weapons = self.weapons;
 
-	self.mass.fuel = _fuel_capacity(self) * clamp(loadout.fuel, 0, 100) / 100;
+	flight_fuel_apply(self, loadout.fuel);
 	const float radar_range = weapons.radar_range;
 	aircraft_load_weapons(self); // the rounds of the guns
 	weapons.radar_range = radar_range;

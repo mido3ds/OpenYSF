@@ -20,17 +20,17 @@ mu::Str hook_replay_begin(World&) {
 	return "There is no recording of this flight"; // the recorder of the missions
 }
 
-mu::Str hook_supply_why_not(const World& world) {
+SupplyHook hook_supply(const World& world) {
 	// shortcut: anywhere on the ground, the game modes know about supply trucks and carriers
 	constexpr float STANDS_STILL = 1; // m/s
 	const auto* player = world.camera.aircraft;
 	if (player == nullptr || player->damage.destroyed) {
-		return "There is no aircraft to refuel";
+		return {"There is no aircraft to refuel"};
 	}
 	if (!aircraft_on_ground(*player) || glm::distance(player->velocity, player->deck_velocity) > STANDS_STILL) {
-		return "Land and stop to get fuel and weapons";
+		return {"Land and stop to get fuel and weapons"};
 	}
-	return {};
+	return {.fuel = true, .weapons = true};
 }
 
 mu::Str hook_network_host(World&, const NetworkForm&) {
