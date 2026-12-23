@@ -41,27 +41,24 @@ struct ImGuiWindowLogger : public mu::ILogger {
 	bool wrapped = false;
 	float last_scrolled_line = 0;
 
-	virtual void log_debug(mu::StrView str) override {
-		logs.push_back(mu::str_format(&_arena, "> {}\n", str));
-		fmt::print(stderr, "[debug] {}\n", str);
+	virtual void log_debug(mu::StrView str) override   { _add("[debug]", str); }
+	virtual void log_info(mu::StrView str) override    { _add("[info]", str); }
+	virtual void log_warning(mu::StrView str) override { _add("[warning]", str); }
+	virtual void log_error(mu::StrView str) override   { _add("[error]", str); }
+
+	void clear() {
+		logs.clear();
+		arena_reset(_arena);
+		last_scrolled_line = 0;
 	}
 
-	virtual void log_info(mu::StrView str) override {
-		auto formatted = mu::str_format(&_arena, "[info] {}\n", str);
-		fmt::print(stderr, "{}", formatted);
-		logs.push_back(std::move(formatted));
-	}
-
-	virtual void log_warning(mu::StrView str) override {
-		auto formatted = mu::str_format(&_arena, "[warning] {}\n", str);
-		fmt::print(stderr, "{}", formatted);
-		logs.push_back(std::move(formatted));
-	}
-
-	virtual void log_error(mu::StrView str) override {
-		auto formatted = mu::str_format(&_arena, "[error] {}\n", str);
-		fmt::print(stderr, "{}", formatted);
-		logs.push_back(std::move(formatted));
+	void _add(const char* level, mu::StrView str) {
+		constexpr size_t LINES_MAX = 10000; // a server may run for weeks
+		if (logs.size() >= LINES_MAX) {
+			clear();
+		}
+		logs.push_back(mu::str_format(&_arena, "{} {}\n", level, str));
+		fmt::print(stderr, "{}", logs.back());
 	}
 };
 

@@ -305,6 +305,12 @@ TEST_SUITE(test_fld_fields_in_fields_forever) {
 	mu_test(depth > 3 && depth < 100);
 }
 
+// one that isn't at the end of a line made it wait forever
+TEST_SUITE(test_fld_tab_in_an_air_route) {
+	const auto field = _field_from("FIELD\nAIRROUTE\nFIX LABEL:A \t ALT:10.00m\t\nVOR LABEL:B\nENDAIRROUTE\nEND\n");
+	mu_test(field.air_routes.size() == 1);
+}
+
 TEST_SUITE(test_stp_everything) {
 	LogCounter logs;
 	const auto starts = start_info_from_stp_file(fixture_path("scenery/everything.stp"));

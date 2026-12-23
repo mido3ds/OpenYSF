@@ -174,7 +174,7 @@ struct Tape {
 };
 
 static void _tape(const HudPen& pen, const Tape& self, float value) {
-	if (!std::isfinite(value)) {
+	if (!(std::abs(value) < 1e6f)) { // or NaN. Floats have no room for the ticks of bigger ones.
 		return;
 	}
 	const float middle = (self.y_min + self.y_max) / 2, half = (self.y_max - self.y_min) / 2;

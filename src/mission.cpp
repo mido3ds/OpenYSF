@@ -31,27 +31,6 @@ namespace {
 	};
 }
 
-static Line _line_split(mu::StrView str) {
-	Line line;
-	for (size_t i = 0; i < str.size();) {
-		if (isspace((unsigned char) str[i])) {
-			i++;
-		} else if (str[i] == '"') { // one of the shipped files forgets the closing quote
-			const size_t end = std::min(str.find('"', i+1), str.size());
-			line.push_back(mu::Str(str.substr(i+1, end - i - 1)));
-			i = end + 1;
-		} else {
-			size_t end = i;
-			while (end < str.size() && !isspace((unsigned char) str[end])) {
-				end++;
-			}
-			line.push_back(mu::Str(str.substr(i, end - i)));
-			i = end;
-		}
-	}
-	return line;
-}
-
 static const mu::Str& _word(const Line& line, size_t i) {
 	if (i >= line.size()) {
 		throw ParserError("something is missing at the end of the line");
@@ -471,7 +450,7 @@ static bool _read_mission_line(Reader& self, const Line& line) {
 }
 
 static bool _read_line(Reader& self, mu::StrView str) {
-	const auto line = _line_split(str);
+	const auto line = words_of_line(str);
 	if (line.empty() || line[0] == "REM") {
 		return true;
 	}

@@ -1,50 +1,49 @@
 #include "dat.h"
 
-static void _datmap_from_dat_str(Parser& parser, DATMap& dat) {
-	while (!parser_finished(parser)) {
-		if (parser_accept(parser, '\n')) {
-		} else if (parser_accept(parser, "REM ")) {
-			parser_skip_after(parser, '\n');
+// from its beginning, `parser` goes to its end
+static void _parse_line(Parser& parser, DATMap& dat) {
+	auto key = parser_token_str(parser);
+
+	// | <--key--> | |  <--  value  -->  |
+	// REALPROP 0 CD -5deg 0.006 20deg 0.4
+	// key = "REALPROP 0 CD"
+	// val = "-5deg 0.006 20deg 0.4"
+	if (key == "REALPROP") {
+		parser_expect(parser, ' ');
+		int index = parser_token_u8(parser);
+		parser_expect(parser, ' ');
+		auto rest_of_key = parser_token_str(parser, mu::memory::tmp());
+		key = mu::str_format("REALPROP {} {}", index, rest_of_key);
+	}
+
+	// | <--   key   --> | |  <--            value            -->  |
+	// EXCAMERA "CO-PILOT" 0.4m  1.22m  9.00m 0deg 0deg 0deg INSIDE
+	// key = "EXCAMERA \"CO-PILOT\""
+	// val = "0.4m  1.22m  9.00m 0deg 0deg 0deg INSIDE"
+	if (key == "EXCAMERA") {
+		parser_expect(parser, ' ');
+		if (parser_accept(parser, '"')) { // names may have spaces
+			const auto camera_name = parser_token_str_with(parser, [](char c) { return c != '"' && c != '\n'; }, mu::memory::tmp());
+			parser_accept(parser, '"');
+			key = mu::str_format("EXCAMERA \"{}\"", camera_name);
 		} else {
-			auto key = parser_token_str(parser);
-
-			if (key == "AUTOCALC") { break; }
-
-			// | <--key--> | |  <--  value  -->  |
-			// REALPROP 0 CD -5deg 0.006 20deg 0.4
-			// key = "REALPROP 0 CD"
-			// val = "-5deg 0.006 20deg 0.4"
-			if (key == "REALPROP") {
-				parser_expect(parser, ' ');
-				int index = parser_token_u8(parser);
-				parser_expect(parser, ' ');
-				auto rest_of_key = parser_token_str(parser, mu::memory::tmp());
-				key = mu::str_format("REALPROP {} {}", index, rest_of_key);
-			}
-
-			// | <--   key   --> | |  <--            value            -->  |
-			// EXCAMERA "CO-PILOT" 0.4m  1.22m  9.00m 0deg 0deg 0deg INSIDE
-			// key = "EXCAMERA \"CO-PILOT\""
-			// val = "0.4m  1.22m  9.00m 0deg 0deg 0deg INSIDE"
-			if (key == "EXCAMERA") {
-				parser_expect(parser, ' ');
-				if (parser_accept(parser, '"')) { // names may have spaces
-					const auto camera_name = parser_token_str_with(parser, [](char c) { return c != '"' && c != '\n'; }, mu::memory::tmp());
-					parser_accept(parser, '"');
-					key = mu::str_format("EXCAMERA \"{}\"", camera_name);
-				} else {
-					key = mu::str_format("EXCAMERA {}", parser_token_str(parser, mu::memory::tmp()));
-				}
-			}
-
-			auto value = parser_token_str_with(parser, [](char c){ return c != '#' && c != '\n'; });
-			mu::str_trim_spaces(value);
-
-			parser_skip_after(parser, '\n');
-
-			dat.lines.push_back({key, value});
-			dat.map[std::move(key)] = std::move(value);
+			key = mu::str_format("EXCAMERA {}", parser_token_str(parser, mu::memory::tmp()));
 		}
+	}
+
+	auto value = parser_token_str_with(parser, [](char c){ return c != '#' && c != '\n'; });
+	mu::str_trim_spaces(value);
+
+	dat.lines.push_back({key, value});
+	dat.map[std::move(key)] = std::move(value);
+}
+
+static void _datmap_from_dat_str(Parser& parser, DATMap& dat) {
+	while (!parser_finished(parser) && !parser_peek(parser, "AUTOCALC")) {
+		if (!parser_peek(parser, '\n') && !parser_peek(parser, "REM ")) {
+			parser_try(parser.file_path, [&] { _parse_line(parser, dat); }); // the other lines may be fine
+		}
+		parser_skip_after(parser, '\n');
 	}
 }
 

@@ -12,164 +12,87 @@ static bool _short_name_from_dat_file(mu::StrView dat_file_path, mu::Str& short_
 	});
 }
 
-void _aircraft_templates_from_lst_file(mu::StrView lst_file_path, mu::Map<mu::Str, AircraftTemplate>& aircraft_templates) {
-	auto parser = parser_from_file(lst_file_path);
-
+// f(words) for each line. A malformed one is skipped, everybody may write these files.
+template<typename Function>
+static void _foreach_line(mu::StrView lst_file_path, size_t min_words, Function f) {
+	auto parser = parser_from_file(lst_file_path, mu::memory::tmp());
 	while (!parser_finished(parser)) {
-		AircraftTemplate aircraft {};
-
-		aircraft.dat = assets_path(parser_token_str(parser, mu::memory::tmp()));
-		parser_expect(parser, ' ');
-
-		aircraft.dnm = assets_path(parser_token_str(parser, mu::memory::tmp()));
-		parser_expect(parser, ' ');
-
-		aircraft.collision = assets_path(parser_token_str(parser, mu::memory::tmp()));
-		parser_expect(parser, ' ');
-
-		aircraft.cockpit = assets_path(parser_token_str(parser, mu::memory::tmp()));
-
-		if (parser_accept(parser, ' ')) {
-			aircraft.coarse = assets_path(parser_token_str(parser, mu::memory::tmp()));
+		const auto line = parser_token_str_with(parser, [](char c) { return c != '\n'; }, mu::memory::tmp());
+		const auto words = words_of_line(line);
+		if (words.size() >= min_words) {
+			f(words);
+		} else if (!words.empty()) {
+			mu::log_warning("{}:{}: '{}' is too short, skip it", lst_file_path, parser.curr_line+1, line);
 		}
-		parser_expect(parser, '\n');
+		parser_accept(parser, '\n');
+	}
+}
 
-		while (parser_accept(parser, '\n')) { }
+// all of dir/{prefix}*.lst, everybody may add some
+template<typename T>
+static mu::Map<mu::Str, T> _from_dir(mu::StrView dir, mu::StrView prefix, void (*from_lst_file)(mu::StrView, mu::Map<mu::Str, T>&)) {
+	mu::Map<mu::Str, T> templates;
+	for (const auto& file : dir_files(dir, prefix, ".lst")) {
+		parser_try(file, [&] { from_lst_file(file, templates); });
+	}
+	return templates;
+}
 
-		// get short_name from dat IDENTIFY
+// empty if the line hasn't got that many, or if it has "" there
+static mu::Str _path(const mu::Vec<mu::Str>& words, size_t index) {
+	return index < words.size() && !words[index].empty() ? assets_path(words[index]) : mu::Str();
+}
+
+void _aircraft_templates_from_lst_file(mu::StrView lst_file_path, mu::Map<mu::Str, AircraftTemplate>& aircraft_templates) {
+	_foreach_line(lst_file_path, 2, [&](const auto& words) {
+		AircraftTemplate aircraft {
+			.dat = _path(words, 0),
+			.dnm = _path(words, 1),
+			.collision = _path(words, 2),
+			.cockpit = _path(words, 3),
+			.coarse = _path(words, 4),
+		};
 		if (_short_name_from_dat_file(aircraft.dat, aircraft.short_name)) {
 			aircraft_templates[aircraft.short_name] = aircraft;
 		}
-	}
+	});
 }
 
 mu::Map<mu::Str, AircraftTemplate> aircraft_templates_from_dir(mu::StrView dir_abs_path) {
-	auto sce_lst_files = mu::dir_list_files_with(dir_abs_path, [](const auto& filename) {
-		return filename.starts_with("air") && filename.ends_with(".lst");
-	}, mu::memory::tmp());
-
-	mu::Map<mu::Str, AircraftTemplate> aircraft_templates;
-	for (const auto& file : sce_lst_files) {
-		parser_try(file, [&] { _aircraft_templates_from_lst_file(file, aircraft_templates); });
-	}
-	return aircraft_templates;
+	return _from_dir(dir_abs_path, "air", _aircraft_templates_from_lst_file);
 }
 
 void _scenery_templates_from_lst_file(mu::StrView file_abs_path, mu::Map<mu::Str, SceneryTemplate>& map) {
-	auto parser = parser_from_file(file_abs_path, mu::memory::tmp());
-
-	while (!parser_finished(parser)) {
-		if (parser_accept(parser, ' ')) {
-			parser_skip_after(parser, '\n');
-		} else if (parser_accept(parser, '\n')) {
-		} else {
-			SceneryTemplate tmpl{};
-
-			tmpl.name = parser_token_str(parser);
-			while (parser_accept(parser, ' ')) { }
-
-			tmpl.fld = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(tmpl.fld);
-			tmpl.fld = assets_path(tmpl.fld);
-			while (parser_accept(parser, ' ')) { }
-
-			tmpl.stp = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(tmpl.stp);
-			tmpl.stp = assets_path(tmpl.stp);
-			while (parser_accept(parser, ' ')) { }
-
-			if (!parser_accept(parser, '\n')) {
-				tmpl.yfs = parser_token_str(parser, mu::memory::tmp());
-				_str_unquote(tmpl.yfs);
-				if (tmpl.yfs.size() > 0) {
-					tmpl.yfs = assets_path(tmpl.yfs);
-				}
-				while (parser_accept(parser, ' ')) { }
-
-				tmpl.is_airrace = parser_accept(parser, "AIRRACE");
-				while (parser_accept(parser, ' ')) { }
-
-				parser_expect(parser, '\n');
-			}
-
-			map[tmpl.name] = std::move(tmpl);
-		}
-	}
+	_foreach_line(file_abs_path, 3, [&](const auto& words) {
+		map[words[0]] = SceneryTemplate {
+			.name = words[0],
+			.fld = _path(words, 1),
+			.stp = _path(words, 2),
+			.yfs = _path(words, 3),
+			.is_airrace = words.size() > 4 && words[4] == "AIRRACE",
+		};
+	});
 }
 
 mu::Map<mu::Str, SceneryTemplate> scenery_templates_from_dir(mu::StrView dir_abs_path) {
-	auto sce_lst_files = mu::dir_list_files_with(dir_abs_path, [](const auto& filename) {
-		return filename.starts_with("sce") && filename.ends_with(".lst");
-	}, mu::memory::tmp());
-
-	mu::Map<mu::Str, SceneryTemplate> scenery_templates;
-	for (const auto& file : sce_lst_files) {
-		parser_try(file, [&] { _scenery_templates_from_lst_file(file, scenery_templates); });
-	}
-	return scenery_templates;
+	return _from_dir(dir_abs_path, "sce", _scenery_templates_from_lst_file);
 }
 
 void _ground_obj_templates_from_lst_file(mu::StrView file_abs_path, mu::Map<mu::Str, GroundObjTemplate>& map) {
-	auto parser = parser_from_file(file_abs_path, mu::memory::tmp());
-
-	while (!parser_finished(parser)) {
-		if (parser_accept(parser, ' ')) {
-			parser_skip_after(parser, '\n');
-		} else if (parser_accept(parser, '\n')) {
-		} else {
-			GroundObjTemplate tmpl{};
-
-			tmpl.dat = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(tmpl.dat);
-			tmpl.dat = assets_path(tmpl.dat);
-			while (parser_accept(parser, ' ')) { }
-
-			tmpl.main = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(tmpl.main);
-			tmpl.main = assets_path(tmpl.main);
-			while (parser_accept(parser, ' ')) { }
-
-			tmpl.coll_srf = parser_token_str(parser, mu::memory::tmp());
-			_str_unquote(tmpl.coll_srf);
-			tmpl.coll_srf = assets_path(tmpl.coll_srf);
-			while (parser_accept(parser, ' ')) { }
-
-			if (!parser_accept(parser, '\n')) {
-				tmpl.cockpit_srf = parser_token_str(parser, mu::memory::tmp());
-				_str_unquote(tmpl.cockpit_srf);
-				if (tmpl.cockpit_srf.size() > 0) {
-					tmpl.cockpit_srf = assets_path(tmpl.cockpit_srf);
-				}
-				while (parser_accept(parser, ' ')) { }
-
-				if (!parser_accept(parser, '\n')) {
-					tmpl.coarse_srf = parser_token_str(parser, mu::memory::tmp());
-					_str_unquote(tmpl.coarse_srf);
-					if (tmpl.coarse_srf.size() > 0) {
-						tmpl.coarse_srf = assets_path(tmpl.coarse_srf);
-					}
-					while (parser_accept(parser, ' ')) { }
-
-					parser_expect(parser, '\n');
-				}
-			}
-
-			// get short_name from dat IDENTIFY
-			if (_short_name_from_dat_file(tmpl.dat, tmpl.short_name)) {
-				map[tmpl.short_name] = std::move(tmpl);
-			}
+	_foreach_line(file_abs_path, 2, [&](const auto& words) {
+		GroundObjTemplate ground_obj {
+			.dat = _path(words, 0),
+			.main = _path(words, 1),
+			.coll_srf = _path(words, 2),
+			.cockpit_srf = _path(words, 3),
+			.coarse_srf = _path(words, 4),
+		};
+		if (_short_name_from_dat_file(ground_obj.dat, ground_obj.short_name)) {
+			map[ground_obj.short_name] = ground_obj;
 		}
-	}
+	});
 }
 
 mu::Map<mu::Str, GroundObjTemplate> ground_obj_templates_from_dir(mu::StrView dir_abs_path) {
-	auto sce_lst_files = mu::dir_list_files_with(dir_abs_path, [](const auto& filename) {
-		return filename.starts_with("gro") && filename.ends_with(".lst");
-	}, mu::memory::tmp());
-
-	mu::Map<mu::Str, GroundObjTemplate> scenery_templates;
-	for (const auto& file : sce_lst_files) {
-		parser_try(file, [&] { _ground_obj_templates_from_lst_file(file, scenery_templates); });
-	}
-	return scenery_templates;
+	return _from_dir(dir_abs_path, "gro", _ground_obj_templates_from_lst_file);
 }

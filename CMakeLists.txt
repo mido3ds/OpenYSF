@@ -235,9 +235,12 @@ set_property(TARGET open-ysf-lib open-ysf open-ysf-tests
 )
 
 if (${OPENYSF_PEDANTIC_BUILD})
+	# what isn't given a value is zero, that's how the code is written
 	target_compile_options(open-ysf-lib
 		PUBLIC
-			$<$<CXX_COMPILER_ID:MSVC>:/W4 /NODEFAULTLIB:library>
-			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types>
+			$<$<CXX_COMPILER_ID:MSVC>:/W4>
+			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types -Wno-missing-field-initializers>
 	)
+	# only our own code has to be without warnings
+	target_include_directories(open-ysf-lib SYSTEM PUBLIC $<TARGET_PROPERTY:mu,INTERFACE_INCLUDE_DIRECTORIES>)
 endif()

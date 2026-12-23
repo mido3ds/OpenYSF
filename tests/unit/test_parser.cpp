@@ -1,5 +1,11 @@
+#include <filesystem>
+#include <fstream>
+
+#include "src/dat.h"
 #include "src/math.h"
 #include "src/parser.h"
+#include "src/templates.h"
+#include "tests/log_counter.h"
 #include "tests/test.h"
 
 TEST_SUITE(test_parser) {
@@ -100,5 +106,83 @@ TEST_SUITE(test_parser_fork) {
 		bool thrown = false;
 		try { too_far(); } catch (const ParserError&) { thrown = true; }
 		mu_test(thrown);
+	}
+}
+
+static bool _file_read_fails(mu::StrView path) {
+	try {
+		file_read(path);
+		return false;
+	} catch (const ParserError&) {
+		return true;
+	}
+}
+
+TEST_SUITE(test_parser_files) {
+	namespace fs = std::filesystem;
+	const auto dir = fs::temp_directory_path() / fmt::format("openysf_test_parser_{}", (long) mu::time_now_millis());
+	fs::create_directories(dir / "a_directory.lst");
+	mu_defer(fs::remove_all(dir));
+	const auto path = [&](const char* name) { return mu::Str((dir / name).string()); };
+	for (const char* name : {"air_b.lst", "air_a.lst", "sce.lst", "air.txt"}) {
+		std::ofstream(dir / name) << name;
+	}
+
+	// a program that nobody can start because of one file is worse than one without the file
+	mu_test(file_read(path("sce.lst")) == "sce.lst");
+	mu_test(_file_read_fails(path("nothing")));
+	mu_test(_file_read_fails(path("")));
+	fs::permissions(dir / "air.txt", fs::perms::none);
+	if (!std::ifstream(dir / "air.txt").is_open()) { // root may read everything
+		mu_test(_file_read_fails(path("air.txt")));
+	}
+
+	// the order of a file system is any
+	mu_test((dir_files(path(""), "air", ".lst") == mu::Vec<mu::Str> {path("air_a.lst"), path("air_b.lst")}));
+	mu_test(dir_files(path(""), "", ".lst").size() == 3);
+	mu_test(dir_files(path("nothing"), "", "").empty());
+}
+
+TEST_SUITE(test_parser_words) {
+	using Words = mu::Vec<mu::Str>;
+	mu_test((words_of_line("one  two\tthree \r") == Words {"one", "two", "three"}));
+	mu_test((words_of_line(R"( "with a space" "" x"y )") == Words {"with a space", "", "x\"y"}));
+	mu_test((words_of_line("a \"never closed") == Words {"a", "never closed"}));
+	mu_test(words_of_line("").empty() && words_of_line(" \t").empty());
+}
+
+// one line that nobody understands takes nothing else away
+TEST_SUITE(test_parser_malformed_lines) {
+	namespace fs = std::filesystem;
+	const auto dir = fs::temp_directory_path() / fmt::format("openysf_test_lines_{}", (long) mu::time_now_millis());
+	fs::create_directories(dir);
+	mu_defer(fs::remove_all(dir));
+	const auto lst = (dir / "sce.lst").string(), dat = (dir / "a.dat").string();
+
+	std::ofstream(lst) << "\n\"FIRST ONE\"\ta.fld  a.stp\r\nNOTHING\n  THIRD c.fld c.stp \"\" AIRRACE\nLAST d.fld d.stp d.yfs";
+	LogCounter logs;
+	mu::Map<mu::Str, SceneryTemplate> sceneries;
+	_scenery_templates_from_lst_file(lst, sceneries);
+	mu_test(sceneries.size() == 3 && logs.warnings == 1);
+	mu_test(sceneries.at("FIRST ONE").stp.ends_with("a.stp") && sceneries.at("FIRST ONE").yfs.empty());
+	mu_test(sceneries.at("THIRD").is_airrace && sceneries.at("THIRD").yfs.empty());
+	mu_test(sceneries.at("LAST").yfs.ends_with("d.yfs") && !sceneries.at("LAST").is_airrace);
+
+	std::ofstream(dat) << "IDENTIFY \"A B\"\nREALPROP x CL 1\nREALPROP\nREALPROP 1 CD 1deg 2\nEXCAMERA \"open 1m\nWEIGHCLN 5t";
+	const auto map = datmap_from_dat_file(dat);
+	float mass = 0;
+	mu_test(datmap_get_floats(map, "WEIGHCLN", {&mass}) && mass == 5000);
+	mu_test(map.map.contains("REALPROP 1 CD") && map.map.at("IDENTIFY") == "\"A B\"");
+
+	// what is wrong, and where, but not the whole file
+	mu::Str long_line(100000, 'x');
+	auto parser = parser_from_str("first\n" + long_line);
+	parser_expect(parser, "first\n");
+	try {
+		parser_token_float(parser);
+		mu_test(!"it isn't a number");
+	} catch (const ParserError& e) {
+		const mu::StrView error = e.what();
+		mu_test(error.size() < 200 && error.find(":2:") != mu::StrView::npos && error.find("xxx") != mu::StrView::npos);
 	}
 }

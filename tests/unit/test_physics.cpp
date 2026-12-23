@@ -206,7 +206,8 @@ TEST_SUITE(test_physics_absurd_reference_values) {
 	mu_defer(std::filesystem::remove_all(dir));
 	const auto file = (dir / "a.dat").string();
 
-	for (const char* line : {"REFACRUS 3000000ft", "REFACRUS 1000000ft", "REFVCRUS 0.001km/h", "REFVLAND 0.001kt", "WEIGHCLN 1000000000t"}) {
+	for (const char* line : {"REFACRUS 3000000ft", "REFACRUS 1000000ft", "REFVCRUS 0.001km/h", "REFVLAND 0.001kt", "WEIGHCLN 1000000000t",
+		"REFAOALD 11e-30", "WINGAREA 1e38m^2", "THRAFTBN 1e35t", "WEIGFUEL -10t", "CPITMANE 1e38"}) {
 		std::ofstream(file) << std::ifstream(fixture_path("aircraft/plane.dat").c_str()).rdbuf() << "\n" << line << "\n";
 		World world {};
 		LogCounter log;
@@ -214,13 +215,16 @@ TEST_SUITE(test_physics_absurd_reference_values) {
 		plane.aircraft_template.dat = file.c_str();
 		plane.should_be_loaded = true;
 		sim_load(world);
-		mu_test(log.warnings > 0);
 		plane.velocity = {0, 0, 200};
 		plane.controls.throttle = 1;
+		plane.controls.afterburner = true;
+		bool finite = true;
 		for (int i = 0; i < 20; i++) {
 			sim_advance(world, 1);
-			mu_test(_is_finite(plane));
+			finite = finite && _is_finite(plane);
 		}
+		mu_test(finite);
+		mu_test(log.warnings > 0);
 	}
 }
 

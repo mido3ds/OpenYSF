@@ -12,9 +12,24 @@ struct Parser {
 	size_t curr_line; // 0 is first line
 };
 
+// The input isn't what it should be. Files come from users and modders, so whoever loads one must catch it and go on
+// without the file, see parser_try().
+struct ParserError : std::runtime_error {
+	using std::runtime_error::runtime_error;
+};
+
+// all of a file, throws ParserError if it isn't there or nobody may read it. mu::file_content_str() would end the program.
+mu::Str file_read(mu::StrView file_path, mu::memory::Allocator* allocator = mu::memory::default_allocator());
+
+// Paths of the files of a directory whose names begin and end so, always in the same order. None if there is no such directory.
+mu::Vec<mu::Str> dir_files(mu::StrView dir, mu::StrView prefix, mu::StrView suffix);
+
+// The words of a line. "Quotes" are around one with spaces, or with nothing, and the end of the line may be the closing one.
+mu::Vec<mu::Str> words_of_line(mu::StrView line);
+
 Parser parser_from_str(mu::StrView str, mu::memory::Allocator* allocator = mu::memory::default_allocator());
 
-// throws ParserError if there is no such file
+// same as file_read()
 Parser parser_from_file(mu::StrView file_path, mu::memory::Allocator* allocator = mu::memory::default_allocator());
 
 bool parser_peek(const Parser& self, char c);
@@ -29,24 +44,11 @@ bool parser_accept(Parser& self, mu::StrView s);
 // standard units: m, kg, m/s, watts, seconds, degrees
 double parser_accept_unit(Parser& self);
 
-// The input isn't what it should be. Files come from users and modders, so whoever loads one must catch it and go on
-// without the file, see parser_try().
-struct ParserError : std::runtime_error {
-	using std::runtime_error::runtime_error;
-};
-
 template<typename ... Args>
 [[noreturn]] inline void parser_panic(const Parser& self, mu::StrView err_msg, const Args& ... args) {
-	mu::Str summary(self.str, mu::memory::tmp());
-	if (summary.size() > 90) {
-		summary.resize(90);
-		summary += "....";
-	}
-	mu::str_replace(summary, "\n", "\\n");
-
-	auto file_path = self.file_path.empty() ? "%memory%" : self.file_path;
-	throw ParserError(mu::str_tmpf("{}:{}: {}, parser.str='{}', parser.pos={}",
-		file_path, self.curr_line+1, mu::str_tmpf(err_msg.data(), args...), summary, self.pos).c_str());
+	const mu::StrView rest = mu::StrView(self.str).substr(std::min(self.pos, self.str.size()));
+	throw ParserError(mu::str_tmpf("{}:{}: {} at '{}'", self.file_path.empty() ? mu::StrView("%memory%") : self.file_path, self.curr_line+1,
+		mu::str_tmpf(err_msg, args...), rest.substr(0, std::min<size_t>(rest.find('\n'), 80))).c_str());
 }
 
 // Runs f, which parses a file. If the file is malformed logs why and returns false, what f did until then stays.

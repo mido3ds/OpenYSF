@@ -67,7 +67,7 @@ struct Strip {
 	float half_length, half_width;
 };
 
-static mu::Vec<Strip> _strips(const Field& root, const mu::Vec<const Field*>& fields) {
+static mu::Vec<Strip> _strips(const mu::Vec<const Field*>& fields) {
 	mu::Vec<Strip> out;
 	for (const auto* field : fields) {
 		for (const auto& region : field->regions) {
@@ -129,7 +129,7 @@ Airports airports_from_scenery(const World& world) {
 			fields.push_back(field);
 		}
 	}
-	const auto strips = _strips(scenery.root_fld, fields);
+	const auto strips = _strips(fields);
 
 	for (const auto& ground_obj : world.ground_objs) {
 		if (ground_obj.glide_slope.range > 0 && ground_obj.glide_slope.after <= 0) {

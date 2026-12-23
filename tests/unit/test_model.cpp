@@ -28,14 +28,14 @@ TEST_SUITE(test_model_foreach_skips_only_the_children) {
 }
 
 // one triangle for each name, and what is in the children of each. +y is up in files
-static mu::Str _dnm(std::initializer_list<std::pair<const char*, std::initializer_list<const char*>>> nodes) {
+static mu::Str _dnm(const std::vector<std::pair<mu::Str, std::vector<mu::Str>>>& nodes) {
 	mu::Str str = "DYNAMODEL\nDNMVER 1\n";
 	for (const auto& [name, _] : nodes) {
 		mu::str_push(str, "PCK {}.srf 9\nSURF\nV 0 0 0\nV 1 0 0\nV 0 1 0\nF\nC 255 0 0\nN 0 0 0 0 0 1\nV 0 1 2\nE\n\n\n", name);
 	}
 	for (const auto& [name, children] : nodes) {
 		mu::str_push(str, "SRF \"{0}\"\nFIL {0}.srf\nCLA 0\nNST 0\nPOS 0 10 0 0 0 0 1\nCNT 0 0 0\nREL DEP\nNCH {1}\n", name, children.size());
-		for (const auto* child : children) {
+		for (const auto& child : children) {
 			mu::str_push(str, "CLD \"{}\"\n", child);
 		}
 		str += "END\n";
@@ -55,7 +55,7 @@ static mu::Str _tree(const mu::Vec<Mesh>& meshes) {
 	return str;
 }
 
-static mu::Str _dnm_tree(std::initializer_list<std::pair<const char*, std::initializer_list<const char*>>> nodes) {
+static mu::Str _dnm_tree(const std::vector<std::pair<mu::Str, std::vector<mu::Str>>>& nodes) {
 	auto parser = parser_from_str(_dnm(nodes));
 	return _tree(_model_from_dnm_str(parser).meshes);
 }
@@ -80,6 +80,13 @@ TEST_SUITE(test_model_dnm_malformed_tree) {
 	mu_test(_dnm_tree({{"a", {"c"}}, {"b", {"c"}}, {"c", {}}}) == "a(c)b"); // two parents
 	mu_test(_dnm_tree({{"a", {"b"}}, {"b", {"a"}}}) == "a(b)");         // a circle
 	mu_test(_dnm_tree({{"a", {}}, {"a", {}}}) == "a");                  // twice
+
+	std::vector<std::pair<mu::Str, std::vector<mu::Str>>> chain;
+	for (int i = 0; i < 3000; i++) {
+		chain.push_back({mu::str_format("m{}", i), {mu::str_format("m{}", i+1)}});
+	}
+	const auto tree = _dnm_tree(chain);
+	mu_test(tree.starts_with("m0(m1(m2(") && std::count(tree.begin(), tree.end(), 'm') == 3000);
 }
 
 // CNT is the pivot, and the POS of children counts from the same origin as the vertices of the parent

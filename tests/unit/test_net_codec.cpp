@@ -117,7 +117,7 @@ static bool _is_sane(const NetAircraftState& state) {
 }
 
 TEST_SUITE(test_net_codec_fuzz) {
-	std::mt19937 random(1);
+	std::mt19937 random(test_fuzz_seed());
 	const auto valid = std::vector<mu::Vec<uint8_t>> {
 		_write(_state()), _write(NetAircraft { .id = 1, .name = "PLANE", .state = _state() }),
 		_write(NetEnvironment { .visibility = 1000, .clouds = {CloudLayer {}, CloudLayer {}} }),
@@ -125,7 +125,7 @@ TEST_SUITE(test_net_codec_fuzz) {
 	};
 	int bad = 0;
 	const auto check = [&bad](bool ok) { bad += !ok; };
-	for (int i = 0; i < 30000; i++) {
+	for (int i = 0; i < 30000 * test_fuzz_factor(); i++) {
 		// noise, or a real message with some bytes changed
 		mu::Vec<uint8_t> bytes = i % 3 ? valid[random() % valid.size()] : mu::Vec<uint8_t>(random() % 300);
 		for (auto& byte : bytes) {
@@ -247,7 +247,7 @@ TEST_SUITE(test_net_channel_ignores_strangers_and_garbage) {
 	mu_test(receive(packet) == 1);
 	mu_test(receive(packet) == 0); // again
 
-	std::mt19937 random(1);
+	std::mt19937 random(test_fuzz_seed());
 	int bad = 0;
 	for (int i = 0; i < 20000; i++) {
 		auto bytes = packet;

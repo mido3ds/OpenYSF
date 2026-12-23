@@ -1,25 +1,76 @@
 #include "parser.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 
+// of a char, which may be negative
+static bool _is_space(char c) { return isspace((unsigned char) c); }
+static bool _is_digit(char c) { return isdigit((unsigned char) c); }
+
+mu::Str file_read(mu::StrView file_path, mu::memory::Allocator* allocator) {
+	const mu::Str path(file_path, mu::memory::tmp());
+	std::error_code err;
+	FILE* file = std::filesystem::is_regular_file(path.c_str(), err) ? fopen(path.c_str(), "rb") : nullptr;
+	if (file == nullptr) {
+		throw ParserError(mu::str_tmpf("can't open the file '{}'", path).c_str());
+	}
+	mu_defer(fclose(file));
+
+	mu::Str content(allocator);
+	char buffer[1 << 16];
+	while (const size_t size = fread(buffer, 1, sizeof(buffer), file)) {
+		content.append(buffer, size);
+	}
+	if (ferror(file)) {
+		throw ParserError(mu::str_tmpf("can't read the file '{}'", path).c_str());
+	}
+	return content;
+}
+
+mu::Vec<mu::Str> dir_files(mu::StrView dir, mu::StrView prefix, mu::StrView suffix) {
+	mu::Vec<mu::Str> out;
+	std::error_code err;
+	for (std::filesystem::directory_iterator it(std::filesystem::path(dir), err), end; !err && it != end; it.increment(err)) {
+		std::error_code ignored; // a link to nowhere
+		const auto name = it->path().filename().string();
+		if (name.starts_with(prefix) && name.ends_with(suffix) && it->is_regular_file(ignored)) {
+			out.push_back(mu::Str(it->path().string()));
+		}
+	}
+	std::sort(out.begin(), out.end());
+	return out;
+}
+
+mu::Vec<mu::Str> words_of_line(mu::StrView line) {
+	mu::Vec<mu::Str> words;
+	for (size_t i = 0; i < line.size();) {
+		if (_is_space(line[i])) {
+			i++;
+		} else if (line[i] == '"') {
+			const size_t end = std::min(line.find('"', i+1), line.size());
+			words.push_back(mu::Str(line.substr(i+1, end - i - 1)));
+			i = end + 1;
+		} else {
+			const size_t end = std::find_if(line.begin() + i, line.end(), _is_space) - line.begin();
+			words.push_back(mu::Str(line.substr(i, end - i)));
+			i = end;
+		}
+	}
+	return words;
+}
+
 Parser parser_from_str(mu::StrView str, mu::memory::Allocator* allocator) {
 	mu::Str str_clone(str, allocator);
-	mu::str_replace(str_clone, "\r\n", "\n");
-	return Parser { .str = str_clone };
+	std::erase(str_clone, '\r');
+	return Parser { .str = std::move(str_clone) };
 }
 
 Parser parser_from_file(mu::StrView file_path, mu::memory::Allocator* allocator) {
-	const mu::Str path(file_path, mu::memory::tmp());
-	std::error_code err;
-	if (!std::filesystem::is_regular_file(path.c_str(), err)) {
-		throw ParserError(mu::str_tmpf("no file '{}'", path).c_str());
-	}
-
-	auto str = mu::file_content_str(path.c_str(), mu::memory::tmp());
-	mu::str_replace(str, "\r\n", "\n");
+	auto str = file_read(file_path, mu::memory::tmp());
+	std::erase(str, '\r');
 	return Parser {
-		.str = str,
+		.str = std::move(str),
 		.file_path = mu::Str(file_path, allocator),
 	};
 }
@@ -136,8 +187,8 @@ void parser_skip_after(Parser& self, mu::StrView s) {
 float parser_token_float(Parser& self) {
 	if (self.pos >= self.str.size()) {
 		parser_panic(self, "can't find float at end of str");
-	} else if (!(::isdigit(self.str[self.pos]) || self.str[self.pos] == '-')) {
-		parser_panic(self, "can't find float, string doesn't start with digit or -");
+	} else if (!_is_digit(self.str[self.pos]) && mu::StrView("-+.").find(self.str[self.pos]) == mu::StrView::npos) {
+		parser_panic(self, "can't find float"); // strtod() would take spaces and words like "nan" too
 	}
 
 	char* pos = nullptr;
@@ -168,7 +219,7 @@ glm::vec3 parser_token_vec3(Parser& self) {
 uint64_t parser_token_u64(Parser& self) {
 	if (self.pos >= self.str.size()) {
 		parser_panic(self, "can't find u64 at end of str");
-	} else if (!(::isdigit(self.str[self.pos]) || self.str[self.pos] == '-')) {
+	} else if (!(_is_digit(self.str[self.pos]) || self.str[self.pos] == '-')) {
 		parser_panic(self, "can't find u64, string doesn't start with digit or -");
 	}
 
@@ -195,7 +246,7 @@ uint8_t parser_token_u8(Parser& self) {
 int64_t parser_token_i64(Parser& self) {
 	if (self.pos >= self.str.size()) {
 		parser_panic(self, "can't find i64 at end of str");
-	} else if (!(::isdigit(self.str[self.pos]) || self.str[self.pos] == '-')) {
+	} else if (!(_is_digit(self.str[self.pos]) || self.str[self.pos] == '-')) {
 		parser_panic(self, "can't find i64, string doesn't start with digit or -");
 	}
 
@@ -212,7 +263,7 @@ int64_t parser_token_i64(Parser& self) {
 }
 
 mu::Str parser_token_str(Parser& self, mu::memory::Allocator* allocator) {
-	return parser_token_str_with(self, [](char c){ return !::isspace(c); }, allocator);
+	return parser_token_str_with(self, [](char c){ return !_is_space(c); }, allocator);
 }
 
 mu::Str parser_token_any(Parser& self, std::initializer_list<mu::Str>&& args) {

@@ -183,8 +183,7 @@ namespace sys {
 		auto& buffers = world.audio_buffers;
 		buffers["wind"] = audio_buffer_wind();
 		buffers["motor"] = audio_buffer_motor();
-		auto file_paths = mu::dir_list_files_with(assets_path("sound"), [](const auto& s) { return s.ends_with(".wav"); });
-		for (const auto& file_path : file_paths) {
+		for (const auto& file_path : dir_files(assets_path("sound"), "", ".wav")) {
 			auto base = mu::file_get_base_name(file_path);
 			base.remove_suffix(mu::StrView(".wav").length());
 

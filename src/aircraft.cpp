@@ -327,7 +327,8 @@ void aircraft_load(Aircraft& self) {
 		mesh_load_to_gpu(mesh);
 	}
 
-	self.cockpit_model = model_from_srf_file(self.aircraft_template.cockpit);
+	const auto& cockpit = self.aircraft_template.cockpit;
+	self.cockpit_model = cockpit.empty() ? Model {} : model_from_srf_file(cockpit);
 	for (auto& mesh : self.cockpit_model.meshes) {
 		mesh_load_to_gpu(mesh);
 	}

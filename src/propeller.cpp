@@ -15,7 +15,7 @@ mu::Vec<Propeller> propellers_from_dat(const DATMap& dat) {
 		};
 
 		Propeller self {};
-		float blades, blade_area, rpm_max = 10'000;
+		float blades = 0, blade_area = 0, rpm_max = 10'000;
 		float aoa_0, cl_0, aoa_1, cl_1, cd_1;
 		// REALPROP 0 NBLADE         4           # 1 argument.  Number of blades.
 		// REALPROP 0 AREAPERBLADE   0.640m^2    # 1 argument.  Blade area.

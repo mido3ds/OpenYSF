@@ -503,9 +503,9 @@ TEST_SUITE(test_network_survives_garbage) {
 	mu_defer(net_socket_close(stranger));
 	const auto client = party.server.network.server.peers[0];
 	const NetAddress to_server {NET_IP_LOOPBACK, party.server.network.options.port};
-	std::mt19937 random(1);
+	std::mt19937 random(test_fuzz_seed());
 
-	for (int i = 0; i < 10000; i++) {
+	for (int i = 0; i < 10000 * test_fuzz_factor(); i++) {
 		if (i % 500 == 0) {
 			messages = _messages(party); // there are others now
 		}
