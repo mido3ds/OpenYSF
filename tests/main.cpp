@@ -1,3 +1,4 @@
+#include <SDL.h>
 #include <filesystem>
 #include <stdio.h>
 
@@ -63,6 +64,7 @@ int main(int argc, char* argv[]) {
 
 		test_skip_reason = nullptr;
 		assets_dir_set(assets_dir); // suites with fixtures change it
+		SDL_setenv("OPENYSF_CONFIG_DIR", "", 1); // the options of the user stay out of the tests
 		suite.fn();
 		if (test_skip_reason) {
 			fmt::print(stderr, "[SKIP] {}: {}\n", name, test_skip_reason);
