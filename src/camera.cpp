@@ -350,7 +350,7 @@ static void _place_at_weapon(const World& world, Camera& self) {
 static void _place_at_bomb_sight(const World& world, Camera& self) {
 	const auto& aircraft = *self.aircraft;
 	const auto pose = aircraft_pose_shown(world, aircraft);
-	const float belly = std::max(aircraft.initial_aabb.max.y, 0.0f); // the box of an empty model isn't finite
+	const float belly = std::max(aircraft.initial_aabb.max.y, 0.0f);
 	self.position = pose.translation + pose.orientation * glm::vec3{0, belly, 0};
 	_bomb_impact(world, aircraft, self.target_pos);
 	self.up = pose.orientation * glm::normalize(glm::vec3{0, -1, 1});
@@ -361,7 +361,7 @@ static void _place_at_ils(const World& world, Camera& self, const Aircraft& airc
 	constexpr float ABOVE = 1; // m, the antenna
 	int index = self.camera_index;
 	const auto ils = std::find_if(world.ground_objs.begin(), world.ground_objs.end(), [&](const auto& obj) { return _is_ils(obj) && index-- == 0; });
-	const float height = std::max(-ils->initial_aabb.min.y, 0.0f); // the box of an empty model isn't finite
+	const float height = std::max(-ils->initial_aabb.min.y, 0.0f);
 	self.position = ils->translation + self.world_up * (height + ABOVE);
 	self.target_pos = aircraft_pose_shown(world, aircraft).translation;
 }

@@ -69,7 +69,7 @@ bool vehicle_enter(World& world, int ground_obj) {
 	const float speed_max = target.motion.speed_max;
 	self.drift_speeds = {get("MANESPD1", 0), get("MANESPD2", speed_max), get("MANESPD3", speed_max + 1)};
 
-	const float height = std::max(-target.initial_aabb.min.y, 0.0f); // the box of an empty model isn't finite
+	const float height = std::max(-target.initial_aabb.min.y, 0.0f);
 	const glm::vec3 roof {0, -(std::isfinite(height) ? height : 0) - 0.5f, 0};
 	// COCKPITP 0m 1.72m 2.66m
 	self.seat = get_pos("COCKPITP", roof);

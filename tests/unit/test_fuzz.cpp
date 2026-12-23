@@ -213,6 +213,7 @@ TEST_SUITE(test_fuzz_flights) {
 		world.ground_obj_templates = ground_obj_templates;
 		world.scenery = scenery_new(scenery);
 		world.camera.aircraft = &aircraft_add(world, plane);
+		world.environment.clouds = {CloudLayer { .coverage = 0.3f, .bottom = 500, .top = 900 }};
 		sim_load(world);
 		aircraft_add(world, enemy).iff = 1;
 		sim_load(world);
@@ -240,6 +241,7 @@ TEST_SUITE(test_fuzz_flights) {
 				sys::weapons_prepare_render(world);
 				sys::carriers_prepare_render(world);
 				sys::effects_prepare_render(world);
+				sys::clouds_prepare_render(world);
 				sys::hud_prepare_render(world);
 				sys::bomb_sight_prepare_render(world);
 				sys::canvas_lists_clear(world);
