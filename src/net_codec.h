@@ -29,6 +29,7 @@ constexpr int NET_PLAYERS_MAX    = 17;   // with the host, as many as YSFLIGHT a
 constexpr int NET_CLOUDS_MAX     = 8;
 constexpr int NET_TURRETS_MAX    = 8;    // of one aircraft, no original has more
 
+constexpr double NET_TIME_MAX = 1e9; // seconds, a step still changes it
 constexpr float NET_POSITION_MAX = 1e7f, NET_SPEED_MAX = 1e4f, NET_ACCEL_MAX = 1000, NET_OMEGA_MAX = 50;
 
 // Reads and writes with the same code, so that both always agree.
@@ -47,7 +48,7 @@ void net_sync(NetStream& s, uint16_t& v);
 void net_sync(NetStream& s, uint32_t& v);
 void net_sync(NetStream& s, uint64_t& v);
 void net_sync(NetStream& s, bool& v);
-void net_sync(NetStream& s, double& v);
+void net_sync(NetStream& s, double& v);               // a time, up to NET_TIME_MAX
 void net_sync(NetStream& s, float& v, float max);     // -max..max
 void net_sync(NetStream& s, glm::vec3& v, float max);
 void net_sync(NetStream& s, glm::quat& v);            // unit length

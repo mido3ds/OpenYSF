@@ -81,6 +81,14 @@ TEST_SUITE(test_net_codec_refuses_nonsense) {
 		net_sync(stream, value, 1000);
 		mu_test(stream.failed && value == 0);
 	}
+	for (const double bad : {(double) nan, (double) inf, 1e300, -1e10}) { // a clock that no step can move
+		mu::Vec<uint8_t> bytes(8);
+		memcpy(bytes.data(), &bad, 8);
+		auto stream = net_stream_reader(bytes.data(), bytes.size());
+		double time = 5;
+		net_sync(stream, time);
+		mu_test(stream.failed && time == 0);
+	}
 
 	// each message that ends too early
 	const auto check = [](const mu::Vec<uint8_t>& bytes, auto message) {

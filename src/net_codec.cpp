@@ -45,7 +45,7 @@ void net_sync(NetStream& s, double& v) {
 		return;
 	}
 	v = std::bit_cast<double>(bits);
-	if (!std::isfinite(v)) {
+	if (!(std::abs(v) <= NET_TIME_MAX)) { // true for NaN too
 		s.failed = true;
 		v = 0;
 	}
