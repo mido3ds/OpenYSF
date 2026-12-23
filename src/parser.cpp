@@ -3,9 +3,21 @@
 #include <cmath>
 #include <filesystem>
 
+// mu::str_replace() moves the rest of the file for each line, that takes a quarter of a second for 900 KB
+static void _crlf_to_lf(mu::Str& str) {
+	size_t size = 0;
+	for (size_t i = 0; i < str.size(); i++) {
+		if (str[i] == '\r' && i + 1 < str.size() && str[i + 1] == '\n') {
+			continue;
+		}
+		str[size++] = str[i];
+	}
+	str.resize(size);
+}
+
 Parser parser_from_str(mu::StrView str, mu::memory::Allocator* allocator) {
 	mu::Str str_clone(str, allocator);
-	mu::str_replace(str_clone, "\r\n", "\n");
+	_crlf_to_lf(str_clone);
 	return Parser { .str = str_clone };
 }
 
@@ -17,7 +29,7 @@ Parser parser_from_file(mu::StrView file_path, mu::memory::Allocator* allocator)
 	}
 
 	auto str = mu::file_content_str(path.c_str(), mu::memory::tmp());
-	mu::str_replace(str, "\r\n", "\n");
+	_crlf_to_lf(str);
 	return Parser {
 		.str = str,
 		.file_path = mu::Str(file_path, allocator),

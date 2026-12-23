@@ -1,3 +1,5 @@
+#include <chrono>
+
 #include "src/math.h"
 #include "src/parser.h"
 #include "tests/test.h"
@@ -83,6 +85,18 @@ TEST_SUITE(test_parser) {
 	parser_expect(parser, ' ');
 	mu_test(std::abs(parser_token_float(parser) * parser_accept_unit(parser) - 180) < 0.001);
 	mu_test(parser_finished(parser));
+}
+
+TEST_SUITE(test_parser_line_ends) {
+	mu_test(parser_from_str("a\r\n\r\nb\rc\n\r\r\nd\r").str == "a\n\nb\rc\n\r\nd\r");
+
+	mu::Str big;
+	for (int i = 0; i < 500'000; i++) {
+		big += "\r\n";
+	}
+	const auto begin = std::chrono::steady_clock::now();
+	mu_test(parser_from_str(big).str.size() == 500'000);
+	mu_test(std::chrono::steady_clock::now() - begin < std::chrono::seconds(2)); // it took nearly 5 when each line moved the rest
 }
 
 TEST_SUITE(test_parser_fork) {
