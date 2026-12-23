@@ -602,10 +602,11 @@ void aircraft_trim_level(Aircraft& self, float air_density) {
 	const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
 	const float at_0 = aircraft_calc_lift_coeff(self, 0);
 	const float by_degree = aircraft_calc_lift_coeff(self, 1) - at_0;
-	if (self.maneuver.pitch_input_max > 0 && dynamic_force * by_degree > 0) {
+	const float level_aoa = (aircraft_mass_total(self) * GRAVITY / dynamic_force - at_0) / by_degree; // maybe not a number, see is_lost
+	if (self.maneuver.pitch_input_max > 0 && dynamic_force * by_degree > 0 && !std::isnan(level_aoa)) {
 		constexpr float TRIM_MAX = 0.8f; // of the stick, so that it isn't at its end where it's too slow to fly
 		const float aoa_max = TRIM_MAX * self.maneuver.pitch_input_max;
-		const float aoa = clamp((aircraft_mass_total(self) * GRAVITY / dynamic_force - at_0) / by_degree, -aoa_max, aoa_max);
+		const float aoa = clamp(level_aoa, -aoa_max, aoa_max);
 		self.controls.trim = -aoa / self.maneuver.pitch_input_max;
 		// airliners need some seconds until the nose is there
 		self.orientation *= glm::angleAxis(glm::radians(aoa) - glm::radians(aircraft_angle_of_attack(self)), glm::vec3{1, 0, 0});

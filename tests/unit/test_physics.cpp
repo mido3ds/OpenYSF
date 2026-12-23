@@ -207,7 +207,8 @@ TEST_SUITE(test_physics_absurd_reference_values) {
 	const auto file = (dir / "a.dat").string();
 
 	for (const char* line : {"REFACRUS 3000000ft", "REFACRUS 1000000ft", "REFVCRUS 0.001km/h", "REFVLAND 0.001kt", "WEIGHCLN 1000000000t",
-		"REFAOALD 11e-30", "WINGAREA 1e38m^2", "THRAFTBN 1e35t", "WEIGFUEL -10t", "CPITMANE 1e38"}) {
+		"REFAOALD 11e-30", "WINGAREA 1e38m^2", "THRAFTBN 1e35t", "WEIGFUEL -10t", "CPITMANE 1e38",
+		"WEIGHCLN 3e35t\nWINGAREA 1e38m^2"}) {
 		std::ofstream(file) << std::ifstream(fixture_path("aircraft/plane.dat").c_str()).rdbuf() << "\n" << line << "\n";
 		World world {};
 		LogCounter log;
@@ -225,6 +226,11 @@ TEST_SUITE(test_physics_absurd_reference_values) {
 		}
 		mu_test(finite);
 		mu_test(log.warnings > 0);
+
+		// nor does a start in the air find a trim that isn't a number
+		aircraft_set_start(plane, StartInfo { .position = {0, -3000, 0}, .speed = 200 });
+		sim_load(world);
+		mu_test(std::isfinite(plane.controls.trim) && std::isfinite(glm::length(plane.orientation)));
 	}
 }
 
