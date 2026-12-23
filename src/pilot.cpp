@@ -415,10 +415,16 @@ static void _fly(World& world, int index, const FlightState& state) {
 		break;
 
 	case PilotTask::FLY_OVER: {
+		constexpr float BANK = 1.1f;
 		const float fast = pilot.order.speed > 0 ? speed : pilot_cruise_speed(pilot, state);
+		const auto way = pilot.order.position - self.translation;
+		// inside of its turn it would circle around the place forever, so it goes away first
+		const float off = std::abs(angle_between(state.track, heading_of(way)));
+		const float diameter = 2.2f * pilot_turn_radius(std::max(state.ground_speed, 30.0f), BANK);
+		const bool is_inside = glm::length(glm::vec2(way.x, way.z)) < diameter * std::sin(std::min(off, RADIANS_MAX / 4));
 		pilot_follow_safely(world, index, state, {
-			.track = heading_of(pilot.order.position - self.translation), .climb = pilot_climb_to(state, pilot.altitude, fast), .speed = fast,
-			.bank_max = 1.1f, .may_use_afterburner = true,
+			.track = is_inside ? state.track : heading_of(way), .climb = pilot_climb_to(state, pilot.altitude, fast), .speed = fast,
+			.bank_max = BANK, .may_use_afterburner = true,
 		}, 60);
 		break;
 	}

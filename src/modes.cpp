@@ -67,7 +67,7 @@ static mu::Str _pick(const ModeRun& self, std::initializer_list<mu::StrView> cat
 	for (const auto category : categories) {
 		mu::Vec<const ModeRun::Craft*> found(mu::memory::tmp());
 		for (const auto& craft : self.crafts) {
-			if (craft.category == category && craft.has_propeller == has_propeller && (!stealth || craft.radar_cross_section < 0.5f)) {
+			if (craft.category == category && craft.has_propeller == has_propeller && (craft.radar_cross_section < 0.5f) == stealth) {
 				found.push_back(&craft);
 			}
 		}
@@ -462,11 +462,13 @@ static void _place_all(World& world) {
 		for (int i = 0; i < settings.opponents; i++) {
 			const auto name = settings.opponent.empty() ? settings.aircraft : settings.opponent;
 			const auto side = (i % 2 == 0 ? 1.0f : -1.0f) * 80.0f * (float) (i / 2 + 1) * heading_dir(heading_of(front) + RADIANS_MAX / 4);
-			const float speed = _speed(self, name) * (0.55f + 0.07f * settings.opponent_level);
-			const auto id = _aircraft_place(world, name, _in_the_air(_above(world, start + side, 150), heading_of(front), speed), self.iff);
-			const auto& gate = self.race.gates[0];
-			_pilot_set(world, id, {.task = PilotTask::FLY_OVER, .position = gate.pos, .altitude = 140 - gate.pos.y, .speed = speed}, settings.opponent_level);
+			constexpr float SPEED_MAX = 130; // m/s, gates are too near to each other for the turns of faster ones
+			const float speed = std::min(_speed(self, name), SPEED_MAX) * (0.65f + 0.07f * settings.opponent_level);
+			auto pos = start + side;
+			pos.y = -self.race.altitude;
+			const auto id = _aircraft_place(world, name, _in_the_air(pos, heading_of(front), speed), self.iff);
 			self.race.racers.push_back({ .id = id });
+			_pilot_set(world, id, race_order(self.race, self.race.racers.back(), speed), settings.opponent_level);
 		}
 	}
 	mu::log_info("mode '{}' begins, base at {:.0f} {:.0f} with {} facilities", mode_name(settings.kind), self.base.x, self.base.z, self.facilities.size());
@@ -662,7 +664,7 @@ static void _rules_update(World& world) {
 		if (race.racers[0].finished) {
 			const int place = race_place(race, 0), count = race.racers.size();
 			world.flight_result.score += SCORE_AIRCRAFT * (count - place);
-			_finish(world, FlightOutcome::SUCCESS, mu::str_format("{} LAPS IN {}, BEST {}, PLACE {} OF {}", race.laps,
+			_finish(world, FlightOutcome::SUCCESS, mu::str_format("{} LAP{} IN {}, BEST {}, PLACE {} OF {}", race.laps, race.laps == 1 ? "" : "S",
 				race_time_text(race.racers[0].time), race_time_text(race.racers[0].best_lap), place, count));
 		}
 	}

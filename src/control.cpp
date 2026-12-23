@@ -399,13 +399,20 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			}
 			out += ']';
 			if (!mode.race.racers.empty()) {
-				const auto& racer = mode.race.racers[0];
 				_open(out, "race", '{');
-					_put(out, "passed", racer.passed);
 					_put(out, "gates", (int) mode.race.gates.size());
-					_put(out, "next_gate", race_next_gate(mode.race, racer).pos);
-					_put(out, "time", racer.time);
-					_put(out, "last_lap", racer.last_lap);
+					_open(out, "racers", '['); // the player is the first one
+					for (const auto& racer : mode.race.racers) {
+						_open(out, "", '{');
+							_put(out, "aircraft", world_find_aircraft(world, racer.id));
+							_put(out, "passed", racer.passed);
+							_put(out, "next_gate", race_next_gate(mode.race, racer).pos);
+							_put(out, "time", racer.time);
+							_put(out, "last_lap", racer.last_lap);
+							_put(out, "finished", racer.finished);
+						out += '}';
+					}
+					out += ']';
 				out += '}';
 			}
 		out += '}';
