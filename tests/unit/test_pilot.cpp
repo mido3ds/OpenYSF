@@ -320,6 +320,33 @@ TEST_SUITE(test_pilot_dogfight) {
 	mu_test(world.aircrafts[a].translation.y < -300);
 }
 
+// Four fighters meet head-on in one place, each has another target than the one on its way.
+TEST_SUITE(test_pilot_avoids_other_aircraft) {
+	World world {};
+	airfield_world_init(world);
+	world.aircrafts[0].translation = {0, -1, 100'000};
+	const int a = airfield_add_plane(world, 1, {-8000, -2000, 0}, 0, 170);
+	const int b = airfield_add_plane(world, 1, {-7990, -2000, -60}, 0, 170);
+	const int c = airfield_add_plane(world, 2, {-8000, -2000, 4000}, 180, 170);
+	const int d = airfield_add_plane(world, 2, {-7990, -2000, 4060}, 180, 170);
+	const auto fight = [&world](int self, int enemy) {
+		airfield_load_gun(world.aircrafts[self], 3000);
+		world.aircrafts[self].damage.strength = 1e9f; // only a collision takes that much
+		pilot_command(world.aircrafts[self], {.task = PilotTask::DOGFIGHT, .target = world.aircrafts[enemy].id});
+	};
+	fight(a, d);
+	fight(b, c);
+	fight(c, b);
+	fight(d, a);
+
+	for (int secs = 0; secs < 60; secs++) {
+		sim_advance(world, 1);
+		for (const int i : {a, b, c, d}) {
+			mu_assert(!world.aircrafts[i].damage.destroyed);
+		}
+	}
+}
+
 // both fight, low over the ground, and neither may hit it or the other one
 TEST_SUITE(test_pilot_dogfight_low) {
 	World world {};

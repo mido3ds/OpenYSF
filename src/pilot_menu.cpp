@@ -188,7 +188,7 @@ namespace sys {
 	void pilot_menu_prepare_render(World& world) {
 		DEF_SYSTEM
 
-		constexpr float LEFT = 0.03f, TOP = 0.80f, ROW = 0.04f, SCALE = 0.35f;
+		constexpr float LEFT = 0.6f, TOP = 0.89f, ROW = 0.04f, SCALE = 0.35f;
 		const auto add = [&world](mu::StrView text, glm::vec2 p) {
 			canvas_add(world.canvas, canvas::hud::Text {
 				.text = mu::Str(text, mu::memory::tmp()), .p = p, .scale = SCALE, .color = {0.4f, 1, 0.4f, 1},
