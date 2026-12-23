@@ -313,6 +313,18 @@ class Rendering(unittest.TestCase):
         self.assertGreater(middle[0], middle[180] + 30, middle)
         self.assertLess(abs(middle[0, "below clouds"] - middle[180, "below clouds"]), (middle[0] - middle[180]) / 3, middle)
 
+    def test_horizon_from_high_up(self):
+        game = self.sea()
+        game.set("environment.visibility", 40000)
+        for altitude in (3000, 15000):
+            self.eye_at(game, altitude)
+            game.set("aircraft.0.attitude", 180, 0, 0)  # away from the island
+            game.step()
+            pixels = self.pixels(game)
+            rows = [pixels[y * WIDTH + 10] for y in range(HEIGHT)]
+            jumps = [max(abs(a - b) for a, b in zip(*two)) for two in zip(rows, rows[1:])]
+            self.assertLess(max(jumps), 12, "the sky ends where the ground begins, without a line between them")
+
     def test_waves(self):
         game = self.sea()
         game.set("aircraft.0.attitude", 180, -30, 0)

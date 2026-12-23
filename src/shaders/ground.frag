@@ -54,7 +54,7 @@ void main() {
 		if (map.land < 1.0) {
 			light += (1.0 - map.land) * water_light(place, dx, dy, max(-map.shore, 0.0), map.shallow, map.open);
 		}
-		out_color = vec4(shown(through_air(light, place)), 1.0);
+		out_color = vec4(shown(through_air(light, dir * min(t, 1e9))), 1.0); // not place, which stops at 1000 km and would be too low
 	} else {
 		vec4 clouds = clouds_all();
 		out_color = vec4(shown(sky * (1.0 - clouds.a) + clouds.rgb), 1.0);
