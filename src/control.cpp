@@ -217,6 +217,7 @@ static const Property PROPERTIES[] = {
 
 	{"input.stick_sensitivity",   1,  STICK_SENSITIVITY_STEP, 1, WORLD_SETTER(world.input.stick_sensitivity = v[0])},
 	{"sim.paused",                1,  0, 1, WORLD_SETTER(world.sim.paused = v[0] != 0)},
+	{"replay.megabytes",          1,  0.1, 1e5, WORLD_SETTER(world.replay.bytes_max = v[0] * 1e6)}, // then it forgets the older half
 
 	{"environment.night",         1,  0, 1, WORLD_SETTER(world.environment.night = v[0] != 0)},
 	{"environment.visibility",    1,  1, 1e6, WORLD_SETTER(world.environment.visibility = v[0])}, // metres

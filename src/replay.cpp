@@ -198,7 +198,7 @@ static bool _is_same(const ReplayWeather& a, const ReplayWeather& b) {
 			[](const auto& a, const auto& b) { return a.coverage == b.coverage && a.bottom == b.bottom && a.top == b.top; });
 }
 
-// Everything as it is now. shortcut: about 0.1 MB each second with 20 aircraft in the air, in memory only, because no file
+// Everything as it is now. shortcut: about 0.2 MB each second with 20 aircraft in the air, in memory only, because no file
 // of YSFLIGHT that we know has a recording. Write one in our own format when somebody wants to keep it.
 static void _record_frame(World& world, double time) {
 	auto& self = world.replay;

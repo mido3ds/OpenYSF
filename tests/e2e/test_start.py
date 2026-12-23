@@ -117,6 +117,7 @@ class Start(unittest.TestCase):
                     game.screenshot(Path(directory) / "a.png")
                 return kilobytes(game)
 
+            game.set("replay.megabytes", 0.5)  # less than a minute, else the recording of the flight grows for an hour
             play()  # caches fill up
             before = play()
             self.assertLess(play() - before, 1000)

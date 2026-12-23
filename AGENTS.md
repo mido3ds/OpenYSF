@@ -230,7 +230,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
   visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. What isn't in
   the world anymore is added for the replay and removed after it, so indices of the end don't change. In a recording things are named
-  by their ids. There is none while others play with this computer, their time goes on.
+  by their ids. There is none while others play with this computer, their time goes on. The recording grows with the flight until
+  `Replay::bytes_max`, a test that measures memory sets `replay.megabytes`.
 - **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
   Pilots don't get out of the way of their own leader. In a fight everybody gets out of the way of everybody, `_avoid_collision()`.
   `Pilot::skill` (0 to 1) is how much of the allowed g one uses in a fight. `FLY_OVER` passes over a place, `GO_TO` circles there.
