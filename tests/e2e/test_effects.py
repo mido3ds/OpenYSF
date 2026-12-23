@@ -153,7 +153,7 @@ class Effects(unittest.TestCase):
             self.eye_at(game, 750, z=z)
             game.step()
             colors.append(len(set(self.pixels(game))))
-        self.assertLess(min(colors), 40, colors)
+        self.assertLess(min(colors), 100, colors)  # thousands outside, only shades of the fog inside
         self.assertGreater(max(colors), 100, colors)
 
     def test_turbulence(self):

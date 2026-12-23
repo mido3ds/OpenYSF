@@ -45,6 +45,7 @@ mu::StrView damage_cause_name(DamageCause cause) {
 	case DamageCause::WEAPON:        return "weapon";
 	}
 	mu_unreachable();
+	return {}; // it does nothing in a Release build
 }
 
 // Biggest load that is allowed (g): 14 CFR 23.337 for NORMAL, UTILITY and AEROBATIC.

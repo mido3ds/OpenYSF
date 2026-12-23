@@ -538,6 +538,7 @@ mu::Str mission_goal_text(const MissionGoal& goal) {
 	case MissionGoalKind::LAND_CARRIER:    return mu::str_format("LAND ON {} AND STOP", goal.tag);
 	}
 	mu_unreachable();
+	return {}; // it does nothing in a Release build
 }
 
 static bool _is_landing(MissionGoalKind kind) {
@@ -630,6 +631,7 @@ static MissionGoalState _judge(const World& world, const MissionGoal& goal, int 
 		return State::PENDING;
 	}
 	mu_unreachable();
+	return {}; // it does nothing in a Release build
 }
 
 static void _goals_update(World& world) {

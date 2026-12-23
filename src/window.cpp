@@ -117,13 +117,13 @@ namespace sys {
 		const bool remembers = settings.remember_window && settings.window_size.x > 0 && settings.window_size.y > 0;
 		const auto size = remembers ? glm::max(settings.window_size, WND_MIN_SIZE) : WND_INIT_SIZE;
 		const bool has_pos = remembers && _is_on_a_screen(settings.window_pos, size);
-		const Uint32 flags = WND_FLAGS | (settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP
-			: settings.window_maximized || !settings.remember_window ? SDL_WINDOW_MAXIMIZED : 0);
+		const Uint32 flags = WND_FLAGS | (settings.fullscreen ? Uint32(SDL_WINDOW_FULLSCREEN_DESKTOP)
+			: settings.window_maximized || !settings.remember_window ? Uint32(SDL_WINDOW_MAXIMIZED) : 0);
 		world.sdl_window = SDL_CreateWindow(
 			WND_TITLE,
 			has_pos ? settings.window_pos.x : SDL_WINDOWPOS_UNDEFINED, has_pos ? settings.window_pos.y : SDL_WINDOWPOS_UNDEFINED,
 			size.x, size.y,
-			SDL_WINDOW_OPENGL | (world.headless ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN | flags)
+			SDL_WINDOW_OPENGL | (world.headless ? Uint32(SDL_WINDOW_HIDDEN) : SDL_WINDOW_SHOWN | flags)
 		);
 		if (!world.sdl_window) {
 			_exit_no_opengl(SDL_GetError());

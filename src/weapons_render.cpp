@@ -27,6 +27,7 @@ static WeaponShape _shape_of(WeaponKind kind) {
 	case WeaponKind::FUEL:   return {"fueltank", "fueltank", "fueltank", 4.1f, 0.33f};
 	default: mu_unreachable();
 	}
+	return {}; // it does nothing in a Release build
 }
 
 // a tube of six sides with a point at the front

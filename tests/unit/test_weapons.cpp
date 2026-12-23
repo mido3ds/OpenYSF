@@ -1,5 +1,7 @@
 #include "tests/weapons.h"
 
+#include <utility>
+
 using enum WeaponKind;
 
 static bool _fired(const World& world, WeaponEventKind kind, WeaponKind weapon) {

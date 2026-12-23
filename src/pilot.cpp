@@ -42,6 +42,7 @@ mu::StrView pilot_phase_name(PilotPhase phase) {
 	case PilotPhase::ARRIVED:   return "arrived";
 	}
 	mu_unreachable();
+	return {}; // it does nothing in a Release build
 }
 
 Pilot pilot_new(const PilotOrder& order) {
