@@ -62,6 +62,38 @@ TEST_SUITE(test_assets_pilot_dogfight) {
 	}
 }
 
+// weak engines and steep hills
+TEST_SUITE(test_assets_pilot_dogfight_in_hills) {
+	TEST_NEEDS_ASSETS()
+
+	const auto sceneries = scenery_templates_from_dir(assets_path("scenery"));
+	const auto it = sceneries.find("SMALL_MAP");
+	if (it == sceneries.end()) {
+		TEST_SKIP("no SMALL_MAP")
+	}
+	int crashed = 0;
+	for (const auto& [a, b] : {std::pair{"HURRICANE", "A6M5_ZERO"}, {"P-51_MUSTANG", "FOCKE_WULF_FW190"}}) {
+		World world {};
+		_init(world);
+		world.scenery = scenery_new(it->second);
+		sim_advance(world, SIM_DT);
+		mu::Vec<int> fighters;
+		for (int i = 0; i < 4; i++) {
+			const bool first = i < 2;
+			fighters.push_back(airfield_add_plane(world, first ? 1 : 2, {400 * (i % 2), -800, first ? 0 : 8000}, first ? 0 : 180, 90, first ? a : b));
+		}
+		for (const int i : fighters) {
+			pilot_command(world.aircrafts[i], {.task = PilotTask::DOGFIGHT});
+		}
+		sim_advance(world, 200);
+		for (const int i : fighters) {
+			const auto& damage = world.aircrafts[i].damage;
+			crashed += damage.destroyed && damage.cause == DamageCause::GROUND;
+		}
+	}
+	mu_test(crashed <= 1); // a stall in a narrow valley may end there
+}
+
 // what the scenery sends to fly around lives, and moves
 TEST_SUITE(test_assets_pilot_traffic) {
 	TEST_NEEDS_ASSETS()
