@@ -254,12 +254,12 @@ TEST_SUITE(test_instruments_radar) {
 	mu_test(_near(angle_between(seen[0].heading, -RADIANS_MAX / 4), 0, 0.001f)); // to the left
 	mu_test(contacts(4).empty());
 
-	// a start for one team makes it a member, one for everybody doesn't
+	// a start for one team makes it a member as long as it has that start
 	const auto pos = world.aircrafts[1].translation;
 	for (const int iff : {0, -1}) {
 		aircraft_set_start(world.aircrafts[1], StartInfo { .iff = iff });
 		world.aircrafts[1].translation = pos;
-		mu_test(contacts(6)[0].is_friend);
+		mu_test(contacts(6)[0].is_friend == (iff == 0));
 	}
 
 	// "airplane flying below that and far from the player will not be shown"
