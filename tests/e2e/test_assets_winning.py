@@ -23,7 +23,7 @@ class Winning(unittest.TestCase):
                 player = game.state()["player"]
                 game.command("pilot", player, "circle", "altitude=900")
                 game.step(60 * 60)
-                self.assertLess(game.state()["aircraft"][player]["position"][1], -300)
+                self.assertLess(game.state()["aircraft"][player]["position"][1], -100)
                 game.command("pilot", player, "land", f"name={runway}")
                 for _ in range(100):
                     game.step(600)

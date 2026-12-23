@@ -36,6 +36,26 @@ TEST_SUITE(test_assets_pilot_lands) {
 	}
 }
 
+// At its landing speed a P-51 needs almost all of its power. Whoever takes off slower than that flies, but never climbs.
+TEST_SUITE(test_assets_pilot_climbs_after_take_off) {
+	TEST_NEEDS_ASSETS()
+
+	for (const auto* name : {"P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190"}) {
+		World world {};
+		_init(world);
+		const int index = airfield_add_plane(world, 0, {0, 0, -1500}, 0, 0, name);
+		auto& self = world.aircrafts[index];
+		self.controls = {.wheel_brake = true, .gear = {1, 1}};
+		self.engine.speed_percent = 0;
+		self.should_be_parked = true;
+		sim_advance(world, 1);
+		pilot_command(self, {.task = PilotTask::HEADING, .altitude = 1000});
+		sim_advance(world, 75);
+		mu::log_info("'{}' is at {} m", name, -self.translation.y);
+		mu_test(-self.translation.y > 150 && !self.damage.destroyed);
+	}
+}
+
 TEST_SUITE(test_assets_pilot_dogfight) {
 	TEST_NEEDS_ASSETS()
 

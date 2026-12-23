@@ -247,6 +247,12 @@ static bool _taxi(World& world, int index, const FlightState& state) {
 	return false;
 }
 
+// Where the nose goes up. Slower than it lands the drag of a propeller aircraft may take all of its power, near the ground it
+// flies then but doesn't climb.
+static float _takeoff_speed(const Pilot& pilot, const FlightState& state) {
+	return std::max(1.3f * state.stall_speed, pilot.landing_speed);
+}
+
 // metres until it flies
 static float _takeoff_run(const Aircraft& self, const FlightState& state, bool afterburner) {
 	const float speed = 1.35f * state.stall_speed;
@@ -427,7 +433,7 @@ static void _take_off(World& world, int index, const FlightState& state) {
 	}
 	// The nose goes up when the wings are strong enough to climb well, or barely fly if the runway ends.
 	const float seconds_left = left / std::max(speed, 1.0f);
-	if (state.airspeed > (seconds_left < 4 ? 1.1f : 1.3f) * state.stall_speed) {
+	if (state.airspeed > (seconds_left < 4 ? 1.1f * state.stall_speed : _takeoff_speed(pilot, state))) {
 		const float flaps = controls.throttle;
 		pilot_steer(self, state, {0, -2.5f, 0});
 		controls.throttle = flaps;
@@ -462,7 +468,7 @@ static void _climb_out(World& world, int index, const FlightState& state) {
 	const bool afterburner = controls.afterburner && height < 150;
 	Course course {
 		.track = pilot_line_track(state, self.translation, pilot.runway.touchdown, track),
-		.climb = std::max(pilot_climb_to(state, altitude + 200, 1.3f * state.stall_speed), height < 30 ? 1.0f : -INFINITY),
+		.climb = std::max(pilot_climb_to(state, altitude + 200, 1.4f * _takeoff_speed(pilot, state)), height < 30 ? 1.0f : -INFINITY),
 		.speed = speed, .bank_max = height < 50 ? 0.1f : 0.4f, .may_use_afterburner = afterburner,
 	};
 	if (height > 80) {
