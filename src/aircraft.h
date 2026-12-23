@@ -346,7 +346,7 @@ inline float aircraft_altitude(const Aircraft& self, float ground_y) { return gr
 // kg
 float aircraft_mass_total(const Aircraft& self);
 
-// what the pilot feels, in g: lift and what the wheels carry over weight, and at least 1 on the wheels
+// what the pilot feels, in g: what wings, nozzles and wheels carry over weight, and at least 1 on the wheels
 float aircraft_load_factor(const Aircraft& self);
 
 // world vectors of Aircraft::forces

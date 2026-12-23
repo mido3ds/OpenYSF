@@ -490,6 +490,43 @@ TEST_SUITE(test_flight_vertical_take_off) {
 	mu_test(std::abs(aircraft_angle_of_attack(b)) < 2);
 }
 
+// One key turns the nozzles all the way to the back. They wait for the wings, and the pilot only has to lift the nose.
+TEST_SUITE(test_flight_from_hover_to_wings) {
+	World world {};
+	auto& self = _parked(world);
+	self.has.nozzle = true;
+	self.engine.nozzle_dirs[1] = {0, -1, 0};
+	self.engine.thrust_mili = 1.25f * aircraft_mass_total(self) * GRAVITY;
+	self.maneuver.hover_omega = glm::vec3{10 * DEGREE};
+	self.translation = {0, -100, 0};
+	self.controls.gear = {0, 0};
+	self.controls.nozzle = {1, 1};
+	self.controls.throttle = self.engine.speed_percent = 1;
+	sim_advance(world, 2);
+	// it hangs on its nozzles, the pilot feels his weight
+	mu_test(std::abs(aircraft_load_factor(self) - 1) < 0.3f);
+
+	self.controls.nozzle.command = 0;
+	sim_advance(world, 5);
+	mu_test(self.controls.nozzle.actual > 0); // else it would be there after 2 or 3 seconds
+	float lowest = -self.translation.y;
+	for (int i = 0; i < 60 * 30; i++) {
+		self.controls.elevator = clamp(0.1f * (_pitch(self) - 9), -1.0f, 1.0f);
+		sim_advance(world, SIM_DT);
+		lowest = std::min(lowest, -self.translation.y);
+	}
+	mu_test(self.controls.nozzle.actual == 0);
+	mu_test(lowest > 75 && !self.damage.destroyed);
+	mu_test(aircraft_airspeed(self) > aircraft_stall_speed(self, air_density_at(0)));
+
+	// on the ground they turn at once
+	auto& parked = _parked(world);
+	parked.has.nozzle = true;
+	parked.controls.nozzle = {0, 1};
+	sim_advance(world, 5);
+	mu_test(parked.controls.nozzle.actual == 0);
+}
+
 // who has the stick at its end gets as many g as CATEGORY allows, at any speed, and what is trimmed for less stays the same
 TEST_SUITE(test_flight_g_limit) {
 	for (const auto& [elevator, speed] : {std::pair{-1.0f, 100.0f}, {-1, 200}, {-1, 330}, {0, 330}, {1, 200}, {1, 330}}) {

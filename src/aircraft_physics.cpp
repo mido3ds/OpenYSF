@@ -130,7 +130,8 @@ float aircraft_mass_total(const Aircraft& self) {
 }
 
 float aircraft_load_factor(const Aircraft& self) {
-	const float lift = self.rotor.exists ? self.forces.thrust : self.forces.airlift;
+	const auto up = self.orientation * glm::vec3{0, -1, 0};
+	const float lift = self.forces.airlift + glm::dot(aircraft_thrust(self), up);
 	const float g = (lift + self.forces.ground) / (aircraft_mass_total(self) * GRAVITY);
 	return aircraft_on_ground(self) ? std::max(g, 1.0f) : g;
 }
@@ -191,6 +192,18 @@ static float _hovers(const Aircraft& self) {
 	const auto& maneuver = self.maneuver;
 	const float on_thrust = clamp(-aircraft_thrust(self).y / self.forces.weight, 0.0f, 1.0f);
 	return on_thrust * (1 - _ramp(aircraft_airspeed(self), maneuver.speed_min, maneuver.speed_full));
+}
+
+// aircraft_controls_advance(), but the nozzles of who hovers turn back only as fast as the wings take over. A key turns them all
+// the way, and a Harrier would fall out of the air.
+static void _controls_advance(Aircraft& self, float air_density) {
+	const float nozzle = self.controls.nozzle.actual;
+	aircraft_controls_advance(self.controls, SIM_DT);
+	constexpr float SINK = 1; // m/s, a second later
+	if (self.controls.nozzle.actual < nozzle && self.velocity.y + self.acceleration.y > SINK && !aircraft_on_ground(self)
+		&& aircraft_airspeed(self) < aircraft_stall_speed(self, air_density)) {
+		self.controls.nozzle.actual = nozzle;
+	}
 }
 
 // base_elevation: metres from the sea up to y=0
@@ -436,7 +449,7 @@ namespace sys {
 				const auto speeds = aircraft.variable_wing_speeds;
 				aircraft.controls.variable_wing.command = 1 - _ramp(aircraft_airspeed(aircraft), speeds[0], speeds[1]);
 			}
-			aircraft_controls_advance(aircraft.controls, SIM_DT);
+			_controls_advance(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 			_engine_advance(aircraft);
 
 			const auto contact = _ground_contact(aircraft, world);
