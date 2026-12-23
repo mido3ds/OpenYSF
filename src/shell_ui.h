@@ -33,12 +33,11 @@ struct ShellUi {
 	bool takes_escape;     // a list is open or somebody types, Escape ends that first
 	mu::Str search;        // in the list that is shown
 
-	ImFont *font, *title_font, *small_font; // null until ui_fonts_update()
-	float _font_scale, _density;
+	ImFont* font; // null until ui_scale_update()
 };
 
 // Rasterize the letters for the pixels of this window, if they aren't yet. Before each ImGui frame.
-void ui_fonts_update(World& world);
+void ui_scale_update(World& world);
 
 // all widgets are between these two
 void ui_begin(ShellUi& self);

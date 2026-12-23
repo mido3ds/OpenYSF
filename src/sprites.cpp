@@ -2,8 +2,7 @@
 
 #include <filesystem>
 
-#include <SDL.h>
-#include <SDL_image.h>
+#include <SDL3/SDL.h>
 
 #include "world.h"
 
@@ -64,12 +63,12 @@ static SDL_Surface* _sheet_load() {
 	if (!std::filesystem::is_regular_file(path.c_str(), err)) {
 		return nullptr;
 	}
-	SDL_Surface* file = IMG_Load(path.c_str());
-	SDL_Surface* self = file ? SDL_ConvertSurfaceFormat(file, SDL_PIXELFORMAT_RGBA32, 0) : nullptr;
-	SDL_FreeSurface(file);
+	SDL_Surface* file = SDL_LoadPNG(path.c_str());
+	SDL_Surface* self = file ? SDL_ConvertSurface(file, SDL_PIXELFORMAT_RGBA32) : nullptr;
+	SDL_DestroySurface(file);
 	if (self == nullptr || self->w < SHEET_TILES || self->h < SHEET_TILES) {
 		mu::log_warning("ignore '{}', it has no pictures of smoke: {}", path, SDL_GetError());
-		SDL_FreeSurface(self);
+		SDL_DestroySurface(self);
 		return nullptr;
 	}
 	return self;
@@ -77,7 +76,7 @@ static SDL_Surface* _sheet_load() {
 
 GLuint sprites_texture_new() {
 	auto sheet = _sheet_load();
-	mu_defer(SDL_FreeSurface(sheet));
+	mu_defer(SDL_DestroySurface(sheet));
 	const int size = sheet ? 128 : 64; // made up ones are blurry, and take time
 
 	mu::Vec<uint8_t> pixels(size * size * SPRITE_COUNT, 0, mu::memory::tmp());

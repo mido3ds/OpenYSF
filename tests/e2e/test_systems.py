@@ -300,8 +300,8 @@ class KeysOfTheUser(Systems):
 class Sound(unittest.TestCase):
     def test_no_audio_device(self):
         # a driver that doesn't exist, and one that can't open its device
-        for env in ({"SDL_AUDIODRIVER": "no_such_driver"},
-                    {"SDL_AUDIODRIVER": "disk", "SDL_DISKAUDIOFILE": "/no/such/directory/a.raw"}):
+        for env in ({"SDL_AUDIO_DRIVER": "no_such_driver"},
+                    {"SDL_AUDIO_DRIVER": "disk", "SDL_AUDIO_DISK_OUTPUT_FILE": "/no/such/directory/a.raw"}):
             with self.subTest(env=env), harness.fixture_game(env=env) as game:
                 game.step(30)
                 game.command("spawn", "TEST_PLANE_LIGHT")

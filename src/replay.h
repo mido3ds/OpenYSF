@@ -2,7 +2,7 @@
 
 #include <type_traits>
 
-#include <SDL_keycode.h>
+#include <SDL3/SDL_keycode.h>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <mu/utils.h>

@@ -4,8 +4,7 @@
 #include <algorithm>
 #include <cfloat>
 
-#include <SDL.h>
-#include <SDL_image.h>
+#include <SDL3/SDL.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
@@ -15,16 +14,16 @@
 
 // 4 bytes for each pixel, all white if the file is malformed
 static SDL_Surface* _surface_load(mu::StrView relative_path) {
-	SDL_Surface* file = IMG_Load(assets_path(relative_path).c_str());
-	SDL_Surface* self = file ? SDL_ConvertSurfaceFormat(file, SDL_PIXELFORMAT_RGBA32, 0) : nullptr;
-	SDL_FreeSurface(file);
+	SDL_Surface* file = SDL_LoadPNG(assets_path(relative_path).c_str());
+	SDL_Surface* self = file ? SDL_ConvertSurface(file, SDL_PIXELFORMAT_RGBA32) : nullptr;
+	SDL_DestroySurface(file);
 	if (self == nullptr) {
 		mu::log_error("failed to load '{}', err: {}", relative_path, SDL_GetError());
-		self = SDL_CreateRGBSurfaceWithFormat(0, 1, 1, 32, SDL_PIXELFORMAT_RGBA32);
+		self = SDL_CreateSurface(1, 1, SDL_PIXELFORMAT_RGBA32);
 		if (self == nullptr) {
 			mu::panic("no memory for a picture: {}", SDL_GetError());
 		}
-		SDL_FillRect(self, nullptr, 0xFFFFFFFF);
+		SDL_FillSurfaceRect(self, nullptr, 0xFFFFFFFF);
 	}
 	return self;
 }
@@ -458,7 +457,7 @@ namespace sys {
 
 		// groundtile
 		auto tile_surface = _surface_load("misc/groundtile.png");
-		mu_defer(SDL_FreeSurface(tile_surface));
+		mu_defer(SDL_DestroySurface(tile_surface));
 		glGenTextures(1, &self.ground.tile_texture);
 		glBindTexture(GL_TEXTURE_2D, self.ground.tile_texture);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, tile_surface->w, tile_surface->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, tile_surface->pixels);
@@ -569,12 +568,12 @@ namespace sys {
 
 	static bool _screenshot_save(const World& world) {
 		const auto size = window_drawable_size(world);
-		auto surface = SDL_CreateRGBSurfaceWithFormat(0, size.x, size.y, 24, SDL_PIXELFORMAT_RGB24);
+		auto surface = SDL_CreateSurface(size.x, size.y, SDL_PIXELFORMAT_RGB24);
 		if (surface == nullptr) {
 			mu::log_error("failed to create a surface for the screenshot: {}", SDL_GetError());
 			return false;
 		}
-		mu_defer(SDL_FreeSurface(surface));
+		mu_defer(SDL_DestroySurface(surface));
 
 		// OpenGL has the bottom row first
 		glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -582,8 +581,8 @@ namespace sys {
 			glReadPixels(0, size.y-1-y, size.x, 1, GL_RGB, GL_UNSIGNED_BYTE, (uint8_t*) surface->pixels + y * surface->pitch);
 		}
 
-		if (IMG_SavePNG(surface, world.screenshot_path.c_str()) != 0) {
-			mu::log_error("failed to save the screenshot to '{}': {}", world.screenshot_path, IMG_GetError());
+		if (!SDL_SavePNG(surface, world.screenshot_path.c_str())) {
+			mu::log_error("failed to save the screenshot to '{}': {}", world.screenshot_path, SDL_GetError());
 			return false;
 		}
 		return true;

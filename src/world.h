@@ -1,6 +1,6 @@
 #pragma once
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #include <cstdint>
 
@@ -155,7 +155,7 @@ struct Events {
 
 	glm::ivec2 mouse_pos;
 
-	bool keys_down[SDL_NUM_SCANCODES]; // what the keyboard looks like now
+	bool keys_down[SDL_SCANCODE_COUNT]; // what the keyboard looks like now
 };
 
 // A second picture in the corner of the first one, from a camera of its own that has the same player.
@@ -220,7 +220,7 @@ struct LoopTimer {
 };
 
 inline uint64_t time_now_millis() {
-	return SDL_GetTicks64();
+	return SDL_GetTicks();
 }
 
 inline void time_delay_millis(uint32_t millis) {

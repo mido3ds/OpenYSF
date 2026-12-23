@@ -23,7 +23,7 @@ TEST_SUITE(test_control_assignment_file) {
 	mu_test(_function_of(self, 0, 0) == "LANDINGGEAR");
 	mu_test(_function_of(self, 0, 2) == "FIREGUN"); // known, although nothing can fire yet
 	mu_test(_function_of(self, INPUT_MOUSE, 0) == "BOMBBAYDOOR");
-	mu_test(_function_of(self, INPUT_KEYBOARD, SDLK_p) == "PAUSESIMULATION");
+	mu_test(_function_of(self, INPUT_KEYBOARD, SDLK_P) == "PAUSESIMULATION");
 	mu_test(_function_of(self, INPUT_KEYBOARD, SDLK_LSHIFT) == "AFTERBURNER");
 	mu_test(_function_of(self, INPUT_KEYBOARD, SDLK_RSHIFT) == "AFTERBURNER");
 	mu_test(_function_of(self, INPUT_WHEEL, 1) == "THROTTLEMAX");
@@ -31,8 +31,8 @@ TEST_SUITE(test_control_assignment_file) {
 	mu_test(_function_of(self, INPUT_KEYBOARD, SDLK_LEFT) == "TURRETLEFT"); // so it isn't the stick
 
 	// malformed lines, and what is after END
-	mu_test(_functions_of(self, INPUT_KEYBOARD, SDLK_z).empty());
-	mu_test(_functions_of(self, INPUT_KEYBOARD, SDLK_g).empty());
+	mu_test(_functions_of(self, INPUT_KEYBOARD, SDLK_Z).empty());
+	mu_test(_functions_of(self, INPUT_KEYBOARD, SDLK_G).empty());
 
 	mu_test(self.axes.size() == 8);
 	mu_test(self.axes[0].function == axis_function_find("AILERON"));
@@ -63,8 +63,8 @@ TEST_SUITE(test_control_assignment_malformed) {
 
 	// Windows line ends, and more than one function of a key and key of a function
 	const auto self = control_assignment_from_str("KEY G LANDINGGEAR\r\nKEY G FLAP\r\nKEY H FLAP", "test");
-	mu_test(_functions_of(self, INPUT_KEYBOARD, SDLK_g).size() == 2);
-	mu_test(_function_of(self, INPUT_KEYBOARD, SDLK_h) == "FLAP");
+	mu_test(_functions_of(self, INPUT_KEYBOARD, SDLK_G).size() == 2);
+	mu_test(_function_of(self, INPUT_KEYBOARD, SDLK_H) == "FLAP");
 }
 
 // all the keys that the manual describes and the game has
@@ -74,9 +74,9 @@ TEST_SUITE(test_control_assignment_default) {
 	const auto self = control_assignment_load();
 	assets_dir_set(original_dir);
 	for (const auto& [key, name] : {
-		std::pair{SDLK_g, "LANDINGGEAR"}, {SDLK_f, "FLAP"}, {SDLK_w, "FLAPUP"}, {SDLK_s, "FLAPDOWN"}, {SDLK_b, "SPOILERBRAKE"},
-		{SDLK_q, "THROTTLEUP"}, {SDLK_a, "THROTTLEDOWN"}, {SDLK_TAB, "AFTERBURNER"}, {SDLK_z, "RUDDERLEFT"}, {SDLK_x, "RUDDERCENTER"},
-		{SDLK_c, "RUDDERRIGHT"}, {SDLK_INSERT, "TRIMDOWN"}, {SDLK_DELETE, "TRIMUP"}, {SDLK_t, "AUTOTRIM"}, {SDLK_1, "BOMBBAYDOOR"},
+		std::pair{SDLK_G, "LANDINGGEAR"}, {SDLK_F, "FLAP"}, {SDLK_W, "FLAPUP"}, {SDLK_S, "FLAPDOWN"}, {SDLK_B, "SPOILERBRAKE"},
+		{SDLK_Q, "THROTTLEUP"}, {SDLK_A, "THROTTLEDOWN"}, {SDLK_TAB, "AFTERBURNER"}, {SDLK_Z, "RUDDERLEFT"}, {SDLK_X, "RUDDERCENTER"},
+		{SDLK_C, "RUDDERRIGHT"}, {SDLK_INSERT, "TRIMDOWN"}, {SDLK_DELETE, "TRIMUP"}, {SDLK_T, "AUTOTRIM"}, {SDLK_1, "BOMBBAYDOOR"},
 		{SDLK_PERIOD, "REVERSETHRUST"}, {SDLK_PAGEUP, "NOZZLEUP"}, {SDLK_PAGEDOWN, "NOZZLEDOWN"}, {SDLK_PAUSE, "PAUSESIMULATION"},
 		{SDLK_F1, "COCKPITVIEW"}, {SDLK_F2, "OUTSIDEPLAYERVIEW"}, {SDLK_LEFT, "AILERONLEFT"}, {SDLK_DOWN, "ELEVATORUP"},
 	}) {
@@ -144,7 +144,7 @@ TEST_SUITE(test_control_assignment_to_str) {
 }
 
 TEST_SUITE(test_input_names) {
-	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_g) == "G");
+	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_G) == "G");
 	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_F1) == "F1");
 	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_RSHIFT) == "Shift");
 	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_BACKSPACE) == "Backspace");

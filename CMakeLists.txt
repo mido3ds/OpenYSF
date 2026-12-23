@@ -28,7 +28,7 @@ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
-# the pinned SDL2, freetype and others declare a minimum that CMake >= 4 refuses
+# the pinned freetype, glm and others declare a minimum that CMake >= 4 refuses
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 include(CPM)
@@ -39,23 +39,14 @@ CPMAddPackage(
     GIT_SHALLOW      TRUE
 )
 CPMAddPackage(
-	NAME             SDL2
+	NAME             SDL3
 	GIT_REPOSITORY   https://github.com/libsdl-org/SDL.git
-	GIT_TAG          release-2.24.1
+	GIT_TAG          release-3.4.22
 	GIT_SHALLOW      TRUE
 	OPTIONS
-		"SDL_WAYLAND OFF"
-)
-CPMAddPackage(
-	NAME             SDL_image
-	GIT_REPOSITORY   https://github.com/libsdl-org/SDL_image.git
-	GIT_TAG          release-2.6.2
-	GIT_SHALLOW      TRUE
-	OPTIONS
-		"SUPPORT_PNG ON"
-		"SUPPORT_JPG OFF"
-		"SUPPORT_WEBP OFF"
-		"SDL2IMAGE_INSTALL OFF"
+		"SDL_STATIC ON"
+		"SDL_SHARED OFF"
+		"SDL_TEST_LIBRARY OFF"
 )
 CPMAddPackage(
 	NAME             glm
@@ -92,41 +83,43 @@ find_package(Threads REQUIRED)
 add_library(_glad STATIC extern/glad/src/glad.c extern/glad/include/glad/glad.h)
 target_include_directories(_glad PUBLIC extern/glad/include)
 
-# imgui
+# imgui, has no CMakeLists.txt
+CPMAddPackage(
+	NAME             imgui
+	GIT_REPOSITORY   https://github.com/ocornut/imgui.git
+	GIT_TAG          v1.93.1
+	GIT_SHALLOW      TRUE
+	DOWNLOAD_ONLY    YES
+)
 add_library(_imgui
 	STATIC
-		extern/imgui-1.85/backends/imgui_impl_opengl3.cpp
-		extern/imgui-1.85/backends/imgui_impl_sdl.cpp
-		extern/imgui-1.85/imgui.cpp
-		extern/imgui-1.85/imgui_demo.cpp
-		extern/imgui-1.85/imgui_draw.cpp
-		extern/imgui-1.85/imgui_tables.cpp
-		extern/imgui-1.85/imgui_widgets.cpp
-
-		extern/imgui-1.85/backends/imgui_impl_opengl3.h
-		extern/imgui-1.85/backends/imgui_impl_opengl3_loader.h
-		extern/imgui-1.85/backends/imgui_impl_sdl.h
-		extern/imgui-1.85/imconfig.h
-		extern/imgui-1.85/imgui.h
-		extern/imgui-1.85/imgui_internal.h
-		extern/imgui-1.85/imstb_rectpack.h
-		extern/imgui-1.85/imstb_textedit.h
-		extern/imgui-1.85/imstb_truetype.h
+		${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+		${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+		${imgui_SOURCE_DIR}/imgui.cpp
+		${imgui_SOURCE_DIR}/imgui_demo.cpp
+		${imgui_SOURCE_DIR}/imgui_draw.cpp
+		${imgui_SOURCE_DIR}/imgui_tables.cpp
+		${imgui_SOURCE_DIR}/imgui_widgets.cpp
 )
-target_include_directories(_imgui PUBLIC extern/imgui-1.85)
-target_link_libraries(_imgui PRIVATE SDL2::SDL2)
+target_include_directories(_imgui PUBLIC ${imgui_SOURCE_DIR})
+target_link_libraries(_imgui PUBLIC SDL3::SDL3)
 
-# implot
+# implot, neither
+CPMAddPackage(
+	NAME             implot
+	GIT_REPOSITORY   https://github.com/epezent/implot.git
+	GIT_TAG          v1.1
+	GIT_SHALLOW      TRUE
+	DOWNLOAD_ONLY    YES
+)
 add_library(_implot
 	STATIC
-		extern/implot-0.16/implot.h
-		extern/implot-0.16/implot_internal.h
-		extern/implot-0.16/implot.cpp
-		extern/implot-0.16/implot_demo.cpp
-		extern/implot-0.16/implot_items.cpp
+		${implot_SOURCE_DIR}/implot.cpp
+		${implot_SOURCE_DIR}/implot_items.cpp
 )
-target_include_directories(_implot PUBLIC extern/implot-0.16)
-target_link_libraries(_implot PRIVATE _imgui)
+target_include_directories(_implot PUBLIC ${implot_SOURCE_DIR})
+target_link_libraries(_implot PUBLIC _imgui)
+set_target_properties(_imgui _implot PROPERTIES CXX_STANDARD 20)
 
 # game code, everything but main(). Globbed so that adding a file doesn't touch this one
 file(GLOB OPENYSF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
@@ -142,8 +135,7 @@ target_compile_definitions(open-ysf-lib PUBLIC
 target_link_libraries(open-ysf-lib
 	PUBLIC
 		mido3ds::mu
-		SDL2::SDL2
-		SDL2_image::SDL2_image
+		SDL3::SDL3
 		OpenGL::GL
 		glm
 		freetype
@@ -202,7 +194,7 @@ if(Python3_Interpreter_FOUND)
 	set(E2E_SHARDS_test_assets_aircraft 4) # takes long, runs as that many tests at once
 	set(E2E_SHARDS_test_assets_crash 2)
 	set(E2E_SHARDS_test_assets_missions 6)
-	set(E2E_SHARDS_test_assets_winning 2)
+	set(E2E_SHARDS_test_assets_winning 4)
 	file(GLOB E2E_FILES CONFIGURE_DEPENDS tests/e2e/test_*.py)
 	foreach(E2E_FILE ${E2E_FILES})
 		get_filename_component(E2E_NAME ${E2E_FILE} NAME_WE)

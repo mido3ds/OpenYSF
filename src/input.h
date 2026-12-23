@@ -4,7 +4,7 @@
 #include <optional>
 #include <span>
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #include <mu/utils.h>
 
@@ -61,7 +61,7 @@ struct ControlAssignment {
 
 struct Joystick {
 	SDL_Joystick* handle; // null if there is none
-	SDL_GameController* controller; // null if SDL doesn't know where the sticks and buttons of the joystick are
+	SDL_Gamepad* controller; // null if SDL doesn't know where the sticks and buttons of the joystick are
 	SDL_JoystickID id;
 };
 

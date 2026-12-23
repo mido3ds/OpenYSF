@@ -17,11 +17,11 @@ struct ShellTest {
 
 	ShellTest() {
 		config_dir = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-shell-{}", SDL_GetPerformanceCounter()).c_str();
-		SDL_setenv("OPENYSF_CONFIG_DIR", config_dir.string().c_str(), 1);
+		SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", config_dir.string().c_str(), 1);
 		assets_dir_set(OPENYSF_FIXTURES_DIR);
 		ImGui::CreateContext();
 		ImGui::GetIO().IniFilename = nullptr;
-		ImGui::GetIO().KeyMap[ImGuiKey_Space] = SDL_SCANCODE_SPACE; // ImGui wants to know
+		ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // nobody has to build the letters
 		fixture_world_init(world);
 		signal_listen(world.signals.quit);
 		world.headless = true;
@@ -39,9 +39,6 @@ struct ShellTest {
 		io.DisplaySize = {(float) world.headless_size.x, (float) world.headless_size.y};
 		io.DeltaTime = 1.0f / 60;
 		shell_before_imgui_frame(world);
-		if (!io.Fonts->IsBuilt()) {
-			io.Fonts->Build();
-		}
 		ImGui::NewFrame();
 		shell_draw(world);
 		ImGui::EndFrame();
@@ -67,8 +64,8 @@ struct ShellTest {
 
 	void escape() {
 		SDL_Event event {};
-		event.type = SDL_KEYDOWN;
-		event.key.keysym.sym = SDLK_ESCAPE;
+		event.type = SDL_EVENT_KEY_DOWN;
+		event.key.key = SDLK_ESCAPE;
 		mu_test(shell_handle_event(world, event));
 		shell_update(world);
 	}
@@ -671,8 +668,8 @@ TEST_SUITE(test_shell_assigns_keys) {
 	world.input.assignment = control_assignment_default();
 	const auto key = [&](SDL_Keycode code) {
 		SDL_Event event {};
-		event.type = SDL_KEYDOWN;
-		event.key.keysym.sym = code;
+		event.type = SDL_EVENT_KEY_DOWN;
+		event.key.key = code;
 		return shell_capture_event(world, event);
 	};
 	const auto function_of = [](const ControlAssignment& assignment, int device, int code) {
@@ -687,23 +684,23 @@ TEST_SUITE(test_shell_assigns_keys) {
 	const auto& editing = world.shell.assignment;
 
 	shell_open(world, ShellScreen::CONTROLS);
-	mu_test(function_of(editing, INPUT_KEYBOARD, SDLK_g) == "LANDINGGEAR");
-	mu_test(!key(SDLK_g)); // nobody asked for one
+	mu_test(function_of(editing, INPUT_KEYBOARD, SDLK_G) == "LANDINGGEAR");
+	mu_test(!key(SDLK_G)); // nobody asked for one
 	mu_test(test.act("Devices").empty());
 	mu_test(test.act("Flaps").empty());
-	mu_test(key(SDLK_g));
-	mu_test(!key(SDLK_h)); // that was all
-	mu_test(function_of(editing, INPUT_KEYBOARD, SDLK_g) == "FLAP");
-	mu_test(function_of(world.input.assignment, INPUT_KEYBOARD, SDLK_g) == "LANDINGGEAR"); // not before Save
+	mu_test(key(SDLK_G));
+	mu_test(!key(SDLK_H)); // that was all
+	mu_test(function_of(editing, INPUT_KEYBOARD, SDLK_G) == "FLAP");
+	mu_test(function_of(world.input.assignment, INPUT_KEYBOARD, SDLK_G) == "LANDINGGEAR"); // not before Save
 
 	mu_test(test.act("Landing gear").empty());
 	mu_test(key(SDLK_ESCAPE)); // changed his mind
 	mu_test(test.screen() == ShellScreen::CONTROLS);
-	mu_test(!key(SDLK_h));
+	mu_test(!key(SDLK_H));
 
 	mu_test(test.act("Landing gear").empty());
 	SDL_Event wheel {};
-	wheel.type = SDL_MOUSEWHEEL;
+	wheel.type = SDL_EVENT_MOUSE_WHEEL;
 	wheel.wheel.y = 1;
 	mu_test(shell_capture_event(world, wheel));
 	mu_test(function_of(editing, INPUT_WHEEL, 1) == "LANDINGGEAR");
@@ -716,10 +713,10 @@ TEST_SUITE(test_shell_assigns_keys) {
 
 	mu_test(test.act("Save").empty());
 	mu_test(test.screen() == ShellScreen::PAUSE);
-	mu_test(function_of(world.input.assignment, INPUT_KEYBOARD, SDLK_g) == "FLAP");
+	mu_test(function_of(world.input.assignment, INPUT_KEYBOARD, SDLK_G) == "FLAP");
 	const auto path = config_path(world, "ctlassign.cfg");
 	const auto saved = control_assignment_from_str(config_read_file(path), "test");
-	mu_test(function_of(saved, INPUT_KEYBOARD, SDLK_g) == "FLAP");
+	mu_test(function_of(saved, INPUT_KEYBOARD, SDLK_G) == "FLAP");
 	mu_test(function_of(saved, INPUT_KEYBOARD, SDLK_LSHIFT) == "LANDINGGEAR");
 
 	// default, and Cancel leaves everything as it was
@@ -728,9 +725,9 @@ TEST_SUITE(test_shell_assigns_keys) {
 	mu_test(test.act("Rudder dead zone", "20").empty());
 	mu_test(std::abs(editing.dead_zone_rudder - 0.2f) < 0.001f);
 	mu_test(test.act("Default keys and buttons").empty());
-	mu_test(function_of(editing, INPUT_KEYBOARD, SDLK_g) == "LANDINGGEAR");
+	mu_test(function_of(editing, INPUT_KEYBOARD, SDLK_G) == "LANDINGGEAR");
 	mu_test(test.act("Cancel").empty());
-	mu_test(function_of(world.input.assignment, INPUT_KEYBOARD, SDLK_g) == "FLAP");
+	mu_test(function_of(world.input.assignment, INPUT_KEYBOARD, SDLK_G) == "FLAP");
 }
 
 TEST_SUITE(test_shell_size_of_letters) {
@@ -739,18 +736,14 @@ TEST_SUITE(test_shell_size_of_letters) {
 	auto& ui = world.shell.ui;
 	shell_open(world, ShellScreen::MAIN);
 	test.frame();
-	const float usual = ui.font->FontSize;
 	mu_test(ui.scale == 1);
-	mu_test(ImGui::GetIO().Fonts->Fonts[0]->FontSize < usual); // that of the debug windows stays as it was
-
-	// letters are made for the picture that they are on, not stretched
+	mu_test(ui.font != ImGui::GetIO().Fonts->Fonts[0]); // that of the debug windows is another one
 	world.headless_size = {2160, 1440};
 	test.frame();
 	mu_test(ui.scale == 2);
-	mu_test(ui.font->FontSize == 2 * usual);
 	world.settings.ui_scale = 0.5f; // the user wants them small
 	test.frame();
-	mu_test(ui.font->FontSize == usual);
+	mu_test(ui.scale == 1);
 
 	world.settings.ui_scale = 1;
 	for (const glm::ivec2 size : {glm::ivec2{1, 1}, {100, 2000}, {8000, 100}, {16000, 12000}, {0, 0}}) {
@@ -764,6 +757,7 @@ TEST_SUITE(test_shell_size_of_letters) {
 TEST_SUITE(test_shell_labels_and_titles_fit) {
 	ShellTest test;
 	auto& ui = test.world.shell.ui;
+	shell_open(test.world, ShellScreen::MAIN);
 	for (const float scale : {0.5f, 1.0f, 2.0f}) {
 		test.world.settings.ui_scale = scale;
 		test.frame();

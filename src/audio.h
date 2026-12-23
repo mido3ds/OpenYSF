@@ -1,6 +1,6 @@
 #pragma once
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <glm/glm.hpp>
 #include <mu/utils.h>
 
@@ -71,9 +71,9 @@ struct AudioMixer {
 // next `frames` pairs of left and right, all of them -1..1
 void audio_mix(AudioMixer& self, float* out, int frames);
 
-// SDL calls audio_mix() in its own thread, with the lock of the device. All functions below take that lock too.
+// SDL calls audio_mix() in its own thread, with the lock of the stream. All functions below take that lock too.
 struct AudioDevice {
-	SDL_AudioDeviceID id; // 0 if there is none, everything else works the same but silently
+	SDL_AudioStream* stream; // null if there is no device, everything else works the same but silently
 	AudioMixer mixer;
 };
 

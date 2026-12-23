@@ -1,4 +1,4 @@
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #include "tests/fixtures.h"
 #include "tests/log_counter.h"
@@ -236,16 +236,16 @@ TEST_SUITE(test_audio_without_device) {
 
 // SDL mixes in its own thread while the game changes everything
 TEST_SUITE(test_audio_threads) {
-	SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
-	mu_test(SDL_Init(SDL_INIT_AUDIO) == 0);
+	SDL_setenv_unsafe("SDL_AUDIO_DRIVER", "dummy", 1);
+	mu_test(SDL_Init(SDL_INIT_AUDIO));
 	AudioDevice device {};
 	audio_device_init(&device);
-	mu_test(device.id != 0);
+	mu_test(device.stream != nullptr);
 
 	const auto audio = _tone(441, 0.5f, 0.01f), other = _tone(882, 0.5f, 0.02f);
-	const auto start = SDL_GetTicks64();
+	const auto start = SDL_GetTicks();
 	int rounds = 0;
-	while (SDL_GetTicks64() - start < 500) {
+	while (SDL_GetTicks() - start < 500) {
 		audio_device_play(device, rounds % 3 ? audio : other, { .is_everywhere = false, .position = {rounds % 100, 0, 0} });
 		audio_device_loops_set(device, {AudioLoop { .key = 1u + rounds % 5, .audio = &audio }, AudioLoop { .key = 9, .audio = &other }});
 		audio_device_listener_set(device, { .position = {0, 0, rounds % 50} });
@@ -265,7 +265,6 @@ TEST_SUITE(test_audio_threads) {
 	}
 	mu_test(finished);
 	audio_device_free(device);
-	SDL_CloseAudioDevice(device.id);
 }
 
 TEST_SUITE(test_audio_files) {

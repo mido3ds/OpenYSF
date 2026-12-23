@@ -44,31 +44,22 @@ AudioBuffer audio_buffer_from_wav(mu::StrView filename) {
 	SDL_AudioSpec spec {};
 	uint8_t* data = nullptr;
 	uint32_t len = 0;
-	if (SDL_LoadWAV(self.file_path.c_str(), &spec, &data, &len) == nullptr) {
+	if (!SDL_LoadWAV(self.file_path.c_str(), &spec, &data, &len)) {
 		mu::log_error("failed to open wave file '{}', err: {}", filename, SDL_GetError());
 		return self;
 	}
-	mu_defer(SDL_FreeWAV(data));
+	mu_defer(SDL_free(data));
 
-	SDL_AudioCVT cvt {};
-	if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_F32SYS, 1, AUDIO_FREQUENCY) < 0) {
+	const SDL_AudioSpec to { .format = SDL_AUDIO_F32, .channels = 1, .freq = AUDIO_FREQUENCY };
+	uint8_t* converted = nullptr;
+	int converted_len = 0;
+	if (len > INT32_MAX || !SDL_ConvertAudioSamples(&spec, data, len, &to, &converted, &converted_len)) {
 		mu::log_error("failed to convert audio '{}', err: {}", filename, SDL_GetError());
 		return self;
 	}
-	if (len > (uint32_t) INT32_MAX / cvt.len_mult) {
-		mu::log_error("audio '{}' is too long", filename);
-		return self;
-	}
-	cvt.len = cvt.len_cvt = len;
-	mu::Vec<uint8_t> converted((size_t) len * cvt.len_mult);
-	std::copy_n(data, len, converted.data());
-	cvt.buf = converted.data();
-	if (cvt.needed && SDL_ConvertAudio(&cvt) < 0) {
-		mu::log_error("failed to convert audio '{}', err: {}", filename, SDL_GetError());
-		return self;
-	}
-	self.samples.resize(cvt.len_cvt / sizeof(float));
-	memcpy(self.samples.data(), converted.data(), self.samples.size() * sizeof(float));
+	mu_defer(SDL_free(converted));
+	self.samples.resize(converted_len / sizeof(float));
+	memcpy(self.samples.data(), converted, self.samples.size() * sizeof(float));
 	audio_buffer_normalize(self);
 	return self;
 }
@@ -212,35 +203,31 @@ void audio_mix(AudioMixer& self, float* out, int frames) {
 
 ///////////////////////////// device /////////////////////////////
 
-// SDL only complains about a device that isn't there
 struct AudioLock {
-	SDL_AudioDeviceID id;
-	AudioLock(const AudioDevice& device) : id(device.id) { if (id != 0) { SDL_LockAudioDevice(id); } }
-	~AudioLock() { if (id != 0) { SDL_UnlockAudioDevice(id); } }
+	SDL_AudioStream* stream;
+	AudioLock(const AudioDevice& device) : stream(device.stream) { SDL_LockAudioStream(stream); } // does nothing if it's null
+	~AudioLock() { SDL_UnlockAudioStream(stream); }
 	AudioLock(const AudioLock&) = delete;
 };
 
 void audio_device_init(AudioDevice* self) {
-	const SDL_AudioSpec spec {
-		.freq = AUDIO_FREQUENCY,
-		.format = AUDIO_F32SYS,
-		.channels = 2,
-		.samples = AUDIO_STREAM_SIZE,
-		.callback = [](void* userdata, uint8_t* stream, int len) {
-			audio_mix(((AudioDevice*) userdata)->mixer, (float*) stream, len / (2 * sizeof(float)));
-		},
-		.userdata = self,
+	const SDL_AudioSpec spec { .format = SDL_AUDIO_F32, .channels = 2, .freq = AUDIO_FREQUENCY };
+	const auto callback = [](void* userdata, SDL_AudioStream* stream, int needed, int) {
+		float block[2 * AUDIO_STREAM_SIZE];
+		for (; needed > 0; needed -= sizeof(block)) { // gains change within a block, so all have the same size
+			audio_mix(((AudioDevice*) userdata)->mixer, block, AUDIO_STREAM_SIZE);
+			SDL_PutAudioStreamData(stream, block, sizeof(block));
+		}
 	};
 
 	self->mixer.voices.reserve(2 * AUDIO_VOICES_MAX);
-	self->id = SDL_OpenAudioDevice(nullptr, false, &spec, nullptr, 0);
-	if (self->id == 0) {
+	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, mu::str_tmpf("{}", AUDIO_STREAM_SIZE).c_str());
+	self->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, callback, self);
+	if (self->stream == nullptr) {
 		mu::log_warning("no sound, failed to open the audio device: {}", SDL_GetError());
 		return;
 	}
-
-	// unpause
-	SDL_PauseAudioDevice(self->id, false);
+	SDL_ResumeAudioStreamDevice(self->stream);
 }
 
 void audio_device_free(AudioDevice& self) {
@@ -248,18 +235,8 @@ void audio_device_free(AudioDevice& self) {
 		const AudioLock lock(self);
 		self.mixer.voices.clear();
 	}
-	if (self.id == 0) {
-		return;
-	}
-	SDL_PauseAudioDevice(self.id, true);
-#ifndef OS_MACOS
-	// macOS: SDL_CloseAudioDevice blocks on CoreAudio AudioUnitUninitialize (many ms).
-	// SDL_Quit also triggers the same slow teardown, so both slow.
-	// Guarding both so the coreaudio close happens only in SDL_Quit (and even that
-	// is skipped — see sdl_free). On macOS we just pause and let the process exit;
-	// CoreAudio handles cleanup at process death without the long wait.
-	SDL_CloseAudioDevice(self.id);
-#endif
+	SDL_DestroyAudioStream(self.stream); // closes the device too
+	self.stream = nullptr;
 }
 
 void audio_device_play(AudioDevice& self, const AudioBuffer& audio, const AudioSource& source, bool is_loop) {

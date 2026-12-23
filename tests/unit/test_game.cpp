@@ -1,10 +1,10 @@
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #include "tests/test.h"
 #include "src/world.h"
 
 static void _game_init_headless(World& world) {
-	SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+	SDL_setenv_unsafe("SDL_AUDIO_DRIVER", "dummy", 1);
 	world.headless = true;
 	game_init(world);
 }

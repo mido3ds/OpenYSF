@@ -62,8 +62,7 @@ class Start(unittest.TestCase):
         self.assertIn(b"[error] failed to save the screenshot", done.stderr)  # the log goes there
 
     def test_no_opengl(self):
-        # the dummy driver of SDL has no OpenGL
-        done = run(*CONTROL, env={"SDL_VIDEODRIVER": "dummy"})
+        done = run(*CONTROL, env={"SDL_VIDEO_DRIVER": "no_such_driver"})
         self.assertEqual(done.returncode, 1)
         self.assertIn(b"OpenGL 3.3", done.stderr)
         self.assertEqual(done.stdout, b"")

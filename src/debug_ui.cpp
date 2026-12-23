@@ -59,8 +59,8 @@ namespace sys {
 
 		ImGui::StyleColorsDark();
 
-		if (!ImGui_ImplSDL2_InitForOpenGL(world.sdl_window, world.sdl_gl_context)) {
-			mu::panic("failed to init imgui implementation for SDL2");
+		if (!ImGui_ImplSDL3_InitForOpenGL(world.sdl_window, world.sdl_gl_context)) {
+			mu::panic("failed to init imgui implementation for SDL3");
 		}
 
 		if (!ImGui_ImplOpenGL3_Init("#version 330")) {
@@ -76,7 +76,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		ImGui_ImplOpenGL3_Shutdown();
-		ImGui_ImplSDL2_Shutdown();
+		ImGui_ImplSDL3_Shutdown();
 		ImPlot::DestroyContext();
 		ImGui::DestroyContext();
 	}
@@ -85,7 +85,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
 		if (world.headless) {
 			// the hidden window has another size, and no real mouse over it
 			auto& io = ImGui::GetIO();
@@ -117,9 +117,10 @@ namespace sys {
 				world.imgui_window_logger.clear();
 			}
 
-			if (ImGui::BeginChild("logs child", {}, false, world.imgui_window_logger.wrapped? 0:ImGuiWindowFlags_HorizontalScrollbar)) {
+			if (ImGui::BeginChild("logs child", {}, 0, world.imgui_window_logger.wrapped? 0:ImGuiWindowFlags_HorizontalScrollbar)) {
 				ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2 {0, 0});
-				ImGuiListClipper clipper(world.imgui_window_logger.logs.size());
+				ImGuiListClipper clipper;
+				clipper.Begin(world.imgui_window_logger.logs.size());
 				while (clipper.Step()) {
 					for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 						if (world.imgui_window_logger.wrapped) {
@@ -654,12 +655,12 @@ namespace sys {
 								for (int i = 0; i < (int) p.size(); i++) {
 									p[i].y = aircraft_calc_drag_coeff(aircraft, p[i].x, aircraft_airspeed(aircraft), 1e6f);
 								}
-								ImPlot::PlotLine("Cd", &p[0].x, &p[0].y, p.size(), 0, 0, sizeof(glm::vec2));
+								ImPlot::PlotLine("Cd", &p[0].x, &p[0].y, p.size(), {ImPlotProp_Stride, sizeof(glm::vec2)});
 
 								for (int i = 0; i < (int) p.size(); i++) {
 									p[i].y = aircraft_calc_lift_coeff(aircraft, p[i].x);
 								}
-								ImPlot::PlotLine("Cl", &p[0].x, &p[0].y, p.size(), 0, 0, sizeof(glm::vec2));
+								ImPlot::PlotLine("Cl", &p[0].x, &p[0].y, p.size(), {ImPlotProp_Stride, sizeof(glm::vec2)});
 
 								float aoa = aircraft_angle_of_attack(aircraft);
 								ImPlot::PlotInfLines("AoA", &aoa, 1);

@@ -2,7 +2,7 @@
 
 #include <cfloat>
 
-#include <SDL_image.h>
+#include <SDL3/SDL.h>
 
 #include "parser.h"
 
@@ -915,12 +915,11 @@ void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
 		return; // same as gl_buf_new
 	}
 
-	auto rw = SDL_RWFromMem(ptex.png_data.data(), (int)ptex.png_data.size());
-	auto loaded = IMG_Load_RW(rw, 1);
-	mu_defer(SDL_FreeSurface(loaded)); // also if it's null
+	auto loaded = SDL_LoadPNG_IO(SDL_IOFromConstMem(ptex.png_data.data(), ptex.png_data.size()), true);
+	mu_defer(SDL_DestroySurface(loaded)); // also if it's null
 	// they may have a palette, or rows with padding
-	if (auto surface = loaded ? SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0) : nullptr) {
-		mu_defer(SDL_FreeSurface(surface));
+	if (auto surface = loaded ? SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32) : nullptr) {
+		mu_defer(SDL_DestroySurface(surface));
 
 		GLuint tex_id {};
 
@@ -939,7 +938,7 @@ void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
 		in_map = tex_id;
 		mu::log_debug("loaded texture {}", ptex.name);
 	} else {
-		mu::log_warning("failed to decode texture '{}': {}", ptex.name, IMG_GetError());
+		mu::log_warning("failed to decode texture '{}': {}", ptex.name, SDL_GetError());
 	}
 }
 

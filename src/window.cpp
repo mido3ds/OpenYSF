@@ -1,16 +1,18 @@
 #include <glad/glad.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
 
 #include "world.h"
 
 constexpr auto WND_TITLE        = "OpenYSF";
 constexpr glm::ivec2 WND_INIT_SIZE {1028, 680}, WND_MIN_SIZE {320, 240};
-constexpr Uint32 WND_FLAGS      = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+constexpr SDL_WindowFlags WND_FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 
 constexpr auto GL_CONTEXT_PROFILE = SDL_GL_CONTEXT_PROFILE_CORE;
 constexpr int  GL_CONTEXT_MAJOR = 3;
 constexpr int  GL_CONTEXT_MINOR = 3;
-constexpr auto GL_DOUBLE_BUFFER = SDL_TRUE;
+constexpr auto GL_DOUBLE_BUFFER = true;
 
 // Not a panic, because a call stack doesn't help: this machine can't run the game.
 [[noreturn]] static void _exit_no_opengl(mu::StrView reason) {
@@ -27,24 +29,25 @@ glm::ivec2 window_drawable_size(const World& world) {
 		return world.headless_size;
 	}
 	glm::ivec2 size;
-	SDL_GL_GetDrawableSize(world.sdl_window, &size.x, &size.y);
+	SDL_GetWindowSizeInPixels(world.sdl_window, &size.x, &size.y);
 	return size;
 }
 
 // is there still a screen where the window was?
 static bool _is_on_a_screen(glm::ivec2 pos, glm::ivec2 size) {
 	const SDL_Rect wnd {pos.x, pos.y, size.x, size.y};
-	for (int i = 0; i < SDL_GetNumVideoDisplays(); i++) {
-		if (SDL_Rect screen; SDL_GetDisplayUsableBounds(i, &screen) == 0 && SDL_HasIntersection(&wnd, &screen)) {
-			return true;
-		}
-	}
-	return false;
+	int count = 0;
+	const auto displays = SDL_GetDisplays(&count);
+	mu_defer(SDL_free(displays));
+	return std::any_of(displays, displays + count, [&](SDL_DisplayID display) {
+		SDL_Rect screen;
+		return SDL_GetDisplayUsableBounds(display, &screen) && SDL_HasRectIntersection(&wnd, &screen);
+	});
 }
 
 void window_remember(World& world) {
 	auto& settings = world.settings;
-	const Uint32 flags = SDL_GetWindowFlags(world.sdl_window);
+	const auto flags = SDL_GetWindowFlags(world.sdl_window);
 	if (!settings.remember_window || world.headless || (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED))) {
 		return;
 	}
@@ -60,7 +63,7 @@ void window_fullscreen_update(World& world) {
 	if (world.headless || is_full == world.settings.fullscreen) {
 		return;
 	}
-	if (SDL_SetWindowFullscreen(world.sdl_window, world.settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0)) {
+	if (!SDL_SetWindowFullscreen(world.sdl_window, world.settings.fullscreen)) {
 		mu::log_error("can't change the window, err: {}", SDL_GetError());
 		world.settings.fullscreen = is_full;
 	}
@@ -97,39 +100,39 @@ namespace sys {
 		SDL_SetMainReady();
 		if (world.headless) {
 			SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1"); // don't take the focus
-			SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy"); // unless env SDL_AUDIODRIVER has another one
+			SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy"); // unless env SDL_AUDIO_DRIVER has another one
 		}
-		SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "1"); // sizes in points there too, and all pixels of the screen
-		if (SDL_Init(SDL_INIT_VIDEO) < 0) {
+		if (!SDL_Init(SDL_INIT_VIDEO)) {
 			_exit_no_opengl(SDL_GetError());
 		}
-		if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
+		if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
 			mu::log_warning("no sound: {}", SDL_GetError());
 		}
 
 		// before the window, some systems choose its pixels by them
-		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, GL_CONTEXT_PROFILE)) { mu::panic("{}", SDL_GetError()); }
-		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, GL_CONTEXT_MAJOR))  { mu::panic("{}", SDL_GetError()); }
-		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, GL_CONTEXT_MINOR))  { mu::panic("{}", SDL_GetError()); }
-		if (SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, GL_DOUBLE_BUFFER))           { mu::panic("{}", SDL_GetError()); }
+		if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, GL_CONTEXT_PROFILE)) { mu::panic("{}", SDL_GetError()); }
+		if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, GL_CONTEXT_MAJOR))  { mu::panic("{}", SDL_GetError()); }
+		if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, GL_CONTEXT_MINOR))  { mu::panic("{}", SDL_GetError()); }
+		if (!SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, GL_DOUBLE_BUFFER))           { mu::panic("{}", SDL_GetError()); }
 
 		const auto& settings = world.settings;
 		const bool remembers = settings.remember_window && settings.window_size.x > 0 && settings.window_size.y > 0;
 		const auto size = remembers ? glm::max(settings.window_size, WND_MIN_SIZE) : WND_INIT_SIZE;
 		const bool has_pos = remembers && _is_on_a_screen(settings.window_pos, size);
-		const Uint32 flags = WND_FLAGS | (settings.fullscreen ? Uint32(SDL_WINDOW_FULLSCREEN_DESKTOP)
-			: settings.window_maximized || !settings.remember_window ? Uint32(SDL_WINDOW_MAXIMIZED) : 0);
-		world.sdl_window = SDL_CreateWindow(
-			WND_TITLE,
-			has_pos ? settings.window_pos.x : SDL_WINDOWPOS_UNDEFINED, has_pos ? settings.window_pos.y : SDL_WINDOWPOS_UNDEFINED,
-			size.x, size.y,
-			SDL_WINDOW_OPENGL | (world.headless ? Uint32(SDL_WINDOW_HIDDEN) : SDL_WINDOW_SHOWN | flags)
-		);
+		const SDL_WindowFlags flags = WND_FLAGS | (settings.fullscreen ? SDL_WINDOW_FULLSCREEN
+			: settings.window_maximized || !settings.remember_window ? SDL_WINDOW_MAXIMIZED : 0);
+		world.sdl_window = SDL_CreateWindow(WND_TITLE, size.x, size.y, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | (world.headless ? 0 : flags));
 		if (!world.sdl_window) {
 			_exit_no_opengl(SDL_GetError());
 		}
+		if (has_pos) {
+			SDL_SetWindowPosition(world.sdl_window, settings.window_pos.x, settings.window_pos.y);
+		}
+		if (!world.headless) {
+			SDL_ShowWindow(world.sdl_window);
+		}
 
-		SDL_SetWindowBordered(world.sdl_window, SDL_TRUE);
+		SDL_SetWindowBordered(world.sdl_window, true);
 		SDL_SetWindowMinimumSize(world.sdl_window, WND_MIN_SIZE.x, WND_MIN_SIZE.y);
 
 		world.sdl_gl_context = SDL_GL_CreateContext(world.sdl_window);
@@ -151,12 +154,10 @@ namespace sys {
 	void sdl_free(World& world) {
 		DEF_SYSTEM
 
-		SDL_GL_DeleteContext(world.sdl_gl_context);
+		SDL_GL_DestroyContext(world.sdl_gl_context);
 		SDL_DestroyWindow(world.sdl_window);
 #ifndef OS_MACOS
-		// macOS: SDL_Quit → SDL_AudioQuit() → AudioUnitUninitialize blocks many ms.
-		// Process exit tears down CoreAudio instantly without the wait; the OS
-		// reclaims all resources. Guarding SDL_CloseAudioDevice too (see audio.h).
+		// macOS: this waits many ms for CoreAudio, and the end of the process does the same at once
 		SDL_Quit();
 #endif
 	}

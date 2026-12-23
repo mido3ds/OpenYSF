@@ -48,49 +48,33 @@ static ImGuiStyle _shell_style() {
 	colors[ImGuiCol_SliderGrabActive] = _accent(0.65f);
 	colors[ImGuiCol_Separator] = {1, 1, 1, 0.12f};
 	colors[ImGuiCol_ScrollbarBg] = {0, 0, 0, 0};
-	colors[ImGuiCol_NavHighlight] = ACCENT;
+	colors[ImGuiCol_NavCursor] = ACCENT;
 	return style;
 }
 
 constexpr float TEXT_SIZE = 16, TITLE_SIZE = 34, SMALL_SIZE = 13; // units
 
-void ui_fonts_update(World& world) {
+void ui_scale_update(World& world) {
 	auto& self = world.shell.ui;
 	glm::ivec2 points = world.headless_size;
 	if (!world.headless) {
 		SDL_GetWindowSize(world.sdl_window, &points.x, &points.y);
 	}
-	const auto pixels = window_drawable_size(world);
-	if (points.x <= 0 || points.y <= 0 || pixels.y <= 0) {
+	if (points.x <= 0 || points.y <= 0) {
 		return; // minimized
 	}
-	const float density = (float) pixels.y / points.y;
 	const float fits = std::min(points.x / 1080.0f, points.y / 720.0f) * world.settings.ui_scale;
-	self.scale = glm::clamp(std::round(fits * 20) / 20, 0.5f, 8.0f); // steps, else it's done again for each pixel of a resize
-	if (self.font && self._font_scale == self.scale && self._density == density) {
-		return;
-	}
-	self._font_scale = self.scale;
-	self._density = density;
+	self.scale = glm::clamp(std::round(fits * 20) / 20, 0.5f, 8.0f); // steps, else it draws all letters again for each pixel of a resize
 
-	auto& atlas = *ImGui::GetIO().Fonts;
-	const bool was_uploaded = atlas.TexID != nullptr;
-	if (was_uploaded) {
-		ImGui_ImplOpenGL3_DestroyFontsTexture();
-	}
-	atlas.Clear();
-	atlas.AddFontDefault(); // the first one is that of the debug windows
-	const auto add = [&](float size) {
-		ImFont* font = atlas.AddFontFromFileTTF(OPENYSF_FONT_FILE, std::round(size * self.scale * density));
-		font = font ? font : atlas.Fonts[0];
-		font->Scale = font == atlas.Fonts[0] ? 1 : 1 / density;
-		return font;
-	};
-	self.font = add(TEXT_SIZE);
-	self.title_font = add(TITLE_SIZE);
-	self.small_font = add(SMALL_SIZE);
-	if (was_uploaded) {
-		ImGui_ImplOpenGL3_CreateFontsTexture(); // else the first frame does it
+	if (self.font == nullptr) {
+		auto& atlas = *ImGui::GetIO().Fonts;
+		if (atlas.Fonts.empty()) {
+			atlas.AddFontDefault(); // the first one is that of the debug windows
+		}
+		ImFontConfig config;
+		config.Flags |= ImFontFlags_NoLoadError;
+		self.font = atlas.AddFontFromFileTTF(OPENYSF_FONT_FILE, 0, &config);
+		self.font = self.font ? self.font : atlas.Fonts[0];
 	}
 }
 
@@ -99,9 +83,7 @@ void ui_begin(ShellUi& self) {
 	auto style = _shell_style();
 	style.ScaleAllSizes(self.scale);
 	ImGui::GetStyle() = style;
-	if (self.font) {
-		ImGui::PushFont(self.font);
-	}
+	ImGui::PushFont(self.font, TEXT_SIZE * self.scale);
 	self.widgets.clear();
 }
 
@@ -111,9 +93,7 @@ void ui_end(ShellUi& self) {
 		self.action.is_waiting = false;
 		self.action.error = mu::str_format("there is no '{}' on this screen", self.action.label);
 	}
-	if (self.font) {
-		ImGui::PopFont();
-	}
+	ImGui::PopFont();
 	ImGui::GetStyle() = g_style_outside;
 }
 
@@ -129,26 +109,27 @@ void ui_panel_begin(ShellUi& self, const char* id, const char* title, glm::vec2 
 	ImGui::SetNextWindowSize({(to.x - from.x) * screen.x, (to.y - from.y) * screen.y});
 	ImGui::Begin(id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse);
 	if (ImGui::IsWindowAppearing()) {
-		GImGui->NavDisableHighlight = false; // the keyboard works, show where it is
+		ImGui::SetNavCursorVisible(true); // the keyboard works, show where it is
 	}
-	ImGui::PushFont(self.title_font);
-	ImGui::SetWindowFontScale(glm::clamp(ImGui::GetContentRegionAvail().x / ImGui::CalcTextSize(title).x, 0.1f, 1.0f));
+	const float title_size = TITLE_SIZE * self.scale;
+	const float title_width = self.font->CalcTextSizeA(title_size, FLT_MAX, 0, title).x;
+	const float fits = glm::clamp(ImGui::GetContentRegionAvail().x / title_width, 0.1f, 1.0f);
+	ImGui::PushFont(self.font, std::floor(title_size * fits)); // ImGui rounds it, and up would be too wide
 	ImGui::TextUnformatted(title);
-	ImGui::SetWindowFontScale(1);
 	ImGui::PopFont();
 	const auto line = ImGui::GetCursorScreenPos();
 	ImGui::GetWindowDrawList()->AddRectFilled(line, {line.x + 64 * self.scale, line.y + 3 * self.scale}, ImGui::GetColorU32(ACCENT));
 	ImGui::Dummy({0, 10 * self.scale});
 
 	const float footer = has_footer ? _row_height() + ImGui::GetStyle().ItemSpacing.y * 2 : 0;
-	ImGui::BeginChild("content", {0, -footer}, false, ImGuiWindowFlags_NavFlattened);
+	ImGui::BeginChild("content", {0, -footer}, ImGuiChildFlags_NavFlattened);
 }
 
 void ui_footer(ShellUi&) {
 	ImGui::EndChild();
 	ImGui::Separator();
 	ImGui::Dummy({0, 0});
-	ImGui::BeginChild("footer", {0, 0}, false, ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar);
+	ImGui::BeginChild("footer", {0, 0}, ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoScrollbar);
 }
 
 void ui_panel_end(ShellUi&, bool has_footer) {
@@ -178,7 +159,7 @@ static bool _is_acted_on(ShellUi& self, ShellWidgetKind kind, mu::StrView label,
 }
 
 static void _remember_focus(ShellUi& self) {
-	self.widgets.back().focused = ImGui::IsItemFocused() && !GImGui->NavDisableHighlight;
+	self.widgets.back().focused = ImGui::IsItemFocused() && GImGui->NavCursorVisible;
 }
 
 static void _wrong_value(ShellUi& self) {
@@ -234,7 +215,7 @@ bool ui_tabs(ShellUi& self, std::initializer_list<const char*> labels, int& sele
 	for (const char* label : labels) {
 		const auto& style = ImGui::GetStyle();
 		const float width = ImGui::CalcTextSize(label).x + 2 * style.FramePadding.x;
-		if (i > 0 && ImGui::GetItemRectMax().x + style.ItemSpacing.x + width < ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x) {
+		if (i > 0 && ImGui::GetItemRectMax().x + style.ItemSpacing.x + width < ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) {
 			ImGui::SameLine();
 		}
 		const bool scripted = _is_acted_on(self, ShellWidgetKind::TAB, label, i == selected ? "true" : "false", true);
@@ -435,7 +416,7 @@ bool ui_list(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::
 
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0, 0, 0, 0.25f});
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * self.scale, 8 * self.scale});
-	ImGui::BeginChild(_id(label).c_str(), {0, height * self.scale}, false, ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_AlwaysUseWindowPadding);
+	ImGui::BeginChild(_id(label).c_str(), {0, height * self.scale}, ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding);
 	int shown = 0;
 	for (const auto& other : names) {
 		if (!ui_matches(other, self.search)) {
@@ -477,7 +458,7 @@ void ui_label(ShellUi& self, mu::StrView label, mu::StrView value) {
 
 void ui_note(ShellUi& self, mu::StrView text, bool is_error) {
 	self.widgets.push_back(ShellWidget { .kind = ShellWidgetKind::LABEL, .label = is_error ? "error" : "note", .value = mu::Str(text), .enabled = true });
-	ImGui::PushFont(self.small_font);
+	ImGui::PushFont(self.font, SMALL_SIZE * self.scale);
 	ImGui::PushStyleColor(ImGuiCol_Text, is_error ? ImVec4{1, 0.45f, 0.40f, 1} : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 	ImGui::PushTextWrapPos(0);
 	ImGui::TextUnformatted(text.data(), text.data() + text.size());

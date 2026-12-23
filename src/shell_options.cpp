@@ -330,12 +330,12 @@ bool shell_capture_event(World& world, const SDL_Event& event) {
 	if (self.screen != ShellScreen::CONTROLS || !_is_capturing(self.capture)) {
 		return false;
 	}
-	const bool is_press = event.type == SDL_KEYDOWN || event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEWHEEL
-		|| event.type == SDL_JOYBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONDOWN;
-	if (!is_press || (event.type == SDL_KEYDOWN && event.key.repeat)) {
+	const bool is_press = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL
+		|| event.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+	if (!is_press || (event.type == SDL_EVENT_KEY_DOWN && event.key.repeat)) {
 		return false;
 	}
-	if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) {
+	if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
 		self.capture = {};
 		return true;
 	}
@@ -420,7 +420,7 @@ static void _draw_joystick(World& world) {
 	bool any = false;
 	for (int i = 0; i < INPUT_JOYSTICKS; i++) {
 		if (const auto& joystick = world.input.joysticks[i]; joystick.handle) {
-			const char* name = SDL_JoystickName(joystick.handle);
+			const char* name = SDL_GetJoystickName(joystick.handle);
 			ui_label(ui, mu::str_tmpf("Joy {}", i + 1), name ? name : "?");
 			any = true;
 		}

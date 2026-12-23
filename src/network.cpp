@@ -256,7 +256,7 @@ void net_chat_open(World& world) {
 	if (net_is_server(self) || net_is_client(self)) {
 		self.chat.is_open = true;
 		self.chat.line.clear();
-		SDL_StartTextInput();
+		SDL_StartTextInput(world.sdl_window);
 	}
 }
 
@@ -265,7 +265,7 @@ bool net_chat_event(World& world, const SDL_Event& event) {
 	if (!self.is_open) {
 		return false;
 	}
-	if (event.type == SDL_TEXTINPUT) {
+	if (event.type == SDL_EVENT_TEXT_INPUT) {
 		for (const char c : text_to_ascii(event.text.text)) {
 			if (c >= 0x20 && c < 0x7F && self.line.size() < NET_CHAT_MAX) {
 				self.line += c;
@@ -273,10 +273,10 @@ bool net_chat_event(World& world, const SDL_Event& event) {
 		}
 		return true;
 	}
-	if (event.type != SDL_KEYDOWN) {
+	if (event.type != SDL_EVENT_KEY_DOWN) {
 		return false; // who lets a key go doesn't hold it anymore
 	}
-	switch (event.key.keysym.sym) {
+	switch (event.key.key) {
 	case SDLK_RETURN:
 	case SDLK_KP_ENTER:
 		if (!self.line.empty()) {

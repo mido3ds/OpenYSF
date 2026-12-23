@@ -88,7 +88,7 @@ TEST_SUITE(test_settings_from_ysflight) {
 TEST_SUITE(test_config_dir) {
 	World world {};
 	world.headless = true;
-	SDL_setenv("OPENYSF_CONFIG_DIR", "", 1);
+	SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", "", 1);
 	mu_test(config_dir(world).empty());
 	mu_test(config_path(world, "settings.cfg").empty());
 	world.settings.volume = 0.5f;
@@ -99,7 +99,7 @@ TEST_SUITE(test_config_dir) {
 	namespace fs = std::filesystem;
 	const auto dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-config-{}", SDL_GetPerformanceCounter()).c_str();
 	mu_defer(fs::remove_all(dir));
-	SDL_setenv("OPENYSF_CONFIG_DIR", (dir / "new").string().c_str(), 1);
+	SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", (dir / "new").string().c_str(), 1);
 
 	const auto path = config_path(world, "settings.cfg");
 	mu_test(config_save(world).empty()); // makes the directory

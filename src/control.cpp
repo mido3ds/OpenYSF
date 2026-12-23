@@ -780,7 +780,7 @@ static mu::Str _parse_press(mu::StrView str, Press& out) {
 }
 
 static mu::Str _event_push(SDL_Event& event) {
-	if (SDL_PushEvent(&event) != 1) {
+	if (!SDL_PushEvent(&event)) {
 		return mu::str_format("the event was lost: {}", SDL_GetError());
 	}
 	return {};
@@ -803,22 +803,22 @@ static mu::Str _cmd_key(World& world, const Args& args, mu::Str&) {
 	SDL_zero(event); // {} is only for the first member of a union
 	event.key.windowID = SDL_GetWindowID(world.sdl_window);
 	// by name and not from each other, that would depend on the keyboard layout of the user
-	event.key.keysym.scancode = SDL_GetScancodeFromName(name.c_str());
-	event.key.keysym.sym = SDL_GetKeyFromName(name.c_str());
-	if (event.key.keysym.scancode == SDL_SCANCODE_UNKNOWN || event.key.keysym.sym == SDLK_UNKNOWN) {
+	event.key.scancode = SDL_GetScancodeFromName(name.c_str());
+	event.key.key = SDL_GetKeyFromName(name.c_str());
+	if (event.key.scancode == SDL_SCANCODE_UNKNOWN || event.key.key == SDLK_UNKNOWN) {
 		return mu::str_format("no key '{}', the names are the ones of SDL: A, F10, Tab, Left, Space", name);
 	}
 
 	if (press != Press::UP) {
-		event.type = SDL_KEYDOWN;
-		event.key.state = SDL_PRESSED;
+		event.type = SDL_EVENT_KEY_DOWN;
+		event.key.down = true;
 		if (auto err = _event_push(event); !err.empty()) {
 			return err;
 		}
 	}
 	if (press != Press::DOWN) {
-		event.type = SDL_KEYUP;
-		event.key.state = SDL_RELEASED;
+		event.type = SDL_EVENT_KEY_UP;
+		event.key.down = false;
 		return _event_push(event);
 	}
 	return {};
@@ -842,7 +842,7 @@ static mu::Str _cmd_mouse(World& world, const Args& args, mu::Str&) {
 		static glm::ivec2 pos; // commands are the only thing that moves the mouse
 		pos += glm::ivec2(dx, dy);
 
-		event.type = SDL_MOUSEMOTION;
+		event.type = SDL_EVENT_MOUSE_MOTION;
 		event.motion.windowID = SDL_GetWindowID(world.sdl_window);
 		event.motion.xrel = dx;
 		event.motion.yrel = dy;
@@ -855,7 +855,7 @@ static mu::Str _cmd_mouse(World& world, const Args& args, mu::Str&) {
 		if (args.size() != 2 || (args[1] != "up" && args[1] != "down")) {
 			return "expected mouse wheel up|down";
 		}
-		event.type = SDL_MOUSEWHEEL;
+		event.type = SDL_EVENT_MOUSE_WHEEL;
 		event.wheel.windowID = SDL_GetWindowID(world.sdl_window);
 		event.wheel.y = args[1] == "up" ? 1 : -1;
 		return _event_push(event);
@@ -872,15 +872,15 @@ static mu::Str _cmd_mouse(World& world, const Args& args, mu::Str&) {
 	else { return mu::str_format("no mouse button '{}'", args[1]); }
 
 	if (press != Press::UP) {
-		event.type = SDL_MOUSEBUTTONDOWN;
-		event.button.state = SDL_PRESSED;
+		event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+		event.button.down = true;
 		if (auto err = _event_push(event); !err.empty()) {
 			return err;
 		}
 	}
 	if (press != Press::DOWN) {
-		event.type = SDL_MOUSEBUTTONUP;
-		event.button.state = SDL_RELEASED;
+		event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+		event.button.down = false;
 		return _event_push(event);
 	}
 	return {};
@@ -890,7 +890,7 @@ static mu::Str _cmd_mouse(World& world, const Args& args, mu::Str&) {
 // Everything arrives with the next step, like keys do.
 static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 	constexpr int AXES = 6, BUTTONS = 16;
-	static int device_index = -1;
+	static SDL_JoystickID id;
 	static SDL_Joystick* joystick;
 
 	if (args[0] == "connect") {
@@ -902,13 +902,17 @@ static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 			return "expected joystick connect [controller]";
 		}
 		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); // a hidden window never has the focus
-		if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) < 0) {
+		if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
 			return mu::str_format("no joysticks: {}", SDL_GetError());
 		}
-		device_index = is_controller
-			? SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0)
-			: SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_FLIGHT_STICK, AXES, BUTTONS, 1);
-		joystick = device_index < 0 ? nullptr : SDL_JoystickOpen(device_index);
+		SDL_VirtualJoystickDesc desc;
+		SDL_INIT_INTERFACE(&desc);
+		desc.type = is_controller ? SDL_JOYSTICK_TYPE_GAMEPAD : SDL_JOYSTICK_TYPE_FLIGHT_STICK;
+		desc.naxes = is_controller ? SDL_GAMEPAD_AXIS_COUNT : AXES;
+		desc.nbuttons = is_controller ? SDL_GAMEPAD_BUTTON_COUNT : BUTTONS;
+		desc.nhats = is_controller ? 0 : 1;
+		id = SDL_AttachVirtualJoystick(&desc);
+		joystick = id == 0 ? nullptr : SDL_OpenJoystick(id);
 		return joystick ? "" : mu::str_format("can't connect: {}", SDL_GetError());
 	}
 
@@ -916,9 +920,9 @@ static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 		return "it isn't connected";
 	}
 	if (args[0] == "disconnect" && args.size() == 1) {
-		SDL_JoystickClose(joystick);
+		SDL_CloseJoystick(joystick);
 		joystick = nullptr;
-		SDL_JoystickDetachVirtual(device_index); // the game still has it open until it sees that
+		SDL_DetachVirtualJoystick(id); // the game still has it open until it sees that
 		return {};
 	}
 
@@ -928,13 +932,13 @@ static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 	int index;
 	if (args[0] == "axis") {
 		double value;
-		if (auto err = _parse_index(args[1], SDL_JoystickNumAxes(joystick), index); !err.empty()) {
+		if (auto err = _parse_index(args[1], SDL_GetNumJoystickAxes(joystick), index); !err.empty()) {
 			return err;
 		}
 		if (auto err = _parse_num(args[2], -1, 1, value); !err.empty()) {
 			return err;
 		}
-		SDL_JoystickSetVirtualAxis(joystick, index, std::round(value * 32767));
+		SDL_SetJoystickVirtualAxis(joystick, index, std::round(value * 32767));
 	} else if (args[0] == "hat") {
 		double x, y;
 		for (const auto& [str, out] : {std::pair{&args[1], &x}, std::pair{&args[2], &y}}) {
@@ -942,29 +946,29 @@ static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 				return err;
 			}
 		}
-		if (SDL_JoystickNumHats(joystick) == 0) {
+		if (SDL_GetNumJoystickHats(joystick) == 0) {
 			return "it has no hat";
 		}
-		SDL_JoystickSetVirtualHat(joystick, 0, (x > 0 ? SDL_HAT_RIGHT : x < 0 ? SDL_HAT_LEFT : 0) | (y > 0 ? SDL_HAT_UP : y < 0 ? SDL_HAT_DOWN : 0));
+		SDL_SetJoystickVirtualHat(joystick, 0, (x > 0 ? SDL_HAT_RIGHT : x < 0 ? SDL_HAT_LEFT : 0) | (y > 0 ? SDL_HAT_UP : y < 0 ? SDL_HAT_DOWN : 0));
 	} else if (args[0] == "button") {
 		Press press;
-		if (auto err = _parse_index(args[1], SDL_JoystickNumButtons(joystick), index); !err.empty()) {
+		if (auto err = _parse_index(args[1], SDL_GetNumJoystickButtons(joystick), index); !err.empty()) {
 			return err;
 		}
 		if (auto err = _parse_press(args[2], press); !err.empty()) {
 			return err;
 		}
 		if (press != Press::UP) {
-			SDL_JoystickSetVirtualButton(joystick, index, SDL_PRESSED);
-			SDL_JoystickUpdate(); // queue it, otherwise a press is over before SDL looks
+			SDL_SetJoystickVirtualButton(joystick, index, true);
+			SDL_UpdateJoysticks(); // queue it, otherwise a press is over before SDL looks
 		}
 		if (press != Press::DOWN) {
-			SDL_JoystickSetVirtualButton(joystick, index, SDL_RELEASED);
+			SDL_SetJoystickVirtualButton(joystick, index, false);
 		}
 	} else {
 		return mu::str_format("the joystick can't '{}'", args[0]);
 	}
-	SDL_JoystickUpdate();
+	SDL_UpdateJoysticks();
 	return {};
 }
 
@@ -1080,13 +1084,17 @@ static mu::Str _cmd_net(World& world, const Args& args, mu::Str& out) {
 
 static mu::Str _cmd_text(World&, const Args& args, mu::Str&) {
 	const auto is_rest = [](char c) { return (c & 0xC0) == 0x80; }; // of a letter in UTF-8
+	static mu::Vec<mu::Str> letters; // events only point to them
+	letters.clear();
+	letters.reserve(args[0].size());
 	for (size_t i = 0; i < args[0].size();) {
-		SDL_Event event {};
-		event.type = SDL_TEXTINPUT;
-		size_t length = 0;
+		auto& letter = letters.emplace_back();
 		do {
-			event.text.text[length++] = args[0][i++];
-		} while (i < args[0].size() && is_rest(args[0][i]) && length < 4);
+			letter += args[0][i++];
+		} while (i < args[0].size() && is_rest(args[0][i]) && letter.size() < 4);
+		SDL_Event event {};
+		event.type = SDL_EVENT_TEXT_INPUT;
+		event.text.text = letter.c_str();
 		if (auto err = _event_push(event); !err.empty()) {
 			return err;
 		}
@@ -1673,8 +1681,8 @@ static mu::Str _run_command(World& world, mu::StrView line, mu::Str& out) {
 void control_loop(World& world) {
 	// Only commands change the world, not what the user does to the window.
 	// SDL_PushEvent() still works for ignored events.
-	for (const auto type : {SDL_KEYDOWN, SDL_KEYUP, SDL_TEXTINPUT, SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEWHEEL}) {
-		SDL_EventState(type, SDL_IGNORE);
+	for (const auto type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_INPUT, SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP, SDL_EVENT_MOUSE_WHEEL}) {
+		SDL_SetEventEnabled(type, false);
 	}
 
 	// pictures of the game and not of its debugger, `set settings.debug_ui 1` brings it back
