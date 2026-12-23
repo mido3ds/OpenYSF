@@ -272,7 +272,7 @@ static const ScreenInfo SCREENS[] = {
 	{"pause",             "Pause",                 _draw_pause, {0.34f, 0.18f}, {0.66f, 0.82f}},
 	{"supply",            "Refuel and reload",     shell_draw_supply, {0, 0}, LEFT, true},
 	{"players",           "Players",               _draw_players, {0, 0}, LEFT, true},
-	{"result",            "Flight over",           _draw_result, {0.28f, 0.1f}, {0.72f, 0.9f}},
+	{"result",            "Flight over",           _draw_result, {0.28f, 0.03f}, {0.72f, 0.97f}},
 };
 static_assert(std::size(SCREENS) == (int) ShellScreen::COUNT);
 
@@ -420,13 +420,12 @@ void shell_back(World& world) {
 			self.is_joining = false;
 			hook_flight_end(world);
 		}
-		if (self.screen == ShellScreen::OPTIONS) {
-			self.error = config_save(world);
-			if (!self.error.empty()) {
-				mu::log_error("{}", self.error);
-			}
-		}
+		const auto error = self.screen == ShellScreen::OPTIONS ? config_save(world) : mu::Str();
 		shell_open(world, self.came_from);
+		if (!error.empty()) {
+			mu::log_error("{}", error);
+			self.error = error;
+		}
 	}
 }
 
@@ -487,9 +486,12 @@ static void _network_flight_began(World& world) {
 
 static void _request_handle(World& world, ShellRequest request) {
 	auto& self = world.shell;
+	if (request == ShellRequest::NONE) {
+		return; // what went wrong the last time stays there to read
+	}
 	self.error.clear();
 	switch (request) {
-	case ShellRequest::NONE: return;
+	case ShellRequest::NONE: break;
 	case ShellRequest::FLY:
 		self.error = _fly_setup(world);
 		if (self.error.empty()) {

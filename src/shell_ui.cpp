@@ -467,7 +467,9 @@ void ui_heading(ShellUi& self, mu::StrView text) {
 void ui_label(ShellUi& self, mu::StrView label, mu::StrView value) {
 	self.widgets.push_back(ShellWidget { .kind = ShellWidgetKind::LABEL, .label = mu::Str(label), .value = mu::Str(value), .enabled = true });
 	_row_label(label, true);
+	ImGui::PushTextWrapPos(0);
 	ImGui::TextUnformatted(value.data(), value.data() + value.size());
+	ImGui::PopTextWrapPos();
 }
 
 void ui_note(ShellUi& self, mu::StrView text, bool is_error) {

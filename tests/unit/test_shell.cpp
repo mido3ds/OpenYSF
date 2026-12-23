@@ -2,10 +2,12 @@
 #include "tests/fixtures.h"
 
 #include <filesystem>
+#include <fstream>
 #include <set>
 
 #include "src/config.h"
 #include "src/imgui.h"
+#include <imgui_internal.h>
 #include "src/shell.h"
 
 // The menus over a flight in tests/fixtures, without window and pictures.
@@ -265,6 +267,10 @@ TEST_SUITE(test_shell_begins_game_modes) {
 		mu_test((world.camera.aircraft == nullptr) == (kind == ModeKind::GROUND_TO_AIR));
 		if (kind == ModeKind::INTERCEPT) {
 			mu_test(mode.settings.opponents == 2 && !mode.settings.attackers.escort && mode.settings.attackers.bombs);
+			mu_test(mode.settings.wingmen == 1);
+		}
+		if (kind == ModeKind::RACE) {
+			mu_test(mode.settings.wingmen == 0 && !test.widget("Wingmen")); // nobody could have asked for one
 		}
 		_run(world, 1);
 		mu_test(mode.is_running);
@@ -364,6 +370,81 @@ TEST_SUITE(test_shell_shows_the_replay) {
 	mu_test(test.act("Go on flying").empty());
 	_run(world, 1);
 	mu_test(world.sim.time > time + 0.5); // no pause is left
+}
+
+// what went wrong is there until the user does something else
+TEST_SUITE(test_shell_errors_stay) {
+	ShellTest test;
+	auto& world = test.world;
+	_add_base(world);
+	const auto shows_error = [&] {
+		for (int i = 0; i < 30; i++) {
+			test.frame();
+		}
+		return test.widget("error") != nullptr;
+	};
+	shell_begin(world);
+	config_write_file(config_path(world, "flights") + "/broken.yfs", "nothing");
+	test.act("Open flight");
+	mu_test(!shows_error());
+	test.act("Flight", "My flights/broken.yfs");
+	test.act("Open");
+	mu_test(shows_error() && test.widget("error")->value == "This file is no flight");
+	test.escape();
+	mu_test(!shows_error());
+
+	// a field where nobody can play that
+	world.scenery_templates["TEST_SEA"] = {.name = "TEST_SEA", .fld = fixture_path("scenery/hills.fld"), .stp = fixture_path("modes/base.stp")};
+	test.act("Intercept mission");
+	test.frame();
+	mu_test(test.act("Field", "TEST_SEA").empty());
+	test.act("Fly");
+	mu_test(test.screen() == ShellScreen::INTERCEPT && shows_error() && !world.mode.is_running);
+	mu_test(shell_shows_demo(world) && world.camera.aircraft);
+	mu_test(test.act("Field", "TEST_BASE").empty() && test.act("Aircraft", "TEST_JET").empty());
+	test.act("Fly");
+	mu_test(test.screen() == ShellScreen::NONE && world.mode.is_running);
+
+	// waves of enemies are in no file
+	test.escape();
+	test.act("Save flight");
+	mu_test(shows_error() && !test.widget("Save")->enabled);
+	test.escape();
+	mu_test(test.screen() == ShellScreen::PAUSE && !shows_error());
+
+	// the options can't be saved
+	test.act("Options");
+	test.frame();
+	std::filesystem::remove_all(test.config_dir);
+	std::ofstream(test.config_dir) << "a file in the place of the directory";
+	test.escape();
+	mu_test(test.screen() == ShellScreen::PAUSE && shows_error());
+	std::filesystem::remove(test.config_dir);
+}
+
+// nothing of the result is below the end of its panel, whatever the reason
+TEST_SUITE(test_shell_result_fits) {
+	ShellTest test;
+	auto& world = test.world;
+	shell_begin(world);
+	test.act("Fly now");
+	world.flight_result = {.outcome = FlightOutcome::FAILURE, .reason = "THE BASE STANDS, BUT YOU STOPPED NOBODY AND THEN SOME MORE WORDS", .time = 65};
+	aircraft_damage(world, 0, 1e6f, DamageCause::GROUND, {});
+	test.escape();
+	test.escape();
+	mu_test(test.screen() == ShellScreen::RESULT);
+	test.act("Replay");
+	world.shell.error = "There is no recording of this flight";
+	for (const auto size : {glm::ivec2{1080, 720}, {800, 600}, {1920, 1080}, {640, 480}}) {
+		world.headless_size = size;
+		for (int i = 0; i < 3; i++) {
+			test.frame();
+		}
+		mu_test(test.widget("Reason") && test.widget("Save flight"));
+		for (const auto* window : GImGui->Windows) {
+			mu_test(!window->Active || window->ScrollMax.y == 0);
+		}
+	}
 }
 
 // that nobody listens to
