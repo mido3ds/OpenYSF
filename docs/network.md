@@ -10,12 +10,15 @@ open-ysf --host --bind 0.0.0.0 --name Anna     # everybody who can reach this co
 open-ysf --join 192.168.0.5 --name Bob         # port 7915 if there is no :port
 open-ysf --dedicated --bind 0.0.0.0 --scenery SMALL_MAP    # no window, no player, until Ctrl+C
 ```
+- `-server <name> [<scenery>]`, `-client <name> <host>` and `-netport <port>` are the options of the manual for the same.
 - Nothing listens and nothing is sent unless somebody asks for it by one of these, by a menu or by the `net` command of
   `--control`. The game never contacts a server that the user didn't name.
 - Without `--bind` a server listens on 127.0.0.1, where only programs of the same computer can reach it.
 - The traffic isn't encrypted and there are no passwords. Play with people you know. A server on the internet needs UDP port 7915
   forwarded to it.
 - F12 (`INFLTMESSAGE`) begins a line to the others, Enter sends it, Escape doesn't, and the up arrow brings the last one back.
+- Who joins begins at the start position that he chose (`NetOptions::start`), or one after the other at those of the scenery. His team is
+  the one that he chose, else `DEFIFFCLNT`, but in a mission or a game mode all are in the team of the host.
 - Everybody needs the same scenery files. Who doesn't have an aircraft that another one flies sees a different one.
 - Defaults come from `config/network.cfg`: `PORTNUMBER`, `DEFAULTUSR`, `DEFAULTHST` (what a menu offers), `DISABLCHAT`,
   `MLTCONNLMT` (players from the same address), `SHWUSRNAME` (distance to see names), `DEFIFFSRVR`, `DEFIFFCLNT`, `WELCOMEMSG` with

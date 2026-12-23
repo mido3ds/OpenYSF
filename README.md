@@ -96,7 +96,8 @@ Or in the one that the environment variable `OPENYSF_CONFIG_DIR` says. The first
 
 # Missions
 `open-ysf EscortMission.yfs` flies a mission: a file, or the name of one in `<assets>/mission`.
-`-flyyfs EscortMission.yfs` does the same, as in YSFLIGHT. So do `-endurance` and `-intercept`, `open-ysf --help` has their arguments.
+`-flyyfs EscortMission.yfs` does the same, as in YSFLIGHT. So do `-freeflight`, `-endurance` and
+`-intercept`, `open-ysf --help` has their arguments.
 
 # Replay
 Every flight is recorded in memory. "Replay" in the menu after a flight shows it, but not while others play with you.
@@ -135,7 +136,8 @@ open-ysf --host --bind 0.0.0.0 --name Anna      # others can join you
 open-ysf --join 192.168.0.5 --name Bob          # by your address
 open-ysf --dedicated --bind 0.0.0.0             # a server without a window
 ```
-Or "Network play" in the main menu. "Players" in the menu of Escape lets others join the flight that you are in, also a mission or a game
+`-server Anna SMALL_MAP`, `-client Bob 192.168.0.5` and `-netport 7915` of YSFLIGHT work too, such a server also needs `--bind` for others.
+Or "Network play" in the main menu, where you choose your team and where to begin. "Players" in the menu of Escape lets others join the flight that you are in, also a mission or a game
 mode: they come into your team. There you can send somebody away, too.
 
 Without `--bind` only games on the same computer can join. It is for OpenYSF only, YSFLIGHT talks another language.

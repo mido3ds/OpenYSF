@@ -126,6 +126,7 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 ## Tests
 - Unit: one suite is one `TEST_SUITE(test_something)` in `tests/unit/*.cpp` with `mu_test(condition)` checks. ctest runs
   every suite in its own process, and `open-ysf-tests <filter>` runs the ones that match.
+- Debug builds check every index of a `mu::Vec` and end with SIGTRAP at a wrong one, `_LIBCPP_HARDENING_MODE` in CMakeLists.txt.
 - `tests/fixtures.h` makes a `World` from `tests/fixtures/`, it needs no YSFLIGHT files, window or sound.
 - A unit suite that needs the original files starts with `TEST_NEEDS_ASSETS()`, and is reported as skipped without them.
   If it runs the whole game it sets `world.headless = true` before `game_init()`.
@@ -151,7 +152,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 - `tests/fixtures/weapons/` has a fighter, a bomber, a gunship and an anti-aircraft gun, `tests/weapons.h` puts them in an empty world.
   Guns on the ground and gunners fire by themselves when `iff` differs. `test_assets_weapons` fires all that the original files carry.
 - `tests/fixtures/missions/all_tokens.yfs` has every keyword of missions, `tests/fixtures/mission/` is the directory that the game
-  finds missions in. `test_assets_missions` flies all original ones for a minute, saves them and loads them again.
+  finds missions in. `test_assets_missions` flies all original ones for a minute, saves them and loads them again, and
+  `test_assets_winning` lets the autopilot win two of them.
 - What is on the HUD is in `tests/unit/test_hud.cpp`: `canvas.hud_geoms.list_texts` and `list_lines`, no window needed.
 - Never commit an original file, or a part or a screenshot of one.
 
@@ -219,28 +221,32 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Missions**: `mission_start(world, mission)` begins one, it brings the scenery and all aircraft with the next `sim_load()`. The
   mission gives its orders by `pilot_command()`, and leaves a pilot alone who got another one. What it allows and loads is on
   the aircraft, so nobody has to ask it. It ends when anything else loads a scenery. `mission_from_world()` and `mission_save()`
-  save a flight, with a mission or without.
+  save a flight, with a mission or without: what is left of it, with everything where it is now. Ask `mission_why_not_saved()`
+  before, a game mode with waves, a clock or gates has no place in a `.yfs` file.
 - **Result**: `World::flight_result` is the only place that says how a flight ended, for missions and game modes. Who judges it calls
   `flight_finish(world, outcome, reason)` once, that tells the player and all others in a network game. The menus show it some seconds
   later. `flight_score()` has the points for kills of both.
 - **Replay**: `replay_record` is the last system of a step. A replay puts the recorded state in the real aircraft and ground
   objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
-  visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. There is none
-  while others play with this computer, their time goes on.
+  visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. What isn't in
+  the world anymore is added for the replay and removed after it, so indices of the end don't change. In a recording things are named
+  by their ids. There is none while others play with this computer, their time goes on.
 - **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
-  Pilots don't get out of the way of their own leader.
+  Pilots don't get out of the way of their own leader. In a fight everybody gets out of the way of everybody, `_avoid_collision()`.
   `Pilot::skill` (0 to 1) is how much of the allowed g one uses in a fight. `FLY_OVER` passes over a place, `GO_TO` circles there.
 - **Game modes**: `mode_start(world, settings)` checks the settings and returns what is wrong. The next `sim_load` loads the scenery
-  again and `sys::mode_load` places everybody. `sys::mode_update` runs after all that damages, and only reads `World::damage_events`
+  again and `sys::mode_load` places everybody. What only the loaded scenery shows, like no land for tanks or no base, ends the mode at
+  once and is in `ModeRun::error`. `sys::mode_update` runs after all that damages, and only reads `World::damage_events`
   to count. The guns on the ground of the player's own team are silent, else a base wins without him. Whoever loads another scenery ends
   the mode. `World::mode` is for reading, `mode_start` with `World::mode.settings`
   tries again.
 - **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
   `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
-  place of its ground path.
+  place of its ground path. `vehicle_place(world, name, near)` adds one on dry, level and free land and gets in.
 - **Carriers**: `CarrierGear` is what a ship has, `Aircraft::carrier_pull` what it does to an aircraft now. Full throttle without
-  brakes on the catapult is a launch, the hook goes down with the brake. `carrier_pull()` returns an acceleration, only the physics
-  adds it. Computers that stand on a deck are rolled to a free catapult by `carrier_bring_to_catapult()`, one after the other.
+  brakes on the catapult is a launch, with brakes the holdback bar keeps it there at any thrust, the hook goes down with the brake.
+  `carrier_pull()` returns an acceleration, only the physics adds it. Computers that stand on a deck are rolled to a free catapult by
+  `carrier_bring_to_catapult()`, one after the other.
 - **Supply**: `supply_offer(world, aircraft)` is the only rule about who can refuel where. `shell_update` takes `Events::supply` and opens the
   menu, which begins with `supply_usual` (`RELDCMND` of a mission) and gives the aircraft its loads by `supply_take`.
 - **Helicopters**: `Aircraft::rotor.exists` is for `AIRCLASS HELICOPTER`. The throttle asks for a climb and the stick for a lean, so
@@ -262,6 +268,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   each frame by the widgets of `shell_ui.h` and nothing else, so that keys, game controllers and scripts can use it. No two widgets of
   a screen have the same label. It changes `Shell::setup` or the settings at once, but what loads or ends a flight it puts to
   `Shell::request`, and `shell_update()` does that between two frames. Screens have no rules, they ask by `shell_hooks.h`.
+  `Shell::error` stays on the screen until the next request or another screen.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
   one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. Nothing is ever written to the assets directory. What
   Ctrl changes in a flight is only for that one, `quick_settings_end()` takes it back.
@@ -306,7 +313,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **HUD**: draw with a `HudPen`, never with places on the canvas. 0 is the middle of its plane and 1 its upper edge, x is as long as y.
   In the cockpit the plane is the glass, so the pitch ladder, the velocity vector and the target are where they are outside.
   Lines are above all that is filled, unless `canvas_hud_layer_begin()` begins a new layer. What must be readable in front of others
-  is a `pen_label()`, and warnings go to `_warnings()` in `src/hud.cpp`, side by side above the middle.
+  is a `pen_label()`, and warnings go to `_warnings()` in `src/hud.cpp`, side by side above the middle. Messages wrap in the space
+  between the numbers at the left and the list of weapons, so whoever draws there says how far that goes.
 - **step_start** of aircraft and ground objects is the pose when the step began, after loading. Collisions are searched on the
   way from there, so nothing is too fast for them, and moving something by hand between two steps is never a collision.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
@@ -811,8 +819,7 @@ OpenGL wrappers (graphics.h):
   `LOWFUEL`. They are read into fields with a comment that says so.
 - `flight.cfg` and `option.cfg` are only read as long as the user has no `settings.cfg`, and of them what `Settings` has. `ANTIALIAS`, `ZBUFFQUAL`
   and other options of old graphics cards aren't.
-- Speeds and lengths of catapults and wires are guessed, and so are distances, times and scores of the game modes. One
-  that ends after some time is won by a player who does nothing, if his base survives.
+- Speeds and lengths of catapults and wires are guessed, and so are distances, times and scores of the game modes.
 - The gates of a race can be passed at any height and up to 500 m beside them, because computers fly over the hills.
 - Regions of friendly tanks, `CANMOVON` and the outside cameras of ground vehicles do nothing. A vehicle drives over all land, and
   its weapon helps to aim.
@@ -824,8 +831,8 @@ OpenGL wrappers (graphics.h):
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
   mountains.
-- Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. Weak ones like that of the P-51 hardly climb
-  after they took off.
+- Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. G4M and
+  LANCASTER roll for more than a minute until they take off, and a full B-29 stays parked where the runway is too short for it.
 - Multiplayer is only tested on one computer and with simulated loss and latency, and the Winsock part of `src/net_socket.cpp` was never compiled.
   What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
