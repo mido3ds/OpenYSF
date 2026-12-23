@@ -292,10 +292,9 @@ TEST_SUITE(test_race_gate) {
 		race_update(world, race);
 		return race.racers[0].passed;
 	};
-	mu_test(fly({400, -100, 4000}, {400, -100, 5000}) == 0); // radius 300 m
-	mu_test(fly({0, -700, 4000}, {0, -700, 5000}) == 0); // too high
+	mu_test(fly({600, -100, 4000}, {600, -100, 5000}) == 0); // too far beside it
 	mu_test(fly({3500, -100, 7000}, {3500, -100, 9000}) == 0); // not its turn
-	mu_test(fly({0, -100, 4000}, {0, -100, 5000}) == 1); // in one step
+	mu_test(fly({400, -700, 4000}, {400, -700, 5000}) == 1); // in one step, and as easy as for the computers
 	mu_test(race_time_text(83.44f) == "1:23.4" && race_time_text(59.96f) == "1:00.0");
 
 	// it's only air

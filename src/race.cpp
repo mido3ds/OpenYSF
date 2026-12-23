@@ -6,9 +6,10 @@
 #include "world.h"
 
 // shortcut: guessed. The name says 500 ft, and the thing to fly at is that high above its origin
-constexpr float GATE_HEIGHT = 137, GATE_CEILING = 2; // m, radii
-// m, at any height. shortcut: computers turn too wide for the real one and fly over the hills, until they plan their turns ahead
-constexpr float COMPUTER_RADIUS = 500;
+constexpr float GATE_HEIGHT = 137; // m
+// m around a gate, at any height, for everybody. HTRADIUS of the files is a third of it. shortcut: computers turn too wide for
+// that and fly over the hills, take the real size for all when they plan their turns ahead
+constexpr float PASS_RADIUS = 500;
 
 ///////////////////////////// the course /////////////////////////////
 
@@ -66,11 +67,11 @@ bool race_prepare(const World& world, Race& self, const glm::vec3& start, const 
 		std::reverse(self.gates.begin() + 1, self.gates.end());
 	}
 
-	// they don't follow the valleys, see COMPUTER_RADIUS
+	// they don't follow the valleys, see PASS_RADIUS
 	self.altitude = -INFINITY;
 	for (int i = 0; i < count; i++) {
 		const auto from = self.gates[i].pos, way = self.gates[(i+1) % count].pos - from;
-		const auto across = normalize_or_zero(glm::vec3{way.z, 0, -way.x}) * COMPUTER_RADIUS;
+		const auto across = normalize_or_zero(glm::vec3{way.z, 0, -way.x}) * PASS_RADIUS;
 		constexpr int STEPS = 20;
 		for (int step = 0; step < STEPS; step++) {
 			for (const float side : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
@@ -93,13 +94,11 @@ PilotOrder race_order(const Race& self, const Race::Racer& racer, float speed) {
 	return {.task = PilotTask::FLY_OVER, .position = race_next_gate(self, racer).pos, .altitude = self.altitude, .speed = speed};
 }
 
-// ceiling: metres above the gate
-static bool _is_passed(const Race::Gate& gate, const glm::vec3& from, const glm::vec3& to, float radius, float ceiling) {
+static bool _is_passed(const Race::Gate& gate, const glm::vec3& from, const glm::vec3& to) {
 	const auto way = to - from;
 	const auto level = glm::vec2(way.x, way.z), start = glm::vec2(from.x, from.z) - glm::vec2(gate.pos.x, gate.pos.z);
 	const float t = clamp(-glm::dot(start, level) / std::max(glm::length2(level), 1e-6f), 0.0f, 1.0f);
-	const float height = gate.pos.y - glm::mix(from.y, to.y, t);
-	return glm::length(start + t * level) < radius && height < ceiling;
+	return glm::length(start + t * level) < std::max(gate.radius, PASS_RADIUS);
 }
 
 void race_update(World& world, Race& self) {
@@ -116,8 +115,7 @@ void race_update(World& world, Race& self) {
 		}
 		const bool is_player = index == player;
 		const auto gate = race_next_gate(self, racer);
-		if (!_is_passed(gate, aircraft.step_start.translation, aircraft.translation,
-			is_player ? gate.radius : COMPUTER_RADIUS, is_player ? GATE_CEILING * gate.radius : INFINITY)) {
+		if (!_is_passed(gate, aircraft.step_start.translation, aircraft.translation)) {
 			continue;
 		}
 
