@@ -519,9 +519,13 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 	world.loop_timer.delta_time = dt;
 	for (int i = 0; i < (int) count; i++) {
 		sys::events_collect(world);
+		shell_update(world);
 		sim_advance(world, dt);
 		if (world.headless) {
 			sys::camera_update(world);
+			if (shell_is_open(world.shell)) {
+				shell_frame_without_picture(world);
+			}
 			memory_reset_tmp();
 		} else {
 			render_frame(world);
@@ -530,6 +534,62 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 	}
 
 	_put(out, "time", world.sim.time);
+	return {};
+}
+
+// Whatever a menu shows after the command. Each one takes a frame of the menus, but no simulated time.
+static mu::Str _cmd_menu(World& world, const Args& args, mu::Str& out) {
+	auto& self = world.shell;
+	const mu::StrView what = args.empty() ? mu::StrView("show") : mu::StrView(args[0]);
+	const size_t expected = what == "show" ? 1 : what == "set" ? 3 : 2;
+	if ((what != "show" && what != "open" && what != "press" && what != "set") || std::max<size_t>(args.size(), 1) != expected) {
+		return "expected menu [show | open <screen> | press <label> | set <label> <value>]";
+	}
+	if (what == "open") {
+		const auto screen = shell_screen_find(args[1]);
+		if (screen == ShellScreen::COUNT || screen == ShellScreen::NONE) {
+			mu::Str names;
+			for (int i = 1; i < (int) ShellScreen::COUNT; i++) {
+				mu::str_push(names, " {}", shell_screen_name((ShellScreen) i));
+			}
+			return mu::str_format("no screen '{}', there are{}", args[1], names);
+		}
+		const bool is_about_flight = screen == ShellScreen::SAVE || screen >= ShellScreen::PAUSE;
+		if (is_about_flight && !(self.enabled ? self.in_flight : world.camera.aircraft != nullptr)) {
+			return "there is no flight";
+		}
+		shell_open(world, screen);
+	} else if (what != "show") {
+		if (!shell_is_open(self)) {
+			return "no menu is open";
+		}
+		self.ui.action = {.is_waiting = true, .label = args[1], .value = args.size() > 2 ? args[2] : mu::Str(), .has_value = args.size() > 2};
+	}
+	world.loop_timer.delta_time = 0;
+	if (shell_is_open(self)) {
+		shell_frame_without_picture(world);
+		if (what != "open" && what != "show" && !self.ui.action.error.empty()) {
+			return self.ui.action.error;
+		}
+	}
+	shell_update(world);
+	if (shell_is_open(self)) {
+		shell_frame_without_picture(world); // what it looks like now
+	}
+
+	_put(out, "screen", shell_screen_name(self.screen));
+	_put(out, "in_flight", self.in_flight);
+	_open(out, "widgets", '[');
+	for (const auto& widget : shell_is_open(self) ? self.ui.widgets : mu::Vec<ShellWidget>()) {
+		_open(out, "", '{');
+		_put(out, "kind", SHELL_WIDGET_KINDS[(int) widget.kind]);
+		_put(out, "label", widget.label);
+		_put(out, "value", widget.value);
+		_put(out, "enabled", widget.enabled);
+		_put(out, "focused", widget.focused);
+		out += '}';
+	}
+	out += ']';
 	return {};
 }
 
@@ -846,6 +906,8 @@ static const Command COMMANDS[] = {
 	{"mouse", "move <dx> <dy> | down|up|press left|middle|right | wheel up|down", 2, 3, "mouse, seen by the next step", _cmd_mouse},
 	{"joystick", "connect [controller] | disconnect | axis <n> <value> | button <n> down|up|press | hat <x> <y>", 1, 3,
 		"a virtual joystick or game controller, seen by the next step", _cmd_joystick},
+	{"menu", "[show | open <screen> | press <label> | set <label> <value>]", 0, 3,
+		"use the menus as a player does, returns the screen and its widgets. The first one gives the Escape key to them", _cmd_menu},
 	{"set", "<path> <value>...", 2, 4, "change something at once", _cmd_set},
 
 	{"pilot", "<index> none|circle|straight|heading|go-to|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,

@@ -48,6 +48,7 @@ void game_init(World& world) {
 
 void game_free(World& world) {
 	window_remember(world);
+	quick_settings_end(world); // only of the flight
 	if (const auto error = config_save(world); !error.empty()) {
 		mu::log_error("{}", error);
 	}
@@ -169,9 +170,13 @@ void render_frame(World& world) {
 	sys::camera_update(world);
 
 	_view_prepare(world);
-	sys::hud_prepare_render(world);
-	sys::input_prepare_render(world);
-	sys::bomb_sight_prepare_render(world);
+	if (!shell_shows_demo(world)) {
+		sys::hud_prepare_render(world);
+		if (!shell_is_open(world.shell)) {
+			sys::input_prepare_render(world);
+		}
+		sys::bomb_sight_prepare_render(world);
+	}
 	sys::hud_geoms_demo(world);
 
 	sys::canvas_rendering_begin(world);
@@ -189,6 +194,7 @@ void render_frame(World& world) {
 		sys::imgui_logs_window(world);
 		sys::imgui_overlay_text(world);
 	}
+	shell_draw(world);
 	sys::imgui_rendering_end(world);
 
 	sys::canvas_rendering_end(world);

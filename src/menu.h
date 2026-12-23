@@ -4,8 +4,8 @@
 
 struct World;
 
-// What the number keys do as long as it's open, see Events::menu_digit. The menus of receivers, autopilot, radio and sub window
-// share these keys and the place on the picture, so only one is open at a time: who opens one calls menus_close() before.
+// What the number keys do as long as it's open, see Events::menu_digit. The menus of receivers, autopilot, radio, sub window and quick
+// configuration share these keys and the place on the picture, so only one is open at a time: who opens one calls menus_close() before.
 struct Menu {
 	mu::Str title;
 	mu::Vec<mu::Str> rows; // "1 CIRCLE", empty if it's closed

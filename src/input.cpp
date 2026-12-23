@@ -41,6 +41,11 @@ void input_release_all(World& world) {
 		_button_changed(world, button.device, button.code, false);
 		button.was_pressed = false;
 	}
+	for (const auto& function : axis_functions()) {
+		if (function.event) {
+			(world.events.*function.event).reset();
+		}
+	}
 	std::fill(std::begin(world.events.keys_down), std::end(world.events.keys_down), false);
 	world.events.camera_flying_rotate_enabled = false;
 }
@@ -177,6 +182,33 @@ static int _joystick_slot(const Input& self, SDL_JoystickID id, bool is_controll
 	return -1;
 }
 
+bool input_event_button(const Input& self, const SDL_Event& event, int& device, int& code) {
+	switch (event.type) {
+	case SDL_KEYDOWN: case SDL_KEYUP:
+		device = INPUT_KEYBOARD;
+		code = event.key.keysym.sym;
+		return true;
+	case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP:
+		device = INPUT_MOUSE;
+		code = event.button.button == SDL_BUTTON_RIGHT ? 1 : event.button.button == SDL_BUTTON_MIDDLE ? 2 : event.button.button - 1;
+		return true;
+	case SDL_MOUSEWHEEL:
+		device = INPUT_WHEEL;
+		code = event.wheel.y > 0 ? 1 : -1;
+		return event.wheel.y != 0;
+	case SDL_JOYBUTTONDOWN: case SDL_JOYBUTTONUP:
+		device = _joystick_slot(self, event.jbutton.which, false);
+		code = event.jbutton.button;
+		return device != -1;
+	case SDL_CONTROLLERBUTTONDOWN: case SDL_CONTROLLERBUTTONUP:
+		device = _joystick_slot(self, event.cbutton.which, true);
+		code = event.cbutton.button;
+		return device != -1;
+	default:
+		return false;
+	}
+}
+
 float input_axis_with_dead_zone(float value, float dead_zone) {
 	if (std::abs(value) <= dead_zone) {
 		return 0;
@@ -304,12 +336,31 @@ namespace sys {
 		auto& input = world.input;
 
 		// pressed since the last call, a key that was also released since then still counts once
-		bool tapped[SDL_NUM_SCANCODES] {};
+		bool tapped[SDL_NUM_SCANCODES] {}, tapped_for_imgui[SDL_NUM_SCANCODES] {};
 		glm::ivec2 mouse_motion {};
+
+		// ImGui only looks at keys once in a frame, so one that was also released in the last one was released later for it
+		for (const auto& key_up : input.late_key_ups) {
+			ImGui_ImplSDL2_ProcessEvent(&key_up);
+		}
+		input.late_key_ups.clear();
 
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
-			ImGui_ImplSDL2_ProcessEvent(&event);
+			if (shell_capture_event(world, event)) {
+				continue;
+			}
+			if (event.type == SDL_KEYUP && tapped_for_imgui[event.key.keysym.scancode]) {
+				input.late_key_ups.push_back(event);
+			} else {
+				ImGui_ImplSDL2_ProcessEvent(&event);
+			}
+			if (event.type == SDL_KEYDOWN) {
+				tapped_for_imgui[event.key.keysym.scancode] = true;
+			}
+			if (shell_handle_event(world, event)) {
+				continue;
+			}
 
 			if (event.type == SDL_MOUSEMOTION) {
 				self.mouse_pos = {event.motion.x, event.motion.y};
@@ -319,8 +370,9 @@ namespace sys {
 				if (event.button.button == SDL_BUTTON_RIGHT) {
 					self.camera_flying_rotate_enabled = is_down;
 				}
-				_button_changed(world, INPUT_MOUSE,
-					event.button.button == SDL_BUTTON_RIGHT ? 1 : event.button.button == SDL_BUTTON_MIDDLE ? 2 : event.button.button - 1, is_down);
+				if (int device, code; input_event_button(input, event, device, code)) {
+					_button_changed(world, device, code, is_down);
+				}
 			} else if (event.type == SDL_MOUSEWHEEL && event.wheel.y != 0) {
 				_button_changed(world, INPUT_WHEEL, event.wheel.y > 0 ? 1 : -1, true);
 				_button_changed(world, INPUT_WHEEL, event.wheel.y > 0 ? 1 : -1, false);
@@ -359,13 +411,10 @@ namespace sys {
 						_joystick_disconnect(world, slot);
 					}
 				}
-			} else if (event.type == SDL_JOYBUTTONDOWN || event.type == SDL_JOYBUTTONUP) {
-				if (const int slot = _joystick_slot(input, event.jbutton.which, false); slot != -1) {
-					_button_changed(world, slot, event.jbutton.button, event.type == SDL_JOYBUTTONDOWN);
-				}
-			} else if (event.type == SDL_CONTROLLERBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONUP) {
-				if (const int slot = _joystick_slot(input, event.cbutton.which, true); slot != -1) {
-					_button_changed(world, slot, event.cbutton.button, event.type == SDL_CONTROLLERBUTTONDOWN);
+			} else if (event.type == SDL_JOYBUTTONDOWN || event.type == SDL_JOYBUTTONUP
+					|| event.type == SDL_CONTROLLERBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONUP) {
+				if (int device, code; input_event_button(input, event, device, code)) {
+					_button_changed(world, device, code, event.type == SDL_JOYBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONDOWN);
 				}
 			} else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED) {
 				signal_fire(world.signals.wnd_configs_changed);
@@ -375,6 +424,12 @@ namespace sys {
 		}
 
 		_levels_update(world);
+		if (shell_is_open(world.shell)) { // the mouse and joysticks move through the menu
+			if (!world.headless && !world.controlled && SDL_GetRelativeMouseMode()) {
+				SDL_SetRelativeMouseMode(SDL_FALSE);
+			}
+			return;
+		}
 		_axes_update(world);
 
 		const auto is_down = [&](SDL_Scancode key) { return self.keys_down[key] || tapped[key]; };

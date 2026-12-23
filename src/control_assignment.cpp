@@ -110,8 +110,8 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"OPENAUTOPILOTMENU", &Events::autopilot_menu,        ButtonFunction::ONCE},
 	{"OPENRADIOCOMMMENU", &Events::radio_menu,            ButtonFunction::ONCE},
 	{"OPENSUBWINDOWMENU", &Events::sub_window_menu,       ButtonFunction::ONCE_CAMERA},
-	{"OPENSUPPLYDLG"},
-	{"INFLIGHTCFG"},
+	{"OPENSUPPLYDLG",     &Events::supply,                ButtonFunction::ONCE},
+	{"INFLIGHTCFG",       &Events::quick_menu,            ButtonFunction::ONCE},
 	{"INFLTMESSAGE"},
 };
 
@@ -300,6 +300,7 @@ KEY L OPENVORMENU
 KEY 7 ROTATEVORLEFT
 KEY 8 ROTATEVORRIGHT
 KEY HOME OPENSUPPLYDLG
+KEY CTRL INFLIGHTCFG
 KEY BS OPENAUTOPILOTMENU
 KEY ENTER OPENRADIOCOMMMENU
 KEY F12 INFLTMESSAGE

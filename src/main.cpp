@@ -57,6 +57,7 @@ int main(int argc, char* argv[]) {
 		return 0;
 	}
 
+	shell_begin(world);
 	while (!signal_handle(world.signals.quit)) {
 		sys::loop_timer_update(world);
 		if (!world.loop_timer.ready) {
@@ -65,6 +66,7 @@ int main(int argc, char* argv[]) {
 		}
 
 		sys::events_collect(world);
+		shell_update(world);
 		sim_advance(world, world.loop_timer.delta_time);
 		render_frame(world);
 		sys::sounds_update(world);

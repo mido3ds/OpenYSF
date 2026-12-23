@@ -72,6 +72,7 @@ struct Input {
 	float stick_sensitivity = 1; // how far the aircraft's stick goes when the user's goes to its end
 	bool elevator_by_mouse, aileron_by_mouse; // the mouse moved it last, so it stays where it is
 	bool quit_armed; // Escape was the last key, once more quits
+	mu::Vec<SDL_Event> late_key_ups; // that ImGui doesn't know yet
 };
 
 // Lines of config/ctlassign.cfg. What it doesn't understand is skipped with a warning.
@@ -103,6 +104,9 @@ const AxisFunction* axis_function_find(mu::StrView name);
 // -1..1, where an axis is now
 float input_axis_value(const Joystick& self, int axis);
 int input_axis_count(const Joystick& self);
+
+// Which button does an event press or release? False if it isn't about one.
+bool input_event_button(const Input& self, const SDL_Event& event, int& device, int& code);
 
 // nobody holds a key or button anymore, for when somebody else gets the input
 void input_release_all(World& world);

@@ -566,7 +566,7 @@ namespace sys {
 		auto& camera = world.camera;
 		auto& proj = world.projection;
 
-		proj.center = camera.aircraft && camera.mode == CameraMode::Cockpit ? camera.aircraft->screen_center : glm::vec2{0, 0};
+		proj.center = camera.aircraft && camera.mode == CameraMode::Cockpit ? camera.aircraft->screen_center : shell_picture_center(world);
 		proj.magnification = camera.aircraft ? camera_magnification(camera) : 1;
 
 		self.view = camera_calc_view(camera);

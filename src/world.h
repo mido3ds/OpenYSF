@@ -22,6 +22,7 @@
 #include "flight_result.h"
 #include "instruments.h"
 #include "pilot_menu.h"
+#include "shell.h"
 #include "airport.h"
 #include "pilot.h"
 #include "audio.h"
@@ -85,8 +86,10 @@ struct Events {
 	bool nav_menu, adf_menu, nav_switch; // stations of NAV1, NAV2, ADF and heading bug in turn, or of ADF. NAV1 or NAV2 is current
 	bool hud_color_cycle, velocity_vector_toggle;
 	int turret_mouse_dx, turret_mouse_dy;
+	bool supply;  // fuel and weapons for the player
 	bool respawn; // the player, if it's destroyed
 	bool autopilot_menu, radio_menu;
+	bool quick_menu; // shell_update() handles this one and `supply`, also in a pause
 	std::optional<int> menu_digit; // 0..9, for the menu that is open, see menu_takes_digit(). Then the key does nothing else
 	bool select_weapon, fire_aam, fire_agm, fire_rocket, drop_bomb, dispense_flare;
 	bool radar_range_cycle, radar_range_up, radar_range_down;
@@ -309,6 +312,7 @@ struct World {
 	Signals signals;
 	Input input;
 	Events events;
+	Shell shell;
 	Settings settings;
 
 	Canvas canvas;
