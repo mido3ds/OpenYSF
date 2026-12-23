@@ -26,7 +26,7 @@ bool parser_accept(Parser& self, char c);
 bool parser_accept(Parser& self, mu::StrView s);
 
 // return multiplier that converts to standard unit (maybe 1 if no unit or standard unit)
-// standard units: m, g, m/s, HP, degrees
+// standard units: m, kg, m/s, watts, seconds, degrees
 double parser_accept_unit(Parser& self);
 
 // The input isn't what it should be. Files come from users and modders, so whoever loads one must catch it and go on

@@ -91,9 +91,12 @@ double parser_accept_unit(Parser& self) {
 	if (parser_accept(self, "lb"))   { return 0.45359237; }
 	if (parser_accept(self, "HP"))   { return 745.69987; }
 	if (parser_accept(self, "%"))    { return .01; }
+	if (parser_accept(self, "SM"))   { return 1609.344; } // statute miles
+	if (parser_accept(self, "rad"))  { return 57.29577951308232; }
 
 	// accept those units to avoid crashing on them later
 	if (parser_accept(self, "deg"))  { return 1;    }
+	if (parser_accept(self, "sec"))  { return 1;    }
 	if (parser_accept(self, "m^2"))  { return 1;    }
 	if (parser_accept(self, "m/s"))  { return 1;    }
 	if (parser_accept(self, "m"))    { return 1;    }

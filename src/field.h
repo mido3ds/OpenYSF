@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <mu/utils.h>
 
 #include "graphics.h"
@@ -146,11 +148,19 @@ struct GroundObjSpawn {
 	FieldID id;
 	mu::Str tag; // unique, starts on carriers and air routes refer to it. The runway if it's an ILS
 	int iff;     // team, 0 to 3
-	uint64_t flags; // FLG: 0, 1, 2, 128 or 896, unknown
+	uint64_t flags; // FLG: 0, 1, 2, 128 or 896, and GNDFLAGS: 0, 1, 2, 4 or 8. Unknown but for the 8
 	mu::Str path_tag; // MPN: moves along the FieldGroundPath with that tag, empty if it doesn't move
-	bool mps; // MPS, only seen with MPN, unknown
+	bool mps; // MPS, and MPATHOFS or the TRUE of MOTNPATH: the path is moved to where it stands
 	bool is_primary_target; // PMT
+
+	// only .yfs files have these
+	int tag_id;                              // the number of IDANDTAG, unknown
+	mu::Vec<glm::vec3> path_points;          // MPATHPNT, of the world, in place of path_tag
+	bool path_is_loop;                       // MPATHLOP
+	std::optional<float> speed_max;          // GRNDCMND MAXSPEED, m/s, in place of the one of the .dat file
+	std::optional<float> turn_rate_max;      // GRNDCMND MAXROTAT, radians/s, the same
 };
+constexpr uint64_t GROUND_OBJ_TARGETS_ANY = 8; // of GroundObjSpawn::flags, its guns shoot at more than tanks and warships
 
 // AOB: aircraft of the computer
 struct AircraftSpawn {
