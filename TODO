@@ -1,4 +1,4 @@
-- try what README.md lists under "Never tried", Linux and Windows first
+- try what README.md lists under "Never tried", Windows first
 - fix the alignment of the arena in mu
 - a license
 - compare to YSFLIGHT: `grep -rn "shortcut:.*YSFLIGHT" src` has what to look at
