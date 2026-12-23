@@ -108,7 +108,6 @@ float aircraft_radar_cross_section(const Aircraft& self) {
 }
 
 bool aircraft_on_radar(const World& world, const glm::vec3& from, const Aircraft& target) {
-	constexpr float ALTITUDE_MIN = 304.8f; // RADARALTI of config/flight.cfg
 	constexpr float STEALTH_ALTITUDE = 1000; // that much more if its radar cross section is 0
 	// shortcut: "far" says the manual, this is the shortest range of the radar
 	constexpr float FAR_AWAY = 5 * NAUTICAL_MILE;
@@ -118,7 +117,7 @@ bool aircraft_on_radar(const World& world, const glm::vec3& from, const Aircraft
 	}
 	const float stealth = 1 - std::min(aircraft_radar_cross_section(target), 1.0f);
 	const float ground_y = scenery_surface_at(world.scenery, target.translation.x, target.translation.z).y;
-	return aircraft_altitude(target, ground_y) >= ALTITUDE_MIN + STEALTH_ALTITUDE * stealth;
+	return aircraft_altitude(target, ground_y) >= world.settings.hud.radar_altitude_min + STEALTH_ALTITUDE * stealth;
 }
 
 // how much further or nearer than others can one be locked on

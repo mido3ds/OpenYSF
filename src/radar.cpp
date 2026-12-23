@@ -26,22 +26,10 @@ mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, f
 		}
 		const float distance = glm::distance(other.translation, self.translation) / NAUTICAL_MILE;
 
-		// shortcut: weapons.h declares aircraft_on_radar(), call it instead of all below as soon as it's there
-		// RADARCRS 0.1 #Radar cross section
 		// What comes back from the target gets weaker with the fourth power of the distance.
 		// shortcut: the farthest that the radar sees is its longest range, YSFLIGHT may have more for big aircraft
-		float cross_section = 1;
-		datmap_get_floats(other.dat, "RADARCRS", {&cross_section});
 		constexpr float RANGE_MAX = RADAR_RANGES[std::size(RADAR_RANGES) - 1];
-		if (distance > RANGE_MAX * std::pow(std::max(cross_section, 0.0f), 0.25f)) {
-			continue;
-		}
-
-		// "airplane flying below that and far from the player will not be shown on the radar".
-		// shortcut: nobody says what far is, that much is guessed
-		constexpr float FAR = 5; // nautical miles
-		if (distance > FAR
-			&& aircraft_altitude(other, world_surface_at(world, other.translation).y) < world.settings.hud.radar_altitude_min) {
+		if (distance > RANGE_MAX * std::pow(aircraft_radar_cross_section(other), 0.25f) || !aircraft_on_radar(world, self.translation, other)) {
 			continue;
 		}
 		add(other.translation, glm::length(other.velocity) > 1 ? other.velocity : aircraft_angles(other).front, true, other.iff);

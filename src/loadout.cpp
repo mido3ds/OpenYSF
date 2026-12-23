@@ -196,11 +196,12 @@ static int _count_max(const DATMap& dat, WeaponKind kind) {
 	case WeaponKind::RKT:    key = "MAXNMRKT"; break;
 	default: break;
 	}
-	float max = 1e6;
+	constexpr float MAX = 1000; // each one is drawn, files may ask for a million
+	float max = MAX;
 	if (key) {
 		datmap_get_floats(dat, key, {&max});
 	}
-	return clamp(max, 0.0f, 1e6f);
+	return clamp(max, 0.0f, MAX);
 }
 
 int aircraft_load_weapon(Aircraft& self, mu::StrView name, int count) {

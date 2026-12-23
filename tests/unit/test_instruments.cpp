@@ -273,7 +273,7 @@ TEST_SUITE(test_instruments_radar) {
 	mu_test(contacts(50).size() == 1);
 
 	// a hundredth of what comes back from others is seen at a third of the distance
-	world.aircrafts[1].dat.map["RADARCRS"] = "0.01";
+	world.aircrafts[1].weapons.radar_cross_section = 0.01f;
 	world.aircrafts[1].translation = {15 * MILE, -5000, 0};
 	mu_test(contacts(50).size() == 1);
 	world.aircrafts[1].translation = {17 * MILE, -5000, 0};

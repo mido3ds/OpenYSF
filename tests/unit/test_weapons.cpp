@@ -757,6 +757,22 @@ TEST_SUITE(test_weapons_pilots_do_not_launch_head_on) {
 	}
 }
 
+// who takes the stick back may lock on whom he wants
+TEST_SUITE(test_weapons_pilot_forgets_its_enemy) {
+	World world {};
+	weapons_world_init(world);
+	weapons_add(world, "fighter.dat", {0, -3000, 0});
+	weapons_add(world, "fighter.dat", {0, -3000, -4000}, 1);
+	weapons_add(world, "fighter.dat", {0, -3000, 2000}, 1);
+	aircraft_select_weapon(world.aircrafts[0], AIM9);
+	pilot_command(world.aircrafts[0], {.task = PilotTask::DOGFIGHT, .target = world.aircrafts[1].id});
+	weapons_run(world, 0.5f);
+	mu_test(world.aircrafts[0].weapons.locked_target == 0); // that one is behind it
+	pilot_disengage(world.aircrafts[0]);
+	weapons_run(world, 0.1f);
+	mu_test(world.aircrafts[0].weapons.locked_target == world.aircrafts[2].id);
+}
+
 // the same fight ends in the same way, whatever happened in this process before
 TEST_SUITE(test_weapons_deterministic) {
 	mu::Vec<glm::vec3> results[2];
