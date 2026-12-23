@@ -155,9 +155,13 @@ struct FlightState {
 
 FlightState pilot_flight_state(const World& world, const Aircraft& self);
 
+// From the leader to a place in his formation (right, down, front of him). It tilts with his wings, so that in a turn nobody
+// is in the way of a wing.
+glm::vec3 pilot_formation_offset(const Aircraft& leader, const glm::vec3& place);
+
 // Move the stick and the pedals to bend the path of flight by accel (m/s^2, without gravity). It rolls the wings to there
 // and pulls. Only what is across the path matters, see pilot_hold_speed() for the rest.
-void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& accel);
+void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& accel, float quickness = 2.5f);
 
 // Move the throttle and the spoiler to fly at that airspeed.
 void pilot_hold_speed(Aircraft& self, const FlightState& state, float speed, bool may_use_afterburner);
