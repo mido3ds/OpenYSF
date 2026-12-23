@@ -396,7 +396,7 @@ TEST_SUITE(test_assets_flight_hands_off) {
 		fmt::print(stderr, "hands off {:24} lowest {:+5.0f} m, at the end {:+5.0f} m, bank {:.1f}\n",
 			self.aircraft_template.short_name, lowest - ALTITUDE, -self.translation.y - ALTITUDE, bank);
 		mu_test(!self.damage.destroyed);
-		mu_test(lowest > ALTITUDE - 400);
+		mu_test(lowest > ALTITUDE - 200);
 		mu_test(bank < 1);
 	});
 }

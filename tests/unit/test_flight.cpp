@@ -628,7 +628,7 @@ TEST_SUITE(test_flight_start_is_trimmed) {
 		mu_test(std::abs(glm::length(self.velocity) - speed_shown) < 1);
 		for (int i = 0; i < 10; i++) {
 			sim_advance(world, 1);
-			mu_test(std::abs(self.translation.y + 3000) < 60);
+			mu_test(std::abs(self.velocity.y) < 12 && std::abs(self.translation.y + 3000) < 45);
 		}
 		for (int i = 0; i < 50; i++) {
 			sim_advance(world, 1);

@@ -29,7 +29,9 @@ inline Aircraft& weapons_add(World& world, mu::StrView file, glm::vec3 position,
 		.position = position, .attitude = {-glm::radians(heading_degrees), 0, 0}, .speed = speed, .throttle = 0.5f,
 		.landing_gear_is_out = false, .iff = iff,
 	});
+	const auto orientation = self.orientation;
 	sim_load(world);
+	world.aircrafts.back().orientation = orientation; // the nose isn't above the path of flight, see weapons_run()
 	return world.aircrafts.back();
 }
 
