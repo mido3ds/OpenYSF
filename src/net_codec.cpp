@@ -258,6 +258,7 @@ void net_sync(NetStream& s, NetWelcome& v) {
 	net_sync(s, v.time);
 	net_sync(s, v.scenery, NET_FILE_NAME_MAX);
 	net_sync(s, v.scenery_hash);
+	net_sync(s, v.is_realistic);
 	net_sync(s, v.is_one_team);
 	_sync_iff(s, v.iff);
 }

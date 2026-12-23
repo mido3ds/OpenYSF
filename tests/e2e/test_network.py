@@ -71,6 +71,18 @@ class Party(unittest.TestCase):
         self.assertEqual({player["name"] for player in self.net(server)["players"]}, {"Carl", "Dora"})
         self.assertEqual(client.state()["scenery"]["name"], "TEST_FIELD_TURNED")
 
+    def test_realistic_flight_of_the_server(self):
+        server = self.start(args=["--realistic", "1", "--host", "--port", "0"])
+        client = self.start(args=["--realistic", "0", "--join", f"127.0.0.1:{self.net(server)['port']}"])
+        self.games = [server, client]
+        self.wait(lambda: len(client.state()["aircraft"]) == 2)
+        self.assertTrue(server.state()["realistic"] and client.state()["realistic"])
+        client.command("net", "leave")
+        client.step(1)
+        self.assertTrue(client.state()["realistic"])  # as long as this flight goes on
+        client.command("load-scenery", "TEST_FIELD")
+        self.assertFalse(client.state()["realistic"])
+
     def test_fly_and_chat(self):
         self.fly(self.server, 0)
         self.fly(self.anna, 300)
@@ -180,7 +192,7 @@ class Dedicated(unittest.TestCase):
 
             wait(lambda: "server at 127.0.0.1:" in read(), "it doesn't start")
             port = read().split("server at 127.0.0.1:")[1].split(",")[0]
-            with harness.fixture_game() as anna, harness.fixture_game() as bob:
+            with harness.fixture_game(args=["--realistic", "1"]) as anna, harness.fixture_game() as bob:
                 for game, name in ((anna, "Anna"), (bob, "Bob")):
                     game.command("net", "join", f"127.0.0.1:{port}", f"name={name}")
 
@@ -192,6 +204,7 @@ class Dedicated(unittest.TestCase):
 
                 wait(both_see_two, "they don't see each other")
                 self.assertEqual(anna.state()["network"]["role"], "client")
+                self.assertFalse(anna.state()["realistic"])  # as the server flies
 
                 server.send_signal(signal.SIGINT)
                 self.assertEqual(server.wait(20), 0, read())

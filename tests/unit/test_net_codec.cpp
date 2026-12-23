@@ -71,6 +71,9 @@ TEST_SUITE(test_net_codec_round_trip) {
 	}), failed);
 	mu_test(!failed && environment.hour == 21 && environment.clouds.size() == 1 && environment.overstress && !environment.mid_air_collision);
 
+	const auto welcome = _read<NetWelcome>(_write(NetWelcome { .player = 2, .scenery = "FIELD", .is_realistic = true, .iff = 1 }), failed);
+	mu_test(!failed && welcome.player == 2 && welcome.scenery == "FIELD" && welcome.is_realistic && !welcome.is_one_team && welcome.iff == 1);
+
 	auto bytes = _write(NetEnvironment { .hour = 12 }); // after the wind
 	const float before_midnight = -12;
 	memcpy(bytes.data() + 3 * sizeof(float), &before_midnight, sizeof(float));

@@ -90,6 +90,7 @@ static void _welcome_send(World& world, NetPeer& peer) {
 		.time = world.sim.time,
 		.scenery = world.scenery.scenery_template.name,
 		.scenery_hash = world.scenery.ground_objs_hash,
+		.is_realistic = world.is_realistic,
 		.is_one_team = is_one_team,
 		.iff = !is_one_team ? 0 : host ? host->iff : world.ground_objs[vehicle].spawn.iff,
 	});

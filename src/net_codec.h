@@ -17,7 +17,7 @@
 // ranges below, enums that exist and printable text.
 
 constexpr uint32_t NET_MAGIC = 0x4653594F; // "OYSF", at the start of each packet
-constexpr uint16_t NET_VERSION = 6;        // add 1 when anything in this file changes its meaning
+constexpr uint16_t NET_VERSION = 7;        // add 1 when anything in this file changes its meaning
 
 constexpr size_t NET_PACKET_MAX  = 1200; // bytes, fits in the MTU of all usual networks
 constexpr size_t NET_MESSAGE_MAX = 1000; // bytes of one message
@@ -185,6 +185,7 @@ struct NetWelcome {
 	double time;    // World::sim.time of the server
 	mu::Str scenery;
 	uint32_t scenery_hash; // Scenery::ground_objs_hash
+	bool is_realistic;     // World::is_realistic of the server
 	bool is_one_team; // in a mission or a game mode all players are of the team `iff`, else everybody has his own
 	int iff;
 };

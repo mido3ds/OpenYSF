@@ -32,7 +32,7 @@ open-ysf --dedicated --bind 0.0.0.0 --scenery SMALL_MAP    # no window, no playe
 | What it fires, how much it has left | Same, but the server refuses what its guns can't do |
 | Where missiles, rounds and bombs go, what they hit, all damage by weapons | The server |
 | Aircraft of the computer, traffic, ground objects and their guns | The server |
-| Scenery, weather, wind, rules (collisions, landing anywhere, overstress...) | The server |
+| Scenery, realistic flight or not, weather, wind, rules (collisions, landing anywhere, overstress...) | The server |
 | Chat, players, kills | The server |
 
 The manual of YSFLIGHT says that a hit counts if either computer sees it. Here only the server counts, because two computers that
@@ -99,7 +99,7 @@ scenery (`GroundObj::scenery_index`), and those that came by other means from `G
 | `SHOT` | both | x | Something was fired: kind, time, place, speed, target. Without R if it's a round of a gun |
 | `LOADOUT` | both | x | What hangs under an aircraft, for the eyes and the radar. Once a second if it changed |
 | `CHAT` | both | x | Name and text. The server fills in the name |
-| `WELCOME` | server | x | Your number, time, scenery and a hash of its ground objects, and your team if a mission or a game mode runs. Forget everything else. Again when the scenery changes |
+| `WELCOME` | server | x | Your number, time, scenery and a hash of its ground objects, if the flight is realistic, and your team if a mission or a game mode runs. Forget everything else. Again when the scenery changes |
 | `ENVIRONMENT` | server | x | Weather and rules, whenever they change |
 | `AIRCRAFT` | server | x | There is a new one: id, player, token, name, damage, state |
 | `AIRCRAFT_GONE` | server | x | |
