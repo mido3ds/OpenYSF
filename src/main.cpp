@@ -60,7 +60,8 @@ int main(int argc, char* argv[]) {
 
 	game_init(world);
 	mu_defer(game_free(world));
-	if (!mission_path.empty() && mission_start(world, mission)) {
+	const bool flies = !mission_path.empty() && mission_start(world, mission);
+	if (flies) {
 		sim_load(world);
 	}
 
@@ -71,6 +72,7 @@ int main(int argc, char* argv[]) {
 		return 0;
 	}
 
+	shell_begin(world, flies);
 	while (!signal_handle(world.signals.quit)) {
 		sys::loop_timer_update(world);
 		if (!world.loop_timer.ready) {
@@ -79,6 +81,7 @@ int main(int argc, char* argv[]) {
 		}
 
 		sys::events_collect(world);
+		shell_update(world);
 		sim_advance(world, world.loop_timer.delta_time);
 		render_frame(world);
 		sys::sounds_update(world);

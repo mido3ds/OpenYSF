@@ -1,4 +1,5 @@
 #include "world.h"
+#include "config.h"
 
 // longest real time to catch up with after a slow frame, otherwise a slow simulation would never finish catching up
 constexpr double MAX_FRAME_SECS = 0.25;
@@ -25,6 +26,10 @@ namespace sys {
 } // namespace sys
 
 void game_init(World& world) {
+	config_load(world);
+	world.environment.night = world.settings.default_night;
+	world.environment.visibility = world.settings.default_visibility;
+
 	sys::sdl_init(world);
 	sys::input_init(world);
 	sys::projection_init(world);
@@ -42,6 +47,12 @@ void game_init(World& world) {
 }
 
 void game_free(World& world) {
+	window_remember(world);
+	quick_settings_end(world); // only of the flight
+	if (const auto error = config_save(world); !error.empty()) {
+		mu::log_error("{}", error);
+	}
+
 	sys::weapons_free(world);
 	sys::ground_objs_free(world);
 	sys::aircrafts_free(world);
@@ -172,9 +183,13 @@ void render_frame(World& world) {
 	sys::camera_update(world);
 
 	_view_prepare(world);
-	sys::hud_prepare_render(world);
-	sys::input_prepare_render(world);
-	sys::bomb_sight_prepare_render(world);
+	if (!shell_shows_demo(world)) {
+		sys::hud_prepare_render(world);
+		if (!shell_is_open(world.shell)) {
+			sys::input_prepare_render(world);
+		}
+		sys::bomb_sight_prepare_render(world);
+	}
 	sys::hud_geoms_demo(world);
 
 	sys::canvas_rendering_begin(world);
@@ -192,6 +207,7 @@ void render_frame(World& world) {
 		sys::imgui_logs_window(world);
 		sys::imgui_overlay_text(world);
 	}
+	shell_draw(world);
 	sys::imgui_rendering_end(world);
 
 	sys::canvas_rendering_end(world);

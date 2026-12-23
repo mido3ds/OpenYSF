@@ -53,6 +53,14 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/pilot_combat.cpp` | Dogfight, ground attack, bombing, get out of the way of missiles, the ground and others |
 | `src/menu.{h,cpp}` | Which menu is open, and what gets the number keys |
 | `src/pilot_menu.{h,cpp}` | Autopilot and radio menus |
+| `src/shell.{h,cpp}` | The menus around a flight (`World::shell`): main menu, pause, result, files, network, from screen to screen, quick configuration |
+| `src/shell_flight.cpp` | Screens to create flights and to refuel |
+| `src/shell_options.cpp` | Screens of the options and of keys and joysticks, what the user reads for each function of `ctlassign.cfg` |
+| `src/shell_ui.{h,cpp}` | The widgets of all these screens, their look and letters |
+| `src/shell_hooks.{h,cpp}` | What the menus ask of missions, game modes and the network |
+| `src/flight_setup.{h,cpp}` | `FlightSetup`: what the user chooses before a flight, `flight_setup_begin` makes a world of it |
+| `src/flight_result.h` | `FlightResult`, how a flight ended |
+| `src/config.{h,cpp}` | The directory of the user: `settings.cfg`, and what `flight.cfg` and `option.cfg` say to somebody who has none yet |
 | `src/gunners.cpp` | Targets of turrets, those of aircraft and those on the ground |
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
 | `src/mission.{h,cpp}` | `Mission`: read and write `.yfs` files, knows nothing of the world |
@@ -153,6 +161,11 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `set settings.collision 0` turns all of them off.
 - `state` has `instruments`: what the player reads on the HUD and the panel, in kt, ft and nautical miles, the stations, messages and
   the radar. `message <text>` shows a line to the player. `menu` is the title and the rows of the menu that is open.
+- `menu open <screen>`, `menu press <label>` and `menu set <label> <value>` use the menus, `menu` alone shows them: the screen, and kind,
+  label, value, `enabled` and `focused` of each widget. A controlled game begins in a flight without them, and Escape opens the pause
+  only after a script has opened one. `key` moves the focus as it does for a player, step twice before the next `menu`.
+- Without the environment variable `OPENYSF_CONFIG_DIR` headless and controlled games neither read nor write files of the user. Tests
+  set it to a temporary directory.
 - `set settings.hud_always 1` shows the HUD from outside too, where the game begins. `hud_simple`, `instrument_panel`,
   `indicated_airspeed`, `blackout`, `gunsight` and `radar_altitude_min` are options of the manual.
 - `remove-ground <index>` removes a ground object, to compare pictures with and without it.
@@ -206,6 +219,14 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   before. `menu_shown()` is what the HUD and `state` show, in every view. `events_collect` asks `menu_takes_digit()` and gives the
   digit to the menu as `Events::menu_digit` in place of the function of the key. The menu of the stations leaves out 7 and 8,
   which turn the OBS. Escape closes any of them.
+- **Screens** (`shell.h`) aren't these menus: they cover the picture and stop the flight. A screen is a function that draws itself in
+  each frame by the widgets of `shell_ui.h` and nothing else, so that keys, game controllers and scripts can use it. No two widgets of
+  a screen have the same label. It changes `Shell::setup` or the settings at once, but what loads or ends a flight it puts to
+  `Shell::request`, and `shell_update()` does that between two frames. Screens have no rules, they ask by `shell_hooks.h`.
+- **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
+  one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. Nothing is ever written to the assets directory. What
+  Ctrl changes in a flight is only for that one, `quick_settings_end()` takes it back.
+- **Result**: who judges a flight writes `World::flight_result`, and the menus show it some seconds later.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
   and after a key it goes back to the center.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
@@ -447,7 +468,8 @@ GroundObj { GroundObjTemplate; Model; DATMap
 ## Main Loop
 ```
 loop_timer_update       real time since the last frame, at most 0.25 s
-events_collect          SDL events to Events
+events_collect          SDL events to Events, or to the screen that is open
+shell_update            what the menus asked for: begin, end or pause a flight
 sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
   replay_advance          in a replay this and nothing else
   sim_load
@@ -471,7 +493,7 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
 render_frame
   projection_update, camera_update, cached_matrices_recalc
   scenery/aircrafts/hud/ground_objs/collisions/effects/clouds _prepare_render
-  canvas_render_*, imgui windows, swap, reset tmp memory
+  canvas_render_*, imgui windows and shell_draw, swap, reset tmp memory
   the same again from cached_matrices_recalc on for the sub window, if it's open
 sounds_update           loops and events to the mixer, as they are heard at the camera
 ```
@@ -727,7 +749,10 @@ OpenGL wrappers (graphics.h):
 - `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,
   `LOWFUEL`. They are read into fields with a comment that says so.
 - Only the deck and the ILS are read from `.acp` files, arresting wires and catapults do nothing.
-- `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the shipped one.
+- `flight.cfg` and `option.cfg` are only read as long as the user has no `settings.cfg`, and of them what `Settings` has. `ANTIALIAS`, `ZBUFFQUAL`
+  and other options of old graphics cards aren't.
+- `shell_hooks.cpp` only says that game modes, races, `.yfs` files, replay and the network aren't there yet, and gives fuel and weapons
+  anywhere on the ground.
 - Helicopters have no rotor model, their thrust lifts them.
 - `LOOKOFST` isn't read, nobody knows what it means. The colors of the HUD, how fast g make the pilot black out and how early the
   stall and pull-up warnings come are guessed.
@@ -745,4 +770,4 @@ OpenGL wrappers (graphics.h):
   some seconds later.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
-- The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.
+- The menus have one language, and no map to choose a start position from.

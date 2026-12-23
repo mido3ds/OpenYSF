@@ -2,19 +2,7 @@
 #include <backends/imgui_impl_sdl.h>
 
 #include "world.h"
-
-static void _fullscreen_toggle(World& world) {
-	if (world.headless) {
-		return;
-	}
-	const Uint32 flags = world.settings.fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP;
-	if (SDL_SetWindowFullscreen(world.sdl_window, flags)) {
-		mu::log_error("can't change the window, err: {}", SDL_GetError());
-		return;
-	}
-	world.settings.fullscreen = !world.settings.fullscreen;
-	signal_fire(world.signals.wnd_configs_changed);
-}
+#include "config.h"
 
 ///////////////////////////// buttons /////////////////////////////
 
@@ -46,6 +34,20 @@ static void _button_changed(World& world, int device, int code, bool is_down) {
 			world.events.*function.released = true;
 		}
 	}
+}
+
+void input_release_all(World& world) {
+	for (auto& button : world.input.assignment.buttons) {
+		_button_changed(world, button.device, button.code, false);
+		button.was_pressed = false;
+	}
+	for (const auto& function : axis_functions()) {
+		if (function.event) {
+			(world.events.*function.event).reset();
+		}
+	}
+	std::fill(std::begin(world.events.keys_down), std::end(world.events.keys_down), false);
+	world.events.camera_flying_rotate_enabled = false;
 }
 
 // what isn't in ctlassign.cfg is ours to use
@@ -90,7 +92,7 @@ constexpr SDL_GameControllerAxis CONTROLLER_AXES[] = {
 	SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, SDL_CONTROLLER_AXIS_TRIGGERLEFT,
 };
 
-static float _axis_value(const Joystick& self, int axis) {
+float input_axis_value(const Joystick& self, int axis) {
 	const auto normalize = [](Sint16 value) { return std::max(value / 32767.0f, -1.0f); };
 	if (self.controller == nullptr) {
 		return normalize(SDL_JoystickGetAxis(self.handle, axis));
@@ -100,7 +102,7 @@ static float _axis_value(const Joystick& self, int axis) {
 	return is_trigger ? 1 - 2 * value : value; // triggers go from 0 to 1
 }
 
-static int _joystick_num_axes(const Joystick& self) {
+int input_axis_count(const Joystick& self) {
 	return self.controller ? (int) std::size(CONTROLLER_AXES) : SDL_JoystickNumAxes(self.handle);
 }
 
@@ -180,6 +182,33 @@ static int _joystick_slot(const Input& self, SDL_JoystickID id, bool is_controll
 	return -1;
 }
 
+bool input_event_button(const Input& self, const SDL_Event& event, int& device, int& code) {
+	switch (event.type) {
+	case SDL_KEYDOWN: case SDL_KEYUP:
+		device = INPUT_KEYBOARD;
+		code = event.key.keysym.sym;
+		return true;
+	case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP:
+		device = INPUT_MOUSE;
+		code = event.button.button == SDL_BUTTON_RIGHT ? 1 : event.button.button == SDL_BUTTON_MIDDLE ? 2 : event.button.button - 1;
+		return true;
+	case SDL_MOUSEWHEEL:
+		device = INPUT_WHEEL;
+		code = event.wheel.y > 0 ? 1 : -1;
+		return event.wheel.y != 0;
+	case SDL_JOYBUTTONDOWN: case SDL_JOYBUTTONUP:
+		device = _joystick_slot(self, event.jbutton.which, false);
+		code = event.jbutton.button;
+		return device != -1;
+	case SDL_CONTROLLERBUTTONDOWN: case SDL_CONTROLLERBUTTONUP:
+		device = _joystick_slot(self, event.cbutton.which, true);
+		code = event.cbutton.button;
+		return device != -1;
+	default:
+		return false;
+	}
+}
+
 float input_axis_with_dead_zone(float value, float dead_zone) {
 	if (std::abs(value) <= dead_zone) {
 		return 0;
@@ -202,10 +231,10 @@ static void _axes_update(World& world) {
 			continue;
 		}
 		const auto& joystick = self.joysticks[axis.device];
-		if (axis.axis >= _joystick_num_axes(joystick)) {
+		if (axis.axis >= input_axis_count(joystick)) {
 			continue;
 		}
-		const float value = _axis_value(joystick, axis.axis) * (axis.reversed ? -1 : 1);
+		const float value = input_axis_value(joystick, axis.axis) * (axis.reversed ? -1 : 1);
 		auto& event = events.*axis.function->event;
 
 		if (axis.function->kind == AxisFunction::STICK) {
@@ -276,7 +305,7 @@ namespace sys {
 	void input_init(World& world) {
 		DEF_SYSTEM
 
-		world.input.assignment = control_assignment_load();
+		world.input.assignment = control_assignment_load(config_path(world, "ctlassign.cfg"));
 
 		// scripts connect their own joysticks
 		if (!world.headless && !world.controlled && SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) < 0) {
@@ -294,8 +323,9 @@ namespace sys {
 		}
 	}
 
-	// World::input.assignment says what the keys do. Only Escape, F11 for full screen, Shift and the key left of 1, which
-	// gives the mouse to the debug windows as long as it's held, are fixed. The last two and F11 only if they have no function.
+	// World::input.assignment says what the keys do. Only Escape, F11 for full screen, with Shift for the debug windows, Shift and
+	// the key left of 1, which gives the mouse to the debug windows as long as it's held, are fixed. The last two and F11 only
+	// if they have no function.
 	// Enter starts again after a crash, whatever it does before.
 	// Everything comes from the event queue, never from SDL_GetKeyboardState() or SDL_GetMouseState(),
 	// so that the control protocol can push the same events as a real keyboard and mouse.
@@ -306,12 +336,31 @@ namespace sys {
 		auto& input = world.input;
 
 		// pressed since the last call, a key that was also released since then still counts once
-		bool tapped[SDL_NUM_SCANCODES] {};
+		bool tapped[SDL_NUM_SCANCODES] {}, tapped_for_imgui[SDL_NUM_SCANCODES] {};
 		glm::ivec2 mouse_motion {};
+
+		// ImGui only looks at keys once in a frame, so one that was also released in the last one was released later for it
+		for (const auto& key_up : input.late_key_ups) {
+			ImGui_ImplSDL2_ProcessEvent(&key_up);
+		}
+		input.late_key_ups.clear();
 
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
-			ImGui_ImplSDL2_ProcessEvent(&event);
+			if (shell_capture_event(world, event)) {
+				continue;
+			}
+			if (event.type == SDL_KEYUP && tapped_for_imgui[event.key.keysym.scancode]) {
+				input.late_key_ups.push_back(event);
+			} else {
+				ImGui_ImplSDL2_ProcessEvent(&event);
+			}
+			if (event.type == SDL_KEYDOWN) {
+				tapped_for_imgui[event.key.keysym.scancode] = true;
+			}
+			if (shell_handle_event(world, event)) {
+				continue;
+			}
 
 			if (event.type == SDL_MOUSEMOTION) {
 				self.mouse_pos = {event.motion.x, event.motion.y};
@@ -321,8 +370,9 @@ namespace sys {
 				if (event.button.button == SDL_BUTTON_RIGHT) {
 					self.camera_flying_rotate_enabled = is_down;
 				}
-				_button_changed(world, INPUT_MOUSE,
-					event.button.button == SDL_BUTTON_RIGHT ? 1 : event.button.button == SDL_BUTTON_MIDDLE ? 2 : event.button.button - 1, is_down);
+				if (int device, code; input_event_button(input, event, device, code)) {
+					_button_changed(world, device, code, is_down);
+				}
 			} else if (event.type == SDL_MOUSEWHEEL && event.wheel.y != 0) {
 				_button_changed(world, INPUT_WHEEL, event.wheel.y > 0 ? 1 : -1, true);
 				_button_changed(world, INPUT_WHEEL, event.wheel.y > 0 ? 1 : -1, false);
@@ -358,7 +408,9 @@ namespace sys {
 				input.quit_armed = key == SDLK_ESCAPE;
 				self.respawn = self.respawn || key == SDLK_RETURN || key == SDLK_KP_ENTER;
 				if (key == SDLK_F11 && !_key_is_assigned(input, key)) {
-					_fullscreen_toggle(world);
+					auto& option = event.key.keysym.mod & KMOD_SHIFT ? world.settings.debug_ui : world.settings.fullscreen;
+					option = !option;
+					window_fullscreen_update(world);
 				}
 			} else if (event.type == SDL_JOYDEVICEADDED) {
 				_joystick_connect(world, event.jdevice.which);
@@ -368,13 +420,10 @@ namespace sys {
 						_joystick_disconnect(world, slot);
 					}
 				}
-			} else if (event.type == SDL_JOYBUTTONDOWN || event.type == SDL_JOYBUTTONUP) {
-				if (const int slot = _joystick_slot(input, event.jbutton.which, false); slot != -1) {
-					_button_changed(world, slot, event.jbutton.button, event.type == SDL_JOYBUTTONDOWN);
-				}
-			} else if (event.type == SDL_CONTROLLERBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONUP) {
-				if (const int slot = _joystick_slot(input, event.cbutton.which, true); slot != -1) {
-					_button_changed(world, slot, event.cbutton.button, event.type == SDL_CONTROLLERBUTTONDOWN);
+			} else if (event.type == SDL_JOYBUTTONDOWN || event.type == SDL_JOYBUTTONUP
+					|| event.type == SDL_CONTROLLERBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONUP) {
+				if (int device, code; input_event_button(input, event, device, code)) {
+					_button_changed(world, device, code, event.type == SDL_JOYBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONDOWN);
 				}
 			} else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_RESIZED) {
 				signal_fire(world.signals.wnd_configs_changed);
@@ -384,6 +433,12 @@ namespace sys {
 		}
 
 		_levels_update(world);
+		if (shell_is_open(world.shell)) { // the mouse and joysticks move through the menu
+			if (!world.headless && !world.controlled && SDL_GetRelativeMouseMode()) {
+				SDL_SetRelativeMouseMode(SDL_FALSE);
+			}
+			return;
+		}
 		_axes_update(world);
 
 		const auto is_down = [&](SDL_Scancode key) { return self.keys_down[key] || tapped[key]; };

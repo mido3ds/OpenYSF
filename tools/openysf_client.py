@@ -130,6 +130,10 @@ class Game:
     def set(self, path, *values):
         self.command("set", path, *(int(v) if isinstance(v, bool) else v for v in values))
 
+    def menu(self, *args):
+        """menu(), menu("open", "options"), menu("press", "Fly"), menu("set", "Volume", 50): the screen and its widgets"""
+        return self.command("menu", *args)
+
     def names(self, kind):
         """kind: aircraft, scenery, starts or ground"""
         return self.command("list", kind)["names"]

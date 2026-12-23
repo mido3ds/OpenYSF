@@ -93,6 +93,7 @@ namespace sys {
 			io.DisplayFramebufferScale = {1, 1};
 			io.MousePos = ImVec2(world.events.mouse_pos.x, world.events.mouse_pos.y);
 		}
+		shell_before_imgui_frame(world);
         ImGui::NewFrame();
 	}
 

@@ -32,8 +32,9 @@ cmake --build build --target open-ysf -j
 ```
 
 # Keys
-`config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and joysticks do, as far as OpenYSF has the function.
-Without that file they are the default ones of the manual of YSFLIGHT:
+The menus work by mouse, by the arrow keys, Enter and Escape, or by a game controller. "Keys and joysticks" there changes all the
+keys below, and saves them for you. Until you do that, `config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and
+joysticks do, as far as OpenYSF has the function. Without that file they are the default ones of the manual of YSFLIGHT:
 
 | Key | Function |
 |-----|----------|
@@ -75,13 +76,22 @@ Without that file they are the default ones of the manual of YSFLIGHT:
 | Mouse wheel | Zoom, each view has its own |
 | Mouse, if a joystick is the stick | Gun turret |
 | Pause | Pause |
-| Escape twice | Quit |
+| Escape | Pause and open the menu, once more ends the flight |
+| Home | Fuel and weapons, when the aircraft stands on the ground |
+| Ctrl | Quick configuration: graphics and HUD, for this flight only |
 | Enter, after a crash | Start again |
 
 A game controller works like a joystick: left stick, right trigger for the throttle, right stick for the rudder, and D-pad as the hat.
 
-Not in YSFLIGHT: Enter after a crash. F11 toggles full screen, and the mouse is free for the debug windows as long as the key left of 1 is held.
-The last two only if `ctlassign.cfg` gives them no function.
+Not in YSFLIGHT: Enter after a crash. F11 toggles full screen, Shift+F11 the debug windows, and the mouse is free for these as long as the key left of 1 is held.
+The last three only if `ctlassign.cfg` gives them no function.
+
+# Your files
+Options, keys and flights that you save are in a directory of your own, never in that of YSFLIGHT:
+- Windows: `%LOCALAPPDATA%\openysf`
+- macOS and Linux: `$XDG_CONFIG_HOME/openysf` or `~/.config/openysf`
+
+Or in the one that the environment variable `OPENYSF_CONFIG_DIR` says. The first time options come from `config/flight.cfg` and `config/option.cfg` of your YSFLIGHT files.
 
 # Missions
 `open-ysf EscortMission.yfs` flies a mission: a file, or the name of one in `<assets>/mission`.

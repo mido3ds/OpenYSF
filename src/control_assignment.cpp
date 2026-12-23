@@ -110,8 +110,8 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"OPENAUTOPILOTMENU", &Events::autopilot_menu,        ButtonFunction::ONCE},
 	{"OPENRADIOCOMMMENU", &Events::radio_menu,            ButtonFunction::ONCE},
 	{"OPENSUBWINDOWMENU", &Events::sub_window_menu,       ButtonFunction::ONCE_CAMERA},
-	{"OPENSUPPLYDLG"},
-	{"INFLIGHTCFG"},
+	{"OPENSUPPLYDLG",     &Events::supply,                ButtonFunction::ONCE},
+	{"INFLIGHTCFG",       &Events::quick_menu,            ButtonFunction::ONCE},
 	{"INFLTMESSAGE"},
 };
 
@@ -302,6 +302,7 @@ KEY L OPENVORMENU
 KEY 7 ROTATEVORLEFT
 KEY 8 ROTATEVORRIGHT
 KEY HOME OPENSUPPLYDLG
+KEY CTRL INFLIGHTCFG
 KEY BS OPENAUTOPILOTMENU
 KEY ENTER OPENRADIOCOMMMENU
 KEY F12 INFLTMESSAGE
@@ -311,6 +312,19 @@ DZELV2 0.03
 DZRUD2 0.03
 HATSW TRUE
 )";
+
+// how the file calls a key, empty if it has no name for it
+static mu::Str _key_word(int code) {
+	if (code < 128 && isalnum(code)) {
+		return mu::Str(1, (char) toupper(code));
+	}
+	for (const auto& name : KEY_NAMES) {
+		if (code != 0 && (name.keys[0] == code || name.keys[1] == code)) {
+			return name.name;
+		}
+	}
+	return {};
+}
 
 // -1 if it isn't one
 static int _parse_device(mu::StrView str) {
@@ -459,10 +473,71 @@ ControlAssignment control_assignment_from_str(mu::StrView str, mu::StrView file_
 	return self;
 }
 
-ControlAssignment control_assignment_load() {
-	const auto path = assets_path("config/ctlassign.cfg");
+mu::Str input_button_name(int device, int code) {
+	if (device == INPUT_WHEEL) {
+		return code > 0 ? "Wheel up" : "Wheel down";
+	} else if (device == INPUT_MOUSE) {
+		return code == 0 ? mu::Str("Mouse left") : code == 1 ? mu::Str("Mouse right") : code == 2 ? mu::Str("Mouse middle")
+			: mu::str_format("Mouse {}", code + 1);
+	} else if (device != INPUT_KEYBOARD) {
+		return mu::str_format("Joy {} button {}", device + 1, code + 1);
+	}
+	const auto word = _key_word(code);
+	if (word.empty() || word.size() == 1) {
+		return word;
+	}
+	const mu::Str name = SDL_GetKeyName(code); // Left Shift
+	return word == "SHIFT" ? "Shift" : word == "CTRL" ? "Ctrl" : name;
+}
+
+mu::Str input_axis_name(int device, int axis) {
+	return device == INPUT_MOUSE ? mu::str_format("Mouse {}", axis == 0 ? "left and right" : "up and down")
+		: mu::str_format("Joy {} axis {}", device + 1, axis + 1);
+}
+
+mu::Str control_assignment_to_str(const ControlAssignment& self) {
+	mu::Str out;
+	const auto device_name = [](int device) { return device == INPUT_MOUSE ? mu::Str("M") : mu::str_format("{}", device); };
+	for (const auto& axis : self.axes) {
+		mu::str_push(out, "AXS {} {} {}{}\n", device_name(axis.device), axis.axis, axis.function->name, axis.reversed ? " REV" : "");
+	}
+	mu::Vec<mu::Str> done; // Shift is two keys but one line
+	for (const auto& button : self.buttons) {
+		auto line = button.device == INPUT_KEYBOARD ? mu::str_format("KEY {} {}\n", _key_word(button.code), button.function->name)
+			: button.device == INPUT_WHEEL ? mu::str_format("KEY {} {}\n", button.code > 0 ? "WHEELUP" : "WHEELDOWN", button.function->name)
+			: mu::str_format("TRG {} {} {}\n", device_name(button.device), button.code, button.function->name);
+		if (std::find(done.begin(), done.end(), line) == done.end()) {
+			out += line;
+			done.push_back(std::move(line));
+		}
+	}
+	mu::str_push(out, "DZAIL2 {}\nDZELV2 {}\nDZRUD2 {}\nHATSW {}\n",
+		self.dead_zone_aileron, self.dead_zone_elevator, self.dead_zone_rudder, self.hat_looks_around ? "TRUE" : "FALSE");
+	return out;
+}
+
+ControlAssignment control_assignment_default(int joystick) {
+	auto self = control_assignment_from_str(DEFAULT_ASSIGNMENT, "default keys");
+	const auto move = [joystick](auto& items) {
+		for (auto& item : items) {
+			item.device = item.device == 0 ? joystick : item.device;
+		}
+	};
+	move(self.axes);
+	move(self.buttons);
+	return self;
+}
+
+std::span<const ButtonFunction> button_functions() { return BUTTON_FUNCTIONS; }
+std::span<const AxisFunction> axis_functions() { return AXIS_FUNCTIONS; }
+
+ControlAssignment control_assignment_load(mu::StrView own_path) {
+	const auto ysflight_path = assets_path("config/ctlassign.cfg");
 	std::error_code err;
-	if (std::filesystem::is_regular_file(path.c_str(), err)) {
+	for (const mu::Str path : {mu::Str(own_path), ysflight_path}) {
+		if (path.empty() || !std::filesystem::is_regular_file(path.c_str(), err)) {
+			continue;
+		}
 		auto self = control_assignment_from_str(mu::file_content_str(path.c_str()), path);
 		if (self.buttons.size() > 4) { // more than the arrow keys
 			mu::log_info("keys and joystick as in '{}'", path);
@@ -470,5 +545,5 @@ ControlAssignment control_assignment_load() {
 		}
 		mu::log_warning("'{}' gives no key a function, use the default ones", path);
 	}
-	return control_assignment_from_str(DEFAULT_ASSIGNMENT, "default keys");
+	return control_assignment_default();
 }

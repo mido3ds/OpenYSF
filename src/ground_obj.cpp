@@ -324,7 +324,7 @@ namespace sys {
 			}
 
 			// the coarse one isn't placed by the simulation
-			const bool coarse = size < COARSE_MODEL_SIZE && !gro.coarse_model.meshes.empty();
+			const bool coarse = size < coarse_model_size(world.settings) && !gro.coarse_model.meshes.empty();
 			const auto moved = gro.damage.destroyed
 				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
 				: glm::translate(translation - gro.translation - world.camera.position);

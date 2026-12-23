@@ -180,7 +180,7 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 	}
 
 	constexpr float VISIBILITY_IN_CLOUDS = 80; // metres
-	if (const float density = cloud_density_at(world, world.camera.position); density > 0) {
+	if (const float density = cloud_density_at(world, world.camera.position); density > 0 && world.settings.rendering.clouds) {
 		// from kilometres to metres over the edge of the cloud, evenly to the eye
 		self.haze_density *= std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / self.haze_density, density);
 		self.fog_density = self.haze_density;
@@ -1121,7 +1121,7 @@ namespace sys {
 		};
 		mu::Vec<Side> sides(mu::memory::tmp());
 		for (const auto& layer : world.environment.clouds) {
-			if (layer.coverage > (world.settings.rendering.solid_clouds ? CLOUDS_OVERCAST : 0)) { // see clouds_prepare_render()
+			if (world.settings.rendering.clouds && layer.coverage > (world.settings.rendering.solid_clouds ? CLOUDS_OVERCAST : 0)) { // see clouds_prepare_render()
 				sides.push_back(Side { -layer.bottom, std::min(layer.coverage, 1.0f) });
 				sides.push_back(Side { -layer.top,    std::min(layer.coverage, 1.0f) });
 			}

@@ -125,8 +125,8 @@ namespace sys {
 	void clouds_prepare_render(World& world) {
 		DEF_SYSTEM
 
-		if (!world.settings.rendering.solid_clouds) {
-			return; // canvas_render_clouds() draws them
+		if (!world.settings.rendering.solid_clouds || !world.settings.rendering.clouds) {
+			return; // canvas_render_clouds() draws them, if anybody does
 		}
 
 		constexpr float RANGE = 16000; // m, they fade out there

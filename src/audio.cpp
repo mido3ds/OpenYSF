@@ -206,7 +206,7 @@ void audio_mix(AudioMixer& self, float* out, int frames) {
 	self.limiter = std::min(allowed, self.limiter + RECOVERY * frames);
 	const float fade = self.limiter < from ? FADE_FRAMES : frames;
 	for (int i = 0; i < 2 * frames; i++) {
-		out[i] = glm::clamp(out[i] * glm::mix(from, self.limiter, std::min((i/2 + 1) / fade, 1.0f)), -1.0f, 1.0f);
+		out[i] = self.volume * glm::clamp(out[i] * glm::mix(from, self.limiter, std::min((i/2 + 1) / fade, 1.0f)), -1.0f, 1.0f);
 	}
 }
 
@@ -341,6 +341,11 @@ void audio_device_loops_set(AudioDevice& self, const mu::Vec<AudioLoop>& loops) 
 			mixer.voices.push_back(AudioVoice { .audio = loop->audio, .source = loop->source, .is_loop = true, .key = loop->key });
 		}
 	}
+}
+
+void audio_device_volume_set(AudioDevice& self, float volume) {
+	const AudioLock lock(self);
+	self.mixer.volume = volume;
 }
 
 void audio_device_listener_set(AudioDevice& self, const AudioListener& listener) {
