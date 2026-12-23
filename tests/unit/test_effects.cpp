@@ -114,6 +114,29 @@ TEST_SUITE(test_effects_trail_ends_fade) {
 	world.sim.time += 0.1;
 	look = _trail_look(world);
 	mu_test(look.first == 0 && look.last == 0 && look.highest > 0.8f);
+
+	// the smoke of a wreck begins behind its flames, and the camera flies through it like through particles
+	effects_clear(world);
+	end = 0;
+	for (int i = 0; i <= 60; i++) {
+		world.sim.time += SIM_DT;
+		effects_trail(world, end, { .life = 5, .radius = 1, .steps = 4, .fade_in = 0.5f }, {0, 0, 2.0f * i}, {0, 0, 120}, {1, 1, 1, 1});
+	}
+	look = _trail_look(world);
+	mu_test(look.last == 0 && look.highest > 0.8f);
+	world.camera.position = {0, 0, 40};
+	sys::cached_matrices_recalc(world);
+	_trail_look(world);
+	int near = 0;
+	for (const auto& sprite : world.canvas.sprites.list) {
+		for (int i = 0; i < 4; i += 2) {
+			if (glm::length(sprite.vertices[i].position + sprite.vertices[i+1].position) / 2 < 0.5f) {
+				mu_test(sprite.vertices[i].color.a < 0.5f);
+				near++;
+			}
+		}
+	}
+	mu_test(near > 0);
 }
 
 TEST_SUITE(test_effects_budget) {
