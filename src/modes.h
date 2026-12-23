@@ -53,6 +53,7 @@ struct ModeRun {
 	ModeSettings settings;  // stays for another try
 	bool is_running;        // until World::flight_result has an outcome, or something else loads a scenery
 	bool should_be_placed;  // the next sim_load() brings everybody, after the scenery
+	mu::Str error;          // why it ended there: nobody can play it on this scenery
 
 	double start_time;      // World::sim.time
 	ObjectId player;        // of his aircraft or ground vehicle

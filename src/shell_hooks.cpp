@@ -14,7 +14,7 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 		.aircraft = setup.player.aircraft,
 		.vehicle = setup.vehicle,
 		.opponents = setup.num_enemies,
-		.wingmen = setup.num_wingmen,
+		.wingmen = setup.mode == FlightMode::RACE ? 0 : setup.num_wingmen, // the screen of the race has none
 		.wingman_level = setup.wingman_level,
 		.opponent_level = setup.enemy_level,
 		.missiles = setup.mode != FlightMode::ENDURANCE || setup.missiles, // only there the user has a choice
@@ -25,6 +25,7 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 		flight_clear(world, setup.scenery);
 		flight_conditions_apply(world, setup.conditions);
 		flight_view_begin(world);
+		error = world.mode.error; // it's known now what the field has
 	}
 	return error;
 }

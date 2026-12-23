@@ -200,9 +200,15 @@ static float _direction(const ModeRun& self, int i) {
 	return std::fmod((i + self.settings.seed) * GOLDEN, 1.0f) * RADIANS_MAX;
 }
 
+// the ground there, or the deck above it: some islands are ground objects
+static GroundSurface _surface(const World& world, const glm::vec3& pos) {
+	constexpr float SKY = -10000;
+	return world_surface_at(world, {pos.x, SKY, pos.z});
+}
+
 // height: metres above the ground and the sea
 static glm::vec3 _above(const World& world, const glm::vec3& pos, float height) {
-	return {pos.x, std::min(scenery_surface_at(world.scenery, pos.x, pos.z).y, 0.0f) - height, pos.z};
+	return {pos.x, std::min(_surface(world, pos).y, 0.0f) - height, pos.z};
 }
 
 static StartInfo _in_the_air(const glm::vec3& pos, float heading, float speed) {
@@ -312,10 +318,11 @@ static bool _is_drivable(const World& world, const glm::vec3& from, const glm::v
 	return true;
 }
 
-// Sceneries for this mode have regions where tanks come from, the others get them from any side that is dry.
-static glm::vec3 _tank_start(World& world) {
+// Sceneries for this mode have regions where tanks come from, the others get them from any side that is dry. False if there is none,
+// for any wave.
+static bool _tank_start(World& world, glm::vec3& start) {
 	const auto& self = world.mode;
-	constexpr float DISTANCE = 5000;
+	constexpr float DISTANCE = 5000, NEAREST = 2000; // m
 	mu::Vec<glm::vec3> regions(mu::memory::tmp());
 	for (const Field* field : field_list_recursively(world.scenery.root_fld, mu::memory::tmp())) {
 		for (const auto& region : field->regions) {
@@ -330,29 +337,33 @@ static glm::vec3 _tank_start(World& world) {
 		return self.base + way * std::min(DISTANCE / std::max(glm::length(way), 1.0f), 1.0f);
 	};
 	for (int i = 0; i < (int) regions.size(); i++) {
-		const auto pos = nearer(regions[(self.wave + self.settings.seed + i) % regions.size()]);
-		if (_is_drivable(world, pos, self.base)) {
-			return pos;
+		start = nearer(regions[(self.wave + self.settings.seed + i) % regions.size()]);
+		if (_is_drivable(world, start, self.base)) {
+			return true;
 		}
 	}
-	constexpr int DIRECTIONS = 24;
-	for (int i = 0; i < DIRECTIONS; i++) {
-		const auto pos = self.base + DISTANCE * heading_dir(_direction(self, self.wave + i));
-		if (_is_drivable(world, pos, self.base)) {
-			return pos;
+	for (float distance = DISTANCE; distance >= NEAREST; distance -= 500) { // small islands
+		constexpr int DIRECTIONS = 24;
+		for (int i = 0; i < DIRECTIONS; i++) {
+			start = self.base + distance * heading_dir(_direction(self, (self.wave + i) % DIRECTIONS));
+			if (_is_drivable(world, start, self.base)) {
+				return true;
+			}
 		}
 	}
-	return self.base + DISTANCE * heading_dir(_direction(self, self.wave)); // an island, they swim
+	return false;
 }
 
 static void _wave_of_tanks(World& world) {
 	auto& self = world.mode;
-	const auto start = _tank_start(world);
+	glm::vec3 start;
+	_tank_start(world, start); // there was one when the mode began
 	const float heading = heading_of(self.base - start);
 	const auto right = heading_dir(heading + RADIANS_MAX / 4);
 	for (int i = 0; i < self.settings.opponents; i++) {
 		const auto offset = 40.0f * (float) i * right;
-		const auto pos = _above(world, start + offset, 0);
+		auto pos = start + offset;
+		pos.y = scenery_surface_at(world.scenery, pos.x, pos.z).y;
 		auto& tank = world.ground_objs.emplace_back(ground_obj_new(world.ground_obj_templates[self.tank], transformation_matrix(pos, {-heading, 0, 0})));
 		tank.spawn.iff = self.enemy_iff;
 		tank.spawn.tag = "TANK";
@@ -412,6 +423,14 @@ static void _base_find(World& world, const glm::vec3& near) {
 	self.base = _above(world, self.base, 0);
 }
 
+// It can't be played on this scenery, the flight goes on without rules.
+static void _refuse(World& world, const char* why) {
+	mu::log_error("mode '{}' on '{}': {}", mode_name(world.mode.settings.kind), world.scenery.scenery_template.name, why);
+	world.mode.error = why;
+	message_show(world, why);
+	mode_end(world);
+}
+
 static void _place_all(World& world) {
 	auto& self = world.mode;
 	const auto& settings = self.settings;
@@ -419,15 +438,11 @@ static void _place_all(World& world) {
 	_base_find(world, world.scenery.start_infos.empty() ? glm::vec3{} : world.scenery.start_infos[0].position);
 
 	if (settings.kind == ModeKind::GROUND_TO_AIR) {
-		constexpr float BESIDE = 120; // m, of the runway
-		auto pos = self.base + glm::vec3{BESIDE, 0, 0};
-		if (scenery_surface_at(world.scenery, pos.x, pos.z).area == AreaKind::WATER) {
-			pos = self.base;
+		if (!vehicle_place(world, self.vehicle, self.base)) {
+			_refuse(world, "This field has no land for a vehicle, take another one");
+			return;
 		}
-		auto& vehicle = world.ground_objs.emplace_back(ground_obj_new(world.ground_obj_templates[self.vehicle], transformation_matrix(_above(world, pos, 0), {})));
-		ground_obj_load(vehicle);
-		self.player = vehicle.id;
-		vehicle_enter(world, world.ground_objs.size() - 1);
+		self.player = world.vehicle.id;
 	} else {
 		const auto start = _start_of_player(world);
 		self.iff = std::max(start.iff, 0);
@@ -450,6 +465,14 @@ static void _place_all(World& world) {
 			}
 		}
 		self.wave_time = world.sim.time;
+		if (self.facilities.empty()) {
+			_refuse(world, "This field has nothing to defend, take another one");
+			return;
+		}
+		if (glm::vec3 start; settings.kind == ModeKind::CLOSE_AIR_SUPPORT && !_tank_start(world, start)) {
+			_refuse(world, "Tanks can't drive to the base of this field, take another one");
+			return;
+		}
 	}
 
 	const int player = world_find_aircraft(world, self.player);
@@ -483,9 +506,7 @@ static void _place_all(World& world) {
 		const auto start = world.aircrafts[player].translation;
 		const auto front = aircraft_angles(world.aircrafts[player]).front;
 		if (!race_prepare(world, self.race, start, front)) {
-			mu::log_error("'{}' has no gates for a race", world.scenery.scenery_template.name);
-			message_show(world, "THIS SCENERY HAS NO GATES FOR A RACE");
-			mode_end(world);
+			_refuse(world, "This field has no gates for a race, take another one");
 			return;
 		}
 		self.race.laps = settings.laps;
@@ -602,12 +623,14 @@ static void _base_update(World& world) {
 	auto& self = world.mode;
 	const bool is_over = mode_seconds_left(world) == 0;
 	const int left = mode_opponents_left(world);
-	if (left == 0 && self.wave == self.settings.waves) {
-		_finish(world, FlightOutcome::SUCCESS, "THE BASE IS SAFE, ALL ATTACKERS ARE GONE");
-		return;
-	}
-	if (is_over) {
-		_finish(world, FlightOutcome::SUCCESS, "THE BASE IS SAFE");
+	const bool all_gone = left == 0 && self.wave == self.settings.waves;
+	if (all_gone || is_over) {
+		const auto& kills = world.flight_result.kills;
+		if (kills.aircraft + kills.ground_objs == 0) { // he only looked on
+			_finish(world, FlightOutcome::FAILURE, "THE BASE STANDS, BUT YOU STOPPED NOBODY");
+		} else {
+			_finish(world, FlightOutcome::SUCCESS, all_gone ? "THE BASE IS SAFE, ALL ATTACKERS ARE GONE" : "THE BASE IS SAFE");
+		}
 		return;
 	}
 	double gone_time = self.wave_time;

@@ -41,6 +41,10 @@ bool vehicle_can_shoot(const DATMap& dat);
 
 // Take the controls of it, false if that's not possible. The aircraft that the user had stays in the world.
 bool vehicle_enter(World& world, int ground_obj);
+
+// Add a ground object on dry and level land near a point, where nothing else stands, and take the controls of it. False if there
+// is no such place, or if nobody can drive it.
+bool vehicle_place(World& world, const mu::Str& name, const glm::vec3& near);
 void vehicle_leave(World& world);
 
 // index in World::ground_objs, -1 if the user has none

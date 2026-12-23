@@ -494,6 +494,8 @@ static void _request_handle(World& world, ShellRequest request) {
 			self.opened_path.clear();
 			_remember_as_default(world);
 			_flight_began(world);
+		} else {
+			self.demo_is_there = false; // some flights end when their field is there already
 		}
 		break;
 	case ShellRequest::RETRY:

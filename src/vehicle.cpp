@@ -87,6 +87,40 @@ bool vehicle_enter(World& world, int ground_obj) {
 	return true;
 }
 
+bool vehicle_place(World& world, const mu::Str& name, const glm::vec3& near) {
+	const auto it = world.ground_obj_templates.find(name);
+	if (it == world.ground_obj_templates.end()) {
+		return false;
+	}
+	sys::collisions_begin_step(world); // whatever has just been loaded is where it is
+
+	constexpr float BESIDE = 120, FAR = 3000; // m, the first one is beside a runway
+	constexpr int DIRECTIONS = 12;
+	for (float distance = BESIDE; distance < FAR; distance += BESIDE) {
+		for (int i = 0; i < DIRECTIONS; i++) {
+			constexpr float SKY = -10000, ROOF = 30, LEVEL = -0.95f; // m, and the cosine of a slope
+			const auto beside = near + distance * heading_dir(RADIANS_MAX * (0.25f + (float) i / DIRECTIONS));
+			const auto ground = world_surface_at(world, {beside.x, SKY, beside.z});
+			const glm::vec3 pos {beside.x, ground.y, beside.z};
+			const bool sails = ground.deck != -1 && !world.ground_objs[ground.deck].motion.path.empty();
+			SegmentHit hit;
+			if (ground.area == AreaKind::WATER || ground.normal.y > LEVEL || sails
+				|| world_segment_hit(world, pos - glm::vec3{0, ROOF, 0}, pos - glm::vec3{0, 1, 0}, -1, hit)) {
+				continue;
+			}
+			auto& vehicle = world.ground_objs.emplace_back(ground_obj_new(it->second, transformation_matrix(pos, {})));
+			ground_obj_load(vehicle);
+			if (vehicle_enter(world, world.ground_objs.size() - 1)) {
+				return true;
+			}
+			ground_obj_unload(vehicle);
+			world.ground_objs.pop_back();
+			return false;
+		}
+	}
+	return false;
+}
+
 void vehicle_leave(World& world) {
 	if (const int index = vehicle_index(world); index != -1) {
 		world.ground_objs[index].speed = 0; // nobody would stop it
@@ -254,6 +288,21 @@ void vehicle_hud_draw(const HudPen& pen, const World& world) {
 	const auto text = [&](mu::StrView str, float y) { pen_text(pen, str, {-1.2f, y}, TEXT); };
 	text(mu::str_tmpf("{:.0f} KM/H{}{}", std::abs(self.speed) * 3.6f, vehicle.reverse ? " REVERSE" : "", vehicle.brake ? " BRAKE" : ""), -0.80f);
 	text(mu::str_tmpf("THROTTLE {:.0f}%", vehicle.throttle * 100), -0.88f);
+
+	// where the picture looks to, and on the other side the way to the nearest enemy that flies
+	const float heading = heading_of(world.camera.front);
+	pen_text(pen, mu::str_tmpf("HEADING {:03}", nav_compass_degrees(world, heading)), {0, -0.96f}, TEXT, PenAlign::CENTER);
+	const Aircraft* enemy = nullptr;
+	const auto distance = [&self](const Aircraft& other) { return glm::distance(other.translation, self.translation); };
+	for (const auto& other : world.aircrafts) {
+		if (other.iff != self.spawn.iff && other.visible && !other.damage.destroyed && (!enemy || distance(other) < distance(*enemy))) {
+			enemy = &other;
+		}
+	}
+	if (enemy) {
+		pen_pointer(pen, {1.1f, -0.80f}, 0.07f, heading_of(enemy->translation - self.translation) - heading);
+		pen_text(pen, mu::str_tmpf("{:.1f} KM", distance(*enemy) / 1000), {1.1f, -0.96f}, TEXT, PenAlign::CENTER);
+	}
 	if (self.damage.taken > 0) {
 		text(mu::str_tmpf("DMG {:.0f}%", std::min(100 * self.damage.taken / self.damage.strength, 100.0f)), -0.72f);
 	}
@@ -288,21 +337,6 @@ namespace sys {
 		const auto& events = world.events;
 		self.throttle = events.throttle_lever.value_or(self.throttle);
 		self.throttle += (events.throttle_increase - events.throttle_decrease) * THROTTLE_SPEED * (float) SIM_DT;
-
-	// where the picture looks to, and on the other side the way to the nearest enemy that flies
-	const float heading = heading_of(world.camera.front);
-	pen_text(pen, mu::str_tmpf("HEADING {:03}", nav_compass_degrees(world, heading)), {0, -0.96f}, TEXT, PenAlign::CENTER);
-	const Aircraft* enemy = nullptr;
-	const auto distance = [&self](const Aircraft& other) { return glm::distance(other.translation, self.translation); };
-	for (const auto& other : world.aircrafts) {
-		if (other.iff != self.spawn.iff && other.visible && !other.damage.destroyed && (!enemy || distance(other) < distance(*enemy))) {
-			enemy = &other;
-		}
-	}
-	if (enemy) {
-		pen_pointer(pen, {1.1f, -0.80f}, 0.07f, heading_of(enemy->translation - self.translation) - heading);
-		pen_text(pen, mu::str_tmpf("{:.1f} KM", distance(*enemy) / 1000), {1.1f, -0.96f}, TEXT, PenAlign::CENTER);
-	}
 		self.throttle = clamp(events.throttle_to_idle ? 0 : events.throttle_to_max ? 1 : self.throttle, 0.0f, 1.0f);
 		if (events.reverser_toggle)                     { self.reverse = !self.reverse; }
 		if (events.brake || events.wheel_brake_toggle)  { self.brake = !self.brake; }

@@ -199,7 +199,14 @@ TEST_SUITE(test_mode_intercept_ends) {
 	World quiet {};
 	_start(quiet, {.kind = ModeKind::INTERCEPT, .minutes = 0.2f});
 	sim_advance(quiet, 13);
-	mu_test(quiet.flight_result.outcome == FlightOutcome::SUCCESS && quiet.flight_result.reason == "THE BASE IS SAFE");
+	mu_test(quiet.flight_result.outcome == FlightOutcome::FAILURE && quiet.flight_result.reason == "THE BASE STANDS, BUT YOU STOPPED NOBODY");
+
+	World defended {};
+	_start(defended, {.kind = ModeKind::INTERCEPT, .opponents = 2, .minutes = 0.2f});
+	sim_advance(defended, 11); // the first wave has come
+	_shoot_down(defended, defended.mode.opponents.at(0).id);
+	sim_advance(defended, 2);
+	mu_test(defended.flight_result.outcome == FlightOutcome::SUCCESS && defended.flight_result.reason == "THE BASE IS SAFE");
 
 	// guns of the base are silent, the player has to do it
 	for (const auto kind : {ModeKind::INTERCEPT, ModeKind::AIR_COMBAT, ModeKind::FREE_FLIGHT}) {
@@ -236,6 +243,45 @@ TEST_SUITE(test_mode_close_air_support) {
 	_hold(lost);
 	sim_advance(lost, 135);
 	mu_test(lost.flight_result.outcome == FlightOutcome::FAILURE && lost.flight_result.reason == "TANKS ARE IN THE BASE");
+}
+
+// sceneries of islands and of nothing but water
+TEST_SUITE(test_modes_need_land) {
+	const auto start = [](World& world, ModeKind kind, const char* scenery) {
+		_init(world);
+		world.scenery_templates["TEST_SEA"] = {.name = "TEST_SEA", .fld = fixture_path("scenery/hills.fld"), .stp = fixture_path("modes/base.stp")};
+		mu_test(mode_start(world, {.kind = kind, .scenery = scenery, .aircraft = "TEST_JET"}).empty());
+		sim_advance(world, SIM_DT);
+	};
+	World island {};
+	start(island, ModeKind::GROUND_TO_AIR, "TEST_ISLAND");
+	const int vehicle = vehicle_index(island);
+	mu_test(island.mode.is_running && vehicle != -1 && island.mode.facilities.size() == 1);
+	const auto pos = island.ground_objs[vehicle].translation;
+	mu_test(scenery_surface_at(island.scenery, pos.x, pos.z).area == AreaKind::LAND);
+
+	for (const auto& [kind, scenery] : {std::pair{ModeKind::CLOSE_AIR_SUPPORT, "TEST_ISLAND"}, {ModeKind::CLOSE_AIR_SUPPORT, "TEST_SEA"},
+		{ModeKind::GROUND_TO_AIR, "TEST_SEA"}, {ModeKind::INTERCEPT, "TEST_SEA"}, {ModeKind::RACE, "TEST_SEA"}}) {
+		World world {};
+		start(world, kind, scenery);
+		mu_test(!world.mode.is_running && !world.mode.error.empty() && world.flight_result.outcome == FlightOutcome::NONE);
+		sim_advance(world, 1);
+	}
+}
+
+// some islands are ground objects with a deck, and what stands there isn't inside of the hill
+TEST_SUITE(test_vehicle_is_placed_on_top) {
+	World world {};
+	_start(world, {.kind = ModeKind::FREE_FLIGHT});
+	const auto near = glm::vec3{-9000 - 120, 0, 0}; // the first place that it tries is the carrier
+	mu_test(vehicle_place(world, "TEST_FLAK", near));
+	const auto& vehicle = world.ground_objs[vehicle_index(world)];
+	const auto deck = world_surface_at(world, {-9000, -1000, 0});
+	mu_test(deck.deck != -1 && deck.y < -5);
+	mu_test(glm::distance(vehicle.translation, glm::vec3{-9000, deck.y, 0}) < 0.5f && world.camera.aircraft == nullptr);
+	const auto count = world.ground_objs.size();
+	mu_test(!vehicle_place(world, "TEST_HOUSE", near) && !vehicle_place(world, "NOTHING", near)); // nobody can drive these
+	mu_test(world.ground_objs.size() == count);
 }
 
 TEST_SUITE(test_mode_ground_to_air) {

@@ -52,6 +52,18 @@ class OriginalModes(unittest.TestCase):
                 self.assertGreater(mode["facilities"], 10)
                 self.assertEqual(mode["facilities_lost"], 0)
 
+    def test_islands_and_seas(self):
+        for scenery in ("ATOLL", "PACIFIC_ATOLL"):  # its airfield is a ground object, high in a mountain
+            with self.subTest(scenery=scenery):
+                state = self.begin("ground-to-air", scenery=scenery)
+                self.assertEqual(state["mode"]["facilities"], 2)
+                self.assertLess(state["vehicle"]["position"][1], -500)
+        for mode, scenery in (("ground-to-air", "OCEAN"), ("close-air-support", "OCEAN"), ("close-air-support", "ATOLL"), ("intercept", "SMALL")):
+            with self.subTest(mode=mode, scenery=scenery):
+                state = self.begin(mode, scenery=scenery, aircraft="F-15C_EAGLE")
+                self.assertNotIn("mode", state)  # nobody can play it there, and it says why
+                self.assertIn("take another one", " ".join(state["instruments"]["messages"]))
+
     def test_carrier(self):
         state = self.begin("free-flight", scenery="OCEAN", aircraft="F-18C_HORNET", start="ON_CARRIER_1")
         player = state["player"]
@@ -61,6 +73,16 @@ class OriginalModes(unittest.TestCase):
         self.game.key("down", "q")
         self.game.step(120)
         self.game.key("up", "q")
+
+        def on_ship():
+            place = self.game.state()["aircraft"][player]["position"]
+            ships = self.game.command("ground-objects")["ground_objects"]
+            return min((math.dist(place, ship["position"]) for ship in ships if ship["name"] == "AIRCRAFTCARRIER"))
+
+        place = on_ship()
+        self.game.command("set", f"aircraft.{player}.afterburner", 1)
+        self.game.step(300)  # stronger than the brakes, but a bar holds it
+        self.assertAlmostEqual(on_ship(), place, delta=0.1)
         self.game.key("press", "b")  # who stands on a ship has the brakes on
         self.game.step(240)
         plane = self.game.state()["aircraft"][player]
@@ -73,8 +95,5 @@ class OriginalModes(unittest.TestCase):
         self.assertLess(plane["position"][1], -100)
 
 
-        self.game.command("set", f"aircraft.{player}.afterburner", 1)
-        self.game.step(300)  # stronger than the brakes, but a bar holds it
-        self.assertLess(math.dist(begin, self.game.state()["aircraft"][player]["position"]), 1)
 if __name__ == "__main__":
     harness.main()

@@ -1,1 +1,2 @@
 TEST_BASE modes/base.fld modes/base.stp
+TEST_ISLAND modes/island.fld modes/base.stp
