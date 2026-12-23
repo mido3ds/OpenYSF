@@ -380,23 +380,25 @@ TEST_SUITE(test_assets_flight_vertical_take_off) {
 	mu_test(count > 0);
 }
 
-// The starts in the air of the shipped sceneries, with nobody at the stick
+// The starts in the air of the shipped sceneries, and the player doesn't touch the stick
 TEST_SUITE(test_assets_flight_hands_off) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		constexpr float ALTITUDE = 3300;
+		world.camera.aircraft = &self;
 		aircraft_set_start(self, { .position = {0, -ALTITUDE, 0}, .speed = 136, .throttle = 0.8f, .landing_gear_is_out = false });
-		float lowest = ALTITUDE, bank = 0;
+		float lowest = ALTITUDE, highest = ALTITUDE, bank = 0;
 		for (int i = 0; i < 60; i++) {
 			sim_advance(world, 1);
 			lowest = std::min(lowest, -self.translation.y);
+			highest = std::max(highest, -self.translation.y);
 			bank = std::max(bank, std::abs(attitude_from_orientation(self.orientation).bank));
 			mu_test(i > 0 || aircraft_airspeed(self) < ref.max_speed * 1.02f);
 		}
-		fmt::print(stderr, "hands off {:24} lowest {:+5.0f} m, at the end {:+5.0f} m, bank {:.1f}\n",
-			self.aircraft_template.short_name, lowest - ALTITUDE, -self.translation.y - ALTITUDE, bank);
+		fmt::print(stderr, "hands off {:24} lowest {:+5.0f} m, highest {:+5.0f} m, bank {:.1f}\n",
+			self.aircraft_template.short_name, lowest - ALTITUDE, highest - ALTITUDE, bank);
 		mu_test(!self.damage.destroyed);
-		mu_test(lowest > ALTITUDE - 200);
+		mu_test(lowest > ALTITUDE - 200 && highest < ALTITUDE + 500);
 		mu_test(bank < 1);
 	});
 }

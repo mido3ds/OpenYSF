@@ -241,6 +241,8 @@ struct Aircraft {
 	bool should_be_loaded;
 	bool should_be_parked; // put it on its wheels if it's near the ground, the next sim_load() does
 	bool should_be_trimmed; // it begins in the air, the next sim_load() makes it fly level
+	bool trims_itself = true; // AircraftControls::trim follows the speed, until the player trims by himself. See _trim_follow()
+	std::optional<float> climb_held; // sine of the angle that it goes on to climb with, while nobody touches the stick
 	bool should_be_removed;
 
 	bool render_axes;
@@ -329,6 +331,15 @@ float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack);
 // m/s through the air, slower than that the wings can't carry the aircraft with the weight and the flaps that it has now
 float aircraft_stall_speed(const Aircraft& self, float air_density);
 
+// degrees, the angle of attack where the wings carry it straight on, with its speed and what the engine lifts now. More than any
+// real one if nothing can. load: g more than that
+float aircraft_level_aoa(const Aircraft& self, float air_density, float load = 0);
+
+// degrees, the angle of attack that the stick asks for, 1 -> all the way back. And the trim (AircraftControls::trim) that holds one,
+// as far as TRIM_MAX lets it
+float aircraft_stick_aoa(const Aircraft& self, float stick_back);
+float aircraft_trim_for_aoa(const Aircraft& self, float aoa);
+
 // newtons, throttle: 0..1 of what the engine can do. Negative if a slow propeller holds the aircraft back
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density);
 
@@ -339,8 +350,9 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info);
 // stand on the wheels, with the same heading. ground: what is under the aircraft
 void aircraft_park(Aircraft& self, const GroundSurface& ground);
 
-// Begin to fly: not faster than MAXSPEED, and level with nobody at the stick
-void aircraft_trim_level(Aircraft& self, float air_density);
+// Begin to fly: not faster than MAXSPEED, and level with nobody at the stick. Helicopters and Harriers hover if they are too slow.
+// Its velocity is without the wind, the one of wings is through the air from then on.
+void aircraft_begin_in_the_air(Aircraft& self, float air_density);
 
 // at least one wheel pressed on the ground or a deck in the last simulation step, or the belly if the wheels are up
 inline bool aircraft_on_ground(const Aircraft& self) { return self.forces.ground > 0; }

@@ -810,6 +810,22 @@ static glm::vec3 _rotation_of(const glm::quat& orientation) {
 	return glm::radians(glm::vec3{-attitude.heading, attitude.pitch, -attitude.bank});
 }
 
+// A start is where the aircraft flies to, the nose gets its angle of attack when it's loaded, see aircraft_begin_in_the_air().
+static void _save_flight_direction(const Aircraft& self, MissionAircraft& out) {
+	const bool hovers = self.rotor.exists || (self.has.nozzle && self.controls.nozzle.actual > 0.5f);
+	const auto velocity = hovers ? self.velocity : self.velocity - self.wind;
+	const auto front = aircraft_angles(self).front;
+	const float ahead = aircraft_on_ground(self) ? 0 : glm::dot(velocity, front);
+	constexpr float NEAR = 0.5f, SPEED_MIN = 10; // cosine, m/s: else it hovers, stands or falls somehow
+	if (const float speed = glm::length(velocity); speed > SPEED_MIN && ahead > NEAR * speed) {
+		out.speed = speed;
+		out.attitude = _rotation_of(glm::normalize(glm::quat(front, velocity / speed) * self.orientation));
+	} else {
+		out.speed = std::max(ahead, 0.0f);
+		out.attitude = _rotation_of(self.orientation);
+	}
+}
+
 // What a pilot does now, for one without an intention of the mission. saved: of all aircraft of the file, in their order
 static mu::Vec<MissionIntention> _intentions_of_pilot(const World& world, const Aircraft& self, const mu::Vec<ObjectId>& saved) {
 	const auto& pilot = self.pilot;
@@ -1005,8 +1021,7 @@ Mission mission_from_world(const World& world) {
 		saved.iff = aircraft.iff;
 		saved.tag = aircraft.tag;
 		saved.position = aircraft.translation;
-		saved.attitude = _rotation_of(aircraft.orientation);
-		saved.speed = aircraft_on_ground(aircraft) ? 0 : glm::length(aircraft.velocity);
+		_save_flight_direction(aircraft, saved);
 		saved.landing_gear_is_out = aircraft.controls.gear.command > 0.5f;
 		saved.start.clear();
 		if (aircraft.deck != -1 && !aircraft.start.carrier.empty()) { // this place goes with the ship

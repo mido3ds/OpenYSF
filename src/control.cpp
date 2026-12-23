@@ -181,7 +181,7 @@ static const Property PROPERTIES[] = {
 	{"aircraft.elevator",         1, -1, 1, AIRCRAFT_SETTER(self.controls.elevator = v[0])},
 	{"aircraft.aileron",          1, -1, 1, AIRCRAFT_SETTER(self.controls.aileron = v[0])},
 	{"aircraft.rudder",           1, -1, 1, AIRCRAFT_SETTER(self.controls.rudder = v[0])},
-	{"aircraft.trim",             1, -1, 1, AIRCRAFT_SETTER(self.controls.trim = v[0])},
+	{"aircraft.trim",             1, -1, 1, AIRCRAFT_SETTER((self.controls.trim = v[0], self.trims_itself = false))},
 	{"aircraft.wheel_brake",      1,  0, 1, AIRCRAFT_SETTER(self.controls.wheel_brake = v[0] != 0)},
 	// at once, without the time that they take to travel
 	{"aircraft.gear",             1,  0, 1, AIRCRAFT_SETTER((self.controls.gear = {v[0], v[0]}))},

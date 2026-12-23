@@ -519,6 +519,32 @@ TEST_SUITE(test_flight_from_hover_to_wings) {
 	mu_test(lowest > 75 && !self.damage.destroyed);
 	mu_test(aircraft_airspeed(self) > aircraft_stall_speed(self, air_density_at(0)));
 
+	// Page Up and full throttle, and nobody touches the stick
+	for (const float altitude : {40.0f, 100.0f}) {
+		World other {};
+		auto& harrier = _parked(other);
+		other.camera.aircraft = &harrier;
+		harrier.has.nozzle = true;
+		harrier.engine.nozzle_dirs[1] = {0, -1, 0};
+		harrier.engine.thrust_mili = 1.25f * aircraft_mass_total(harrier) * GRAVITY;
+		harrier.maneuver.hover_omega = glm::vec3{10 * DEGREE};
+		harrier.translation = {0, -altitude, 0};
+		harrier.controls.gear = {0, 0};
+		harrier.controls.nozzle = {1, 1};
+		harrier.controls.throttle = harrier.engine.speed_percent = 0.8f;
+		sim_advance(other, 2);
+		other.events.nozzle_to_cruise = true;
+		other.events.throttle_increase = true;
+		float lowest = altitude;
+		for (int i = 0; i < 40; i++) {
+			sim_advance(other, 1);
+			lowest = std::min(lowest, -harrier.translation.y);
+			mu_test(harrier.controls.elevator == 0 && _pitch(harrier) > -5 && _pitch(harrier) < 30);
+		}
+		mu_test(harrier.controls.nozzle.actual == 0 && !harrier.damage.destroyed);
+		mu_test(lowest > altitude - 15 && -harrier.translation.y > altitude);
+	}
+
 	// on the ground they turn at once
 	auto& parked = _parked(world);
 	parked.has.nozzle = true;
@@ -633,29 +659,77 @@ TEST_SUITE(test_flight_start) {
 	mu_test(std::abs(self.translation.y + 50) < 0.1f);
 }
 
-// Nobody touches the stick for a minute. Starts of sceneries are as fast as jets, a light aircraft begins at its MAXSPEED.
+// The player doesn't touch the stick for two minutes. Starts of sceneries are as fast as jets, a light aircraft begins at its MAXSPEED.
 TEST_SUITE(test_flight_start_is_trimmed) {
-	for (const auto& [dat, speed, speed_shown] : {std::tuple{"jet.dat", 120.0f, 120.0f}, {"jet.dat", 200.0f, 200.0f},
-		{"plane.dat", 140.0f, 140.0f}, {"light.dat", 136.0f, 250 / 3.6f}}) {
-		World world {};
-		auto& self = _parked(world, dat);
-		aircraft_set_start(self, StartInfo { .position = {0, -3000, 0}, .speed = speed, .throttle = 0.6f, .landing_gear_is_out = false });
-		sim_advance(world, SIM_DT);
-		mu_test(std::abs(glm::length(self.velocity) - speed_shown) < 1);
-		for (int i = 0; i < 10; i++) {
-			sim_advance(world, 1);
-			mu_test(std::abs(self.velocity.y) < 12 && std::abs(self.translation.y + 3000) < 45);
-		}
-		for (int i = 0; i < 50; i++) {
-			sim_advance(world, 1);
-			mu_test(std::abs(_pitch(self)) < 30);
-		}
-		mu_test(!self.damage.destroyed);
+	for (const float wind : {0.0f, -15.0f, 15.0f}) {
+		for (const auto& [dat, speed, speed_shown] : {std::tuple{"jet.dat", 120.0f, 120.0f}, {"jet.dat", 200.0f, 200.0f},
+			{"plane.dat", 140.0f, 140.0f}, {"light.dat", 136.0f, 250 / 3.6f}}) {
+			World world {};
+			auto& self = _parked(world, dat);
+			world.camera.aircraft = &self;
+			world.wind = {0, 0, wind};
+			aircraft_set_start(self, StartInfo { .position = {0, -3000, 0}, .speed = speed, .throttle = 0.6f, .landing_gear_is_out = false });
+			sim_advance(world, SIM_DT);
+			mu_test(std::abs(aircraft_airspeed(self) - speed_shown) < 1); // whatever the wind is
+			mu_test(std::abs(self.velocity.y) < 0.5f);
+			for (int i = 0; i < 120; i++) {
+				sim_advance(world, 1);
+				mu_test(std::abs(self.velocity.y) < 6 && std::abs(self.translation.y + 3000) < 100);
+			}
 
-		// the next start is on the ground, without the trim of the last one
-		aircraft_set_start(self, StartInfo { .position = {0, -1, 0} });
-		mu_test(self.controls.trim == 0);
+			// the next start is on the ground, without the trim of the last one
+			aircraft_set_start(self, StartInfo { .position = {0, -1, 0} });
+			mu_test(self.controls.trim == 0);
+		}
 	}
+}
+
+// Who lets go of the stick goes on to where he flies, faster or slower.
+TEST_SUITE(test_flight_trims_itself) {
+	const auto path = [](const Aircraft& self) { return glm::degrees(std::asin(-self.velocity.y / glm::length(self.velocity))); };
+	World world {};
+	auto& self = _flying(world, 1000, 150);
+	world.camera.aircraft = &self;
+	self.controls.throttle = self.engine.speed_percent = 1;
+	world.events.stick_back = true;
+	while (path(self) < 8) {
+		sim_advance(world, SIM_DT);
+	}
+	world.events.stick_back = false;
+	sim_advance(world, 5);
+	const float climb = path(self);
+	mu_test(climb > 7 && climb < 25); // the stick needs some time to go back
+	for (int i = 0; i < 20; i++) {
+		sim_advance(world, 1);
+		mu_test(std::abs(path(self) - climb) < 2);
+	}
+
+	// nobody can climb without an engine, it doesn't stall but comes down softly
+	world.events.throttle_to_idle = true;
+	for (int i = 0; i < 120 && !aircraft_on_ground(self); i++) {
+		sim_advance(world, 1);
+		mu_test(aircraft_angle_of_attack(self) < self.cl_consts.aoa_crit_pos);
+	}
+
+	// the keys of the trim end that, until the next start
+	auto& other = _flying(world, 1000, 150);
+	world.camera.aircraft = &other;
+	other.trims_itself = true;
+	world.events.trim_down = true;
+	sim_advance(world, SIM_DT);
+	world.events.trim_down = false;
+	const float trim = other.controls.trim;
+	sim_advance(world, 5);
+	mu_test(!other.trims_itself && other.controls.trim == trim);
+	aircraft_set_start(other, StartInfo { .position = {0, -1000, 0}, .speed = 150 });
+	mu_test(other.trims_itself);
+	sim_advance(world, SIM_DT);
+
+	// and a computer has its own trim
+	pilot_command(other, {.task = PilotTask::HEADING, .altitude = 1000, .speed = 150});
+	const float before = other.controls.trim;
+	sim_advance(world, 5);
+	mu_test(other.controls.trim == before);
 }
 
 TEST_SUITE(test_flight_propeller) {

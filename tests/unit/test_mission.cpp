@@ -273,7 +273,7 @@ TEST_SUITE(test_mission_start_brings_everything) {
 	mu_test(player.tag == "PLAYER" && player.iff == 0 && aircraft_on_ground(player) && player.start.name == "PARKED");
 
 	const auto& enemy = world.aircrafts[1];
-	mu_test(enemy.iff == 1 && _near(enemy.translation, {100, -500, -200}) && _near(glm::length(enemy.velocity), 100));
+	mu_test(enemy.iff == 1 && _near(enemy.translation, {100, -500, -200}) && _near(aircraft_airspeed(enemy), 100));
 	mu_test(enemy.weapons.counts[(int) WeaponKind::AGM65] > 0 && enemy.weapons.counts[(int) WeaponKind::B500] == 0);
 	mu_test(aircraft_angles(enemy).front.x < -0.9f); // 90deg is to the left, counterclockwise
 
@@ -847,6 +847,10 @@ TEST_SUITE(test_mission_from_world) {
 	_destroy_aircraft(world, 1);
 	auto& player = world.aircrafts[0];
 	player.orientation = glm::quat_cast(glm::mat3(transformation_matrix({}, glm::radians(glm::vec3{40, 10, -25}))));
+	player.wind = world.wind;
+	player.velocity = world.wind + 150.0f * aircraft_angles(player).front;
+	// as it flies with nobody at the stick, the file has where it goes to
+	player.orientation *= glm::angleAxis(glm::radians(aircraft_level_aoa(player, air_density_at(-player.translation.y))), glm::vec3{1, 0, 0});
 	player.mass.fuel = 800;
 
 	const auto saved = mission_from_world(world);
@@ -867,6 +871,53 @@ TEST_SUITE(test_mission_from_world) {
 	mu_test(std::abs(glm::dot(loaded.orientation, orientation)) > 0.99999f); // the bank to the same side too
 	mu_test(_near(glm::length(loaded.velocity), speed, 0.02f) && _near(loaded.mass.fuel, 800, 1));
 	mu_test(_near(world.wind, {5, 0, 2}));
+}
+
+// The nose is above the path of flight. That has to be the same after each time, and what hovers has to go on with it.
+TEST_SUITE(test_mission_saved_in_the_air) {
+	const TmpFile file("in_the_air.yfs");
+	const auto save_and_load = [&file](World& world) {
+		mu_test(mission_save(mission_from_world(world), file.path.c_str()));
+		Mission again;
+		mu_test(mission_from_yfs_file(file.path.c_str(), again) && mission_start(world, again));
+		sim_load(world);
+		sim_advance(world, 2 * SIM_DT);
+	};
+	const auto pitch_of = [](const World& world) { return attitude_from_orientation(world.camera.aircraft->orientation).pitch; };
+
+	World slow {};
+	_world_init(slow);
+	slow.aircraft_templates["TEST_PLANE"].dat = fixture_path("aircraft/jet.dat");
+	_start(slow, _mission_new());
+	slow.wind = {5, 0, 2};
+	aircraft_set_start(*slow.camera.aircraft, {.position = {0, -1000, 0}, .attitude = {1, 0, 0}, .speed = 85, .throttle = 0.7f, .landing_gear_is_out = false});
+	sim_load(slow);
+	sim_advance(slow, 2 * SIM_DT);
+	const float pitch = pitch_of(slow);
+	mu_test(pitch > 4);
+	for (int i = 0; i < 3; i++) {
+		save_and_load(slow);
+		const auto& self = *slow.camera.aircraft;
+		mu_test(_near(pitch_of(slow), pitch, 0.3f) && std::abs(self.velocity.y) < 0.5f && _near(aircraft_airspeed(self), 85, 1));
+	}
+
+	World helicopter {};
+	_world_init(helicopter);
+	helicopter.aircraft_templates["TEST_PLANE"].dat = fixture_path("modes/helicopter.dat");
+	_start(helicopter, _mission_new());
+	helicopter.camera.aircraft->translation = {0, -200, 0};
+	helicopter.camera.aircraft->velocity = {};
+	for (const bool flies : {false, true}) {
+		helicopter.events.stick_front = flies; // its nose is far down then
+		sim_advance(helicopter, 15);
+		helicopter.events.stick_front = false;
+		const float y = helicopter.camera.aircraft->translation.y, speed = glm::length(helicopter.camera.aircraft->velocity);
+		mu_test(!flies || (speed > 20 && pitch_of(helicopter) < -10));
+		save_and_load(helicopter);
+		mu_test(_near(glm::length(helicopter.camera.aircraft->velocity), speed, 1.5f));
+		sim_advance(helicopter, 10);
+		mu_test(_near(helicopter.camera.aircraft->translation.y, y, 3));
+	}
 }
 
 // what a file says about the flight, after it's written and read

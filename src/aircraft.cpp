@@ -585,33 +585,9 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.forces.ground = 0;
 	self.heard = {};
 	self.should_be_parked = start_info.landing_gear_is_out && start_info.speed == 0;
-	self.should_be_trimmed = start_info.speed > 0;
+	self.should_be_trimmed = !self.should_be_parked;
 	self.controls.trim = 0;
-}
-
-void aircraft_trim_level(Aircraft& self, float air_density) {
-	// the starts of a scenery are for jets
-	float speed_max = 0;
-	datmap_get_floats(self.dat, "MAXSPEED", {&speed_max});
-	if (const float speed = aircraft_airspeed(self); speed_max > 0 && speed > speed_max) {
-		self.velocity = self.wind + (self.velocity - self.wind) * (speed_max / speed);
-		self.step_start.velocity = self.velocity;
-	}
-
-	const float speed = aircraft_airspeed(self);
-	const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
-	const float at_0 = aircraft_calc_lift_coeff(self, 0);
-	const float by_degree = aircraft_calc_lift_coeff(self, 1) - at_0;
-	const float level_aoa = (aircraft_mass_total(self) * GRAVITY / dynamic_force - at_0) / by_degree; // maybe not a number, see is_lost
-	if (self.maneuver.pitch_input_max > 0 && dynamic_force * by_degree > 0 && !std::isnan(level_aoa)) {
-		constexpr float TRIM_MAX = 0.8f; // of the stick, so that it isn't at its end where it's too slow to fly
-		const float aoa_max = TRIM_MAX * self.maneuver.pitch_input_max;
-		const float aoa = clamp(level_aoa, -aoa_max, aoa_max);
-		self.controls.trim = -aoa / self.maneuver.pitch_input_max;
-		// airliners need some seconds until the nose is there
-		self.orientation *= glm::angleAxis(glm::radians(aoa) - glm::radians(aircraft_angle_of_attack(self)), glm::vec3{1, 0, 0});
-		self.step_start.orientation = self.orientation;
-	}
+	self.trims_itself = true;
 }
 
 void aircraft_park(Aircraft& self, const GroundSurface& ground) {
@@ -755,10 +731,6 @@ namespace sys {
 		// files put starts somewhere near the ground, whatever the size of the aircraft
 		constexpr float NEAR = 1;
 		for (auto& aircraft : world.aircrafts) {
-			if (aircraft.should_be_trimmed) {
-				aircraft.should_be_trimmed = false;
-				aircraft_trim_level(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
-			}
 			if (aircraft.should_be_parked) {
 				aircraft.should_be_parked = false;
 				_go_to_carrier(world, aircraft);
@@ -771,7 +743,14 @@ namespace sys {
 						aircraft.velocity = aircraft.deck_velocity
 							= ground_obj_velocity_at(world.ground_objs[ground.deck], aircraft.translation);
 					}
+				} else {
+					aircraft.should_be_trimmed = aircraft.has_start;
 				}
+			}
+			if (aircraft.should_be_trimmed) {
+				aircraft.should_be_trimmed = false;
+				aircraft.wind = world.wind; // without the gusts, they are over soon
+				aircraft_begin_in_the_air(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 			}
 		}
 	}
