@@ -140,6 +140,23 @@ TEST_SUITE(test_canvas_mesh_twins) {
 	mu_test(vertices[6].one_sided == 1);
 }
 
+// a marking on a wing, a dot on the marking, and a face near them. Which one is first in the file doesn't matter.
+TEST_SUITE(test_canvas_mesh_layers) {
+	auto mesh = _mesh(
+		"SURF\nV 0 0 0\nV 9 0 0\nV 9 0 9\nV 0 0 9\nV 1 0 1\nV 4 0 1\nV 1 0 4\nV 1.5 0 1.5\nV 2 0 1.5\nV 1.5 0 2\n"
+		"V 1 0.01 1\nV 4 0.01 1\nV 1 0.01 4\n"
+		"F\nC 1 1 1\nN 0 0 0 0 1 0\nV 7 8 9\nE\n"
+		"F\nC 255 0 0\nN 0 0 0 0 1 0\nV 0 1 2 3\nE\n"
+		"F\nC 0 255 0\nN 0 0 0 0 1 0\nV 4 5 6\nE\n"
+		"F\nC 0 0 255\nN 0 0 0 0 1 0\nV 10 11 12\nE\nE\n");
+	const auto vertices = mesh_vertices(mesh);
+	mu_assert(vertices.size() == 3 + 6 + 3 + 3);
+	mu_test(vertices[0].layer == 2);
+	mu_test(vertices[3].layer == 0 && vertices[8].layer == 0);
+	mu_test(vertices[9].layer == 1);
+	mu_test(vertices[12].layer == 0);
+}
+
 // a cone with a lining of another color, the lining is a child with another pivot
 TEST_SUITE(test_canvas_twins_in_other_meshes) {
 	const auto model = _model(

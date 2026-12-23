@@ -60,6 +60,62 @@ void meshes_find_twins(mu::Vec<Mesh>& meshes) {
 	visit(meshes, glm::identity<glm::mat4>());
 }
 
+// MeshVertex::layer of each face. Files have markings exactly in the plane of what they are painted on, some after it and some before.
+static mu::Vec<int> _faces_layers(const Mesh& self) {
+	struct Flat {
+		glm::vec3 center, normal, min, max;
+		float area;
+		int face;
+	};
+	mu::Vec<Flat> flats(mu::memory::tmp());
+	for (int i = 0; i < (int) self.faces.size(); i++) {
+		const auto& ids = self.faces[i].vertices_ids;
+		Flat flat { .min = glm::vec3(INFINITY), .max = glm::vec3(-INFINITY), .face = i };
+		for (size_t k = 0; k+2 < ids.size(); k += 3) {
+			const auto &a = self.vertices[ids[k]], &b = self.vertices[ids[k+1]], &c = self.vertices[ids[k+2]];
+			const auto cross = glm::cross(b - a, c - a);
+			const float area = glm::length(cross);
+			flat.normal += glm::dot(cross, flat.normal) < 0 ? -cross : cross;
+			flat.center += area * (a + b + c) / 3.0f;
+			flat.area += area;
+			flat.min = glm::min(flat.min, glm::min(a, glm::min(b, c)));
+			flat.max = glm::max(flat.max, glm::max(a, glm::max(b, c)));
+		}
+		if (flat.area > 0 && std::isfinite(flat.area)) {
+			flat.center /= flat.area;
+			flat.normal = glm::normalize(flat.normal);
+			flats.push_back(flat);
+		}
+	}
+	std::sort(flats.begin(), flats.end(), [](const auto& a, const auto& b) { return a.center.z < b.center.z; });
+
+	mu::Vec<int> layers(self.faces.size(), 0, mu::memory::tmp());
+	for (const auto& big : flats) {
+		const auto& ids = self.faces[big.face].vertices_ids;
+		auto it = std::lower_bound(flats.begin(), flats.end(), big.min.z, [](const auto& flat, float z) { return flat.center.z < z; });
+		for (; it != flats.end() && it->center.z <= big.max.z; it++) {
+			constexpr float SAME_PLANE = 1e-4f; // metres
+			if (it->area >= big.area || std::abs(glm::dot(it->center - big.center, big.normal)) > SAME_PLANE
+				|| std::abs(glm::dot(it->normal, big.normal)) < 0.9998f) {
+				continue;
+			}
+			bool inside = false;
+			for (size_t k = 0; k+2 < ids.size() && !inside; k += 3) {
+				bool left = true, right = true;
+				for (int j = 0; j < 3; j++) {
+					const auto &a = self.vertices[ids[k+j]], &b = self.vertices[ids[k+(j+1)%3]];
+					const float side = glm::dot(glm::cross(b - a, it->center - a), big.normal);
+					left = left && side >= 0;
+					right = right && side <= 0;
+				}
+				inside = left || right;
+			}
+			layers[it->face] += inside;
+		}
+	}
+	return layers;
+}
+
 mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 	// normals of smooth vertices: of all faces around them, big ones count more
 	mu::Vec<glm::vec3> smooth_normals(self.vertices.size(), glm::vec3{0, 0, 0}, mu::memory::tmp());
@@ -73,11 +129,13 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 		}
 	}
 
+	const auto layers = _faces_layers(self);
 	mu::Vec<MeshVertex> buffer(mu::memory::tmp());
 	self.num_opaque_vertices = 0;
 	self.transparent_faces.clear();
 	for (const bool transparent : {false, true}) {
-		for (const auto& face : self.faces) {
+		for (size_t f = 0; f < self.faces.size(); f++) {
+			const auto& face = self.faces[f];
 			if (transparent != (face.color.a < 1) || face.twin == FaceTwin::COPY) {
 				continue;
 			}
@@ -113,6 +171,7 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 						.normal = normal,
 						.uv = {0, 0},
 						.one_sided = face.twin == FaceTwin::BACK ? 1.0f : 0.0f,
+						.layer = (float) layers[f],
 					});
 					center += self.vertices[id];
 				}
@@ -130,7 +189,7 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 }
 
 void mesh_load_to_gpu(Mesh& self) {
-	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2, float>(mesh_vertices(self));
+	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2, float, float>(mesh_vertices(self));
 
 	for (auto& child : self.children) {
 		mesh_load_to_gpu(child);

@@ -56,6 +56,7 @@ constexpr const char* MESHES_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	layout (location = 2) in vec3 attr_normal;    // zero -> bright, light and night don't change it
 	layout (location = 3) in vec2 attr_uv;
 	layout (location = 4) in float attr_one_sided; // not zero -> only seen from where the normal points to
+	layout (location = 5) in float attr_layer;     // the higher ones lie on others in the same plane
 
 	uniform mat4 projection_view_model;
 	uniform mat3 model_normal;
@@ -66,10 +67,12 @@ constexpr const char* MESHES_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	out vec3 vs_clip;
 	out vec2 vs_uv;
 	flat out float vs_one_sided;
+	flat out float vs_layer;
 
 	void main() {
 		gl_Position = projection_view_model * vec4(attr_position, 1.0);
 		vs_clip = gl_Position.xyw;
+		vs_layer = attr_layer;
 		vs_color = attr_color;
 		vs_vertex_y = attr_position.y;
 		vs_normal = model_normal * attr_normal;
@@ -85,6 +88,7 @@ constexpr const char* MESHES_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	in vec3 vs_clip;
 	in vec2 vs_uv;
 	flat in float vs_one_sided;
+	flat in float vs_layer;
 
 	out vec4 out_fragcolor;
 
@@ -120,7 +124,7 @@ constexpr const char* MESHES_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 		}
 
 		out_fragcolor = vec4(mix(haze_color, color.rgb, fog_visible(vs_clip)), color.a);
-		gl_FragDepth = depth_at(vs_clip.z);
+		gl_FragDepth = depth_at(vs_clip.z * (1.0 - 2e-5 * vs_layer));
 	}
 )GLSL";
 
