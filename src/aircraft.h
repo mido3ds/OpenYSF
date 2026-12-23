@@ -7,7 +7,6 @@
 #include <mu/utils.h>
 
 #include "math.h"
-#include "audio.h"
 #include "collision_model.h"
 #include "damage.h"
 #include "dat.h"
@@ -89,8 +88,6 @@ struct Aircraft {
 	Model cockpit_model;
 	Model coarse_model; // drawn from far away, optional
 	DATMap dat;
-	AudioBuffer* engine_sound;
-	uint64_t audio_playback_id = 0;
 
 	AABB initial_aabb;
 	AABB current_aabb;
@@ -138,6 +135,20 @@ struct Aircraft {
 	mu::Vec<float> flap_positions; // of ControlDevice::command, where flaps stop when they move by steps, ascending
 
 	mu::Vec<Turret> turrets;
+
+	// what warns the pilot, see sounds.cpp
+	struct {
+		bool stall, gear;
+		float landing_speed; // m/s, 0 if unknown
+	} horns;
+
+	// what sounds_update() saw of it last time, changes make sounds
+	struct {
+		bool is_known; // false before the first time
+		bool on_ground;
+		float gear; // ControlDevice::command
+		double ground_time; // World::sim.time when it was on the ground last
+	} heard;
 
 	float wheel_distance; // metres that the wheels rolled so far
 
@@ -223,6 +234,7 @@ struct Aircraft {
 	glm::vec3 cockpit_pos; // eye of the pilot, in the aircraft
 	glm::vec3 cockpit_angles; // where the eye looks to, {heading, pitch, bank}
 	glm::vec2 screen_center; // where that is in the picture, see PerspectiveProjection::center
+	float initial_zoom = 1; // magnification of the views from the cockpit
 
 	AircraftWeapons weapons;
 

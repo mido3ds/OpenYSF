@@ -28,17 +28,8 @@ static mu::Str _first_missing_path() {
 		}
 	}
 
-	mu::Vec<mu::Str> files {"misc/groundtile.png", "sound/burner.wav"};
-	for (int i = 0; i < 10; i++) {
-		files.push_back(mu::str_format("sound/engine{}.wav", i));
-		files.push_back(mu::str_format("sound/prop{}.wav", i));
-	}
-	for (const auto& file : files) {
-		if (!std::filesystem::is_regular_file(assets_path(file).c_str(), err)) {
-			return assets_path(file);
-		}
-	}
-	return {};
+	const auto ground_tile = assets_path("misc/groundtile.png");
+	return std::filesystem::is_regular_file(ground_tile.c_str(), err) ? mu::Str() : ground_tile;
 }
 
 mu::Str assets_missing_message() {

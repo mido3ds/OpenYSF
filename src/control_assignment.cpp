@@ -82,8 +82,8 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 
 	{"COCKPITVIEW",       &Events::cockpit_cycle,         ButtonFunction::ONCE_CAMERA},
 	{"OUTSIDEPLAYERVIEW", &Events::outside_cycle,         ButtonFunction::ONCE_CAMERA},
-	{"OUTSIDEPLAYERVIEW2", &Events::outside_cycle,        ButtonFunction::ONCE_CAMERA},
-	{"OUTSIDEPLAYERVIEW3", &Events::outside_cycle,        ButtonFunction::ONCE_CAMERA},
+	{"OUTSIDEPLAYERVIEW2", &Events::outside_angle_toggle, ButtonFunction::ONCE_CAMERA},
+	{"OUTSIDEPLAYERVIEW3", &Events::outside_relative,     ButtonFunction::ONCE_CAMERA},
 	{"CONTROLTOWERVIEW",  &Events::tower_cycle,           ButtonFunction::ONCE_CAMERA},
 	{"VIEWZOOM",          &Events::zoom_in,               ButtonFunction::ONCE_CAMERA},
 	{"VIEWMOOZ",          &Events::zoom_out,              ButtonFunction::ONCE_CAMERA},
@@ -93,11 +93,11 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"LOOKBACK",          &Events::look_back,             ButtonFunction::LEVEL},
 	{"LOOKUP",            &Events::look_up,               ButtonFunction::LEVEL},
 	{"LOOKDOWN",          &Events::look_down,             ButtonFunction::LEVEL},
-	{"COMPUTERAIRPLANEVIEW"},
-	{"WEAPONVIEW"},
-	{"ILSVIEW"},
-	{"GHOSTVIEW"},
-	{"CHANGEAIRPLANE"},
+	{"COMPUTERAIRPLANEVIEW", &Events::computer_cycle,     ButtonFunction::ONCE_CAMERA},
+	{"WEAPONVIEW",        &Events::weapon_view,           ButtonFunction::ONCE_CAMERA},
+	{"ILSVIEW",           &Events::ils_cycle,             ButtonFunction::ONCE_CAMERA},
+	{"GHOSTVIEW",         &Events::observer_view,         ButtonFunction::ONCE_CAMERA},
+	{"CHANGEAIRPLANE",    &Events::view_target_cycle,     ButtonFunction::ONCE_CAMERA},
 
 	{"PAUSESIMULATION",   &Events::pause_toggle,          ButtonFunction::ONCE},
 	{"ILS"},
@@ -109,7 +109,7 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"OPENADFMENU"},
 	{"OPENAUTOPILOTMENU"},
 	{"OPENRADIOCOMMMENU"},
-	{"OPENSUBWINDOWMENU"},
+	{"OPENSUBWINDOWMENU", &Events::sub_window_menu,       ButtonFunction::ONCE_CAMERA},
 	{"OPENSUPPLYDLG"},
 	{"INFLIGHTCFG"},
 	{"INFLTMESSAGE"},
@@ -180,6 +180,7 @@ void events_clear_once_camera(Events& self) {
 			self.*function.event = false;
 		}
 	}
+	self.observer_mouse_dx = self.observer_mouse_dy = 0;
 }
 
 ///////////////////////////// file /////////////////////////////

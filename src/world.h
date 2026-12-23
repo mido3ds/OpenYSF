@@ -90,9 +90,17 @@ struct Events {
 
 	// happened once: stay set until the camera handles them
 	bool cockpit_cycle; // cockpit, then the external cameras of the aircraft
-	bool outside_cycle; // orbit, then chase
-	bool tower_cycle;
+	bool outside_cycle; // chase, fixed point, variable point
+	bool outside_angle_toggle; // orbit, or the same from a fixed angle
+	bool outside_relative;     // orbit
+	bool computer_cycle;       // from another aircraft to the player
+	bool tower_cycle, ils_cycle;
+	bool view_target_cycle;    // the aircraft that is seen
+	bool observer_view;
+	bool weapon_view;
+	bool sub_window_menu;      // open or close it
 	bool zoom_in, zoom_out;
+	int observer_mouse_dx, observer_mouse_dy;
 
 	// aircraft control, as long as it's pressed
 	bool stick_right;
@@ -111,7 +119,7 @@ struct Events {
 	// where the joystick is now, -1..1, empty if none has that function. +ve is to the right or back
 	std::optional<float> aileron_axis, elevator_axis, rudder_axis, turret_heading_axis, turret_pitch_axis;
 
-	bool cycle_backward; // Shift: tower_cycle goes to the previous one
+	bool cycle_backward; // Shift: views and aircraft to look at go to the previous one
 
 	// where the pilot looks, more than one at once is between them, as long as it's pressed
 	bool look_forward, look_back, look_left, look_right, look_up, look_down;
@@ -127,11 +135,26 @@ struct Events {
 	bool camera_flying_right;
 	bool camera_flying_left;
 	bool camera_flying_rotate_enabled;
+	bool observer_forward, observer_back; // trigger, and what chooses weapons otherwise
 
 	glm::ivec2 mouse_pos;
 
 	bool keys_down[SDL_NUM_SCANCODES]; // what the keyboard looks like now
 };
+
+// A second picture in the corner of the first one, from a camera of its own that has the same player.
+struct SubWindow {
+	bool is_open;
+	bool menu_is_open; // the list of what it can show, which takes the number keys
+	Camera camera;
+	Events events;     // of its camera only
+};
+
+// it needs a player
+bool sub_window_is_shown(const World& world);
+
+// false if the menu isn't open or doesn't know the key
+bool sub_window_menu_key(World& world, SDL_Keycode key);
 
 struct Signal {
 	uint16_t _num_listeners, _num_handles;
@@ -258,6 +281,7 @@ struct World {
 	mu::Map<mu::Str, Model> weapon_models; // .srf file -> model, only rendering uses and fills it
 
 	Camera camera;
+	SubWindow sub_window;
 	PerspectiveProjection projection;
 	CachedMatrices mats;
 
@@ -354,9 +378,11 @@ namespace sys {
 	void input_free(World& world);
 	void events_collect(World& world);
 	void input_prepare_render(World& world);
+	void sub_window_prepare_render(World& world);
 
 	void audio_init(World& world);
 	void audio_free(World& world);
+	void sounds_update(World& world); // once after each sim_advance() and after the camera has moved
 
 	void imgui_init(World& world);
 	void imgui_free(World& world);
@@ -370,6 +396,7 @@ namespace sys {
 	void projection_init(World& world);
 	void projection_update(World& world);
 	void camera_update(World& world);
+	void bomb_sight_prepare_render(World& world);
 	void cached_matrices_recalc(World& world);
 
 	void aircrafts_init(World& world);
@@ -381,7 +408,6 @@ namespace sys {
 	void aircrafts_load(World& world);
 	void aircrafts_park(World& world);
 	void aircrafts_update(World& world);
-	void aircrafts_update_audio(World& world);
 	void aircrafts_prepare_render(World& world);
 
 	void _weapons_apply_user_controls(World& world);
@@ -418,6 +444,9 @@ namespace sys {
 	void canvas_free(World& world);
 	void canvas_rendering_begin(World& world);
 	void canvas_rendering_end(World& world);
+	void canvas_lists_clear(World& world); // forget what was added
+	void canvas_sub_window_begin(World& world, glm::ivec2 size);
+	void canvas_sub_window_end(World& world);
 	void canvas_resolve(World& world);
 	void canvas_render_ground(World& world);
 	void canvas_render_gnd_pictures(World& world);

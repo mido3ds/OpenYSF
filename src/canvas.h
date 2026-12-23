@@ -235,6 +235,7 @@ struct Canvas {
 	struct {
 		GLuint framebuffer, color, depth;
 		glm::ivec2 size;
+		glm::ivec2 view_size; // of what is drawn now, the whole picture or the sub window
 		int samples;
 		GLint output; // framebuffer of the window
 	} target;

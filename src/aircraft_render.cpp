@@ -136,9 +136,9 @@ namespace sys {
 				}
 			}
 
-			if (world.camera.mode == CameraMode::Cockpit && &aircraft == world.camera.aircraft) {
-				// Cockpits have the same coordinates as COCKPITP and the rest of the aircraft. The camera is at COCKPITP.
-				const auto cockpit = rotation * glm::translate(glm::identity<glm::mat4>(), -aircraft.cockpit_pos);
+			if (const auto* eye = camera_eye_in_cockpit(world.camera); eye && &aircraft == world.camera.aircraft) {
+				// Cockpits have the same coordinates as COCKPITP and the rest of the aircraft. The camera is at the eye.
+				const auto cockpit = rotation * glm::translate(glm::identity<glm::mat4>(), -*eye);
 				meshes_foreach(aircraft.cockpit_model.meshes, [&](const Mesh& mesh) {
 					canvas_add_mesh(world, mesh, cockpit * mesh.transformation, CanvasMeshKind::COCKPIT);
 					return true;

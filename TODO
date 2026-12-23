@@ -13,11 +13,5 @@
 - optimization:
 	- use smaller kinds of opengl primitives (i.e. strip/fan)
 
-- audio:
-    - mixing anything with propoller isn't loud enough
-    - don't use SDL_MixAudioFormat (why :D)
-    - what to do with multiple playbacks of same sound? (ignore new? increase volume unlimited? increase volume within limit? ??)
-    - use silence.wav to get correct silence value dynamically?
-
 - parser:
     -? read from disk

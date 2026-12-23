@@ -28,7 +28,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/aircraft_physics.cpp` | Engine, fuel, forces, torques, ground contact |
 | `src/propeller.{h,cpp}` | Thrust of the `REALPROP` engines |
 | `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
-| `src/aircraft_audio.cpp`, `src/audio.{h,cpp}` | Engine sounds, audio device and mixing |
+| `src/audio.{h,cpp}` | Audio device, buffers and the mixer, knows nothing of the world |
+| `src/sounds.cpp` | All sounds of the world: loops of aircraft, and what the event lists say |
 | `src/aircraft_render.cpp`, `src/hud.cpp` | Push aircraft and HUD to the canvas |
 | `src/ground_obj.{h,cpp}`, `src/ground_obj_animation.cpp` | Ground objects, all systems |
 | `src/scenery.{h,cpp}` | `Scenery`, `scenery_surface_at`, load, place and draw fields |
@@ -37,7 +38,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
 | `src/effects.{h,cpp}` | Particles and trails: explosions, fire, smoke, vapor, contrails, tracers, landing lights |
 | `src/weather.cpp` | `wind_at` (turbulence), single clouds and `cloud_density_at` |
-| `src/camera.{h,cpp}` | Camera modes, projection, cached matrices |
+| `src/camera.{h,cpp}` | All views, projection, cached matrices |
+| `src/sub_window.cpp` | Menu of the second picture in the corner, `render_frame` draws it |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
 | `src/canvas_shaders.h` | All GLSL |
 | `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
@@ -195,7 +197,12 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `transformation_matrix(translation, rotation)` is the only place that knows it.
 - **Memory**: `mu::memory::tmp()` and the arena of the canvas are freed after each frame, so nothing may keep what it got from
   them. Reset them by `memory_reset_tmp()` and `arena_reset()`, because `mu::memory::reset_tmp()` and `arena = {}` leak.
-- **Sound**: there may be no audio device, then `AudioDevice::id` is 0 and everything else works.
+- **Sound**: only `sounds.cpp` plays something, once after each `sim_advance`, and it only reads. To add a sound for something that
+  happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
+  anymore, so nobody has to stop it. There may be no audio device or no file in `sound/`, then everything else works.
+- **Views**: `Camera::aircraft` is the player and nothing else, `camera_viewed_aircraft()` is what the picture is about, and
+  `camera_shows_hud()` and `camera_eye_in_cockpit()` say what belongs in it. Never compare `Camera::mode` for that. Everything
+  that `*_prepare_render` does may happen twice in a frame, the second time with the camera of the sub window in `World::camera`.
 - **Files of the user**: a malformed one logs a warning and is skipped, at most the object that needs it is missing.
   `assets_missing_message()` lists the few files that the program can't start without.
 
@@ -231,7 +238,8 @@ struct World {
   mu::Vec<DamageEvent> damage_events       // read them after each sim_advance
   Effects effects                          // particles and points of trails, in rings
 
-  Camera                                   // Tracking (orbit) or Flying (FPS)
+  Camera                                   // see Camera System
+  SubWindow { is_open, menu_is_open, Camera, Events }
   PerspectiveProjection                    // near=0.01, far=100000, fovy=45°, center (SCRNCNTR), magnification
   CachedMatrices                           // view, proj, view·proj + inverses
 
@@ -316,7 +324,6 @@ FieldID: NONE=0, RUNWAY=1, TAXIWAY=2, AIRPORT_AREA=4,
 
 Aircraft {                                // per-instance
   AircraftTemplate; Model; cockpit_model; coarse_model; DATMap
-  AudioBuffer* engine_sound
   AABB initial_aabb, current_aabb
   vec3 translation; quat orientation; vec3 angular_velocity
   vec3 acceleration, velocity, wind
@@ -361,7 +368,8 @@ render_frame
   projection_update, camera_update, cached_matrices_recalc
   scenery/aircrafts/hud/ground_objs/collisions/effects/clouds _prepare_render
   canvas_render_*, imgui windows, swap, reset tmp memory
-aircrafts_update_audio  engine sounds by distance to the camera
+  the same again from cached_matrices_recalc on for the sub window, if it's open
+sounds_update           loops and events to the mixer, as they are heard at the camera
 ```
 With `--control` the loop is `control_loop()`, and `step` does the same for each of its frames, but draws only if the window is visible.
 
@@ -431,7 +439,9 @@ Don't add a factor to make something feel right: the numbers of the `.dat` files
 - `LEFTGEAR`, `RIGHGEAR`, `WHELGEAR` → wheels and how the parked aircraft stands on them
 - `STRENGTH`, `HTRADIUS`, `CATEGORY`, `MAXSPEED` → damage it survives, sphere around it, g and speed it survives
 - of ground objects: `STRENGTH`, `HTRADIUS`, `MINIDAMG` (weaker hits do nothing), `CARRIER` (`.acp`, its first line is the deck)
-- `COCKPITP`, `EXCAMERA` → places in the aircraft
+- `COCKPITP`, `EXCAMERA` → places in the aircraft. `INSIDE` sees the cockpit, `NOHUD` and `CABIN` have no HUD
+- `INITZOOM` → magnification that the cockpit begins with
+- `STALHORN`, `GEARHORN` → horns, on without the key
 - `COCKPITA`, `SCRNCNTR` → where the pilot looks to, and where that is in the picture
 - `RETRGEAR`, `HASSPOIL`, `VARGEOMW`, `TRSTVCTR`, `VRGMNOSE`, `THRSTREV`, `BOMINBAY` → `Aircraft::has`
 - `CTLLDGEA`, `CTLTHROT` (without a start position), `CTLBRAKE`, `CTLSPOIL`, `CTLABRNR`, `CTLIFLAP` → controls when it's loaded
@@ -512,16 +522,25 @@ Canvas {
 
 ## Camera System
 ```
-CameraMode of Camera::aircraft, the player:
-  Orbit     around the aircraft, U, M, H and K turn it
-  Chase     behind the aircraft, level
-  Cockpit   eye of the pilot (COCKPITP), draws cockpit_model of this aircraft in place of its model
-  EXCAMERA  cameras of the .dat file, Camera::camera_index
-  Tower     viewpoints of the scenery, Camera::camera_index
-Without an aircraft the camera flies by W, A, S, D, and the right mouse button turns it.
+CameraMode, keys are the default ones of BUTTON_FUNCTIONS:
+  Cockpit       F1  eye of the pilot (COCKPITP), draws cockpit_model of this aircraft in place of its model
+  EXCAMERA      F1  cameras of the .dat file, Camera::camera_index
+  BombingAim    F1  after them, as long as there are bombs without high drag
+  Chase         F2  behind the player, level
+  FixedPoint    F2  the player flies by
+  VariablePoint F2  same, but the camera goes ahead whenever it has passed
+  Computer      F3  from another aircraft (view_target) to the player
+  Weapon        F4  behind what the player fired last, stays where that hit something
+  Orbit         F7  around the aircraft and turns with it, U, M, H and K turn it
+  FixedAngle    F7  same, but it doesn't turn with the aircraft
+  Tower, ILS    F8  viewpoints of the scenery, then ground objects `ILS`, Camera::camera_index
+  Observer      F10 stands where the last view was, stick, trigger and SELECTWEAPON fly it and not the aircraft
+Without a player the camera flies by W, A, S, D, and the right mouse button turns it.
 ```
-Zoom moves Orbit and Chase (`Camera::zoom_multiplier`). The others stay where they are and magnify the picture, each mode by its own
-`Camera::magnifications`. Orbit and Chase never get below the ground or the deck under the aircraft.
+F9 chooses `Camera::view_target` of Orbit, FixedAngle, Tower, ILS and Computer. Shift cycles F3, F8 and F9 backward.
+Zoom moves Orbit, Chase and FixedAngle (`Camera::zoom_multiplier`). The others stay where they are and magnify the picture, each mode
+by its own `Camera::zoom_steps`. `_place()` is the only place that keeps cameras above the ground or a deck, for all modes.
+O opens the menu of the sub window: each number sends the event of a key above to its own camera.
 
 ## Events & Input
 ```
@@ -529,12 +548,13 @@ Events (see Contracts), `BUTTON_FUNCTIONS` and `AXIS_FUNCTIONS` say what sets th
   One-shot, simulation: afterburner_toggle, brake, landing_gear_toggle, flap_toggle, flap_step_{up/down}, bomb_bay_toggle,
                         reverser_toggle, nozzle_to_{cruise/vertical}, rudder_center, trim_by_stick, mouse_dx, mouse_dy,
                         respawn (not in BUTTON_FUNCTIONS, always Enter)
-  One-shot, camera:     cockpit_cycle, outside_cycle, tower_cycle
+  One-shot, camera:     cockpit_cycle, outside_cycle, outside_angle_toggle, computer_cycle, weapon_view, tower_cycle, ils_cycle,
+                        view_target_cycle, observer_view, sub_window_menu, zoom_{in/out}
   Levers of joysticks, simulation: *_lever, empty unless they moved
   Aircraft: stick_{right/left/front/back}, rudder_{right/left}, throttle_{increase/decrease}, trim_{up/down}, turret_*
   Joystick: *_axis, empty if none has the function
   Pilot's head: look_{forward/back/left/right/up/down}
-  Camera:   camera_tracking_{up/down/right/left}, camera_flying_{up/down/right/left}
+  Camera:   camera_tracking_{up/down/right/left}, camera_flying_{up/down/right/left}, observer_{forward/back}
   vec2 mouse_pos, bool keys_down[]
 
 Signals (persistent until handled):
@@ -543,17 +563,16 @@ Signals (persistent until handled):
 
 ## Audio System
 ```
-AudioDevice              // SDL audio device handle + spec
-AudioBuffer {            // loaded from assets/sound/*.wav
-  Str file_path
-  uint8_t* data; uint32_t len
-}
-
-Format: AUDIO_U16SYS, 22050Hz, stereo, stream size=512
-Silence value: 0x7FFF (from silence.wav)
-Engine sounds: engine0-9.wav, prop0-9.wav, burner.wav
+AudioBuffer { Str file_path; Vec<float> samples }  // one channel, 22050 Hz, all have the same RMS (AUDIO_LOUDNESS)
+AudioMixer { AudioVoice voices[]; AudioListener; limiter }
+  audio_mix(mixer, out, frames)   // stereo floats, no SDL and no allocation, tests call it
+AudioDevice { SDL_AudioDeviceID id; AudioMixer mixer }
+  its thread calls audio_mix(), all audio_device_*() take the lock of the device
 ```
-Audio mixing happens in SDL callback — cumulative sample mixing with per-source gain.
+- Each voice has gain, pitch, and a place or none: inverse distance, pan and Doppler, seen from `AudioListener` (the camera).
+- At most `AUDIO_SAME_MAX` of the same buffer and `AUDIO_VOICES_MAX` played once, the quietest gives way. Same for loops.
+- Gains change gradually over a block of 512 samples, so loops fade in and out. The limiter turns all down when the sum is too loud.
+- `sounds.cpp` lists the files that are played. Wind and the motor of the flaps have no file and are made up by `audio_buffer_*()`.
 
 ## Asset Pipeline
 ```
@@ -597,7 +616,9 @@ OpenGL wrappers (graphics.h):
 - `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the
   shipped one.
 - Helicopters have no rotor model, their thrust lifts them.
-- Weapons, radar, menus and views without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.
+- Weapons, radar and menus without an event in `BUTTON_FUNCTIONS` do nothing. Gunners and guns on the ground don't aim.
+- `notice.wav` isn't played, `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the
+  sub window has, when the gear horn and `warning.wav` sound and how loud everything is are guessed.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.

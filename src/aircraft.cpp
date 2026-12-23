@@ -493,7 +493,18 @@ void aircraft_load(Aircraft& self) {
 	datmap_get_floats(self.dat, "SCRNCNTR", {&self.screen_center.x, &self.screen_center.y});
 	self.screen_center = glm::clamp(self.screen_center, -1.0f, 1.0f);
 
+	// INITZOOM 1.7, only cessna172r.dat has it
+	self.initial_zoom = 1;
+	datmap_get_floats(self.dat, "INITZOOM", {&self.initial_zoom});
+	self.initial_zoom = glm::clamp(self.initial_zoom, 0.1f, 10.0f);
+
 	self.excameras = datmap_get_excameras(self.dat);
+
+	// STALHORN TRUE                 #STALL WARNING HORN
+	self.horns.stall = datmap_get_bool(self.dat, "STALHORN", true);
+	// GEARHORN FALSE                #NO LANDING-GEAR WARNING HORN (for low-altitude aerobatics)
+	self.horns.gear = datmap_get_bool(self.dat, "GEARHORN", true);
+	self.horns.landing_speed = get("REFVLAND", 0);
 
 	aircraft_load_crash(self);
 	aircraft_load_effects(self);
@@ -538,6 +549,7 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.step_start = {self.translation, self.velocity, self.orientation}; // nobody sees it on the way there
 	self.angular_velocity = {};
 	self.forces.ground = 0;
+	self.heard = {};
 	self.should_be_parked = start_info.landing_gear_is_out && start_info.speed == 0;
 }
 
@@ -591,12 +603,8 @@ namespace sys {
 
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			if (world.aircrafts[i].should_be_removed) {
-				if (world.aircrafts[i].audio_playback_id != 0) {
-					audio_device_stop_by_id(world.audio_device, world.aircrafts[i].audio_playback_id);
-					world.aircrafts[i].audio_playback_id = 0;
-				}
-
 				const int tracked_model_index = player_index(world);
+				camera_aircraft_removed(world, i);
 
 				aircraft_unload(world.aircrafts[i]);
 				world.aircrafts.erase(world.aircrafts.begin()+i);
@@ -630,10 +638,6 @@ namespace sys {
 		DEF_SYSTEM
 
 		for (auto& aircraft : world.aircrafts) {
-			if (aircraft.audio_playback_id != 0) {
-				audio_device_stop_by_id(world.audio_device, aircraft.audio_playback_id);
-				aircraft.audio_playback_id = 0;
-			}
 			aircraft_unload(aircraft);
 		}
 	}

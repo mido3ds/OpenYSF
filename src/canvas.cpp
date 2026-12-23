@@ -407,6 +407,7 @@ static void _target_update(World& world) {
 
 	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &self.output);
 	glBindFramebuffer(GL_FRAMEBUFFER, self.framebuffer);
+	self.view_size = size;
 	glViewport(0, 0, size.x, size.y);
 }
 
@@ -514,6 +515,33 @@ namespace sys {
 		gl_process_errors(__func__);
 	}
 
+	// All that is drawn until canvas_sub_window_end() goes to the lower right corner, over what is there.
+	void canvas_sub_window_begin(World& world, glm::ivec2 size) {
+		DEF_SYSTEM
+
+		constexpr int BORDER = 2; // pixels
+		auto& self = world.canvas.target;
+		self.view_size = size;
+		const int x = self.size.x - size.x;
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(x - BORDER, 0, size.x + BORDER, size.y + BORDER);
+		glClearColor(1, 1, 1, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		glScissor(x, 0, size.x, size.y);
+		glViewport(x, 0, size.x, size.y);
+		glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+		gl_process_errors(__func__);
+	}
+
+	void canvas_sub_window_end(World& world) {
+		DEF_SYSTEM
+
+		auto& self = world.canvas.target;
+		self.view_size = self.size;
+		glDisable(GL_SCISSOR_TEST);
+		glViewport(0, 0, self.size.x, self.size.y);
+	}
+
 	// copy the picture to the window
 	void canvas_resolve(World& world) {
 		DEF_SYSTEM
@@ -551,8 +579,6 @@ namespace sys {
 	void canvas_rendering_end(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.canvas;
-
 		if (!world.screenshot_path.empty() && _screenshot_save(world)) {
 			world.screenshot_path.clear();
 		}
@@ -564,6 +590,11 @@ namespace sys {
 		}
 		gl_process_errors(__func__);
 
+		canvas_lists_clear(world);
+	}
+
+	void canvas_lists_clear(World& world) {
+		auto& self = world.canvas;
 		self.text.list_world         = mu::Vec<canvas::Text>(&self.arena);
 		self.text.list_hud           = mu::Vec<canvas::hud::Text>(&self.arena);
 		self.axes.list               = mu::Vec<canvas::Axis>(&self.arena);
@@ -596,7 +627,7 @@ namespace sys {
 		}
 
 		// width in pixels of a light one metre away
-		const float pixels = LIGHT_RADIUS * world.mats.projection[1][1] * world.canvas.target.size.y;
+		const float pixels = LIGHT_RADIUS * world.mats.projection[1][1] * world.canvas.target.view_size.y;
 
 		_program_use(world, self.program);
 		gl_program_uniform_set(self.program, "pixels", pixels);
@@ -897,7 +928,7 @@ namespace sys {
 			for (int i = 0; i < 3; i++) { // X is red, Y is green and Z is blue
 				glm::vec4 end {0, 0, 0, 1}, color {0, 0, 0, 1};
 				end[i] = color[i] = 1;
-				_line_push(vertices, to_clip[3], to_clip * end, color, self.line_width, world.canvas.target.size);
+				_line_push(vertices, to_clip[3], to_clip * end, color, self.line_width, world.canvas.target.view_size);
 			}
 		};
 
@@ -942,7 +973,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		mu::Vec<TextVertex> vertices(mu::memory::tmp());
-		const glm::vec2 size = world.canvas.target.size;
+		const glm::vec2 size = world.canvas.target.view_size;
 		for (const auto& text : world.canvas.text.list_hud) {
 			_text_push(vertices, world, text.text, text.scale, text.color, [&](float x, float y) {
 				return glm::vec4{(text.p + glm::vec2{x, y} / size) * 2.0f - 1.0f, 0, 1};
@@ -961,7 +992,7 @@ namespace sys {
 
 		auto& self = world.canvas.hud_geoms;
 		mu::Vec<LineVertex> vertices(mu::memory::tmp());
-		const glm::vec2 size = world.canvas.target.size;
+		const glm::vec2 size = world.canvas.target.view_size;
 
 		const auto to_clip = [](glm::vec2 p) { return glm::vec4{p * 2.0f - 1.0f, 0, 1}; };
 		const auto push_line = [&](glm::vec2 a, glm::vec2 b, const glm::vec4& color) {
@@ -1023,7 +1054,7 @@ namespace sys {
 			return world.mats.projection_rotation * glm::vec4{p - world.camera.position, 1};
 		};
 		for (const auto& line : self.list) {
-			_line_push(vertices, to_clip(line.p0), to_clip(line.p1), line.color, self.line_width, world.canvas.target.size);
+			_line_push(vertices, to_clip(line.p0), to_clip(line.p1), line.color, self.line_width, world.canvas.target.view_size);
 		}
 		_lines_draw(world, vertices, false);
 	}

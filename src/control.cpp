@@ -236,6 +236,7 @@ static const Property PROPERTIES[] = {
 	{"camera.zoom",               1,  0.1, 1000, WORLD_SETTER(world.camera.zoom_multiplier = v[0])},
 	{"camera.yaw",                1, -89, 89,    WORLD_SETTER(world.camera.yaw = glm::radians(v[0]))},   // up and down
 	{"camera.pitch",              1, -360, 360,  WORLD_SETTER(world.camera.pitch = glm::radians(v[0]))}, // around
+	{"camera.view_target",        1, -1, 1e4,    WORLD_SETTER(world.camera.view_target = v[0])}, // index of an aircraft, -1 is the player
 
 	{"input.stick_sensitivity",   1,  STICK_SENSITIVITY_STEP, 1, WORLD_SETTER(world.input.stick_sensitivity = v[0])},
 	{"sim.paused",                1,  0, 1, WORLD_SETTER(world.sim.paused = v[0] != 0)},
@@ -302,7 +303,11 @@ static mu::Str _cmd_set(World& world, const Args& args, mu::Str&) {
 
 ///////////////////////////// commands /////////////////////////////
 
-constexpr const char* CAMERA_MODES[] = {"orbit", "chase", "tower", "external", "cockpit"}; // same order as CameraMode
+constexpr const char* CAMERA_MODES[] = { // same order as CameraMode
+	"orbit", "chase", "tower", "external", "cockpit", "fixed-angle", "fixed-point", "variable-point", "computer", "weapon", "ils",
+	"bombing", "observer",
+};
+static_assert(std::size(CAMERA_MODES) == (size_t) CameraMode::COUNT);
 
 static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "time", world.sim.time);
@@ -393,8 +398,10 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "position", world.camera.position);
 		_put(out, "target", world.camera.target_pos);
 		_put(out, "zoom", world.camera.zoom_multiplier);
-		_put(out, "magnification", world.camera.magnifications[(int) world.camera.mode]);
-		_put(out, "yaw", glm::degrees(world.camera.yaw));
+		_put(out, "magnification", camera_magnification(world.camera));
+		_put(out, "view_target", world.camera.view_target); // index of the aircraft that F9 chose, -1 is the player
+		_put(out, "sub_window", world.sub_window.is_open ? CAMERA_MODES[(int) world.sub_window.camera.mode] : "closed");
+	_put(out, "yaw", glm::degrees(world.camera.yaw));
 		_put(out, "pitch", glm::degrees(world.camera.pitch));
 	out += '}';
 
@@ -439,7 +446,7 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 		} else {
 			render_frame(world);
 		}
-		sys::aircrafts_update_audio(world);
+		sys::sounds_update(world);
 	}
 
 	_put(out, "time", world.sim.time);
@@ -838,7 +845,8 @@ static const Command COMMANDS[] = {
 			return {};
 		}},
 
-	{"camera", "orbit|chase|cockpit|tower [i]|external [i]", 1, 2, "look at the aircraft of the player from somewhere else",
+	{"camera", "orbit|chase|cockpit|tower [i]|external [i]|ils [i]|fixed-angle|fixed-point|variable-point|computer|weapon|bombing|observer",
+		1, 2, "look at the aircraft of the player from somewhere else, see CameraMode",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			auto& camera = world.camera;
 			const auto name = std::find(std::begin(CAMERA_MODES), std::end(CAMERA_MODES), args[0]);
@@ -851,8 +859,9 @@ static const Command COMMANDS[] = {
 
 			const auto mode = (CameraMode) (name - std::begin(CAMERA_MODES));
 			int index = -1;
-			if (mode == CameraMode::Tower || mode == CameraMode::EXCAMERA) {
-				const auto count = mode == CameraMode::Tower ? camera.tower_viewpoints.size() : camera.aircraft->excameras.size();
+			if (mode == CameraMode::Tower || mode == CameraMode::EXCAMERA || mode == CameraMode::ILS) {
+				const size_t count = mode == CameraMode::Tower ? camera.tower_viewpoints.size()
+					: mode == CameraMode::ILS ? camera_ils_count(world) : camera.aircraft->excameras.size();
 				if (auto err = _parse_index(args.size() > 1 ? args[1] : "0", count, index); !err.empty()) {
 					return err;
 				}
