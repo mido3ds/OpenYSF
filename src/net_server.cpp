@@ -351,26 +351,17 @@ static void _handle_self_damage(World& world, NetPeer& peer, const NetDamage& me
 	net_damage_apply(world, damage);
 }
 
-template<typename T, typename F>
-static void _read(NetStream& stream, F handle) {
-	T message {};
-	net_sync(stream, message);
-	if (!stream.failed) {
-		handle(message);
-	}
-}
-
 static void _handle_message(World& world, NetPeer& peer, NetMessage kind, NetStream& stream) {
 	auto& net = world.network;
 	switch (kind) {
 	case NetMessage::FLY:
-		_read<NetAircraft>(stream, [&](const auto& message) {
+		net_read<NetAircraft>(stream, [&](const auto& message) {
 			_puppet_remove(world, peer);
 			peer.wants = message;
 		});
 		break;
 	case NetMessage::LOADOUT:
-		_read<NetLoadout>(stream, [&](const auto& message) {
+		net_read<NetLoadout>(stream, [&](const auto& message) {
 			if (const int i = world_find_aircraft(world, _player(net, peer.player)->aircraft); i != -1) {
 				net_loadout_apply(world.aircrafts[i], message);
 			}
@@ -380,10 +371,10 @@ static void _handle_message(World& world, NetPeer& peer, NetMessage kind, NetStr
 		peer.wants.reset();
 		_puppet_remove(world, peer);
 		break;
-	case NetMessage::SELF_DAMAGE: _read<NetDamage>(stream, [&](const auto& message) { _handle_self_damage(world, peer, message); }); break;
-	case NetMessage::SHOT:        _read<NetShot>(stream, [&](const auto& message) { _handle_shot(world, peer, message); }); break;
+	case NetMessage::SELF_DAMAGE: net_read<NetDamage>(stream, [&](const auto& message) { _handle_self_damage(world, peer, message); }); break;
+	case NetMessage::SHOT:        net_read<NetShot>(stream, [&](const auto& message) { _handle_shot(world, peer, message); }); break;
 	case NetMessage::STATE:
-		_read<NetAircraftState>(stream, [&](auto& state) {
+		net_read<NetAircraftState>(stream, [&](auto& state) {
 			auto* player = _player(net, peer.player);
 			if (auto* puppet = net_puppet_find(net, player->aircraft)) {
 				state.id = puppet->net_id;
@@ -394,7 +385,7 @@ static void _handle_message(World& world, NetPeer& peer, NetMessage kind, NetStr
 		});
 		break;
 	case NetMessage::CHAT:
-		_read<NetChat>(stream, [&](auto& chat) {
+		net_read<NetChat>(stream, [&](auto& chat) {
 			if (net.options.chat && !chat.text.empty() && net_budget_take(peer.chats, net.time, 1, 5)) {
 				chat.from = _player(net, peer.player)->name;
 				net_chat_show(world, chat);

@@ -216,41 +216,31 @@ static void _handle_ground_pose(World& world, const NetGroundPose& pose) {
 	}
 }
 
-// Calls handle(message) if it was fine. Whatever makes no sense is counted by the channel.
-template<typename T, typename F>
-static void _read(NetStream& stream, F handle) {
-	T message {};
-	net_sync(stream, message);
-	if (!stream.failed) {
-		handle(message);
-	}
-}
-
 static void _handle_message(World& world, NetMessage kind, NetStream& stream) {
 	auto& net = world.network;
 	if (!net_is_client(net) && kind != NetMessage::WELCOME) {
 		return;
 	}
 	switch (kind) {
-	case NetMessage::WELCOME:     _read<NetWelcome>(stream, [&](const auto& message) { _handle_welcome(world, message); }); break;
-	case NetMessage::ENVIRONMENT: _read<NetEnvironment>(stream, [&](const auto& message) { net_environment_apply(world, message); }); break;
-	case NetMessage::AIRCRAFT:    _read<NetAircraft>(stream, [&](const auto& message) { _handle_aircraft(world, message); }); break;
-	case NetMessage::SHOT:        _read<NetShot>(stream, [&](const auto& message) { net_shot_apply(world, message); }); break;
-	case NetMessage::SHOT_END:    _read<NetShotEnd>(stream, [&](const auto& message) { _handle_shot_end(world, message); }); break;
-	case NetMessage::DAMAGE:      _read<NetDamage>(stream, [&](const auto& message) { net_damage_apply(world, message); }); break;
-	case NetMessage::PLAYERS:     _read<mu::Vec<NetPlayer>>(stream, [&](const auto& message) { net.players = message; }); break;
-	case NetMessage::CHAT:        _read<NetChat>(stream, [&](const auto& message) { net_chat_show(world, message); }); break;
-	case NetMessage::GROUND_POSE: _read<NetGroundPose>(stream, [&](const auto& message) { _handle_ground_pose(world, message); }); break;
-	case NetMessage::GROUND_OBJ:  _read<NetGroundObj>(stream, [&](const auto& message) { _handle_ground_obj(world, message); }); break;
+	case NetMessage::WELCOME:     net_read<NetWelcome>(stream, [&](const auto& message) { _handle_welcome(world, message); }); break;
+	case NetMessage::ENVIRONMENT: net_read<NetEnvironment>(stream, [&](const auto& message) { net_environment_apply(world, message); }); break;
+	case NetMessage::AIRCRAFT:    net_read<NetAircraft>(stream, [&](const auto& message) { _handle_aircraft(world, message); }); break;
+	case NetMessage::SHOT:        net_read<NetShot>(stream, [&](const auto& message) { net_shot_apply(world, message); }); break;
+	case NetMessage::SHOT_END:    net_read<NetShotEnd>(stream, [&](const auto& message) { _handle_shot_end(world, message); }); break;
+	case NetMessage::DAMAGE:      net_read<NetDamage>(stream, [&](const auto& message) { net_damage_apply(world, message); }); break;
+	case NetMessage::PLAYERS:     net_read<mu::Vec<NetPlayer>>(stream, [&](const auto& message) { net.players = message; }); break;
+	case NetMessage::CHAT:        net_read<NetChat>(stream, [&](const auto& message) { net_chat_show(world, message); }); break;
+	case NetMessage::GROUND_POSE: net_read<NetGroundPose>(stream, [&](const auto& message) { _handle_ground_pose(world, message); }); break;
+	case NetMessage::GROUND_OBJ:  net_read<NetGroundObj>(stream, [&](const auto& message) { _handle_ground_obj(world, message); }); break;
 	case NetMessage::GROUND_OBJ_GONE:
-		_read<uint32_t>(stream, [&](const auto& index) {
+		net_read<uint32_t>(stream, [&](const auto& index) {
 			if (const int i = world_find_ground_obj(world, net_ref_find(world, {NetRef::GROUND_OBJECT, index})); i != -1) {
 				world.ground_objs[i].should_be_removed = true;
 			}
 		});
 		break;
 	case NetMessage::LOADOUT:
-		_read<NetLoadout>(stream, [&](const auto& message) {
+		net_read<NetLoadout>(stream, [&](const auto& message) {
 			const auto* puppet = net_puppet_find(net, message.id);
 			if (const int i = puppet ? world_find_aircraft(world, puppet->aircraft) : -1; i != -1) {
 				net_loadout_apply(world.aircrafts[i], message);
@@ -264,7 +254,7 @@ static void _handle_message(World& world, NetMessage kind, NetStream& stream) {
 		break;
 	}
 	case NetMessage::STATE:
-		_read<NetAircraftState>(stream, [&](const auto& state) {
+		net_read<NetAircraftState>(stream, [&](const auto& state) {
 			if (auto* puppet = net_puppet_find(net, state.id)) {
 				net_puppet_receive(world, *puppet, state);
 			}

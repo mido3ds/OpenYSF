@@ -1128,7 +1128,8 @@ namespace sys {
 		gl_process_errors(__func__);
 	}
 
-	// shortcut: a layer is two flat sides with holes, draw volumes when YSFLIGHT's solid clouds are wanted
+	// shortcut: a closed layer is two flat sides, and so are all without settings.solid_clouds, draw volumes when somebody looks at
+	// the edge of one
 	void canvas_render_clouds(World& world) {
 		DEF_SYSTEM
 
