@@ -741,6 +741,22 @@ TEST_SUITE(test_weapons_keys) {
 	mu_test(bomber.weapons.smoke_on);
 }
 
+// else both fire at the first sight of each other, and nobody survives
+TEST_SUITE(test_weapons_pilots_do_not_launch_head_on) {
+	for (const bool head_on : {true, false}) {
+		World world {};
+		weapons_world_init(world);
+		weapons_add(world, "fighter.dat", {0, -3000, 0});
+		weapons_add(world, "fighter.dat", {0, -3000, 3500}, 1, 200, head_on ? 180 : 0);
+		pilot_command(world.aircrafts[0], {.task = PilotTask::DOGFIGHT, .target = world.aircrafts[1].id});
+		const auto missiles = [&] { return weapons_count(world.aircrafts[0], AIM9) + weapons_count(world.aircrafts[0], AIM9X); };
+		const int before = missiles();
+		mu_assert(before > 0);
+		weapons_run(world, 4);
+		mu_test((missiles() < before) == !head_on);
+	}
+}
+
 // the same fight ends in the same way, whatever happened in this process before
 TEST_SUITE(test_weapons_deterministic) {
 	mu::Vec<glm::vec3> results[2];
