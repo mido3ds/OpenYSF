@@ -331,7 +331,7 @@ namespace sys {
 		net_link_update(self.link, self.time);
 	}
 
-	// names of the players at their aircraft, and the line that the user writes
+	// names of the players at their aircraft, and while the user writes a line that and the list of all players
 	void network_prepare_render(World& world) {
 		DEF_SYSTEM
 
@@ -369,6 +369,12 @@ namespace sys {
 			constexpr size_t WIDTH = 50; // letters, the end of a longer line is what he writes at
 			const auto& line = self.chat.line;
 			add(mu::str_tmpf("Say: {}_", line.substr(line.size() - std::min(line.size(), WIDTH))), {0.1f, 0.84f}, 0.4f);
+
+			float y = 0.80f; // everybody who can read it
+			for (const auto& player : self.players) {
+				add(mu::str_tmpf("{} {}: {} kills, {} deaths, {} ms", player.id, player.name, player.kills, player.deaths, player.ping), {0.1f, y}, 0.3f);
+				y -= 0.03f;
+			}
 		}
 	}
 

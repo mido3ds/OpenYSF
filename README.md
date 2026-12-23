@@ -77,7 +77,7 @@ Without that file they are the default ones of the manual of YSFLIGHT:
 | Pause | Pause |
 | Escape twice | Quit |
 | Enter, after a crash | Start again |
-| F12 | Write to the other players: Enter sends it, Escape doesn't |
+| F12 | Write to the other players: Enter sends it, Escape doesn't. Shows who they are, too |
 
 A game controller works like a joystick: left stick, right trigger for the throttle, right stick for the rudder, and D-pad as the hat.
 
