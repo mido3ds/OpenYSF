@@ -81,6 +81,7 @@ struct Hud {
 	const FlightData& data;
 	glm::mat3 to_eye; // from directions in the aircraft to {right, down, front} of the pilot who looks straight ahead
 	float focus;      // that far away is the plane of the HUD
+	bool has_panel;   // below it, with a compass
 };
 
 // where the pilot sees what is in that direction of the aircraft, empty if it's behind
@@ -265,14 +266,14 @@ static void _ils_needles(const Hud& self, float text) {
 		const int course = mod((int) std::lround(glm::degrees(reading.course - self.world.scenery.root_fld.magnetic_variation)), 360);
 		const float x = reading.deviation * SIZE;
 		pen_line(self.pen, {x, -SIZE}, {x, SIZE});
-		pen_text(self.pen, mu::str_tmpf("LOC[{:03}DEG]", course ? course : 360), {x, SIZE + text * 0.4f}, text, PenAlign::CENTER);
+		pen_label(self.pen, mu::str_tmpf("LOC[{:03}DEG]", course ? course : 360), {x, SIZE + text * 0.4f}, text, PenAlign::CENTER);
 		if (reading.glide_slope) {
 			const float y = *reading.glide_slope * SIZE;
 			pen_line(self.pen, {-SIZE, y}, {SIZE, y});
-			pen_text(self.pen, "GS", {-SIZE - text * 0.4f, y - text / 2}, text, PenAlign::RIGHT);
+			pen_label(self.pen, "GS", {-SIZE - text * 0.4f, y - text / 2}, text, PenAlign::RIGHT);
 		}
 		if (reading.distance) {
-			pen_text(self.pen, mu::str_tmpf("DME {:.1f}", *reading.distance), {x, SIZE + text * 1.8f}, text, PenAlign::CENTER);
+			pen_label(self.pen, mu::str_tmpf("DME {:.1f}", *reading.distance), {x, SIZE + text * 1.8f}, text, PenAlign::CENTER);
 		}
 		return;
 	}
@@ -296,8 +297,8 @@ static void _target_and_gunsight(const Hud& self, const WeaponsShown& weapons, f
 	if (p && glm::length(*p) < 0.9f) { // target designator box
 		constexpr float HALF = 0.045f;
 		pen_rect(self.pen, *p - HALF, *p + HALF);
-		pen_text(self.pen, weapons.target->name, {p->x, p->y - HALF - text * 1.4f}, text, PenAlign::CENTER);
-		pen_text(self.pen, mu::str_tmpf("{:.1f}NM", distance / NAUTICAL_MILE), {p->x, p->y - HALF - text * 2.8f}, text, PenAlign::CENTER);
+		pen_label(self.pen, weapons.target->name, {p->x, p->y - HALF - text * 1.4f}, text, PenAlign::CENTER);
+		pen_label(self.pen, mu::str_tmpf("{:.1f}NM", distance / NAUTICAL_MILE), {p->x, p->y - HALF - text * 2.8f}, text, PenAlign::CENTER);
 	} else { // which way to turn
 		const auto to = to_aircraft * (weapons.target->pos - eye);
 		const float angle = std::atan2(to.x, -to.y);
@@ -317,6 +318,23 @@ static void _target_and_gunsight(const Hud& self, const WeaponsShown& weapons, f
 	}
 }
 
+// the heading, and below it what is around
+static void _rose(const HudPen& pen, const World& world, const FlightData& data, glm::vec2 center, float radius, float text) {
+	constexpr const char* NAMES[] {"N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33"};
+	pen_arc(pen, center, radius);
+	for (int i = 0; i < 36; i++) {
+		const float angle = glm::radians(i * 10 - data.heading);
+		pen_line(pen, on_dial(center, radius, angle), on_dial(center, radius * (i % 3 ? 0.93f : 0.86f), angle));
+		if (i % 3 == 0) {
+			pen_text(pen, NAMES[i / 3], on_dial(center, radius * 0.7f, angle) - glm::vec2{0, text * 0.4f}, text * 0.8f, PenAlign::CENTER);
+		}
+	}
+	const float bug = glm::radians(world.instruments.heading_bug - data.heading);
+	pen_fill_triangle(pen, on_dial(center, radius, bug), on_dial(center, radius * 1.12f, bug - 0.08f), on_dial(center, radius * 1.12f, bug + 0.08f));
+	const int heading = mod((int) std::lround(data.heading), 360);
+	pen_text(pen, mu::str_tmpf("{:03}", heading ? heading : 360), {0, center.y + radius * 1.2f}, text, PenAlign::CENTER);
+}
+
 static mu::StrView _device_state(const ControlDevice& device, mu::StrView on, mu::StrView off) {
 	return device.actual >= 1 ? on : device.actual <= 0 ? off : "MOVE";
 }
@@ -324,7 +342,7 @@ static mu::StrView _device_state(const ControlDevice& device, mu::StrView on, mu
 ///////////////////////////// layouts /////////////////////////////
 
 static void _standard_hud(const Hud& self, const WeaponsShown& weapons) {
-	const auto& [pen, world, aircraft, data, _to_eye, _focus] = self;
+	const auto& [pen, world, aircraft, data, _to_eye, _focus, has_panel] = self;
 	const auto& controls = aircraft.controls;
 	constexpr float TEXT = 0.045f;
 
@@ -348,22 +366,9 @@ static void _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	pen_text(pen, controls.afterburner ? "AB" : mu::str_tmpf("{:.0f}%", 100 * data.throttle), {-1.13f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
 	_control_positions(self, {-0.80f, -0.80f}, {-0.54f, -0.54f});
 
-	// heading
-	constexpr glm::vec2 ROSE {0, -0.72f};
-	constexpr float RADIUS = 0.2f;
-	constexpr const char* NAMES[] {"N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33"};
-	pen_arc(pen, ROSE, RADIUS);
-	for (int i = 0; i < 36; i++) {
-		const float angle = glm::radians(i * 10 - data.heading);
-		pen_line(pen, on_dial(ROSE, RADIUS, angle), on_dial(ROSE, RADIUS * (i % 3 ? 0.93f : 0.86f), angle));
-		if (i % 3 == 0) {
-			pen_text(pen, NAMES[i / 3], on_dial(ROSE, RADIUS * 0.7f, angle) - glm::vec2{0, TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
-		}
+	if (!has_panel) {
+		_rose(pen, world, data, {0, -0.72f}, 0.2f, TEXT);
 	}
-	const float bug = glm::radians(world.instruments.heading_bug - data.heading);
-	pen_fill_triangle(pen, on_dial(ROSE, RADIUS, bug), on_dial(ROSE, RADIUS * 1.12f, bug - 0.08f), on_dial(ROSE, RADIUS * 1.12f, bug + 0.08f));
-	const int heading = mod((int) std::lround(data.heading), 360);
-	pen_text(pen, mu::str_tmpf("{:03}", heading ? heading : 360), {0, ROSE.y + RADIUS * 1.2f}, TEXT, PenAlign::CENTER);
 
 	// devices
 	constexpr float RADIO_ALTITUDE_MAX = 2500; // ft, radio altimeters don't measure more
@@ -377,7 +382,7 @@ static void _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 }
 
 static void _simple_hud(const Hud& self, const WeaponsShown& weapons) {
-	const auto& [pen, world, aircraft, data, _to_eye, _focus] = self;
+	const auto& [pen, world, aircraft, data, _to_eye, _focus, has_panel] = self;
 	const auto& controls = aircraft.controls;
 	constexpr float TEXT = 0.07f;
 
@@ -437,6 +442,22 @@ static void _nav_gauges(const HudPen& pen, const World& world, const HudShown& s
 	}
 }
 
+// Side by side above what the pilot aims at and the menu, and below the messages. null if there is no reason.
+static void _warnings(const HudPen& pen, std::initializer_list<const char*> names) {
+	constexpr float TEXT = 0.08f, SPACE = TEXT;
+	float width = -SPACE;
+	for (const auto* name : names) {
+		width += name ? pen_text_width(name, TEXT) + SPACE : 0;
+	}
+	glm::vec2 p {-width / 2, 0.48f};
+	for (const auto* name : names) {
+		if (name) {
+			pen_label(pen, name, p, TEXT);
+			p.x += pen_text_width(name, TEXT) + SPACE;
+		}
+	}
+}
+
 static void _menu(const HudPen& pen, const Menu& menu) {
 	constexpr float TEXT = 0.05f, ROW = TEXT * 1.6f, MARGIN = TEXT * 0.8f;
 	float width = pen_text_width(menu.title, TEXT);
@@ -445,7 +466,8 @@ static void _menu(const HudPen& pen, const Menu& menu) {
 	}
 	const glm::vec2 top {-width / 2, 0.42f};
 	const float height = ROW * (menu.rows.size() + 1);
-	pen_fill_rect(pen_with(pen, {0, 0, 0, 0.7f}), {top.x - MARGIN, top.y - height - MARGIN / 2}, {-top.x + MARGIN, top.y + MARGIN / 2});
+	canvas_hud_layer_begin(*pen.canvas); // above the HUD
+	pen_fill_rect(pen_with(pen, {0, 0, 0, 0.8f}), {top.x - MARGIN, top.y - height - MARGIN / 2}, {-top.x + MARGIN, top.y + MARGIN / 2});
 	auto p = top - glm::vec2{0, TEXT * 1.2f};
 	pen_text(pen, menu.title, p, TEXT);
 	for (const auto& row : menu.rows) {
@@ -494,7 +516,7 @@ namespace sys {
 					const auto axes = glm::mat3_cast(aircraft_pose_shown(world, aircraft).orientation) * cockpit;
 					pen = hud_pen_in_world(world, color, axes[2], axes[0] * half_height * scale, -axes[1] * half_height * scale);
 				}
-				const Hud hud { pen, world, aircraft, data, glm::transpose(cockpit), 1 / (half_height * scale) };
+				const Hud hud { pen, world, aircraft, data, glm::transpose(cockpit), 1 / (half_height * scale), shown.panel };
 				(world.settings.hud.simple ? _simple_hud : _standard_hud)(hud, weapons);
 				_velocity_vector(hud);
 				_ils_needles(hud, 0.045f);
@@ -504,14 +526,11 @@ namespace sys {
 			_nav_gauges(on_picture, world, shown, shown.panel ? -0.05f : -0.84f);
 			radar_draw(on_picture, world, aircraft, weapons.radar_mode, {1.02f, 0.74f}, 0.22f);
 
-			const auto warning = _warning(on_picture);
-			const float below = shown.panel ? 0.3f : -0.34f; // of the nose, or above it if gauges are there
-			if (instruments.stall) {
-				pen_text(warning, "STALL", {0, below}, 0.09f, PenAlign::CENTER);
-			}
-			if (instruments.pull_up) {
-				pen_text(warning, "PULL UP", {0, below + 0.12f}, 0.09f, PenAlign::CENTER);
-			}
+			_warnings(_warning(on_picture), {
+				instruments.stall ? "STALL" : nullptr,
+				instruments.pull_up ? "PULL UP" : nullptr,
+				aircraft_missile_incoming(world, aircraft) != -1 ? "MISSILE" : nullptr,
+			});
 		}
 
 		// The mouse is the stick, but nobody sees the cursor. In the middle of the picture is the middle of the stick.

@@ -8,7 +8,7 @@
 
 // Draws shapes on a plane: the picture itself, the glass of a HUD in front of the pilot, or a panel in the cockpit.
 // x goes to the right and y up. All angles are radians clockwise from 12 o'clock, as on dials.
-// Lines and text are above everything that is filled, whatever was drawn first.
+// Lines and text are above everything that is filled, whatever was drawn first, until canvas_hud_layer_begin().
 struct HudPen {
 	Canvas* canvas;
 	glm::mat3 to_clip; // (x, y, 1) on the plane -> (x, y, w) of clip space
@@ -34,6 +34,8 @@ enum class PenAlign { LEFT, CENTER, RIGHT };
 // p: on the base line. height: of capital letters
 void pen_text(const HudPen& self, mu::StrView text, glm::vec2 p, float height, PenAlign align = PenAlign::LEFT);
 float pen_text_width(mu::StrView text, float height);
+// Above all that was drawn before, in a box that hides that. darkness: of the box, 0..1
+void pen_label(const HudPen& self, mu::StrView text, glm::vec2 p, float height, PenAlign align = PenAlign::LEFT, float darkness = 0.6f);
 
 // a pen of another color
 HudPen pen_with(const HudPen& self, const glm::vec4& color);

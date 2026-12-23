@@ -620,6 +620,7 @@ namespace sys {
 		self.hud_geoms.list_filled_arcs      = mu::Vec<canvas::hud::FilledArc>(&self.arena);
 		self.hud_geoms.list_filled_triangles = mu::Vec<canvas::hud::FilledTriangle>(&self.arena);
 		self.hud_geoms.list_texts            = mu::Vec<canvas::hud::StrokeText>(&self.arena);
+		self.hud_geoms.list_layers           = mu::Vec<canvas::hud::Layer>(&self.arena);
 		arena_reset(self.arena); // nothing of the lists is left in it
 	}
 
@@ -1016,54 +1017,69 @@ namespace sys {
 		};
 		constexpr int SEGMENTS = 40;
 
-		for (const auto& a : self.list_filled_arcs) {
-			if (a.end_angle <= a.start_angle) {
-				continue;
-			}
-			const int segments = std::max(2, int(SEGMENTS * (a.end_angle - a.start_angle) / RADIANS_MAX));
-			const float step = (a.end_angle - a.start_angle) / segments;
-			for (int i = 0; i < segments; i++) {
-				push_triangle(a.center, on_circle(a.center, a.radius, a.start_angle + i * step), on_circle(a.center, a.radius, a.start_angle + (i+1) * step), a.color);
-			}
-		}
-
-		for (const auto& t : self.list_filled_triangles) {
-			push_triangle(t.p0, t.p1, t.p2, t.color);
-		}
-
-		for (const auto& c : self.list_circles) {
-			for (int i = 0; i < SEGMENTS; i++) {
-				push_line(on_circle(c.center, c.radius, i * RADIANS_MAX / SEGMENTS), on_circle(c.center, c.radius, (i+1) * RADIANS_MAX / SEGMENTS), c.color, line_width);
-			}
-		}
-
-		for (const auto& l : self.list_lines) {
-			push_line(l.p0, l.p1, l.color, line_width);
-		}
-
-		for (const auto& l : self.list_line_strips) {
-			for (size_t i = 1; i < l.points.size(); i++) {
-				push_line(l.points[i-1], l.points[i], l.color, line_width);
-			}
-		}
-
-		for (const auto& text : self.list_texts) {
-			auto p = text.p;
-			const float width = std::min(line_width, 0.17f * glm::length(text.up * size)); // small letters would become a blot
-			for (const char c : text.text) {
-				const auto letter = stroke_font_letter(c);
-				const auto point = [&](size_t i) {
-					return p + (text.right * float(letter[i] - '0') + text.up * float(letter[i+1] - '0')) / 6.0f;
-				};
-				for (size_t i = 0; i + 3 < letter.size(); i += 2) {
-					if (letter[i+2] == ' ') {
-						i++; // the next stroke begins after it
-					} else {
-						push_line(point(i), point(i+2), text.color, width);
-					}
+		const auto draw_layer = [&](const canvas::hud::Layer& from, const canvas::hud::Layer& to) {
+			for (size_t k = from.filled_arcs; k < to.filled_arcs; k++) {
+				const auto& a = self.list_filled_arcs[k];
+				if (a.end_angle <= a.start_angle) {
+					continue;
 				}
-				p += text.right * STROKE_FONT_ADVANCE;
+				const int segments = std::max(2, int(SEGMENTS * (a.end_angle - a.start_angle) / RADIANS_MAX));
+				const float step = (a.end_angle - a.start_angle) / segments;
+				for (int i = 0; i < segments; i++) {
+					push_triangle(a.center, on_circle(a.center, a.radius, a.start_angle + i * step), on_circle(a.center, a.radius, a.start_angle + (i+1) * step), a.color);
+				}
 			}
+
+			for (size_t k = from.filled_triangles; k < to.filled_triangles; k++) {
+				const auto& t = self.list_filled_triangles[k];
+				push_triangle(t.p0, t.p1, t.p2, t.color);
+			}
+
+			for (size_t k = from.circles; k < to.circles; k++) {
+				const auto& c = self.list_circles[k];
+				for (int i = 0; i < SEGMENTS; i++) {
+					push_line(on_circle(c.center, c.radius, i * RADIANS_MAX / SEGMENTS), on_circle(c.center, c.radius, (i+1) * RADIANS_MAX / SEGMENTS), c.color, line_width);
+				}
+			}
+
+			for (size_t k = from.lines; k < to.lines; k++) {
+				const auto& l = self.list_lines[k];
+				push_line(l.p0, l.p1, l.color, line_width);
+			}
+
+			for (size_t k = from.line_strips; k < to.line_strips; k++) {
+				const auto& l = self.list_line_strips[k];
+				for (size_t i = 1; i < l.points.size(); i++) {
+					push_line(l.points[i-1], l.points[i], l.color, line_width);
+				}
+			}
+
+			for (size_t k = from.texts; k < to.texts; k++) {
+				const auto& text = self.list_texts[k];
+				auto p = text.p;
+				const float width = std::min(line_width, 0.17f * glm::length(text.up * size)); // small letters would become a blot
+				for (const char c : text.text) {
+					const auto letter = stroke_font_letter(c);
+					const auto point = [&](size_t i) {
+						return p + (text.right * float(letter[i] - '0') + text.up * float(letter[i+1] - '0')) / 6.0f;
+					};
+					for (size_t i = 0; i + 3 < letter.size(); i += 2) {
+						if (letter[i+2] == ' ') {
+							i++; // the next stroke begins after it
+						} else {
+							push_line(point(i), point(i+2), text.color, width);
+						}
+					}
+					p += text.right * STROKE_FONT_ADVANCE;
+				}
+			}
+		};
+
+		canvas_hud_layer_begin(world.canvas); // where the last one ends
+		canvas::hud::Layer from {};
+		for (const auto& to : self.list_layers) {
+			draw_layer(from, to);
+			from = to;
 		}
 
 		_lines_draw(world, vertices, true);

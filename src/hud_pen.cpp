@@ -116,3 +116,11 @@ void pen_text(const HudPen& self, mu::StrView text, glm::vec2 p, float height, P
 		.color = self.color,
 	});
 }
+
+void pen_label(const HudPen& self, mu::StrView text, glm::vec2 p, float height, PenAlign align, float darkness) {
+	const float width = pen_text_width(text, height), margin = height * 0.3f;
+	p.x -= width * (align == PenAlign::CENTER ? 0.5f : align == PenAlign::RIGHT ? 1 : 0);
+	canvas_hud_layer_begin(*self.canvas);
+	pen_fill_rect(pen_with(self, {0, 0, 0, darkness * self.color.a}), p - margin, p + glm::vec2{width, height} + margin);
+	pen_text(self, text, p, height);
+}
