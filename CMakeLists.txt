@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.24)
 project(OpenYSF VERSION 0.1.0 LANGUAGES CXX C)
 
 if(APPLE)
@@ -110,7 +110,7 @@ add_executable(open-ysf-shaders tools/shaders/main.cpp)
 target_link_libraries(open-ysf-shaders PRIVATE glslang SPIRV glslang-default-resource-limits spirv-cross-msl)
 set_target_properties(open-ysf-shaders PROPERTIES CXX_STANDARD 20)
 
-file(GLOB OPENYSF_SHADERS CONFIGURE_DEPENDS src/shaders/*.vert src/shaders/*.frag src/shaders/*.comp)
+file(GLOB OPENYSF_SHADERS CONFIGURE_DEPENDS src/shaders/*.vert src/shaders/*.frag)
 file(GLOB OPENYSF_SHADER_HEADERS CONFIGURE_DEPENDS src/shaders/*.glsl src/shaders/*.h)
 set(OPENYSF_SHADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${OPENYSF_SHADERS_DIR})
@@ -253,7 +253,7 @@ if(Python3_Interpreter_FOUND)
 			set_tests_properties(${E2E_TEST} PROPERTIES
 				ENVIRONMENT "OPENYSF_EXE=$<TARGET_FILE:open-ysf>;OPENYSF_SHARD=${E2E_SHARD}/${E2E_SHARDS};PYTHONDONTWRITEBYTECODE=1"
 				SKIP_RETURN_CODE 77
-				TIMEOUT 600
+				TIMEOUT 1200 # drivers that draw by the CPU are slow
 			)
 		endforeach()
 	endforeach()
@@ -268,6 +268,9 @@ set_property(TARGET open-ysf-lib open-ysf open-ysf-tests
 		CMAKE_CXX_EXTENSIONS NO
 )
 
+# a * b + c is rounded twice on every computer, so that mountains and trees are the same for all who play together
+target_compile_options(open-ysf-lib PUBLIC $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>)
+
 if (${OPENYSF_PEDANTIC_BUILD})
 	# what isn't given a value is zero, that's how the code is written
 	target_compile_options(open-ysf-lib
@@ -275,6 +278,8 @@ if (${OPENYSF_PEDANTIC_BUILD})
 			$<$<CXX_COMPILER_ID:MSVC>:/W4>
 			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types -Wno-missing-field-initializers>
 	)
+	# they compile headers of src/shaders, and need only some of the functions there
+	set_source_files_properties(src/nature.cpp src/terrain.cpp src/weather.cpp PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-unused-function>")
 	# only our own code has to be without warnings
 	target_include_directories(open-ysf-lib SYSTEM PUBLIC $<TARGET_PROPERTY:mu,INTERFACE_INCLUDE_DIRECTORIES>)
 endif()

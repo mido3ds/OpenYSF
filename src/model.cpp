@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <numeric>
 #include <tuple>
 
 #include "parser.h"
@@ -126,7 +127,7 @@ struct SmoothNormals {
 	mu::Vec<Corner> corners {mu::memory::tmp()}; // those at the same place are next to each other
 	float cos_max; // of the angle between faces with different vertices at the same place
 
-	explicit SmoothNormals(const Mesh& mesh) : cos_max(std::cos(glm::radians(mesh.is_smooth_by_angle ? 35.0f : 50.0f))) {
+	explicit SmoothNormals(const Mesh& mesh) : cos_max(std::cos(glm::radians(mesh.is_smooth_by_angle ? 28.0f : 50.0f))) {
 		for (const auto& face : mesh.faces) {
 			for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
 				const uint32_t* ids = &face.vertices_ids[i];
@@ -177,7 +178,7 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 			for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
 				uint32_t ids[3] {face.vertices_ids[i], face.vertices_ids[i+1], face.vertices_ids[i+2]};
 
-				// Order the corners so that OpenGL sees the front of the triangle where its normal points to.
+				// Order the corners so that the GPU sees the front of the triangle where its normal points to.
 				const auto winding_normal = normalize_or_zero(glm::cross(self.vertices[ids[1]] - self.vertices[ids[0]], self.vertices[ids[2]] - self.vertices[ids[0]]));
 				auto face_normal = normalize_or_zero(face.normal);
 				if (face_normal == glm::vec3{0, 0, 0}) {
@@ -511,10 +512,54 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 	return mesh;
 }
 
+// A stripe along an airliner has the blue of its windows. Glass that hangs together and is long but not high is one.
+static void _stripes_arent_glass(Mesh& mesh, float model_length) {
+	struct Corner {
+		glm::vec3 place;
+		size_t face;
+		auto key() const { return std::tie(place.x, place.y, place.z); }
+	};
+	mu::Vec<Corner> corners(mu::memory::tmp());
+	for (size_t f = 0; f < mesh.faces.size(); f++) {
+		for (const auto id : mesh.faces[f].vertices_ids) {
+			if (const auto& place = mesh.vertices[id]; mesh.faces[f].is_glass && std::isfinite(place.x + place.y + place.z)) {
+				corners.push_back({ place, f });
+			}
+		}
+	}
+	std::sort(corners.begin(), corners.end(), [](const Corner& a, const Corner& b) { return a.key() < b.key(); });
+
+	// faces that share a corner belong to the same piece, which has the name of one of them
+	mu::Vec<size_t> next(mesh.faces.size(), 0, mu::memory::tmp());
+	std::iota(next.begin(), next.end(), 0);
+	const auto piece_of = [&next](size_t face) {
+		while (next[face] != face) {
+			face = next[face] = next[next[face]];
+		}
+		return face;
+	};
+	for (size_t i = 1; i < corners.size(); i++) {
+		if (corners[i].place == corners[i-1].place) {
+			next[piece_of(corners[i].face)] = piece_of(corners[i-1].face);
+		}
+	}
+	mu::Vec<AABB> boxes(mesh.faces.size(), AABB { glm::vec3(INFINITY), glm::vec3(-INFINITY) }, mu::memory::tmp());
+	for (const auto& corner : corners) {
+		auto& box = boxes[piece_of(corner.face)];
+		box.min = glm::min(box.min, corner.place);
+		box.max = glm::max(box.max, corner.place);
+	}
+	for (size_t f = 0; f < mesh.faces.size(); f++) {
+		const auto& box = boxes[piece_of(f)];
+		const auto size = box.max - box.min;
+		mesh.faces[f].is_glass = mesh.faces[f].is_glass && !(size.z > 0.5f * model_length && size.y < 0.1f * size.z);
+	}
+}
+
 // Files have no word for glass, but nearly all aircraft have blue canopies and windows. The roundels of the RAF are darker, and where much
-// of an aircraft is blue it's paint. shortcut: blue stripes of airliners count too, look at the shape of these faces if that is ever wrong
+// of an aircraft is blue it's paint. shortcut: other small blue things count too, like the nose of the SU-27. Make a list of names when that is ever wrong
 void meshes_find_glass(mu::Vec<Mesh>& meshes) {
-	constexpr float SHARE_MAX = 0.12f; // of the area of the model
+	constexpr float SHARE_MAX = 0.2f; // of the area of the model
 	const auto is_blue = [](const glm::vec4& c) { return c.a == 1 && c.b > 0.505f && c.r <= 0.55f * c.b && c.g <= 0.55f * c.b; };
 	const auto area_of = [](const Mesh& mesh, const Face& face) {
 		float area = 0;
@@ -532,8 +577,14 @@ void meshes_find_glass(mu::Vec<Mesh>& meshes) {
 	const auto blue_of = [&blues](const glm::vec4& color) {
 		return std::find_if(blues.begin(), blues.end(), [&color](const Blue& blue) { return blue.color == color; });
 	};
-	float all = 0;
+	float all = 0, length = 0;
 	meshes_foreach(meshes, [&](Mesh& mesh) {
+		float first = INFINITY, last = -INFINITY;
+		for (const auto& vertex : mesh.vertices) {
+			first = std::min(first, vertex.z);
+			last = std::max(last, vertex.z);
+		}
+		length = std::max(length, last - first);
 		for (const auto& face : mesh.faces) {
 			const float area = area_of(mesh, face);
 			all += area;
@@ -550,6 +601,7 @@ void meshes_find_glass(mu::Vec<Mesh>& meshes) {
 			const auto blue = is_blue(face.color) ? blue_of(face.color) : blues.end();
 			face.is_glass = blue != blues.end() && blue->area < SHARE_MAX * all;
 		}
+		_stripes_arent_glass(mesh, length);
 		return true;
 	});
 }

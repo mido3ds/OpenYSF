@@ -86,7 +86,7 @@ static void _draw(World& world, WeaponKind kind, bool flies, const mu::Str& tank
 	}
 	const auto shape = _shape_of(kind);
 	const auto path = kind == WeaponKind::FUEL && !tank_shape.empty() ? tank_shape
-		: assets_path(mu::str_tmpf("misc/{}.srf", size < COARSE_MODEL_SIZE ? shape.coarse : flies ? shape.flying : shape.attached));
+		: assets_path(mu::str_tmpf("misc/{}.srf", canvas_model_is_coarse(world, size, shadow) ? shape.coarse : flies ? shape.flying : shape.attached));
 	meshes_foreach(_model_of(world, path, shape).meshes, [&](const Mesh& mesh) {
 		if (size >= TINY_MODEL_SIZE) {
 			canvas_add_mesh(world, mesh, placed * mesh.transformation, CanvasMeshKind::AIRCRAFT);

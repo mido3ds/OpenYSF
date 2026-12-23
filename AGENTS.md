@@ -107,7 +107,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 ## Build System
 
 ```cmake
-cmake_minimum_required(VERSION 3.16) → C++20
+cmake_minimum_required(VERSION 3.24) → C++20
 option: OPENYSF_PEDANTIC_BUILD (OFF)
 
 Dependencies via CPM.cmake:
@@ -331,7 +331,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
   flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example
   grass that lies on a runway, is still a picture on top, unless it's so big that it's rather the land around it (`built_max` in `land_map_make()`). A color is water by `is_water()` of `terrain.h`.
-- **Materials** follow from `CanvasMeshKind`: aircraft and what moves are painted, buildings are bare, the inside of a cockpit has neither. `Face::is_glass` is guessed
+- **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. `Face::is_glass` is guessed
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
   moon, whatever `GNDSPECULAR` and `SPEC` of the file say.
@@ -815,7 +815,7 @@ Canvas {
 | `canvas::Trees`, `canvas::Houses` | buf, count, place, level, cascades (bits) | Trees of a square, houses of a village |
 | `canvas::GndPic::Primitive` | buf, first, buf_len, type, color, gradient | 2D field primitives |
 | `canvas::ZLPoint` | center around the camera, color | One light |
-| `canvas::Lights` | buf, buf_len, projection_view_model | Lights of a field |
+| `canvas::Lights` | buf, buf_len, model (around the camera) | Lights of a field |
 | `canvas::Axis` | transformation | RGB XYZ gizmo |
 | `canvas::Box` | translation, scale, color | AABB debug box, 12 lines |
 | `canvas::Line` | p0, p1, color | Debug line |
@@ -873,7 +873,7 @@ Signals (persistent until handled):
 AudioBuffer { Str file_path; Vec<float> samples }  // one channel, 22050 Hz, all have the same RMS (AUDIO_LOUDNESS)
 AudioMixer { AudioVoice voices[]; AudioListener; limiter }
   audio_mix(mixer, out, frames)   // stereo floats, no SDL and no allocation, tests call it
-AudioDevice { SDL_AudioDeviceID id; AudioMixer mixer }
+AudioDevice { SDL_AudioStream* stream; AudioMixer mixer }
   its thread calls audio_mix(), all audio_device_*() take the lock of the device
 ```
 - Each voice has gain, pitch, and a place or none: inverse distance, pan and Doppler, seen from `AudioListener` (the camera).

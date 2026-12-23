@@ -414,8 +414,6 @@ static SDL_GPUShader* _shader(const GpuShader& info) {
 		.format = (SDL_GPUShaderFormat) (is_metal ? SDL_GPU_SHADERFORMAT_MSL : SDL_GPU_SHADERFORMAT_SPIRV),
 		.stage = info.stage == GpuStage::VERTEX ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT,
 		.num_samplers = info.samplers,
-		.num_storage_textures = info.textures,
-		.num_storage_buffers = info.buffers,
 		.num_uniform_buffers = info.uniforms,
 	};
 	auto handle = _made(SDL_CreateGPUShader(g.device, &create), info.name);

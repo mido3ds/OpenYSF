@@ -1,11 +1,11 @@
 // Compiles src/shaders when the game is built, so that it neither needs a compiler nor files when it runs.
 //
-//   open-ysf-shaders <out.h> <name.vert|name.frag|name.comp>...
+//   open-ysf-shaders <out.h> <name.vert|name.frag>...
 //
 // For each file the header gets a GpuShader (src/gpu.h): SPIR-V for Vulkan, the source for Metal, and what SDL_GPU wants to know.
 //
-// Bindings are those that SDL_CreateGPUShader() and SDL_CreateGPUComputePipeline() ask for. What a shader reads and writes has the
-// number that Vulkan needs, this tool finds the ones of Metal. The attributes of vertices are packed in the order of their
+// Bindings are those that SDL_CreateGPUShader() asks for. What a shader reads has the number that
+// Vulkan needs, this tool finds the ones of Metal. The attributes of vertices are packed in the order of their
 // location. Those that begin with `instance_` come from a buffer of their own, with one entry for each instance.
 
 #include <algorithm>
@@ -64,13 +64,12 @@ struct Stage {
 	EShLanguage glslang;
 	spv::ExecutionModel model;
 	const char *sdl, *macro;
-	unsigned resources, writable, uniforms; // descriptor sets
+	unsigned resources, uniforms; // descriptor sets
 };
 
 static const std::map<string, Stage> STAGES {
-	{".vert", {EShLangVertex, spv::ExecutionModelVertex, "GpuStage::VERTEX", "VERTEX", 0, ~0u, 1}},
-	{".frag", {EShLangFragment, spv::ExecutionModelFragment, "GpuStage::FRAGMENT", "FRAGMENT", 2, ~0u, 3}},
-	{".comp", {EShLangCompute, spv::ExecutionModelGLCompute, "GpuStage::COMPUTE", "COMPUTE", 0, 1, 2}},
+	{".vert", {EShLangVertex, spv::ExecutionModelVertex, "GpuStage::VERTEX", "VERTEX", 0, 1}},
+	{".frag", {EShLangFragment, spv::ExecutionModelFragment, "GpuStage::FRAGMENT", "FRAGMENT", 2, 3}},
 };
 
 static std::vector<uint32_t> compile(const fs::path& path, const Stage& stage) {
@@ -133,9 +132,9 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 		return found;
 	};
 
-	// Metal: textures and buffers have numbers of their own, uniforms are the first buffers
+	// Metal: textures and buffers have numbers of their own
 	const auto uniforms = of_set(resources.uniform_buffers, stage.uniforms);
-	unsigned texture = 0, buffer = uniforms.size();
+	unsigned texture = 0;
 	const auto bind = [&](const spirv_cross::Resource& r, unsigned expected, unsigned msl_buffer, unsigned msl_texture) {
 		if (number(r) != expected) {
 			fail(r.name, "has binding " + std::to_string(number(r)) + ", but it's number " + std::to_string(expected) + " of its set");
@@ -151,28 +150,12 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 	for (unsigned i = 0; i < uniforms.size(); i++) {
 		bind(uniforms[i], i, i, 0);
 	}
-	// SDL_GPU reads storage textures as texture2D, and writes them as image2D
-	const auto bind_set = [&](const auto& all_images, unsigned wanted, size_t& textures, size_t& buffers) {
-		const auto images = of_set(all_images, wanted), storage = of_set(resources.storage_buffers, wanted);
-		unsigned expected = of_set(resources.sampled_images, wanted).size();
-		for (const auto& r : images) {
-			bind(r, expected++, 0, texture++);
-		}
-		for (const auto& r : storage) {
-			bind(r, expected++, buffer++, 0);
-		}
-		textures = images.size();
-		buffers = storage.size();
-	};
 	const auto samplers = of_set(resources.sampled_images, stage.resources);
 	for (const auto& r : samplers) {
 		bind(r, texture, 0, texture);
 		texture++;
 	}
-	size_t textures = 0, buffers = 0, textures_written = 0, buffers_written = 0;
-	bind_set(resources.separate_images, stage.resources, textures, buffers);
-	bind_set(resources.storage_images, stage.writable, textures_written, buffers_written);
-	const size_t bound = samplers.size() + uniforms.size() + textures + buffers + textures_written + buffers_written;
+	const size_t bound = samplers.size() + uniforms.size();
 	if (bound != resources.sampled_images.size() + resources.uniform_buffers.size() + resources.storage_images.size()
 		+ resources.separate_images.size() + resources.storage_buffers.size()) {
 		fail(resources.uniform_buffers.empty() ? "?" : resources.uniform_buffers[0].name, "or another one is in a set that SDL_GPU doesn't have");
@@ -184,8 +167,7 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 	std::stringstream info;
 	info << "inline constexpr GpuShader " << name << " {\n\t.name = \"" << path.filename().string() << "\", .stage = " << stage.sdl << ",\n"
 		<< "\t.spirv = " << name << "_SPIRV, .spirv_size = sizeof " << name << "_SPIRV, .msl = " << name << "_MSL, .msl_size = sizeof " << name << "_MSL,\n"
-		<< "\t.samplers = " << samplers.size() << ", .textures = " << textures << ", .buffers = " << buffers
-		<< ", .textures_written = " << textures_written << ", .buffers_written = " << buffers_written << ", .uniforms = " << uniforms.size() << ",\n"
+		<< "\t.samplers = " << samplers.size() << ", .uniforms = " << uniforms.size() << ",\n"
 		<< "\t.uniform_sizes = {";
 	for (const auto& r : uniforms) {
 		info << msl.get_declared_struct_size(msl.get_type(r.base_type_id)) << ", ";
@@ -204,15 +186,7 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 			info << "{" << type.vecsize << ", " << (inputs[i].name.rfind("instance_", 0) == 0 ? "true" : "false") << "}, ";
 		}
 	}
-	info << "},\n";
-	if (stage.glslang == EShLangCompute) {
-		info << "\t.group = {";
-		for (unsigned axis = 0; axis < 3; axis++) {
-			info << msl.get_execution_mode_argument(spv::ExecutionModeLocalSize, axis) << ", ";
-		}
-		info << "},\n";
-	}
-	info << "};\n\n";
+	info << "},\n};\n\n";
 
 	const string source = msl.compile();
 	write_bytes(out, name + "_SPIRV", spirv.data(), spirv.size() * sizeof(uint32_t));
@@ -222,7 +196,7 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 
 int main(int argc, char** argv) {
 	if (argc < 3) {
-		fprintf(stderr, "usage: open-ysf-shaders <out.h> <name.vert|name.frag|name.comp>...\n");
+		fprintf(stderr, "usage: open-ysf-shaders <out.h> <name.vert|name.frag>...\n");
 		return 1;
 	}
 	glslang::InitializeProcess();

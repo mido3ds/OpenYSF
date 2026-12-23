@@ -33,6 +33,7 @@ static void _motion_load(GroundObj& self) {
 	const auto type = datmap_get_str(self.dat, "GRNDTYPE");
 	const bool is_ship = type == "NAVYSHIP";
 	self.is_combatant = is_ship || type == "TANK";
+	self.is_painted = get("MAXSPEED", 0) > 0;
 	motion.accel = get("MAXACCEL", is_ship ? 0.1f : 2.2f);
 	// HUGROUND TRUE
 	motion.hugs_ground = datmap_get_bool(self.dat, "HUGROUND", false);
@@ -340,13 +341,15 @@ namespace sys {
 				continue;
 			}
 
-			const auto kind = gro.motion.speed_max > 0 ? CanvasMeshKind::VEHICLE : CanvasMeshKind::BUILDING;
+			const auto kind = gro.is_painted || !gro.turrets.empty() ? CanvasMeshKind::VEHICLE : CanvasMeshKind::BUILDING;
 			// the coarse one isn't placed by the simulation
 			const bool coarse = canvas_model_is_coarse(world, size, shadow) && !gro.coarse_model.meshes.empty();
 			const auto moved = gro.damage.destroyed
 				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
 				: glm::translate(translation - gro.translation - world.camera.position);
 
+			// the origin of some is in their middle
+			const float ground_y = translation.y + std::max(gro.initial_aabb.max.y, 0.0f) - world.camera.position.y;
 			meshes_foreach(coarse ? gro.coarse_model.meshes : gro.model.meshes, [&](const Mesh& mesh) {
 				if (!mesh.visible) {
 					return false;
@@ -362,7 +365,7 @@ namespace sys {
 
 				const auto mesh_placed = (coarse ? placed : moved) * mesh.transformation;
 				if (size >= TINY_MODEL_SIZE) {
-					canvas_add_mesh(world, mesh, mesh_placed, kind, brightness, translation.y - world.camera.position.y);
+					canvas_add_mesh(world, mesh, mesh_placed, kind, brightness, ground_y);
 				}
 				canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, mesh_placed, shadow });
 				return true;

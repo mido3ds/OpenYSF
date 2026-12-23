@@ -151,7 +151,7 @@ class Rendering(unittest.TestCase):
             game.set("settings.antialiasing", 0)
             game.set("settings.fog", False)
             side = [brightness([pixel]) for pixel in self.pixels(game)[HEIGHT // 2 * WIDTH:][40:WIDTH // 2 - 2]]
-            changes[name] = max(side) - min(side)
+            changes[name] = abs(sum(side[:10]) - sum(side[-10:])) / 10
         self.assertGreater(changes["RIDGE_TRUE"], 2 * changes["RIDGE_FALSE"], "the light changes from one side of the surface to the other")
 
     def test_paint_mirrors_the_sky(self):
@@ -171,14 +171,15 @@ class Rendering(unittest.TestCase):
         self.assertGreater(glass[2], glass[0], "it keeps its color")
 
     def test_walls_are_not_new(self):
-        self.add_ground_object("WALL", srf([quad((200, 200, 200), half=10)]))
-        self.add_ground_object("NEW_WALL", srf([quad((200, 200, 200), half=10)]), "MAXSPEED 40km/h\n")
+        self.add_ground_object("WALL", srf([quad((200, 200, 200), half=6)]))
+        self.add_ground_object("NEW_WALL", srf([quad((200, 200, 200), half=6)]), "MAXSPEED 40km/h\n")
         spots = {}
         for name in ("WALL", "NEW_WALL"):
             pixels = self.pixels(self.look_at(name))
             row = lambda y: pixels[y * WIDTH + 50:(y + 1) * WIDTH - 50]
             spots[name] = max(map(sum, row(30))) - min(map(sum, row(30)))
-            self.assertGreater(brightness(row(30)), 1.1 * brightness(row(HEIGHT // 2 + 5)), "dirty where it stands on the ground")
+            self.assertGreater(brightness(row(30)), 1.1 * brightness(row(100)), "dirty where it stands on the ground")
+            self.assertLess(abs(brightness(row(30)) / brightness(row(HEIGHT // 2 + 5)) - 1), 0.05, "but not up to its origin, which is in its middle")
         self.assertGreater(spots["WALL"], 1.5 * spots["NEW_WALL"])
 
     def test_night_and_bright_faces(self):

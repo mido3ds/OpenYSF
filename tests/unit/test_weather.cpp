@@ -99,8 +99,7 @@ TEST_SUITE(test_weather_clouds) {
 
 // The shadows of clouds from straight above show where the shaders think that they are.
 TEST_SUITE(test_weather_picture_of_clouds_agrees_with_the_simulation) {
-	mu_test(SDL_Init(SDL_INIT_VIDEO));
-	mu_test(gpu_init(nullptr).empty());
+	mu_test(fixture_gpu_init());
 	CloudPictures pictures {};
 	const auto shadows_of = [&](const mu::Arr<glm::vec4, 4>& layers, int count) {
 		gpu_frame_begin();

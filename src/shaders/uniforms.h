@@ -117,7 +117,7 @@ struct LandTexture {
 // trees of a square of the ground, or houses of a village
 struct NatureLook {
 	vec3 place;  // where their middle or their corner is
-	float is_shadow;
+	float _unused0;
 	vec3 right;  // leaves are pictures that face this way. Of a shadow it's how the sun sees them
 	float end;   // metres, no trees are farther away
 	vec3 up;

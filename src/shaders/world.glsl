@@ -209,7 +209,7 @@ vec3 light_on(vec3 place, vec3 normal, bool has_shadows) {
 vec3 mirrored_by(vec3 place, vec3 normal, float sun, float roughness) {
 	const float STRAIGHT = 0.045; // paint and glass
 	vec3 to_eye = -normalize(place), dir = reflect(-to_eye, normal);
-	float slanted = STRAIGHT + max(1.0 - roughness - STRAIGHT, 0.0) * pow(1.0 - clamp(dot(normal, to_eye), 0.0, 1.0), 5.0);
+	float slanted = STRAIGHT + max((1.0 - roughness) * (1.0 - roughness) - STRAIGHT, 0.0) * pow(1.0 - clamp(dot(normal, to_eye), 0.0, 1.0), 5.0);
 	vec3 sky = mix(sky_light(dir), frame.clouds_ambient, clouds_above(place));
 	float blur = 0.03 + 0.5 * roughness;
 	vec3 light = mix(frame.ambient_below, sky, smoothstep(-blur, blur, -dir.y)) * slanted;

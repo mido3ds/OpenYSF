@@ -117,12 +117,12 @@ class Start(unittest.TestCase):
                     with self.subTest(file=file.name, what=what):
                         file.unlink() if what == "missing" else file.chmod(0)
                         done = run("--assets", str(assets), "--headless", "--size", "64x48", "--control",
-                                   commands=f"step 5\nscreenshot {directory}/a.png\n")
+                                   commands=f"set settings.detail 0\nstep 5\nscreenshot {directory}/a.png\n")  # fast without a graphics card too
                         if done.returncode == 1:  # it can't do anything without that one, and says so
                             self.assertIn(f"{file.parent.name}/{file.name}".encode(), done.stderr)
                         else:
                             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-                            self.assertEqual([json.loads(line)["ok"] for line in done.stdout.splitlines()], [True, True])
+                            self.assertEqual([json.loads(line)["ok"] for line in done.stdout.splitlines()], [True, True, True])
                     if what == "missing":
                         file.write_bytes(content)
                 file.chmod(0o644)

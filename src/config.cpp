@@ -193,6 +193,9 @@ void settings_from_str(Settings& self, mu::StrView str, mu::StrView file_path) {
 			self.default_hour = value == "true" ? 0 : 12;
 			return;
 		}
+		if (name == "solid_clouds") { // all are now
+			return;
+		}
 		mu::log_warning("{}:{}: no setting '{}', ignore it", file_path, number, name.substr(0, 80));
 	});
 }

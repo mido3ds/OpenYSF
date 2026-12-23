@@ -1,7 +1,6 @@
 // Shapes of trees and houses, and which of them are in the picture
 
 #include <algorithm>
-#include <climits>
 #include <cmath>
 
 #include "nature.h"

@@ -6,6 +6,11 @@ inline mu::Str fixture_path(mu::StrView relative) {
 	return mu::str_format("{}/{}", OPENYSF_FIXTURES_DIR, relative);
 }
 
+// A GPU that draws to pictures, also on a computer without a display. Closed by the end of the process
+inline bool fixture_gpu_init() {
+	return (SDL_Init(SDL_INIT_VIDEO) || (SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen") && SDL_Init(SDL_INIT_VIDEO))) && gpu_init(nullptr).empty();
+}
+
 // A World that simulates one plane, one field and one ground object of tests/fixtures.
 // Needs no YSFLIGHT files, window or sound.
 inline void fixture_world_init(World& world) {

@@ -55,7 +55,7 @@ void input_release_all(World& world) {
 // what isn't in ctlassign.cfg is ours to use
 static bool _key_is_assigned(const Input& self, SDL_Keycode key) {
 	for (const auto& button : self.assignment.buttons) {
-		if (button.device == INPUT_KEYBOARD && button.code == key) {
+		if (button.device == INPUT_KEYBOARD && button.code == (int) key) {
 			return true;
 		}
 	}

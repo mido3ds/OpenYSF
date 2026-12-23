@@ -83,6 +83,9 @@ template<typename F>
 static void _cells_of(const Grid& grid, const LandTriangle& t, F f) {
 	const glm::vec2 p[] {(t.a - grid.corner) / grid.spacing, (t.b - grid.corner) / grid.spacing, (t.c - grid.corner) / grid.spacing};
 	const float first = std::max(std::min({p[0].y, p[1].y, p[2].y}), 0.0f), last = std::min(std::max({p[0].y, p[1].y, p[2].y}), grid.size.y - 1.0f);
+	if (!(first <= last)) { // beside the grid, and maybe too far away for an int
+		return;
+	}
 	for (int z = first; z <= last; z++) {
 		// what of it is in this row
 		float left = INFINITY, right = -INFINITY;
@@ -141,6 +144,8 @@ struct ColoredTriangle {
 	bool is_fertile;
 };
 
+constexpr float FAR = 1e7f; // metres, there is nothing
+
 // stays: where coasts don't move. clear: nothing grows there, and nowhere on land that isn't fertile
 static void _cells_make(LandMap& self, const mu::Vec<LandTriangle>& stays, const mu::Vec<LandTriangle>& clear, const mu::Vec<ColoredTriangle>& land, bool is_fertile_around) {
 	constexpr float STAYS = 20, BENDS_FULLY = 700, SPACING_MIN = 40, GROWS_FROM = 30, GROWS_FULLY = 90, LAND_AROUND = 20e3; // metres
@@ -164,6 +169,8 @@ static void _cells_make(LandMap& self, const mu::Vec<LandTriangle>& stays, const
 		min = glm::min(min, glm::max(land_min, low));
 		max = glm::max(max, glm::min(land_max, high));
 	}
+	min = glm::clamp(min, -FAR, FAR);
+	max = glm::clamp(max, -FAR, FAR);
 	const float widest = std::max(max.x - min.x, max.y - min.y);
 	self.spacing = std::max(SPACING_MIN, widest / (CELLS_MAX - 2 * (BENDS_FULLY + STAYS) / SPACING_MIN - 8));
 	const float margin = STAYS + BENDS_FULLY + 3 * self.spacing;
@@ -207,7 +214,6 @@ static float _cells_at(const LandMap& self, glm::vec2 at, uint8_t LandMap::Cell:
 }
 
 glm::vec2 land_map_in_file(const LandMap& self, glm::vec2 at) {
-	constexpr float FAR = 1e7f; // metres, there is nothing
 	const float strength = std::abs(at.x) < FAR && std::abs(at.y) < FAR ? _cells_at(self, at, &LandMap::Cell::bend) : 0;
 	return strength == 0 ? at : at + terrain_coast_bend(at) * strength;
 }
@@ -235,16 +241,6 @@ void land_map_farm(LandMap& self, glm::vec2 center, float radius) {
 void land_map_cells_to_gpu(LandMap& self) {
 	static_assert(sizeof(LandMap::Cell) == 4);
 	self.cells_texture = gpu_texture_new({ .size = self.size, .repeats_x = false, .repeats_y = false }, self.cells.data());
-}
-
-bool land_map_is_land(const LandMap& self, glm::vec2 in_file) {
-	for (auto shape = self.shapes.rbegin(); shape != self.shapes.rend(); ++shape) {
-		const auto min = shape->triangle.min(), max = shape->triangle.max();
-		if (in_file.x >= min.x && in_file.y >= min.y && in_file.x <= max.x && in_file.y <= max.y && land_triangle_distance(shape->triangle, in_file) == 0) {
-			return shape->is_land;
-		}
-	}
-	return self.around.color.a != 0;
 }
 
 ///////////////////////////// triangles /////////////////////////////

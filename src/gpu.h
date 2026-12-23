@@ -80,7 +80,7 @@ int gpu_samples_supported(int wanted);
 
 ///////////////////////////// shaders /////////////////////////////
 
-enum class GpuStage { VERTEX, FRAGMENT, COMPUTE };
+enum class GpuStage { VERTEX, FRAGMENT };
 
 // made by tools/shaders
 struct GpuShader {
@@ -90,13 +90,12 @@ struct GpuShader {
 	size_t spirv_size;
 	const uint8_t* msl;
 	size_t msl_size;
-	uint32_t samplers, textures, buffers, textures_written, buffers_written, uniforms;
+	uint32_t samplers, uniforms;
 	uint32_t uniform_sizes[4]; // bytes
 	struct {
 		int components;   // floats
 		bool is_instance; // one for each instance and not for each vertex
 	} attributes[16];
-	uint32_t group[3];
 };
 
 enum class GpuBlend {

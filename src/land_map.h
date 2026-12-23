@@ -84,9 +84,6 @@ void land_map_farm(LandMap& self, glm::vec2 center, float radius);
 // After land_map_make() and before anything is drawn
 void land_map_cells_to_gpu(LandMap& self);
 
-// is it land in a picture at sea level, or around all of them? Mountains don't count.
-bool land_map_is_land(const LandMap& self, glm::vec2 in_file);
-
 // The map as pictures around the camera. Each level is a square, four times as wide as the one before with as many pixels.
 struct LandPictures {
 	// layers are levels

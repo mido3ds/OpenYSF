@@ -125,5 +125,4 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 | Item | Detail |
 |---|---|
 | Windows/MSVC parity | Test and fix Windows build issues |
-| Line width on macOS | Known broken — fix OpenGL line width on Metal translation layer |
 | Build optimization | Smaller GL primitives (strip/fan), reduce startup time (Concorde.dnm slow) |

@@ -299,8 +299,7 @@ TEST_SUITE(test_nature_weapons_pass) {
 
 // The picture of the ground from afar has its forests where the trees are.
 TEST_SUITE(test_nature_picture_agrees_with_the_simulation) {
-	mu_test(SDL_Init(SDL_INIT_VIDEO));
-	mu_test(gpu_init(nullptr).empty());
+	mu_test(fixture_gpu_init());
 	World world {};
 	_init(world);
 	LandPictures pictures {};

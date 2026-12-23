@@ -355,7 +355,7 @@ void window_fullscreen_update(World& world);
 void sim_load(World& world);
 
 // Advance the whole world by dt seconds without drawing or playing sounds.
-// Runs whole steps of SIM_DT and keeps the rest of dt for the next call. Never touches OpenGL except to load
+// Runs whole steps of SIM_DT and keeps the rest of dt for the next call. Never touches the GPU except to load
 // models, and that is skipped without a window, see gpu.h.
 // World::events is the input of all the steps, and one-shot events are handled by the first step only.
 // Only loads and removes, see sim_load(), as long as World::sim.paused.

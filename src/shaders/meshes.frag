@@ -18,8 +18,9 @@ layout(location = 0) out vec4 out_color;
 // Spots and streaks of old concrete, stone and paint, 1 on average. Smaller ones than a pixel vanish
 float stains() {
 	vec3 dx = dFdx(at), dy = dFdy(at), side = abs(cross(dx, dy));
-	bool is_wall = side.y < max(side.x, side.z);
-	vec2 uv = !is_wall ? at.xz : side.x > side.z ? at.zy : at.xy;
+	// one of both wins at 45 degrees too, or rounding would choose for each pixel
+	bool is_wall = side.y < 1.03 * max(side.x, side.z);
+	vec2 uv = !is_wall ? at.xz : 1.03 * side.x > side.z ? at.zy : at.xy;
 	float texel = max(length(dx), length(dy)), sum = 0.0;
 	const ivec2 PERIOD = ivec2(4096);
 	for (int i = 0; i < 4; i++) {
@@ -65,7 +66,7 @@ void main() {
 	float gloss = look.gloss * smoothstep(0.0, 0.02, max(albedo.r, max(albedo.g, albedo.b))); // tires are black, and rubber
 	if (glass != 0.0) {
 		albedo *= 0.25; // one looks into the dark behind it
-		gloss = 1.0;
+		gloss = look.brightness < 1.0 ? 0.0 : 1.0; // of a wreck it's black with soot
 	} else if (look.gloss < 1.0) {
 		albedo *= mix(stains(), 1.0, look.gloss) * mix(0.72, 1.0, smoothstep(0.0, 1.5, look.ground_y - place.y));
 	}

@@ -94,13 +94,12 @@ TEST_SUITE(test_canvas_mesh_smooth) {
 }
 
 TEST_SUITE(test_canvas_mesh_round) {
-	// a strip along z that is bent twice, 30 and 60 degrees, each face with vertices of its own
+	// a strip along z that is bent twice, 25 and 60 degrees, each face with vertices of its own
 	const auto strip = [](const char* smooth) {
 		mu::Str vertices, faces;
 		glm::vec2 at {0, 0};
-		float angle = 0;
 		for (int i = 0; i < 3; i++) {
-			angle += glm::radians(30.0f * i);
+			const float angle = glm::radians(i == 0 ? 0.0f : i == 1 ? 25.0f : 85.0f);
 			const glm::vec2 next = at + glm::vec2{std::cos(angle), -std::sin(angle)};
 			vertices += mu::str_format("V {} {} 0{}\nV {} {} 0{}\nV {} {} 1{}\n", at.x, at.y, smooth, next.x, next.y, smooth, next.x, next.y, smooth);
 			faces += mu::str_format("F\nC 9 9 {}\nN 0 0 0 {} {} 0\nV {} {} {}\nE\n", 9 + i, std::sin(angle), std::cos(angle), i*3, i*3 + 1, i*3 + 2);
@@ -124,10 +123,10 @@ TEST_SUITE(test_canvas_mesh_round) {
 			}
 			return normals;
 		};
-		const auto round = normals_at(1, 0), sharp = normals_at(1 + std::cos(glm::radians(30.0f)), -0.5f);
+		const auto round = normals_at(1, 0), sharp = normals_at(1 + std::cos(glm::radians(25.0f)), -std::sin(glm::radians(25.0f)));
 		mu_test(round.size() == 2 && sharp.size() == 2);
 		for (const auto& normal : round) {
-			mu_test(_is_near(normal, round[0], 0.001f) && std::abs(normal.x) > 0.2f && std::abs(normal.x) < 0.3f); // 15 degrees
+			mu_test(_is_near(normal, round[0], 0.001f) && std::abs(normal.x) > 0.2f && std::abs(normal.x) < 0.24f); // 12.5 degrees
 		}
 		mu_test(!_is_near(sharp.front(), sharp.back(), 0.5f));
 	}
@@ -147,6 +146,17 @@ TEST_SUITE(test_canvas_glass) {
 	};
 	mu_test(is_glass("0 0 255", 2) && is_glass("40 40 160", 2));
 	mu_test(!is_glass("0 0 255", 9)); // an aircraft that is painted blue
+	// a stripe along the whole aircraft, of three faces, and a window of the same color
+	auto parser = parser_from_str("SURF\nV 0 0 0\nV 9 0 0\nV 9 0 10\nV 0 0 10\nV 0 1 0\nV 0 1 4\nV 0 1 6\nV 0 1 10\nV 0 1.3 0\nV 0 1.3 4\nV 0 1.3 6\nV 0 1.3 10\n"
+		"V 0 2 9\nV 0 2 9.5\nV 0 2.3 9.5\nV 0 2.3 9\n"
+		"F\nC 90 90 90\nN 0 0 0 0 1 0\nV 0 1 2 3\nE\n"
+		"F\nC 0 0 255\nN 0 0 0 1 0 0\nV 4 5 9 8\nE\nF\nC 0 0 255\nN 0 0 0 1 0 0\nV 5 6 10 9\nE\nF\nC 0 0 255\nN 0 0 0 1 0 0\nV 6 7 11 10\nE\n"
+		"F\nC 0 0 255\nN 0 0 0 1 0 0\nV 12 13 14 15\nE\nE\n");
+	mu::Vec<Mesh> airliner;
+	airliner.push_back(_mesh_from_srf_str(parser, "test"));
+	meshes_find_glass(airliner);
+	mu_test(airliner[0].faces.size() == 5);
+	mu_test(!airliner[0].faces[1].is_glass && !airliner[0].faces[2].is_glass && !airliner[0].faces[3].is_glass && airliner[0].faces[4].is_glass);
 	mu_test(!is_glass("0 0 98", 2) && !is_glass("90 160 200", 2) && !is_glass("255 0 0", 2)); // a roundel, light blue and red paint
 }
 
