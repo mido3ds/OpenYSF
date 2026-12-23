@@ -188,7 +188,7 @@ void events_clear_once_camera(Events& self) {
 
 struct KeyName {
 	const char* name;
-	SDL_Keycode keys[2]; // the second is 0 if there is only one
+	int keys[2]; // SDL_Keycode, the second is 0 if there is only one
 };
 
 // "List of KeyCodes" of ctlassign.cfg. Digits and letters are their own names.
@@ -217,14 +217,14 @@ static const KeyName KEY_NAMES[] = {
 	{"DOWN",        {SDLK_DOWN}},
 	{"LEFT",        {SDLK_LEFT}},
 	{"RIGHT",       {SDLK_RIGHT}},
-	{"TILDA",       {SDLK_BACKQUOTE}},
+	{"TILDA",       {SDLK_GRAVE}},
 	{"MINUS",       {SDLK_MINUS}},
 	{"PLUS",        {SDLK_EQUALS, SDLK_PLUS}}, // on the same key of US keyboards, but not of others
 	{"LBRACKET",    {SDLK_LEFTBRACKET}},
 	{"RBRACKET",    {SDLK_RIGHTBRACKET}},
 	{"BACKSLASH",   {SDLK_BACKSLASH}},
 	{"SEMICOLON",   {SDLK_SEMICOLON}},
-	{"SINGLEQUOTE", {SDLK_QUOTE}},
+	{"SINGLEQUOTE", {SDLK_APOSTROPHE}},
 	{"COMMA",       {SDLK_COMMA}},
 	{"DOT",         {SDLK_PERIOD}},
 	{"SLASH",       {SDLK_SLASH}},
@@ -448,7 +448,7 @@ ControlAssignment control_assignment_from_str(mu::StrView str, mu::StrView file_
 		}
 	}
 
-	for (const auto& [key, name] : {std::pair{SDLK_LEFT, "AILERONLEFT"}, {SDLK_RIGHT, "AILERONRIGHT"}, {SDLK_UP, "ELEVATORDOWN"}, {SDLK_DOWN, "ELEVATORUP"}}) {
+	for (const auto& [key, name] : {std::pair{(int) SDLK_LEFT, "AILERONLEFT"}, {SDLK_RIGHT, "AILERONRIGHT"}, {SDLK_UP, "ELEVATORDOWN"}, {SDLK_DOWN, "ELEVATORUP"}}) {
 		bool assigned = false;
 		for (const auto& button : self.buttons) {
 			assigned = assigned || (button.device == INPUT_KEYBOARD && button.code == key);

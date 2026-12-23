@@ -407,7 +407,7 @@ NetEnvironment net_environment_of(const World& world) {
 	const auto& settings = world.settings;
 	return NetEnvironment {
 		.wind = world.wind,
-		.night = environment.night,
+		.hour = environment.hour,
 		.visibility = environment.visibility,
 		.turbulence = environment.turbulence,
 		.clouds = environment.clouds,
@@ -418,6 +418,28 @@ NetEnvironment net_environment_of(const World& world) {
 		.overstress = settings.overstress,
 		.radar_altitude_min = settings.hud.radar_altitude_min,
 	};
+}
+
+void net_clearings_send(const World& world, NetChannel& channel, size_t& known) {
+	const auto& clearings = world.scenery.nature.clearings;
+	for (known = std::min(known, clearings.size()); known < clearings.size();) {
+		const auto end = std::min(known + NET_CLEARINGS_MAX, clearings.size());
+		net_channel_send(channel, NetMessage::CLEARINGS, NetClearings(clearings.begin() + known, clearings.begin() + end));
+		known = end;
+	}
+}
+
+void net_clearings_apply(World& world, const NetClearings& clearings, size_t& known, NetBudget* budget) {
+	auto& nature = world.scenery.nature;
+	const bool is_all_known = known == nature.clearings.size();
+	for (const auto& c : clearings) {
+		if (budget == nullptr || net_budget_take(*budget, world.network.time, 5, 500)) {
+			nature_clear(nature, c.a, c.b, std::abs(c.radius));
+		}
+	}
+	if (is_all_known) {
+		known = nature.clearings.size(); // who sent them has them
+	}
 }
 
 static void _rules_apply(Settings& settings, const NetEnvironment& environment) {
@@ -431,7 +453,7 @@ static void _rules_apply(Settings& settings, const NetEnvironment& environment) 
 
 void net_environment_apply(World& world, const NetEnvironment& environment) {
 	world.wind = environment.wind;
-	world.environment.night = environment.night;
+	world.environment.hour = environment.hour;
 	world.environment.visibility = environment.visibility;
 	world.environment.turbulence = environment.turbulence;
 	world.environment.clouds = environment.clouds;

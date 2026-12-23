@@ -29,11 +29,7 @@ TEST_SUITE(test_assets_dir) {
 	message = assets_missing_message();
 	mu_test(message.find("sound") != mu::Str::npos); // one missing is enough
 
-	// directories alone aren't enough, a missing picture used to abort the program later
+	// files that are missing are only not seen or heard
 	std::filesystem::create_directories(dir / "sound");
-	mu_test(assets_missing_message().find("misc/groundtile.png") != mu::Str::npos);
-
-	// sounds that are missing are only silent
-	std::ofstream(dir / "misc/groundtile.png") << "x";
 	mu_test(assets_missing_message().empty());
 }

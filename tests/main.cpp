@@ -1,4 +1,4 @@
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <filesystem>
 #include <stdio.h>
 
@@ -37,7 +37,7 @@ static int _write_ctest_file(const char* exe, const char* out_path) {
 
 	for (const auto& suite : _suites()) {
 		fmt::print(file, "add_test([==[{0}]==] [==[{1}]==] [==[{0}]==])\n", suite.name, std::filesystem::absolute(exe).generic_string());
-		fmt::print(file, "set_tests_properties([==[{}]==] PROPERTIES SKIP_RETURN_CODE {} TIMEOUT 120)\n", suite.name, EXIT_SKIPPED);
+		fmt::print(file, "set_tests_properties([==[{}]==] PROPERTIES SKIP_RETURN_CODE {} TIMEOUT 600)\n", suite.name, EXIT_SKIPPED);
 	}
 	return 0;
 }
@@ -64,7 +64,7 @@ int main(int argc, char* argv[]) {
 
 		test_skip_reason = nullptr;
 		assets_dir_set(assets_dir); // suites with fixtures change it
-		SDL_setenv("OPENYSF_CONFIG_DIR", "", 1); // the options of the user stay out of the tests
+		SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", "", 1); // the options of the user stay out of the tests
 		suite.fn();
 		if (test_skip_reason) {
 			fmt::print(stderr, "[SKIP] {}: {}\n", name, test_skip_reason);

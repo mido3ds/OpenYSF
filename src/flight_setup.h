@@ -40,7 +40,7 @@ struct FlightMember {
 };
 
 struct FlightConditions {
-	bool night = false;
+	float hour = 12;       // 0..24
 	float wind_from = 0;   // degrees clockwise from north, where the wind comes from
 	float wind_speed = 0;  // kt
 	float visibility = 20000; // metres

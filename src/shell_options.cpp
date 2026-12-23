@@ -67,7 +67,7 @@ static void _draw_graphics(World& world) {
 	auto& settings = world.settings;
 	auto& rendering = settings.rendering;
 	constexpr struct { const char* name; GraphicsQuality quality; } QUALITIES[] {
-		{"Fast", GraphicsQuality::FAST}, {"Normal", GraphicsQuality::NORMAL}, {"Detailed", GraphicsQuality::DETAILED},
+		{"Low", GraphicsQuality::LOW}, {"Medium", GraphicsQuality::MEDIUM}, {"High", GraphicsQuality::HIGH},
 	};
 	for (const auto& [name, quality] : QUALITIES) {
 		if (ui_button(ui, name, true, 120)) {
@@ -76,6 +76,7 @@ static void _draw_graphics(World& world) {
 		ui_same_line(ui);
 	}
 	ui_gap(ui);
+	ui_choice(ui, "Detail", rendering.detail, {"Low", "Medium", "High"});
 	constexpr int SAMPLES[] {0, 2, 4, 8};
 	int samples = std::min<int>(std::lower_bound(std::begin(SAMPLES), std::end(SAMPLES), rendering.samples) - SAMPLES, std::size(SAMPLES) - 1);
 	if (ui_choice(ui, "Anti-aliasing", samples, {"Off", "2x", "4x", "8x"})) {
@@ -84,7 +85,6 @@ static void _draw_graphics(World& world) {
 	ui_toggle(ui, "Shadows", rendering.shadows);
 	ui_toggle(ui, "Fog", rendering.fog_enabled);
 	ui_toggle(ui, "Clouds", rendering.clouds);
-	ui_toggle(ui, "Solid clouds", rendering.solid_clouds, rendering.clouds);
 	ui_choice(ui, "Models", rendering.models, {"Coarse far away", "Always detailed", "Always coarse"});
 	ui_number(ui, "Smoke stays", rendering.smoke_secs, 5, 120, "%.0f seconds");
 }
@@ -330,12 +330,12 @@ bool shell_capture_event(World& world, const SDL_Event& event) {
 	if (self.screen != ShellScreen::CONTROLS || !_is_capturing(self.capture)) {
 		return false;
 	}
-	const bool is_press = event.type == SDL_KEYDOWN || event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEWHEEL
-		|| event.type == SDL_JOYBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONDOWN;
-	if (!is_press || (event.type == SDL_KEYDOWN && event.key.repeat)) {
+	const bool is_press = event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL
+		|| event.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+	if (!is_press || (event.type == SDL_EVENT_KEY_DOWN && event.key.repeat)) {
 		return false;
 	}
-	if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) {
+	if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
 		self.capture = {};
 		return true;
 	}
@@ -420,7 +420,7 @@ static void _draw_joystick(World& world) {
 	bool any = false;
 	for (int i = 0; i < INPUT_JOYSTICKS; i++) {
 		if (const auto& joystick = world.input.joysticks[i]; joystick.handle) {
-			const char* name = SDL_JoystickName(joystick.handle);
+			const char* name = SDL_GetJoystickName(joystick.handle);
 			ui_label(ui, mu::str_tmpf("Joy {}", i + 1), name ? name : "?");
 			any = true;
 		}

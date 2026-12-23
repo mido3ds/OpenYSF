@@ -10,6 +10,5 @@
 	- show axis labels
 	-? select mesh/object
 	-? move and rotate what is selected
-	-? view normals (geometry shader)
 - graphics
 	-? reflections in the water

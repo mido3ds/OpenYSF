@@ -2,7 +2,7 @@
 
 #include <cfloat>
 
-#include <SDL_image.h>
+#include <SDL3/SDL.h>
 
 #include "parser.h"
 
@@ -21,7 +21,7 @@ static mu::Arr<glm::vec3, 3> _terr_mesh_triangle(const TerrMesh& self, size_t x,
 	return out;
 }
 
-bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal) {
+bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal, bool is_refined) {
 	const auto pos = point / self.scale; // in blocks
 	if (self.blocks.empty() || !(pos.x >= 0 && pos.y >= 0 && pos.x <= self.blocks[0].size() && pos.y <= self.blocks.size())) {
 		return false;
@@ -33,6 +33,12 @@ bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::
 	const auto& block = self.blocks[z][x];
 	const bool is_first = block.orientation == Block::RIGHT ? in_block.y >= in_block.x : in_block.x + in_block.y >= 1;
 	const int face = is_first ? 0 : 1;
+	if (is_refined && terrain_is_refined(self, x, z)) { // its holes are below the sea
+		float height;
+		terrain_surface_at(self, x, z, in_block, height, normal);
+		y = -height;
+		return true;
+	}
 	if (block.faces_color[face].a == 0) {
 		return false; // a hole
 	}
@@ -44,25 +50,27 @@ bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::
 }
 
 void terr_mesh_load_to_gpu(TerrMesh& self) {
-	struct Stride {
-		glm::vec3 vertex;
-		glm::vec4 color;
-		glm::vec3 normal;
-		glm::vec2 uv;
-	};
-	mu::Vec<Stride> buffer(mu::memory::tmp());
+	mu::Vec<MeshVertex> buffer(mu::memory::tmp());
 
 	// the picture is as big as the whole mesh, also if some of it is hidden
 	const glm::vec2 size {
 		self.blocks.empty() ? 1 : self.blocks[0].size() * self.scale.x,
 		self.blocks.empty() ? 1 : self.blocks.size() * self.scale.y,
 	};
-	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color) {
+	// Colors of the land pass into each other from node to node, but not those of small cells, which somebody has built.
+	const bool is_smooth = std::min(self.scale.x, self.scale.y) >= TERRAIN_CELL_MIN;
+	const auto colors = is_smooth ? terrain_node_colors(self) : mu::Vec<glm::vec4>();
+	const size_t row = self.blocks.empty() ? 1 : self.blocks[0].size() + 1;
+	// block: the one that it's a face of, or none
+	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color, const glm::vec<2, size_t>* block = nullptr) {
 		const auto normal = normalize_or_zero(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
 		for (const auto& vertex : triangle) {
-			buffer.push_back(Stride {
-				.vertex = vertex,
-				.color = color,
+			const auto node = [&] {
+				return (block->y + (vertex.z > block->y * self.scale.y)) * row + block->x + (vertex.x > block->x * self.scale.x);
+			};
+			buffer.push_back(MeshVertex {
+				.position = vertex,
+				.color = is_smooth && block ? colors[node()] : color,
 				.normal = normal,
 				.uv = glm::vec2{vertex.x, vertex.z} / size,
 			});
@@ -73,8 +81,9 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 		for (size_t x = 0; x < self.blocks[z].size(); x++) {
 			for (int face = 0; face < 2; face++) {
 				const auto& color = self.blocks[z][x].faces_color[face];
-				if (color.a != 0) {
-					push_triangle(_terr_mesh_triangle(self, x, z, face), color);
+				if (color.a != 0 && !terrain_is_refined(self, x, z)) {
+					const glm::vec<2, size_t> block(x, z);
+					push_triangle(_terr_mesh_triangle(self, x, z, face), color, &block);
 				}
 			}
 		}
@@ -107,18 +116,38 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 
 	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
 	for (const auto& s : buffer) {
-		self.bounds.min = glm::min(self.bounds.min, s.vertex);
-		self.bounds.max = glm::max(self.bounds.max, s.vertex);
+		self.bounds.min = glm::min(self.bounds.min, s.position);
+		self.bounds.max = glm::max(self.bounds.max, s.position);
 	}
 
-	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2>(buffer);
+	self.gpu_buf = gpu_buf_new(buffer);
 }
 
 void terr_mesh_unload_from_gpu(TerrMesh& self) {
-	gl_buf_free(self.gl_buf);
+	gpu_buf_free(self.gpu_buf);
+	terrain_textures_free(self);
+}
+
+// Fields, woods, coasts, beaches and lakes: gray is a road or a runway, and what is small or very bright is paint
+static bool _is_land(const Primitive2D& self) {
+	constexpr float AREA_MIN = 2000; // m2
+	if (!self.tex_name.empty() || self.kind == Primitive2D::Kind::LINES || self.kind == Primitive2D::Kind::LINE_SEGMENTS) {
+		return false;
+	}
+	const auto [darkest, brightest] = std::minmax({self.color.r, self.color.g, self.color.b});
+	if (brightest - darkest <= 0.05f * brightest || (brightest > 0.95f && self.color.b < brightest)) {
+		return false;
+	}
+	float area = 0;
+	for (size_t i = 0; i + 2 < self.vertices.size(); i += 3) {
+		const auto a = self.vertices[i+1] - self.vertices[i], b = self.vertices[i+2] - self.vertices[i];
+		area += std::abs(a.x * b.y - a.y * b.x) / 2;
+	}
+	return area > AREA_MIN;
 }
 
 void primitive2d_load_to_gpu(Primitive2D& self) {
+	self.is_land = _is_land(self);
 	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
 	for (const auto& vertex : self.vertices) {
 		const glm::vec3 position {vertex.x, 0, vertex.y};
@@ -134,7 +163,7 @@ void primitive2d_load_to_gpu(Primitive2D& self) {
 		for (const auto& vertex : self.vertices) {
 			lights.push_back(Light { .position = {vertex.x, 0, vertex.y}, .color = self.color });
 		}
-		self.gl_buf = gl_buf_new<glm::vec3, glm::vec3>(lights);
+		self.gpu_buf = gpu_buf_new(lights);
 		return;
 	}
 
@@ -149,11 +178,11 @@ void primitive2d_load_to_gpu(Primitive2D& self) {
 			.uv = i < self.tex_coords.size() ? self.tex_coords[i] : glm::vec2(0, 0),
 		});
 	}
-	self.gl_buf = gl_buf_new<glm::vec2, glm::vec2>(buffer);
+	self.gpu_buf = gpu_buf_new(buffer);
 }
 
 void primitive2d_unload_from_gpu(Primitive2D& self) {
-	gl_buf_free(self.gl_buf);
+	gpu_buf_free(self.gpu_buf);
 }
 
 void picture2d_load_to_gpu(Picture2D& self) {
@@ -512,7 +541,7 @@ static Picture2D _picture2d_from_lines(Parser& parser, const mu::Str& name) {
 
 // from after TEXMAN TEXTURE to before TEXMAN ENDTEXTURE
 static Field::PendingTexture _texture_from_lines(Parser& parser) {
-	Field::PendingTexture self { .name = _parse_name(parser), .filter_min = GL_LINEAR, .filter_mag = GL_LINEAR };
+	Field::PendingTexture self { .name = _parse_name(parser), .filter = GpuFilter::LINEAR };
 
 	mu::Str base64;
 	size_t unknown_line = SIZE_MAX;
@@ -524,7 +553,7 @@ static Field::PendingTexture _texture_from_lines(Parser& parser) {
 		} else if (parser_accept(parser, "TEXMAN TEXTUREFILTER ")) {
 			const auto filter = _parse_name(parser);
 			if (filter == "NEAREST") {
-				self.filter_min = self.filter_mag = GL_NEAREST;
+				self.filter = GpuFilter::NEAREST;
 			} else if (filter != "LINEAR") {
 				_warn(parser, mu::str_tmpf("unknown texture filter '{}'", filter));
 			}
@@ -911,35 +940,25 @@ Field field_from_fld_file(mu::StrView fld_file_abs_path) {
 }
 
 void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
-	if (glGenTextures == nullptr) {
-		return; // same as gl_buf_new
+	if (!gpu_exists()) {
+		return;
 	}
 
-	auto rw = SDL_RWFromMem(ptex.png_data.data(), (int)ptex.png_data.size());
-	auto loaded = IMG_Load_RW(rw, 1);
-	mu_defer(SDL_FreeSurface(loaded)); // also if it's null
+	auto loaded = SDL_LoadPNG_IO(SDL_IOFromConstMem(ptex.png_data.data(), ptex.png_data.size()), true);
+	mu_defer(SDL_DestroySurface(loaded)); // also if it's null
 	// they may have a palette, or rows with padding
-	if (auto surface = loaded ? SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_RGBA32, 0) : nullptr) {
-		mu_defer(SDL_FreeSurface(surface));
-
-		GLuint tex_id {};
-
-		glGenTextures(1, &tex_id);
-		glBindTexture(GL_TEXTURE_2D, tex_id);
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, surface->w, surface->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, surface->pixels);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, ptex.filter_min);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, ptex.filter_mag);
-		glBindTexture(GL_TEXTURE_2D, 0);
+	if (auto surface = loaded ? SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32) : nullptr) {
+		mu_defer(SDL_DestroySurface(surface));
 
 		auto& in_map = self.textures[ptex.name];
-		if (in_map != 0) {
+		if (in_map.handle != nullptr) {
 			mu::log_warning("there is more than one texture '{}', take the last", ptex.name);
-			glDeleteTextures(1, &in_map);
+			gpu_texture_free(in_map);
 		}
-		in_map = tex_id;
+		in_map = gpu_texture_from_surface(*surface, ptex.filter);
 		mu::log_debug("loaded texture {}", ptex.name);
 	} else {
-		mu::log_warning("failed to decode texture '{}': {}", ptex.name, IMG_GetError());
+		mu::log_warning("failed to decode texture '{}': {}", ptex.name, SDL_GetError());
 	}
 }
 
@@ -977,8 +996,8 @@ void field_unload_from_gpu(Field& self) {
 		mesh_unload_from_gpu(mesh);
 	}
 
-	for (auto& [_, tex_id] : self.textures) {
-		glDeleteTextures(1, &tex_id);
+	for (auto& [_, texture] : self.textures) {
+		gpu_texture_free(texture);
 	}
 	self.textures.clear();
 

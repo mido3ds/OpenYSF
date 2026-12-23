@@ -487,7 +487,7 @@ static void _remember_as_default(World& world) {
 		settings.default_start = setup.player.start;
 	}
 	settings.default_aircraft = setup.player.aircraft;
-	settings.default_night = setup.conditions.night;
+	settings.default_hour = setup.conditions.hour;
 	settings.default_visibility = setup.conditions.visibility;
 }
 
@@ -664,7 +664,7 @@ void shell_update(World& world) {
 
 bool shell_handle_event(World& world, const SDL_Event& event) {
 	auto& self = world.shell;
-	const bool is_escape = event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE;
+	const bool is_escape = event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE;
 	if (!shell_is_open(self)) {
 		if (self.enabled && is_escape && !event.key.repeat && menu_shown(world).rows.empty()) {
 			const bool ends_replay = world.replay.is_on;
@@ -678,9 +678,9 @@ bool shell_handle_event(World& world, const SDL_Event& event) {
 		shell_back(world);
 	}
 	switch (event.type) {
-	case SDL_KEYDOWN:
-		return event.key.keysym.sym != SDLK_F11; // full screen works everywhere
-	case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEWHEEL: case SDL_JOYBUTTONDOWN: case SDL_CONTROLLERBUTTONDOWN:
+	case SDL_EVENT_KEY_DOWN:
+		return event.key.key != SDLK_F11; // full screen works everywhere
+	case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_WHEEL: case SDL_EVENT_JOYSTICK_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
 		return true;
 	default:
 		return false;
@@ -695,12 +695,8 @@ void shell_before_imgui_frame(World& world) {
 		io.ConfigFlags &= ~NAVIGATION; // the keys fly, they mustn't move through the debug windows
 		return;
 	}
-	ui_fonts_update(world);
+	ui_scale_update(world);
 	io.ConfigFlags |= world.headless ? ImGuiConfigFlags_NavEnableKeyboard : NAVIGATION;
-	// Space is the key that presses buttons for ImGui, Enter only begins to type
-	if (!io.WantTextInput && (io.KeysDown[SDL_SCANCODE_RETURN] || io.KeysDown[SDL_SCANCODE_KP_ENTER])) {
-		io.NavInputs[ImGuiNavInput_Activate] = 1;
-	}
 }
 
 void shell_draw(World& world) {
@@ -752,7 +748,7 @@ static const QuickSetting QUICK_SETTINGS[] = {
 
 Menu quick_menu(const World& world) {
 	Menu menu { .title = "QUICK CONFIG" };
-	menu.rows = {"1 FAST GRAPHICS", "2 NORMAL GRAPHICS", "3 DETAILED GRAPHICS"};
+	menu.rows = {"1 LOW GRAPHICS", "2 MEDIUM GRAPHICS", "3 HIGH GRAPHICS"};
 	for (const auto& setting : QUICK_SETTINGS) {
 		const bool is_on = *setting.place(const_cast<Settings&>(world.settings));
 		menu.rows.push_back(mu::str_format("{} {}: {}", menu.rows.size() + 1, setting.name, is_on ? "ON" : "OFF"));

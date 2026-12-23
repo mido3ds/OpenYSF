@@ -108,7 +108,7 @@ TEST_SUITE(test_replay_goes_on_where_the_flight_was) {
 TEST_SUITE(test_replay_keys) {
 	World world {};
 	_flight_init(world);
-	mu_test(!replay_takes_key(world, SDLK_z)); // they do something else in a flight
+	mu_test(!replay_takes_key(world, SDLK_Z)); // they do something else in a flight
 	const auto moments = _fly(world, 20);
 	mu_test(replay_start(world));
 	auto& replay = world.replay;
@@ -119,24 +119,24 @@ TEST_SUITE(test_replay_keys) {
 		return replay.time - before;
 	};
 
-	mu_test(std::abs(press(SDLK_c, 1) - 1) < 0.02);
-	mu_test(press(SDLK_d, 1) == 0);
-	const double forward = press(SDLK_v, 1), fast_forward = press(SDLK_b, 0.5);
+	mu_test(std::abs(press(SDLK_C, 1) - 1) < 0.02);
+	mu_test(press(SDLK_D, 1) == 0);
+	const double forward = press(SDLK_V, 1), fast_forward = press(SDLK_B, 0.5);
 	mu_test(forward > 1.5 && fast_forward / 0.5 > 1.5 * forward);
-	const double back = press(SDLK_x, 0.5), fast_back = press(SDLK_z, 0.5);
+	const double back = press(SDLK_X, 0.5), fast_back = press(SDLK_Z, 0.5);
 	mu_test(back < -0.4 && fast_back < 1.5 * back);
 
 	press(SDLK_END, 0.5);
 	mu_test(replay.time == replay.end && _is_same(_moment_of(world), moments.back()));
 	press(SDLK_HOME, 0.5);
 	mu_test(replay.time == replay.begin && _is_same(_moment_of(world), moments[0]));
-	press(SDLK_x, 0.5); // not before the begin
+	press(SDLK_X, 0.5); // not before the begin
 	mu_test(replay.time == replay.begin);
 
 	mu_test(player_index(world) == 0);
 	press(SDLK_F5, 0.1);
 	mu_test(player_index(world) == 1);
-	press(SDLK_c, 0.1);
+	press(SDLK_C, 0.1);
 	mu_test(player_index(world) == 1);
 	press(SDLK_F5, 0.1);
 	mu_test(player_index(world) == 0);

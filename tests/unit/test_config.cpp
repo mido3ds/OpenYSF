@@ -44,6 +44,8 @@ TEST_SUITE(test_settings_file) {
 	mu_test(mixed.rendering.samples == defaults.rendering.samples);
 	mu_test(mixed.rendering.shadows == defaults.rendering.shadows);
 
+	mu_test(_parsed("night true").default_hour == 0 && _parsed("night false").default_hour == 12); // of an older version
+
 	mu_test(settings_to_str(_parsed(mu::Str(100000, 'x'))) == settings_to_str(defaults));
 	mu_test(settings_to_str(_parsed(mu::StrView("\0\0sound false\0", 14))) == settings_to_str(defaults));
 }
@@ -58,7 +60,7 @@ TEST_SUITE(test_settings_from_ysflight) {
 		"VISIBILIT 5000.00m\r\n"
 		"RADARALTI 1000ft\r\n"
 		"ENVIRONME NIGHT\r\n"
-		"CLOUDTYPE FLAT\r\n"
+		"CLOUDTYPE FLAT\r\n" // there are only solid ones
 		"SMOKETIME 20\r\n"
 		"LIGHTSRCD 0.0 2.0 0.0\r\n"
 		"JSWARNING TRUE\r\n" // means nothing to us
@@ -70,8 +72,7 @@ TEST_SUITE(test_settings_from_ysflight) {
 	mu_test(self.default_start == "RW10");
 	mu_test(self.default_visibility == 5000);
 	mu_test(std::abs(self.hud.radar_altitude_min - 304.8f) < 0.01f);
-	mu_test(self.default_night);
-	mu_test(!self.rendering.solid_clouds);
+	mu_test(self.default_hour == 0);
 	mu_test(self.rendering.smoke_secs == 20);
 	mu_test(self.rendering.light_dir == glm::vec3(0, -1, 0)); // up is -y here
 
@@ -88,7 +89,7 @@ TEST_SUITE(test_settings_from_ysflight) {
 TEST_SUITE(test_config_dir) {
 	World world {};
 	world.headless = true;
-	SDL_setenv("OPENYSF_CONFIG_DIR", "", 1);
+	SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", "", 1);
 	mu_test(config_dir(world).empty());
 	mu_test(config_path(world, "settings.cfg").empty());
 	world.settings.volume = 0.5f;
@@ -99,7 +100,7 @@ TEST_SUITE(test_config_dir) {
 	namespace fs = std::filesystem;
 	const auto dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-config-{}", SDL_GetPerformanceCounter()).c_str();
 	mu_defer(fs::remove_all(dir));
-	SDL_setenv("OPENYSF_CONFIG_DIR", (dir / "new").string().c_str(), 1);
+	SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", (dir / "new").string().c_str(), 1);
 
 	const auto path = config_path(world, "settings.cfg");
 	mu_test(config_save(world).empty()); // makes the directory
@@ -124,10 +125,10 @@ TEST_SUITE(test_config_dir) {
 
 TEST_SUITE(test_graphics_quality) {
 	Settings self;
-	settings_set_graphics(self, GraphicsQuality::FAST);
-	mu_test(self.rendering.samples == 0 && !self.rendering.shadows && coarse_model_size(self) == COARSE_MODEL_SIZE);
-	settings_set_graphics(self, GraphicsQuality::DETAILED);
-	mu_test(self.rendering.samples > 0 && self.rendering.shadows && coarse_model_size(self) == 0);
-	settings_set_graphics(self, GraphicsQuality::NORMAL);
+	settings_set_graphics(self, GraphicsQuality::LOW);
+	mu_test(self.rendering.detail == 0 && self.rendering.samples == 2 && coarse_model_size(self) == COARSE_MODEL_SIZE);
+	settings_set_graphics(self, GraphicsQuality::HIGH);
+	mu_test(self.rendering.detail == 2 && self.rendering.samples == 4 && self.rendering.shadows && coarse_model_size(self) == 0);
+	settings_set_graphics(self, GraphicsQuality::MEDIUM);
 	mu_test(settings_to_str(self) == settings_to_str(Settings {})); // what a new user gets
 }

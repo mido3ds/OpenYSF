@@ -1,9 +1,8 @@
-// The pictures of smoke, fire and clouds, see SPRITE_* in canvas.h
+// The pictures of smoke and fire, see SPRITE_* in canvas.h
 
 #include <filesystem>
 
-#include <SDL.h>
-#include <SDL_image.h>
+#include <SDL3/SDL.h>
 
 #include "world.h"
 
@@ -64,20 +63,20 @@ static SDL_Surface* _sheet_load() {
 	if (!std::filesystem::is_regular_file(path.c_str(), err)) {
 		return nullptr;
 	}
-	SDL_Surface* file = IMG_Load(path.c_str());
-	SDL_Surface* self = file ? SDL_ConvertSurfaceFormat(file, SDL_PIXELFORMAT_RGBA32, 0) : nullptr;
-	SDL_FreeSurface(file);
+	SDL_Surface* file = SDL_LoadPNG(path.c_str());
+	SDL_Surface* self = file ? SDL_ConvertSurface(file, SDL_PIXELFORMAT_RGBA32) : nullptr;
+	SDL_DestroySurface(file);
 	if (self == nullptr || self->w < SHEET_TILES || self->h < SHEET_TILES) {
 		mu::log_warning("ignore '{}', it has no pictures of smoke: {}", path, SDL_GetError());
-		SDL_FreeSurface(self);
+		SDL_DestroySurface(self);
 		return nullptr;
 	}
 	return self;
 }
 
-GLuint sprites_texture_new() {
+GpuTexture sprites_texture_new() {
 	auto sheet = _sheet_load();
-	mu_defer(SDL_FreeSurface(sheet));
+	mu_defer(SDL_DestroySurface(sheet));
 	const int size = sheet ? 128 : 64; // made up ones are blurry, and take time
 
 	mu::Vec<uint8_t> pixels(size * size * SPRITE_COUNT, 0, mu::memory::tmp());
@@ -110,15 +109,12 @@ GLuint sprites_texture_new() {
 		}
 	}
 
-	GLuint self;
-	glGenTextures(1, &self);
-	glBindTexture(GL_TEXTURE_2D_ARRAY, self);
-	glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_R8, size, size, SPRITE_COUNT, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data());
-	glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT); // of SPRITE_TRAIL, the others have black edges
-	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
-	return self;
+	return gpu_texture_new({
+		.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM,
+		.size = {size, size},
+		.layers = SPRITE_COUNT,
+		.filter = GpuFilter::MIPMAPS,
+		.repeats_x = false,
+		.repeats_y = true, // SPRITE_TRAIL, the others have black edges
+	}, pixels.data());
 }

@@ -61,11 +61,10 @@ class Start(unittest.TestCase):
         self.assertEqual([reply["ok"] for reply in replies], [True, False, True, False, True, True])
         self.assertIn(b"[error] failed to save the screenshot", done.stderr)  # the log goes there
 
-    def test_no_opengl(self):
-        # the dummy driver of SDL has no OpenGL
-        done = run(*CONTROL, env={"SDL_VIDEODRIVER": "dummy"})
+    def test_no_gpu(self):
+        done = run(*CONTROL, env={"SDL_VIDEO_DRIVER": "no_such_driver"})
         self.assertEqual(done.returncode, 1)
-        self.assertIn(b"OpenGL 3.3", done.stderr)
+        self.assertIn(b"needs a graphics card", done.stderr)
         self.assertEqual(done.stdout, b"")
 
     def test_no_assets(self):
@@ -74,14 +73,14 @@ class Start(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn(b"OpenYSF needs the data files of YSFLIGHT", done.stderr)
 
-    def test_a_missing_file(self):
+    def test_a_missing_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             assets = Path(directory) / "assets"
             shutil.copytree(harness.FIXTURES, assets)
-            (assets / "misc/groundtile.png").unlink()
+            shutil.rmtree(assets / "ground")
             done = run("--assets", str(assets), "--headless", "--control")
             self.assertEqual(done.returncode, 1)
-            self.assertIn(b"misc/groundtile.png", done.stderr)
+            self.assertIn(b"/ground", done.stderr)
 
     def test_missing_sounds(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -98,7 +97,7 @@ class Start(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             assets = Path(directory) / "assets"
             shutil.copytree(harness.FIXTURES, assets)
-            for file in ("misc/groundtile.png", "sound/prop0.wav", "sound/engine0.wav",
+            for file in ("misc/particle_tile.png", "sound/prop0.wav", "sound/engine0.wav",
                          "aircraft/plane.dnm", "aircraft/tetra.srf", "scenery/field.fld", "scenery/starts.stp", "ground/tank.dat"):
                 (assets / file).write_bytes(b"\x00garbage 1 2 3\n" * 5)
             with harness.fixture_game(assets=assets) as game:
@@ -118,12 +117,12 @@ class Start(unittest.TestCase):
                     with self.subTest(file=file.name, what=what):
                         file.unlink() if what == "missing" else file.chmod(0)
                         done = run("--assets", str(assets), "--headless", "--size", "64x48", "--control",
-                                   commands=f"step 5\nscreenshot {directory}/a.png\n")
+                                   commands=f"set settings.detail 0\nstep 5\nscreenshot {directory}/a.png\n")  # fast without a graphics card too
                         if done.returncode == 1:  # it can't do anything without that one, and says so
                             self.assertIn(f"{file.parent.name}/{file.name}".encode(), done.stderr)
                         else:
                             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-                            self.assertEqual([json.loads(line)["ok"] for line in done.stdout.splitlines()], [True, True])
+                            self.assertEqual([json.loads(line)["ok"] for line in done.stdout.splitlines()], [True, True, True])
                     if what == "missing":
                         file.write_bytes(content)
                 file.chmod(0o644)

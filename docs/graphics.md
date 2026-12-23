@@ -1,0 +1,104 @@
+# Graphics
+
+What the graphics of OpenYSF are, and why. The files of YSFLIGHT only have flat colors and a height every 300 to 2000 m, so
+everything else on these pages is made by code. Nothing is copied from YSFLIGHT, and no new key, token or file is invented.
+
+## Decisions
+
+| | |
+|---|---|
+| Look | Semi-realistic |
+| Source of detail | Code only: no texture files. A picture that a scenery brings (`TEXMAN`) wins over what code makes |
+| Interface | SDL_GPU of SDL 3: Metal on macOS, Vulkan on Linux and Windows. OpenGL is gone |
+| Speed | High runs at 60 pictures per second at 1920x1080 on a Mac mini M4, Low at 120 |
+| Slow computers | Quality levels of one renderer (low, medium, high). What is solid is the same on all of them |
+| Mountains | Finer than the file. The heights of the file stay, flat land stays flat, and physics, pilots and network use the finer shape too |
+| Colors | Natural. Color, height and slope decide what grows or lies there, the color of the file only tints it |
+| Coasts | Bent, with beaches, at most some hundred metres from the line of the file, never near runways and buildings. Physics uses the same line |
+| Sea | Waves only to look at, level for physics, ships don't roll |
+| Trees | About a third of the land is forest. To touch one is always a crash, for aircraft and vehicles. Weapons and gunners ignore trees |
+| Villages | Few and small, on flat farmland, with small roads and lit windows, not within 2 km of a runway, on small islands or in deserts. Solid like trees |
+| Hour | Any, chosen before the flight. It doesn't go on. Missions by `DAY` begin at noon and those by `NIGHT` at midnight |
+| Clouds | Volumes that one flies into, lit by the sun, with shadows on the ground |
+| Aircraft, ships, buildings | Shape and colors of the files, with materials by code: glossy paint, glass |
+| Smoke, fire, trails | As before, with the new light |
+
+Not part of it: rain and snow, seasons, ray tracing, ships that move with the waves, texture packs, a time that goes on.
+
+## Rules
+
+- What code invents follows only from the scenery: the same trees, houses, coasts and heights on every computer and quality level.
+- A mission of the original files must stay as winnable as it was.
+- `.yfs` files only know day and night, so a mission that is saved loses its hour.
+
+## Mountains
+
+Between the heights of the file lies a smooth surface through all of them, and in it are gullies: waves that run down the slope, four
+sizes of them, each half as wide as the one before and bent by it. How deep they are follows from the slope, so plains have none. The
+idea is that of the erosion noise that many write about, the code is our own. A cell of 1500 m gets 32 quads along each side near the
+camera, and fewer far away. The simulation computes the same triangles for the three corners that it needs.
+
+## Coasts and water
+
+The files have coasts as polygons with edges of many kilometres. What one sees at a place is what the file has some metres beside it, and how
+far that is changes from place to place, so straight edges get bays and capes. Near runways, roads, buildings and mountains it goes down to 0.
+
+All flat land and water is drawn to five pictures around the camera, seen from above. From these a shader finds the distance to the coast, for
+beaches, shallow water and surf, and how open the sea is, for the height of the waves. The simulation asks the polygons of the file at the same bent
+place. Waves are a picture of many sines in four sizes that glide over each other. Those that are too small for a pixel make the
+water rough instead, which widens the path of the sun, as in "Real-time Realistic Ocean Lighting" by Bruneton, Neyret and Holzschuch.
+
+A strip that changes its color from land to water has its coast where the areas of the file (`PST` with `AREA`) end, or in its middle if
+they say nothing. Elsewhere pictures and areas of a file may disagree, most in HAWAII: there is land under water that one sees. It stays so.
+
+## Trees, fields and villages
+
+Two sums of smooth noise say what grows at a place: above one limit of the first there is forest, above one of the second there are fields.
+A grid (`LandMap::Cell`) keeps both away from all that somebody has built, from runways and the ways down to them, from roads and starts, and
+from land whose color is sand, rock or snow. The GPU makes the ground of it, and the simulation takes the same function for the trees.
+
+A tree stands in each square of 8 m where there is forest, at a random place in it, and all random numbers follow from the place. The trees of a
+square of 256 m are made when somebody comes near, by the simulation or the picture, whoever asks first. Near ones have balls of leaves or
+branches with needles, far ones a single picture, and beyond 1 to 3 km the ground only looks like a forest from above.
+
+Each square of 5 km tries some places for a village: level farmland, 2 km from runways, and no small island. A main street, up to three side
+streets and 10 to 40 houses along them come from random numbers of that square.
+
+What a mission, a game mode or a player brings gets a clearing, because no file knows of our trees.
+
+## Clouds
+
+A layer has a bottom, a top and a coverage. A map of 65 km, which repeats, says how much cloud there is at each place, and the coverage decides from which
+value on there is one. That is all the simulation knows. The picture adds billows of 300 m and less by noise in three dimensions.
+
+Rays go through the layers from each second or third pixel, with short steps inside of clouds and long ones outside. At each step a few more towards the sun
+tell how much of its light arrives. The result is light, how much it hides, and the mean and spread of the distance. Everything drawn later takes from these
+what is nearer than itself: aircraft vanish slowly in a cloud, mountains stand out of a closed layer, and the small window works in the same way.
+
+Shadows on the ground are a picture of the same 65 km, seen from the sun, with the altitude at which the light gets lost.
+
+Quality levels change the number of pixels and steps, not where clouds are.
+
+## Materials
+
+Files only say which color a face has. Aircraft, weapons, vehicles and ships are painted: about 4 % of the light is mirrored, more when one looks along
+the surface, as Fresnel says. That is the sky or the ground in the direction of the mirror, by the same tables that draw the sky, and a highlight of the
+sun by the model of Cook and Torrance. Black faces are rubber and mirror nothing. What can't move by its `.dat` file and has no gun is a building, and bare: stains and streaks of
+rain on their walls, and dirt where they stand on the ground.
+
+No file has a word for glass. Blue faces are glass if all of that blue is less than a fifth of the model, and if they aren't a stripe along most of it. That is
+right for nearly all canopies and windows, while the Blue Angels and the stripes of airliners stay painted. Wrong are the nose of the SU-27, a fin of the
+MIG-23 and small markings of some others, and the canopies of F-16C_THUNDERBIRDS and F-15DJ_EAGLE_SOTOAO are paint, because so much of these is blue.
+
+Edges are soft where the file says so (`R` of a vertex), also between two faces that have vertices of their own at the same place, because there one saw
+the seam between two colors. A model that never uses `R` gets soft edges where its faces meet at less than 28 degrees.
+
+## Steps
+
+1. SDL 3 and SDL_GPU, with the same picture as before
+2. Light and sky
+3. Ground and mountains
+4. Sea and coasts
+5. Trees, farmland and villages
+6. Clouds
+7. Materials of aircraft, ships and buildings

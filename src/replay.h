@@ -2,7 +2,7 @@
 
 #include <type_traits>
 
-#include <SDL_keycode.h>
+#include <SDL3/SDL_keycode.h>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 #include <mu/utils.h>
@@ -93,8 +93,7 @@ struct ReplayProjectileTrack : ReplayTrack<ReplayProjectile> {
 struct ReplayWeather {
 	double time;
 	glm::vec3 wind;
-	bool night;
-	float visibility, turbulence;
+	float hour, visibility, turbulence;
 	mu::Vec<CloudLayer> clouds;
 };
 

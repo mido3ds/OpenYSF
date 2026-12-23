@@ -739,7 +739,7 @@ namespace sys {
 		self.should_be_placed = false;
 		const auto& mission = self.data;
 
-		world.environment = Environment { .night = mission.night, .clouds = mission.clouds };
+		world.environment = Environment { .hour = mission.night ? 0.0f : 12.0f, .clouds = mission.clouds };
 		world.environment.visibility = mission.visibility.value_or(world.environment.visibility);
 		world.wind = mission.wind.value_or(glm::vec3{});
 		world.projectiles.clear();
@@ -964,7 +964,7 @@ Mission mission_from_world(const World& world) {
 	}
 	out.scenery = world.scenery.scenery_template.name;
 	out.has_scenery_traffic = std::any_of(world.aircrafts.begin(), world.aircrafts.end(), [](const auto& other) { return other.is_traffic; });
-	out.night = world.environment.night;
+	out.night = environment_is_night(world.environment); // shortcut: files only know these two, the hour is lost
 	out.visibility = world.environment.visibility;
 	out.clouds = world.environment.clouds;
 	out.wind = world.wind;

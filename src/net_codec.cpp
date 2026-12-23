@@ -264,7 +264,8 @@ void net_sync(NetStream& s, NetWelcome& v) {
 
 void net_sync(NetStream& s, NetEnvironment& v) {
 	net_sync(s, v.wind, 200);
-	net_sync(s, v.night);
+	net_sync(s, v.hour, 24);
+	s.failed |= v.hour < 0;
 	net_sync(s, v.visibility, 1e7f);
 	net_sync(s, v.turbulence, 100);
 	_sync_count(s, v.clouds, NET_CLOUDS_MAX);
@@ -315,4 +316,14 @@ void net_sync(NetStream& s, NetGroundObj& v) {
 	_sync_iff(s, v.iff);
 	net_sync(s, v.position, NET_POSITION_MAX);
 	net_sync(s, v.orientation);
+}
+
+void net_sync(NetStream& s, NetClearings& v) {
+	_sync_count(s, v, NET_CLEARINGS_MAX);
+	for (auto& clearing : v) {
+		for (float* place : {&clearing.a.x, &clearing.a.y, &clearing.b.x, &clearing.b.y}) {
+			net_sync(s, *place, NET_POSITION_MAX);
+		}
+		net_sync(s, clearing.radius, NET_CLEARING_RADIUS_MAX);
+	}
 }

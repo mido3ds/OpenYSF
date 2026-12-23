@@ -15,27 +15,6 @@ Pose aircraft_pose_shown(const World& world, const Aircraft& self) {
 	};
 }
 
-// The matrix that moves everything along the light to the ground under the aircraft, around the camera.
-// False if there is no shadow.
-// shortcut: the ground around the shadow is a plane, clip it by the terrain when shadows on slopes look wrong
-static bool _shadow_matrix(const World& world, const glm::vec3& translation, glm::mat4& out, float& strength) {
-	const auto& to_sun = world.canvas.atmosphere.sun_dir;
-
-	auto surface = world_surface_at(world, translation);
-	strength = world.canvas.atmosphere.shadow_strength * (1 - (surface.y - translation.y) / SHADOW_ALTITUDE_MAX);
-	if (!world.settings.rendering.shadows || strength <= 0.01f || glm::dot(surface.normal, to_sun) < 0.1f) {
-		return false;
-	}
-	strength = std::min(strength, 1.0f);
-
-	// the light may reach the ground at another height
-	glm::vec3 point {translation.x, surface.y, translation.z};
-	point = translation - to_sun * glm::dot(surface.normal, translation - point) / glm::dot(surface.normal, to_sun);
-	surface = world_surface_at(world, {point.x, translation.y, point.z});
-	point.y = surface.y;
-	return canvas_shadow_matrix(world, point, surface.normal, out);
-}
-
 namespace sys {
 
 	void aircrafts_prepare_render(World& world) {
@@ -110,30 +89,20 @@ namespace sys {
 				return glm::translate(pose.translation - world.camera.position) * rotation * in_aircraft;
 			};
 
-			const float size = canvas_size_on_screen(world,
-				world.mats.projection_rotation * glm::translate(pose.translation - world.camera.position) * rotation, aircraft.initial_aabb);
-			const auto& model = size < coarse_model_size(world.settings) && !aircraft.coarse_model.meshes.empty() ? aircraft.coarse_model : aircraft.model;
+			const auto placed = glm::translate(pose.translation - world.camera.position) * rotation;
+			const float size = canvas_size_on_screen(world, placed, aircraft.initial_aabb);
+			const int cascades = canvas_shadow_cascades(world, placed, aircraft.initial_aabb);
+			const bool coarse = canvas_model_is_coarse(world, size, cascades) && !aircraft.coarse_model.meshes.empty();
+			const auto& model = coarse ? aircraft.coarse_model : aircraft.model;
 
-			glm::mat4 shadow_matrix;
-			float shadow_strength;
-			if (_shadow_matrix(world, pose.translation, shadow_matrix, shadow_strength)) {
-				const auto projection_shadow = world.mats.projection_rotation * shadow_matrix;
-				const auto shadow_size = canvas_size_on_screen(world,
-					projection_shadow * glm::translate(pose.translation - world.camera.position) * rotation, aircraft.initial_aabb);
-				if (shadow_size > TINY_MODEL_SIZE) {
-					meshes_foreach(model.meshes, [&](const Mesh& mesh) {
-						if (!mesh.visible) {
-							return false;
-						}
-						canvas_add(world.canvas, canvas::Shadow {
-							.vao = mesh.gl_buf.vao,
-							.buf_len = mesh.num_opaque_vertices,
-							.projection_view_model = projection_shadow * place(mesh),
-							.strength = shadow_strength,
-						});
-						return true;
-					});
-				}
+			// also when it isn't in the picture
+			if (cascades != 0) {
+				meshes_foreach(model.meshes, [&](const Mesh& mesh) {
+					if (mesh.visible) {
+						canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, place(mesh), cascades });
+					}
+					return mesh.visible;
+				});
 			}
 
 			if (const auto* eye = camera_eye_in_cockpit(world.camera); eye && &aircraft == world.camera.aircraft) {
@@ -157,7 +126,7 @@ namespace sys {
 						canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 					}
 
-					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::MODEL, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1);
+					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::AIRCRAFT, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1);
 					return true;
 				});
 			}

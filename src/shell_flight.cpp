@@ -164,9 +164,13 @@ static void _draw_members(World& world, mu::StrView who, const char* where_else,
 }
 
 static void _draw_weather(ShellUi& ui, FlightConditions& conditions) {
-	int time = conditions.night;
-	if (ui_choice(ui, "Time", time, {"Day", "Night"})) {
-		conditions.night = time;
+	mu::Vec<mu::Str> times(mu::memory::tmp());
+	for (int i = 0; i < 48; i++) {
+		times.push_back(mu::str_tmpf("{:02}:{:02}", i / 2, i % 2 * 30));
+	}
+	int time = (int) std::round(conditions.hour * 2) % 48;
+	if (ui_choice(ui, "Time", time, times)) {
+		conditions.hour = time / 2.0f;
 	}
 	ui_number(ui, "Wind from", conditions.wind_from, 0, 359, "%.0f degrees");
 	ui_number(ui, "Wind speed", conditions.wind_speed, 0, 60, "%.0f kt");

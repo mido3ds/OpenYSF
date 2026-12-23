@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.24)
 project(OpenYSF VERSION 0.1.0 LANGUAGES CXX C)
 
 if(APPLE)
@@ -28,7 +28,7 @@ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
-# the pinned SDL2, freetype and others declare a minimum that CMake >= 4 refuses
+# the pinned freetype, glm and others declare a minimum that CMake >= 4 refuses
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 include(CPM)
@@ -39,23 +39,14 @@ CPMAddPackage(
     GIT_SHALLOW      TRUE
 )
 CPMAddPackage(
-	NAME             SDL2
+	NAME             SDL3
 	GIT_REPOSITORY   https://github.com/libsdl-org/SDL.git
-	GIT_TAG          release-2.24.1
+	GIT_TAG          release-3.4.22
 	GIT_SHALLOW      TRUE
 	OPTIONS
-		"SDL_WAYLAND OFF"
-)
-CPMAddPackage(
-	NAME             SDL_image
-	GIT_REPOSITORY   https://github.com/libsdl-org/SDL_image.git
-	GIT_TAG          release-2.6.2
-	GIT_SHALLOW      TRUE
-	OPTIONS
-		"SUPPORT_PNG ON"
-		"SUPPORT_JPG OFF"
-		"SUPPORT_WEBP OFF"
-		"SDL2IMAGE_INSTALL OFF"
+		"SDL_STATIC ON"
+		"SDL_SHARED OFF"
+		"SDL_TEST_LIBRARY OFF"
 )
 CPMAddPackage(
 	NAME             glm
@@ -85,53 +76,98 @@ CPMAddPackage(
 		"FT_DISABLE_BROTLI TRUE"
 )
 
-find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
 
-# glad
-add_library(_glad STATIC extern/glad/src/glad.c extern/glad/include/glad/glad.h)
-target_include_directories(_glad PUBLIC extern/glad/include)
+# what compiles the shaders, the game doesn't need it when it runs
+CPMAddPackage(
+	NAME             glslang
+	GIT_REPOSITORY   https://github.com/KhronosGroup/glslang.git
+	GIT_TAG          vulkan-sdk-1.4.370.0
+	GIT_SHALLOW      TRUE
+	OPTIONS
+		"ENABLE_OPT OFF"
+		"ENABLE_HLSL OFF"
+		"ENABLE_GLSLANG_BINARIES OFF"
+		"GLSLANG_TESTS OFF"
+		"GLSLANG_ENABLE_INSTALL OFF"
+)
+CPMAddPackage(
+	NAME             SPIRV-Cross
+	GIT_REPOSITORY   https://github.com/KhronosGroup/SPIRV-Cross.git
+	GIT_TAG          vulkan-sdk-1.4.370.0
+	GIT_SHALLOW      TRUE
+	OPTIONS
+		"SPIRV_CROSS_CLI OFF"
+		"SPIRV_CROSS_ENABLE_TESTS OFF"
+		"SPIRV_CROSS_ENABLE_HLSL OFF"
+		"SPIRV_CROSS_ENABLE_CPP OFF"
+		"SPIRV_CROSS_ENABLE_REFLECT OFF"
+		"SPIRV_CROSS_ENABLE_UTIL OFF"
+		"SPIRV_CROSS_ENABLE_C_API OFF"
+		"SPIRV_CROSS_SKIP_INSTALL ON"
+)
+add_executable(open-ysf-shaders tools/shaders/main.cpp)
+target_link_libraries(open-ysf-shaders PRIVATE glslang SPIRV glslang-default-resource-limits spirv-cross-msl)
+set_target_properties(open-ysf-shaders PROPERTIES CXX_STANDARD 20)
 
-# imgui
+file(GLOB OPENYSF_SHADERS CONFIGURE_DEPENDS src/shaders/*.vert src/shaders/*.frag)
+file(GLOB OPENYSF_SHADER_HEADERS CONFIGURE_DEPENDS src/shaders/*.glsl src/shaders/*.h)
+set(OPENYSF_SHADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+file(MAKE_DIRECTORY ${OPENYSF_SHADERS_DIR})
+add_custom_command(
+	OUTPUT ${OPENYSF_SHADERS_DIR}/shaders.gen.h
+	COMMAND open-ysf-shaders ${OPENYSF_SHADERS_DIR}/shaders.gen.h ${OPENYSF_SHADERS}
+	DEPENDS open-ysf-shaders ${OPENYSF_SHADERS} ${OPENYSF_SHADER_HEADERS}
+)
+
+# imgui, has no CMakeLists.txt
+CPMAddPackage(
+	NAME             imgui
+	GIT_REPOSITORY   https://github.com/ocornut/imgui.git
+	GIT_TAG          v1.93.1
+	GIT_SHALLOW      TRUE
+	DOWNLOAD_ONLY    YES
+)
 add_library(_imgui
 	STATIC
-		extern/imgui-1.85/backends/imgui_impl_opengl3.cpp
-		extern/imgui-1.85/backends/imgui_impl_sdl.cpp
-		extern/imgui-1.85/imgui.cpp
-		extern/imgui-1.85/imgui_demo.cpp
-		extern/imgui-1.85/imgui_draw.cpp
-		extern/imgui-1.85/imgui_tables.cpp
-		extern/imgui-1.85/imgui_widgets.cpp
-
-		extern/imgui-1.85/backends/imgui_impl_opengl3.h
-		extern/imgui-1.85/backends/imgui_impl_opengl3_loader.h
-		extern/imgui-1.85/backends/imgui_impl_sdl.h
-		extern/imgui-1.85/imconfig.h
-		extern/imgui-1.85/imgui.h
-		extern/imgui-1.85/imgui_internal.h
-		extern/imgui-1.85/imstb_rectpack.h
-		extern/imgui-1.85/imstb_textedit.h
-		extern/imgui-1.85/imstb_truetype.h
+		${imgui_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp
+		${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+		${imgui_SOURCE_DIR}/imgui.cpp
+		${imgui_SOURCE_DIR}/imgui_demo.cpp
+		${imgui_SOURCE_DIR}/imgui_draw.cpp
+		${imgui_SOURCE_DIR}/imgui_tables.cpp
+		${imgui_SOURCE_DIR}/imgui_widgets.cpp
 )
-target_include_directories(_imgui PUBLIC extern/imgui-1.85)
-target_link_libraries(_imgui PRIVATE SDL2::SDL2)
+target_include_directories(_imgui PUBLIC ${imgui_SOURCE_DIR})
+target_link_libraries(_imgui PUBLIC SDL3::SDL3)
 
-# implot
+# implot, neither
+CPMAddPackage(
+	NAME             implot
+	GIT_REPOSITORY   https://github.com/epezent/implot.git
+	GIT_TAG          v1.1
+	GIT_SHALLOW      TRUE
+	DOWNLOAD_ONLY    YES
+)
 add_library(_implot
 	STATIC
-		extern/implot-0.16/implot.h
-		extern/implot-0.16/implot_internal.h
-		extern/implot-0.16/implot.cpp
-		extern/implot-0.16/implot_demo.cpp
-		extern/implot-0.16/implot_items.cpp
+		${implot_SOURCE_DIR}/implot.cpp
+		${implot_SOURCE_DIR}/implot_items.cpp
 )
-target_include_directories(_implot PUBLIC extern/implot-0.16)
-target_link_libraries(_implot PRIVATE _imgui)
+target_include_directories(_implot PUBLIC ${implot_SOURCE_DIR})
+target_link_libraries(_implot PUBLIC _imgui)
+set_target_properties(_imgui _implot PROPERTIES CXX_STANDARD 20)
 
 # game code, everything but main(). Globbed so that adding a file doesn't touch this one
 file(GLOB OPENYSF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
-add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES})
+add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES} ${OPENYSF_SHADERS_DIR}/shaders.gen.h)
+target_include_directories(open-ysf-lib PRIVATE ${OPENYSF_SHADERS_DIR})
+
+# The simulation asks for heights thousands of times in each step.
+if (NOT MSVC)
+	set_source_files_properties(src/terrain.cpp src/land_map.cpp src/nature.cpp PROPERTIES COMPILE_OPTIONS $<$<CONFIG:Debug>:-O2>)
+endif()
 
 # a bad index stops a debug build, and any test, instead of reading what is there (libc++ and libstdc++, MSVC does it by itself)
 target_compile_definitions(open-ysf-lib PUBLIC
@@ -142,12 +178,9 @@ target_compile_definitions(open-ysf-lib PUBLIC
 target_link_libraries(open-ysf-lib
 	PUBLIC
 		mido3ds::mu
-		SDL2::SDL2
-		SDL2_image::SDL2_image
-		OpenGL::GL
+		SDL3::SDL3
 		glm
 		freetype
-		_glad
 		_imgui
 		_implot
 		portable_file_dialogs
@@ -202,7 +235,7 @@ if(Python3_Interpreter_FOUND)
 	set(E2E_SHARDS_test_assets_aircraft 4) # takes long, runs as that many tests at once
 	set(E2E_SHARDS_test_assets_crash 2)
 	set(E2E_SHARDS_test_assets_missions 6)
-	set(E2E_SHARDS_test_assets_winning 2)
+	set(E2E_SHARDS_test_assets_winning 4)
 	file(GLOB E2E_FILES CONFIGURE_DEPENDS tests/e2e/test_*.py)
 	foreach(E2E_FILE ${E2E_FILES})
 		get_filename_component(E2E_NAME ${E2E_FILE} NAME_WE)
@@ -220,7 +253,7 @@ if(Python3_Interpreter_FOUND)
 			set_tests_properties(${E2E_TEST} PROPERTIES
 				ENVIRONMENT "OPENYSF_EXE=$<TARGET_FILE:open-ysf>;OPENYSF_SHARD=${E2E_SHARD}/${E2E_SHARDS};PYTHONDONTWRITEBYTECODE=1"
 				SKIP_RETURN_CODE 77
-				TIMEOUT 600
+				TIMEOUT 1200 # drivers that draw by the CPU are slow
 			)
 		endforeach()
 	endforeach()
@@ -235,6 +268,9 @@ set_property(TARGET open-ysf-lib open-ysf open-ysf-tests
 		CMAKE_CXX_EXTENSIONS NO
 )
 
+# a * b + c is rounded twice on every computer, so that mountains and trees are the same for all who play together
+target_compile_options(open-ysf-lib PUBLIC $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>)
+
 if (${OPENYSF_PEDANTIC_BUILD})
 	# what isn't given a value is zero, that's how the code is written
 	target_compile_options(open-ysf-lib
@@ -242,6 +278,8 @@ if (${OPENYSF_PEDANTIC_BUILD})
 			$<$<CXX_COMPILER_ID:MSVC>:/W4>
 			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types -Wno-missing-field-initializers>
 	)
+	# they compile headers of src/shaders, and need only some of the functions there
+	set_property(SOURCE src/nature.cpp src/terrain.cpp src/weather.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-unused-function>")
 	# only our own code has to be without warnings
 	target_include_directories(open-ysf-lib SYSTEM PUBLIC $<TARGET_PROPERTY:mu,INTERFACE_INCLUDE_DIRECTORIES>)
 endif()

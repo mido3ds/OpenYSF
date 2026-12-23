@@ -1,6 +1,5 @@
 #pragma once
 
-#include <glad/glad.h>
 #include <glm/vec3.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
@@ -9,7 +8,7 @@
 #include "math.h"
 
 // How good pictures look and how fast they are drawn, see settings_set_graphics()
-enum class GraphicsQuality { FAST, NORMAL, DETAILED };
+enum class GraphicsQuality { LOW, MEDIUM, HIGH };
 
 // To add one that the user can change give it a line in SETTINGS of config.cpp too, and a row in shell_options.cpp
 struct Settings {
@@ -26,7 +25,7 @@ struct Settings {
 
 	// what the program and the menus begin with. If the user doesn't have it the first one by name is taken.
 	mu::Str default_scenery = "SMALL_MAP", default_start, default_aircraft = "YS-11";
-	bool default_night = false;
+	float default_hour = 12;
 	float default_visibility = 20000; // metres
 	bool custom_aspect_ratio = false;
 	float current_angle_max = DEGREES_MAX;
@@ -47,20 +46,18 @@ struct Settings {
 
 	struct {
 		int samples = 4; // of each pixel for anti-aliasing, 0 turns it off
-		GLfloat hud_line_width = 2.0f; // pixels, more in pictures that are higher than 680
+		float hud_line_width = 2.0f; // pixels, more in pictures that are higher than 680
 
-		GLenum primitives_type = GL_TRIANGLES;
-		GLenum polygon_mode    = GL_FILL;
+		bool wireframe = false; // only the edges of meshes, to look for mistakes
 
 		bool lighting = true;
-		bool shadows = true; // on the ground
+		bool shadows = true;
 		bool clouds = true;
 		int models = 0; // coarse ones of what is far away, or 1 -> never, 2 -> always. See coarse_model_size()
-		bool solid_clouds = true; // CLOUDTYPE SOLID of config/flight.cfg, else they are flat
 		float smoke_secs = 30; // SMOKETIME, how long the smoke stays that pilots draw in the sky
 		int smoke_steps = 4;   // SMOKESTEP, less makes smooth curves of it, but the budget of trails is gone sooner
-		glm::vec3 ambient_color {0.4f, 0.4f, 0.4f};
-		glm::vec3 light_dir {0.0f, -0.866025f, -0.5f}; // to the sun, the default of LIGHTSRCD in config/flight.cfg
+		int detail = 1; // GraphicsQuality of all that is made by code, like shadows
+		glm::vec3 light_dir {0.0f, -0.866025f, -0.5f}; // to the sun at noon, the default of LIGHTSRCD in config/flight.cfg
 
 		bool fog_enabled = true; // see Environment::visibility
 	} rendering;
@@ -124,13 +121,7 @@ inline float coarse_model_size(const Settings& self) {
 // and not at all below this one, which is about half a pixel
 constexpr float TINY_MODEL_SIZE = 0.0007f;
 
-// ground objects smaller than that have no shadow
-constexpr float SHADOW_MODEL_SIZE = 0.01f;
-
 constexpr float BURNT_BRIGHTNESS = 0.2f; // of the colors of wrecks
-
-// shadows fade with the altitude of the aircraft and are gone at this one, in metres
-constexpr float SHADOW_ALTITUDE_MAX = 600.0f;
 
 // Of the whole travel of the stick to one side, for each pixel that the mouse moves. The manual says that the place of the
 // cursor is the place of the stick, and from the middle of a window to its edge there are about that many pixels.

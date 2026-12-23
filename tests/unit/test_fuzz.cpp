@@ -263,7 +263,6 @@ TEST_SUITE(test_fuzz_flights) {
 				sys::weapons_prepare_render(world);
 				sys::carriers_prepare_render(world);
 				sys::effects_prepare_render(world);
-				sys::clouds_prepare_render(world);
 				sys::hud_prepare_render(world);
 				sys::bomb_sight_prepare_render(world);
 				sys::canvas_lists_clear(world);

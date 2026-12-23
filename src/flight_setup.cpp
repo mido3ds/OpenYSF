@@ -99,7 +99,7 @@ int flight_loadout_max(Aircraft& self, const FlightLoadout& loadout, WeaponKind 
 void flight_conditions_apply(World& world, const FlightConditions& conditions) {
 	constexpr CloudLayer CLOUDS[] {{0.3f, 1200, 1700}, {0.6f, 1200, 1900}, {1, 1500, 2200}};
 	world.environment = Environment {
-		.night = conditions.night,
+		.hour = conditions.hour,
 		.visibility = std::max(conditions.visibility, 1.0f),
 		.turbulence = conditions.turbulence,
 	};
@@ -114,7 +114,7 @@ FlightConditions flight_conditions_of(const World& world) {
 	const float speed = glm::length(world.wind);
 	const float coverage = environment.clouds.empty() ? 0 : environment.clouds[0].coverage;
 	return FlightConditions {
-		.night = environment.night,
+		.hour = environment.hour,
 		.wind_from = speed > 0 ? std::fmod(std::round(glm::degrees(heading_of(-world.wind))) + 360, 360.0f) : 0,
 		.wind_speed = std::round(speed * KNOTS),
 		.visibility = environment.visibility,
@@ -135,7 +135,7 @@ FlightSetup flight_setup_default(const World& world) {
 		self.player.aircraft = self.enemies[0].aircraft = aircraft->short_name;
 	}
 	self.player.start = settings.default_start;
-	self.conditions.night = settings.default_night;
+	self.conditions.hour = settings.default_hour;
 	self.conditions.visibility = settings.default_visibility;
 	return self;
 }

@@ -1,5 +1,3 @@
-// without the following define, SDL will come with its main()
-#define SDL_MAIN_HANDLED
 #include "world.h"
 #include "net_launch.h"
 

@@ -79,15 +79,19 @@ static const Model& _model_of(World& world, const mu::Str& path, const WeaponSha
 
 // placed: around the camera
 static void _draw(World& world, WeaponKind kind, bool flies, const mu::Str& tank_shape, const glm::mat4& placed) {
-	const float size = canvas_size_on_screen(world, world.mats.projection_rotation * placed, WEAPON_BOX);
-	if (size < TINY_MODEL_SIZE) {
+	const float size = canvas_size_on_screen(world, placed, WEAPON_BOX);
+	const int shadow = canvas_shadow_cascades(world, placed, WEAPON_BOX);
+	if (size < TINY_MODEL_SIZE && shadow == 0) {
 		return;
 	}
 	const auto shape = _shape_of(kind);
 	const auto path = kind == WeaponKind::FUEL && !tank_shape.empty() ? tank_shape
-		: assets_path(mu::str_tmpf("misc/{}.srf", size < COARSE_MODEL_SIZE ? shape.coarse : flies ? shape.flying : shape.attached));
+		: assets_path(mu::str_tmpf("misc/{}.srf", canvas_model_is_coarse(world, size, shadow) ? shape.coarse : flies ? shape.flying : shape.attached));
 	meshes_foreach(_model_of(world, path, shape).meshes, [&](const Mesh& mesh) {
-		canvas_add_mesh(world, mesh, placed * mesh.transformation);
+		if (size >= TINY_MODEL_SIZE) {
+			canvas_add_mesh(world, mesh, placed * mesh.transformation, CanvasMeshKind::AIRCRAFT);
+		}
+		canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, placed * mesh.transformation, shadow });
 		return true;
 	});
 }

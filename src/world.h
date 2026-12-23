@@ -1,6 +1,6 @@
 #pragma once
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #include <cstdint>
 
@@ -155,7 +155,7 @@ struct Events {
 
 	glm::ivec2 mouse_pos;
 
-	bool keys_down[SDL_NUM_SCANCODES]; // what the keyboard looks like now
+	bool keys_down[SDL_SCANCODE_COUNT]; // what the keyboard looks like now
 };
 
 // A second picture in the corner of the first one, from a camera of its own that has the same player.
@@ -220,7 +220,7 @@ struct LoopTimer {
 };
 
 inline uint64_t time_now_millis() {
-	return SDL_GetTicks64();
+	return SDL_GetTicks();
 }
 
 inline void time_delay_millis(uint32_t millis) {
@@ -250,11 +250,16 @@ struct SegmentHit {
 
 // Time of day and weather, see wind_at() and canvas_atmosphere()
 struct Environment {
-	bool night;
+	float hour = 12; // 0..24, the sun rises at 6 and sets at 18
 	float visibility = 20000; // metres, 5% of the color of a thing is left there. The default of config/flight.cfg
 	mu::Vec<CloudLayer> clouds;
 	float turbulence; // m/s, the wind changes by about that much from place to place, more in clouds
 };
+
+// lamps are on
+inline bool environment_is_night(const Environment& self) {
+	return self.hour < 5.7f || self.hour > 18.3f;
+}
 
 struct World {
 	// Hidden window that leaves the desktop, mouse, speakers and saved UI layout alone, and draws to an off-screen
@@ -265,7 +270,6 @@ struct World {
 	bool controlled; // control_loop() runs, its commands are the only input
 
 	SDL_Window* sdl_window;
-	SDL_GLContext sdl_gl_context;
 
 	ImGuiWindowLogger imgui_window_logger;
 	mu::Str imgui_ini_file_path;
@@ -351,8 +355,8 @@ void window_fullscreen_update(World& world);
 void sim_load(World& world);
 
 // Advance the whole world by dt seconds without drawing or playing sounds.
-// Runs whole steps of SIM_DT and keeps the rest of dt for the next call. Never touches OpenGL except to load
-// models, and that is skipped without a window, see gl_buf_new().
+// Runs whole steps of SIM_DT and keeps the rest of dt for the next call. Never touches the GPU except to load
+// models, and that is skipped without a window, see gpu.h.
 // World::events is the input of all the steps, and one-shot events are handled by the first step only.
 // Only loads and removes, see sim_load(), as long as World::sim.paused.
 void sim_advance(World& world, double dt);
@@ -490,7 +494,6 @@ namespace sys {
 
 	void effects_update(World& world);
 	void effects_prepare_render(World& world);
-	void clouds_prepare_render(World& world);
 
 	void canvas_init(World& world);
 	void canvas_free(World& world);
@@ -504,10 +507,9 @@ namespace sys {
 	void canvas_render_gnd_pictures(World& world);
 	void canvas_render_zlpoints(World& world);
 	void canvas_render_scenery(World& world);
+	void canvas_render_nature(World& world);
 	void canvas_render_meshes(World& world);
 	void canvas_render_transparent(World& world);
-	void canvas_render_shadows(World& world);
-	void canvas_render_clouds(World& world);
 	void canvas_render_axes(World& world);
 	void canvas_render_text(World& world);
 	void canvas_render_hud_text(World& world);

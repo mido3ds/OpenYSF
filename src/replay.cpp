@@ -189,12 +189,12 @@ static bool _is_same(const AircraftWeapons& a, const AircraftWeapons& b) {
 }
 
 static ReplayWeather _weather_of(const World& world) {
-	const auto& [night, visibility, clouds, turbulence] = world.environment;
-	return {.time = world.sim.time, .wind = world.wind, .night = night, .visibility = visibility, .turbulence = turbulence, .clouds = clouds};
+	const auto& [hour, visibility, clouds, turbulence] = world.environment;
+	return {.time = world.sim.time, .wind = world.wind, .hour = hour, .visibility = visibility, .turbulence = turbulence, .clouds = clouds};
 }
 
 static bool _is_same(const ReplayWeather& a, const ReplayWeather& b) {
-	return a.wind == b.wind && a.night == b.night && a.visibility == b.visibility && a.turbulence == b.turbulence
+	return a.wind == b.wind && a.hour == b.hour && a.visibility == b.visibility && a.turbulence == b.turbulence
 		&& std::equal(a.clouds.begin(), a.clouds.end(), b.clouds.begin(), b.clouds.end(),
 			[](const auto& a, const auto& b) { return a.coverage == b.coverage && a.bottom == b.bottom && a.top == b.top; });
 }
@@ -316,7 +316,7 @@ static int _index_of(Track& self, const mu::Vec<Object>& objects) {
 }
 
 static void _show_weather(World& world, const ReplayWeather& weather) {
-	world.environment = {.night = weather.night, .visibility = weather.visibility, .clouds = weather.clouds, .turbulence = weather.turbulence};
+	world.environment = {.hour = weather.hour, .visibility = weather.visibility, .clouds = weather.clouds, .turbulence = weather.turbulence};
 	world.wind = weather.wind;
 }
 
@@ -609,9 +609,9 @@ void replay_command(World& world, ReplayCommand command) {
 
 bool replay_takes_key(World& world, SDL_Keycode key) {
 	constexpr struct { SDL_Keycode key; ReplayCommand command; } KEYS[] = {
-		{SDLK_z, ReplayCommand::FAST_REWIND},  {SDLK_x, ReplayCommand::REWIND},
-		{SDLK_c, ReplayCommand::PLAY},         {SDLK_d, ReplayCommand::PAUSE},
-		{SDLK_v, ReplayCommand::FAST_FORWARD}, {SDLK_b, ReplayCommand::VERY_FAST_FORWARD},
+		{SDLK_Z, ReplayCommand::FAST_REWIND},  {SDLK_X, ReplayCommand::REWIND},
+		{SDLK_C, ReplayCommand::PLAY},         {SDLK_D, ReplayCommand::PAUSE},
+		{SDLK_V, ReplayCommand::FAST_FORWARD}, {SDLK_B, ReplayCommand::VERY_FAST_FORWARD},
 		{SDLK_HOME, ReplayCommand::TO_BEGIN},  {SDLK_END, ReplayCommand::TO_END},
 		{SDLK_F5, ReplayCommand::NEXT_AIRCRAFT},
 	};

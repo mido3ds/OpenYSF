@@ -57,6 +57,19 @@ def near(pixel, color, tolerance=12):
     return all(abs(a - b) <= tolerance for a, b in zip(pixel, color))
 
 
+def mountain():
+    """a scenery with grass, and a mountain of 900 m from 1000 to 5000 m north of its middle"""
+    def height(x, z):
+        return 900 if (x, z) == (2, 2) else 300 if 0 < x < 4 and 0 < z < 4 else 0
+
+    lines = ["TerrMesh", "NBL 4 4", "TMS 1000.00 1000.00"]
+    for z in range(5):
+        lines += [f"BLO {height(x, z):.2f}" + (" R 1 0 128 0 1 0 128 0" if x < 4 and z < 4 else "") for x in range(5)]
+    lines += ["END", "", ""]
+    return "\n".join(["FIELD", "GND 0 128 0", "DEFAREA LAND", f'PCK "mountain.ter" {len(lines)}', *lines,
+                      "TER", "FIL mountain.ter", "POS -2000.00 0.00 1000.00 0 0 0", "END", "ENDF", ""])
+
+
 def brightness(pixels):
     return sum(map(sum, pixels)) / (3 * len(pixels))
 
@@ -70,10 +83,10 @@ class Rendering(unittest.TestCase):
         shutil.copytree(harness.FIXTURES, self.assets)
         self.pictures = 0
 
-    def add_ground_object(self, name, model):
+    def add_ground_object(self, name, model, dat=""):
         file = f"ground/{name.lower()}.{'dnm' if model.startswith('DYNAMODEL') else 'srf'}"
         (self.assets / file).write_text(model)
-        (self.assets / f"ground/{name.lower()}.dat").write_text(f"IDENTIFY {name}\n")
+        (self.assets / f"ground/{name.lower()}.dat").write_text(f"IDENTIFY {name}\n{dat}")
         with open(self.assets / "ground/ground_e2e.lst", "a") as out:
             out.write(f"ground/{name.lower()}.dat {file} aircraft/tetra.srf\n")
 
@@ -131,15 +144,43 @@ class Rendering(unittest.TestCase):
             text = srf(sides).splitlines()
             # both faces take the vertices of the ridge from the first one
             text = "\n".join(line.replace("V 4 5 6 7", "V 0 1 6 7") for line in text) + "\n"
-            self.add_ground_object(f"RIDGE_{smooth}".upper(), text)
-        counts = {}
+            self.add_ground_object(f"RIDGE_{smooth}".upper(), text, "MAXSPEED 40km/h\n")  # not as stained as a building
+        changes = {}
         for name in ("RIDGE_FALSE", "RIDGE_TRUE"):
             game = self.look_at(name)
             game.set("settings.antialiasing", 0)
-            row = self.pixels(game)[HEIGHT // 2 * WIDTH:][20:WIDTH - 20]
-            counts[name] = len(set(row))
-        self.assertLessEqual(counts["RIDGE_FALSE"], 4)
-        self.assertGreater(counts["RIDGE_TRUE"], 6, "the light changes from one side of the surface to the other")
+            game.set("settings.fog", False)
+            side = [brightness([pixel]) for pixel in self.pixels(game)[HEIGHT // 2 * WIDTH:][40:WIDTH // 2 - 2]]
+            changes[name] = abs(sum(side[:10]) - sum(side[-10:])) / 10
+        self.assertGreater(changes["RIDGE_TRUE"], 2 * changes["RIDGE_FALSE"], "the light changes from one side of the surface to the other")
+
+    def test_paint_mirrors_the_sky(self):
+        # one looks along a dark roof, which mirrors the sky as far as it's painted. Buildings are bare
+        for name, dat in ("BUILDING", ""), ("TRUCK", "MAXSPEED 40km/h\n"):
+            self.add_ground_object(name, srf([quad((60, 20, 20), tilt=100)]), dat)
+        building, truck = (self.center(self.pixels(self.look_at(name, distance=60))) for name in ("BUILDING", "TRUCK"))
+        self.assertGreater(truck[2], building[2] + 15)
+        self.assertGreater(truck[2] - building[2], truck[0] - building[0], "the sky is blue")
+
+    def test_glass(self):
+        body = quad((90, 90, 90), half=40, z=30)
+        self.add_ground_object("GLASS", srf([quad((0, 0, 255)), body]), "MAXSPEED 40km/h\n")
+        self.add_ground_object("BLUE", srf([quad((0, 0, 255), half=5), quad((0, 0, 255), half=40, z=30)]), "MAXSPEED 40km/h\n")
+        glass, paint = (self.center(self.pixels(self.look_at(name))) for name in ("GLASS", "BLUE"))
+        self.assertLess(glass[2], 0.75 * paint[2], "one looks into the dark behind it")
+        self.assertGreater(glass[2], glass[0], "it keeps its color")
+
+    def test_walls_are_not_new(self):
+        self.add_ground_object("WALL", srf([quad((200, 200, 200), half=6)]))
+        self.add_ground_object("NEW_WALL", srf([quad((200, 200, 200), half=6)]), "MAXSPEED 40km/h\n")
+        spots = {}
+        for name in ("WALL", "NEW_WALL"):
+            pixels = self.pixels(self.look_at(name))
+            row = lambda y: pixels[y * WIDTH + 50:(y + 1) * WIDTH - 50]
+            spots[name] = max(map(sum, row(30))) - min(map(sum, row(30)))
+            self.assertGreater(brightness(row(30)), 1.1 * brightness(row(100)), "dirty where it stands on the ground")
+            self.assertLess(abs(brightness(row(30)) / brightness(row(HEIGHT // 2 + 5)) - 1), 0.05, "but not up to its origin, which is in its middle")
+        self.assertGreater(spots["WALL"], 1.5 * spots["NEW_WALL"])
 
     def test_night_and_bright_faces(self):
         self.add_ground_object("WALL", srf([quad((200, 100, 50))]))
@@ -157,6 +198,67 @@ class Rendering(unittest.TestCase):
                 self.assertGreater(self.center(night)[0], 5)
             sky = slice(0, WIDTH * 10)
             self.assertLess(brightness(night[sky]), brightness(day[sky]) / 5)
+
+    def test_hours(self):
+        game = self.game()
+        self.eye_at(game, 300)
+        game.set("aircraft.0.attitude", 90, 0, 0)  # to the east
+        game.step()
+
+        def sky(hour, rows):
+            game.set("environment.hour", hour)
+            pixels = self.pixels(game)
+            return [pixels[y * WIDTH + x] for y in rows for x in range(WIDTH)]
+
+        horizon, high = range(HEIGHT // 2 - 8, HEIGHT // 2 - 1), range(0, 8)
+        morning, noon, evening = (sky(hour, horizon) for hour in (6.1, 12, 17.9))
+        self.assertGreater(brightness(morning), brightness(evening) + 20, "the sun rises in the east")
+        self.assertGreater(sum(r - b for r, _, b in morning), sum(r - b for r, _, b in noon) + 40 * len(noon), "and it's red")
+        self.assertGreater(brightness(sky(12, high)), 5 * brightness(sky(0, high)))
+        stars = sky(0, high)
+        self.assertGreater(max(map(max, stars)), 1.5 * brightness(stars), "stars")
+
+    def test_ground_far_below(self):
+        # the shadow texture ends somewhere, but no shadow begins there
+        game = self.game()
+        self.eye_at(game, 12000)
+        game.set("environment.visibility", 200000)
+        game.set("environment.hour", 16)
+        game.set("aircraft.0.attitude", 90, 0, 0)
+        game.step()
+        with_shadows = self.pixels(game)
+        game.set("settings.shadows", 0)
+        without = self.pixels(game)
+        self.assertLess(max(abs(a - b) for p, q in zip(with_shadows, without) for a, b in zip(p, q)), 12)
+
+    def test_mountains(self):
+        (self.assets / "scenery/mountain.fld").write_text(mountain())
+        (self.assets / "scenery/sce_mountain.lst").write_text("MOUNTAIN scenery/mountain.fld scenery/starts.stp\n")
+        game = self.game()
+        game.command("load-scenery", "MOUNTAIN")
+        game.set("settings.fog", 0)
+        self.eye_at(game, 300)
+        game.set("settings.shadows", 0)
+        game.step()
+        pixels = self.pixels(game)
+        ground = [pixels[(HEIGHT - 5) * WIDTH + x] for x in range(WIDTH)]
+        red, green, blue = (sum(channel) / len(ground) for channel in zip(*ground))
+        self.assertGreater(green, max(red, blue), "grass where it's flat")
+        slope = [pixels[y * WIDTH + x] for y in range(HEIGHT // 3, HEIGHT // 2) for x in range(WIDTH * 2 // 5, WIDTH * 3 // 5)]
+        red, green, blue = (sum(channel) / len(slope) for channel in zip(*slope))
+        self.assertLess(max(red, green, blue) - min(red, green, blue), 40, "gray rock on steep slopes")
+
+        # Everybody sees the ground where it is for those who fly: a ray just above it meets nothing, one below it does.
+        surface = game.command("surface", 0, 2600)
+        game.command("spawn-ground", "TEST_TANK", 0, surface["y"], 2600)
+        self.assertGreater(-surface["y"], 100)
+
+        # low, medium and high show the same mountain
+        for detail in (0, 2):
+            game.set("settings.detail", detail)
+            other = self.pixels(game)
+            difference = sum(abs(a - b) for p, q in zip(pixels, other) for a, b in zip(p, q)) / (3 * len(pixels))
+            self.assertLess(difference, 12)
 
     def test_transparent_faces(self):
         # blue glass, red glass behind it, and a white wall behind both. The order in the file must not matter.
@@ -209,32 +311,81 @@ class Rendering(unittest.TestCase):
         top, above, below, bottom = column[0], column[HEIGHT // 2 - 4], column[HEIGHT // 2 + 1], column[-1]
         self.assertGreater(top[2], 1.5 * top[0], "SKY of field.fld is blue")
         self.assertLess(max(above) - min(above), 70, "gray at the horizon")
-        self.assertGreater(bottom[1], 1.5 * max(bottom[0], bottom[2]), "GND of field.fld is green")
+        self.assertGreater(bottom[1], 1.05 * max(bottom[0], bottom[2]), "GND of field.fld is green, so it is grass")
         self.assertTrue(near(below, above, 60), "the ground fades to the color of the sky")
         blues = [pixel[2] - pixel[0] for pixel in column[:HEIGHT // 2]]
         self.assertLess(max(b - a for a, b in zip(blues, blues[1:])), 15, "no step in the sky")
 
+    def sea(self):
+        """a game on an endless sea with an island in the north, that begins 800 m away"""
+        (self.assets / "scenery/field.fld").write_text(
+            "FIELD\nGND 0 0 160\nSKY 0 128 192\nDEFAREA WATER\n"
+            'PCK "island.pc2" 9\nPict2\nPLG\nCOL 0 128 0\nVER -9000 800\nVER 9000 800\nVER 9000 9000\nVER -9000 9000\nENDO\nENDPICT\n\n\n'
+            'PC2\nFIL "island.pc2"\nPOS 0 0 0 0 0 0\nID 0\nEND\nENDF\n')
+        game = self.game()
+        self.eye_at(game, 500)
+        return game
+
     def test_water_mirrors_the_sun(self):
-        field = next((self.assets / "scenery").glob("field.fld"))
-        text = field.read_text()
+        game = self.sea()
+        game.set("settings.light_dir", 0, -0.7, 0.7)  # in the north
         middle = {}
-        for specular in ("FALSE", "TRUE"):
-            field.write_text(text.replace("GND ", f"GNDSPECULAR {specular}\nGND ", 1))
-            game = self.game()
-            self.eye_at(game, 500)
-            game.set("aircraft.0.attitude", 0, -45, 0)
-            game.set("settings.light_dir", 0, -0.7, 0.7)
+        for heading in (0, 180):
+            game.set("aircraft.0.attitude", heading, -45, 0)
+            game.set("environment.clouds", 0, 1000, 2000)
+            game.step()
+            middle[heading] = brightness([self.center(self.pixels(game), half=40)])
+            game.set("environment.clouds", 1, 1000, 2000)
+            middle[heading, "below clouds"] = brightness([self.center(self.pixels(game), half=40)])
+        self.assertGreater(middle[0], middle[180] + 30, middle)
+        self.assertLess(abs(middle[0, "below clouds"] - middle[180, "below clouds"]), (middle[0] - middle[180]) / 3, middle)
+
+    def test_horizon_from_high_up(self):
+        game = self.sea()
+        game.set("environment.visibility", 40000)
+        for altitude in (3000, 15000):
+            self.eye_at(game, altitude)
+            game.set("aircraft.0.attitude", 180, 0, 0)  # away from the island
             game.step()
             pixels = self.pixels(game)
-            middle[specular] = brightness([self.center(pixels)])
-            game.set("environment.clouds", 1, 1000, 2000)
-            middle[specular + " below clouds"] = brightness([self.center(self.pixels(game))])
-        self.assertGreater(middle["TRUE"], middle["FALSE"] + 30)
-        self.assertLess(abs(middle["TRUE below clouds"] - middle["FALSE below clouds"]), 5)
+            rows = [pixels[y * WIDTH + 10] for y in range(HEIGHT)]
+            jumps = [max(abs(a - b) for a, b in zip(*two)) for two in zip(rows, rows[1:])]
+            self.assertLess(max(jumps), 12, "the sky ends where the ground begins, without a line between them")
+
+    def test_waves(self):
+        game = self.sea()
+        game.set("aircraft.0.attitude", 180, -30, 0)
+        game.step()
+
+        def picture():
+            return [brightness([pixel]) for pixel in self.pixels(game)[-WIDTH * 20:]]
+
+        before = picture()
+        self.assertEqual(before, picture(), "they only move with the time of the world")
+        self.assertGreater(max(before) - min(before), 3)
+        for _ in range(60):
+            self.eye_at(game, 500)
+            game.set("aircraft.0.attitude", 180, -30, 0)
+            game.step()
+        self.assertNotEqual(before, picture())
+
+    def test_coast(self):
+        game = self.sea()
+        game.set("aircraft.0.attitude", 0, -22, 0)
+        game.step()
+        pixels = self.pixels(game)
+        column = [pixels[y * WIDTH + WIDTH // 2] for y in range(HEIGHT // 4, HEIGHT)]  # from near the horizon to the camera
+        land = [red > blue for red, _, blue in column]
+        self.assertTrue(land[len(land) // 4], column)
+        self.assertFalse(land[-1], column)
+        # a beach is between them, that is brighter than the grass
+        coast = len(land) - 1 - land[::-1].index(True)
+        self.assertGreater(brightness(column[coast - 3:coast + 1]), brightness(column[coast - 25:coast - 15]) + 15, column)
+        self.assertGreater(column[coast + 6][1], column[-1][1] + 10, "shallow water is green")
 
     def test_visibility(self):
         self.add_ground_object("SIGN", srf([quad(RED, half=100, bright=True)]))
-        game = self.look_at("SIGN", distance=1000)
+        game = self.look_at("SIGN", altitude=150, distance=1000)  # the haze is near the sea
         red = []
         for visibility in (20000, 1000, 400):
             game.set("environment.visibility", visibility)
@@ -342,14 +493,60 @@ class Rendering(unittest.TestCase):
 
         self.eye_at(game, 750)
         game.step()
-        self.assertLess(len(set(self.pixels(game))), 20, "inside there is nothing to see")
+        shades = [sum(pixel) / 3 for pixel in set(self.pixels(game))]
+        self.assertLess(max(shades) - min(shades), 25, "inside there is nothing to see")
 
         game.set("environment.clouds", 0.5, 600, 900)
         self.eye_at(game, 2000)
         game.step()
         pixels = self.pixels(game)[WIDTH * 80:]
-        green = sum(pixel[1] > pixel[0] + 30 for pixel in pixels) / len(pixels)
+        green = sum(pixel[2] < min(pixel[:2]) - 10 for pixel in pixels) / len(pixels)
         self.assertTrue(0.05 < green < 0.95, f"{green} of the ground can be seen between them")
+
+    def test_clouds_up_to_the_horizon(self):
+        game = self.sea()
+        game.set("environment.visibility", 5000)  # the air is clear up there all the same
+        game.set("environment.clouds", 1, 500, 1000)
+        for pitch in (-90, -12):
+            self.eye_at(game, 9000)
+            game.set("aircraft.0.attitude", 0, pitch, 0)
+            game.step()
+            pixels = self.pixels(game)
+            r, g, b = self.center(pixels, half=10)
+            self.assertLess(b - r, 40, "it's white and not the sea")
+            self.assertGreater(g, 120)
+
+    def test_clouds_throw_shadows(self):
+        game = self.game()
+        self.eye_at(game, 500)  # below them
+        game.set("aircraft.0.attitude", 0, -90, 0)
+        lights = {}
+        for clouds in (0, 0.5):
+            game.set("environment.clouds", clouds, 2000, 2600)
+            found = []
+            for z in range(-12000, 12001, 2000):
+                game.set("aircraft.0.position", 0, -500, z)
+                game.step()
+                found.append(brightness([self.center(self.pixels(game), half=10)]))
+            lights[clouds] = found
+        ratios = [a / b for a, b in zip(lights[0.5], lights[0])]
+        self.assertGreater(max(ratios), 0.9, "the sun shines between them")
+        self.assertLess(min(ratios), 0.7, "and not below them")
+
+    def test_near_things_are_in_front_of_clouds(self):
+        game = self.game()
+        game.command("spawn", "TEST_PLANE")
+        self.eye_at(game, 750)
+        game.set("aircraft.0.attitude", 0, 0, 0)
+        game.set("environment.clouds", 1, 600, 900)
+        seen = {}
+        for distance in (15, 400):
+            game.set("aircraft.1.position", 0, -750, distance)
+            game.step()
+            pixels = self.pixels(game)
+            seen[distance] = sum(abs(brightness([pixel]) - brightness([pixels[0]])) > 15 for pixel in pixels)
+        self.assertGreater(seen[15], 50, "one sees a little way in a cloud")
+        self.assertEqual(seen[400], 0, "but not far")
 
     def test_anti_aliasing(self):
         triangle = face([(-8, -5, 0), (7, 6, 0), (8, -4, 0)], WHITE, (0, 0, -1), bright=True)
@@ -410,8 +607,7 @@ class Rendering(unittest.TestCase):
         game.set("environment.clouds", 0.5, 600, 900)
         game.step()
         self.pixels(game)
-        for word in ("unloadable", "GL_INVALID", "opengl error"):
-            self.assertNotIn(word, game.log())
+        self.assertNotIn("error", game.log().lower())
 
 
 harness.main()

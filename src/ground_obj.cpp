@@ -33,6 +33,7 @@ static void _motion_load(GroundObj& self) {
 	const auto type = datmap_get_str(self.dat, "GRNDTYPE");
 	const bool is_ship = type == "NAVYSHIP";
 	self.is_combatant = is_ship || type == "TANK";
+	self.is_painted = get("MAXSPEED", 0) > 0;
 	motion.accel = get("MAXACCEL", is_ship ? 0.1f : 2.2f);
 	// HUGROUND TRUE
 	motion.hugs_ground = datmap_get_bool(self.dat, "HUGROUND", false);
@@ -294,8 +295,9 @@ namespace sys {
 				for (const auto& gob : field->gobs) {
 					auto tmpl_it = world.ground_obj_templates.find(gob.name);
 					if (tmpl_it != world.ground_obj_templates.end()) {
-						world.ground_objs.push_back(ground_obj_new(
-							tmpl_it->second, field->transformation * transformation_matrix(gob.pos, gob.rotation)));
+						auto placed = field->transformation * transformation_matrix(gob.pos, gob.rotation);
+						placed[3].y += scenery_raised_at(world.scenery, placed[3]);
+						world.ground_objs.push_back(ground_obj_new(tmpl_it->second, placed));
 						world.ground_objs.back().spawn = gob;
 						world.ground_objs.back().scenery_index = gob.scenery_index;
 						_motion_set_path(world.ground_objs.back(), world.scenery);
@@ -333,29 +335,21 @@ namespace sys {
 			const float brightness = gro.damage.destroyed ? BURNT_BRIGHTNESS : 1;
 			const auto rotation = local_euler_angles_matrix(gro.angles, {});
 			const auto placed = glm::translate(translation - world.camera.position) * rotation * shape;
-			const float size = canvas_size_on_screen(world, world.mats.projection_rotation * placed, gro.initial_aabb);
-			if (size < TINY_MODEL_SIZE) {
+			const float size = canvas_size_on_screen(world, placed, gro.initial_aabb);
+			const int shadow = gro.has_shadow ? canvas_shadow_cascades(world, placed, gro.initial_aabb) : 0;
+			if (size < TINY_MODEL_SIZE && shadow == 0) {
 				continue;
 			}
 
+			const auto kind = gro.is_painted || !gro.turrets.empty() ? CanvasMeshKind::VEHICLE : CanvasMeshKind::BUILDING;
 			// the coarse one isn't placed by the simulation
-			const bool coarse = size < coarse_model_size(world.settings) && !gro.coarse_model.meshes.empty();
+			const bool coarse = canvas_model_is_coarse(world, size, shadow) && !gro.coarse_model.meshes.empty();
 			const auto moved = gro.damage.destroyed
 				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
 				: glm::translate(translation - gro.translation - world.camera.position);
 
-			// shortcut: the ground around the object is a plane through its origin, clip it by the terrain when shadows on hills
-			// look wrong
-			glm::mat4 to_ground;
-			bool has_shadow = gro.has_shadow && size > SHADOW_MODEL_SIZE && world.settings.rendering.shadows
-				&& world.canvas.atmosphere.shadow_strength > 0.01f;
-			if (has_shadow) {
-				const auto surface = scenery_surface_at(world.scenery, translation.x, translation.z);
-				const bool stands_on_it = std::abs(surface.y - translation.y) < 3; // and not on a deck or a roof
-				has_shadow = canvas_shadow_matrix(world, translation, stands_on_it ? surface.normal : glm::vec3{0, -1, 0}, to_ground);
-				to_ground = world.mats.projection_rotation * to_ground;
-			}
-
+			// the origin of some is in their middle
+			const float ground_y = translation.y + std::max(gro.initial_aabb.max.y, 0.0f) - world.camera.position.y;
 			meshes_foreach(coarse ? gro.coarse_model.meshes : gro.model.meshes, [&](const Mesh& mesh) {
 				if (!mesh.visible) {
 					return false;
@@ -370,15 +364,10 @@ namespace sys {
 				}
 
 				const auto mesh_placed = (coarse ? placed : moved) * mesh.transformation;
-				canvas_add_mesh(world, mesh, mesh_placed, CanvasMeshKind::MODEL, brightness);
-				if (has_shadow) {
-					canvas_add(world.canvas, canvas::Shadow {
-						.vao = mesh.gl_buf.vao,
-						.buf_len = mesh.num_opaque_vertices,
-						.projection_view_model = to_ground * mesh_placed,
-						.strength = std::min(world.canvas.atmosphere.shadow_strength, 1.0f),
-					});
+				if (size >= TINY_MODEL_SIZE) {
+					canvas_add_mesh(world, mesh, mesh_placed, kind, brightness, ground_y);
 				}
+				canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, mesh_placed, shadow });
 				return true;
 			});
 		}

@@ -92,7 +92,7 @@ static const SettingInfo SETTINGS[] = {
 	{"scenery",             PLACE(default_scenery)},
 	{"start",               PLACE(default_start)},
 	{"aircraft",            PLACE(default_aircraft)},
-	{"night",               PLACE(default_night)},
+	{"hour",                PLACE(default_hour), 0, 24},
 	{"visibility",          PLACE(default_visibility), 1, 1e6},
 
 	{"crashes",             PLACE(handle_collision)},
@@ -111,9 +111,9 @@ static const SettingInfo SETTINGS[] = {
 	{"radar_altitude_min",  PLACE(hud.radar_altitude_min), 0, 1e5},
 
 	{"antialiasing",        PLACE(rendering.samples), 0, 16},
+	{"detail",              PLACE(rendering.detail), 0, 2},
 	{"shadows",             PLACE(rendering.shadows)},
 	{"clouds",              PLACE(rendering.clouds)},
-	{"solid_clouds",        PLACE(rendering.solid_clouds)},
 	{"fog",                 PLACE(rendering.fog_enabled)},
 	{"models",              PLACE(rendering.models), 0, 2},
 	{"smoke_seconds",       PLACE(rendering.smoke_secs), 1, 300},
@@ -188,6 +188,13 @@ void settings_from_str(Settings& self, mu::StrView str, mu::StrView file_path) {
 				}
 				return;
 			}
+		}
+		if (name == "night") { // of versions before there were hours
+			self.default_hour = value == "true" ? 0 : 12;
+			return;
+		}
+		if (name == "solid_clouds") { // all are now
+			return;
 		}
 		mu::log_warning("{}:{}: no setting '{}', ignore it", file_path, number, name.substr(0, 80));
 	});
@@ -270,10 +277,8 @@ static bool _ysflight_line(Settings& self, mu::StrView keyword, mu::StrView valu
 	} else if (keyword == "RADARALTI") {
 		return _parse_metres(value, self.hud.radar_altitude_min);
 	} else if (keyword == "ENVIRONME") {
-		self.default_night = value == "NIGHT";
+		self.default_hour = value == "NIGHT" ? 0 : 12;
 		return value == "DAY" || value == "NIGHT";
-	} else if (keyword == "CLOUDTYPE") {
-		self.rendering.solid_clouds = value != "FLAT";
 	} else if (keyword == "SMOKETIME" || keyword == "SMOKESTEP") {
 		const bool ok = _parse_number(value, 1, 300, number);
 		if (ok) {
@@ -332,9 +337,9 @@ mu::Str config_save(World& world) {
 
 void settings_set_graphics(Settings& self, GraphicsQuality quality) {
 	auto& rendering = self.rendering;
-	rendering.samples = quality == GraphicsQuality::FAST ? 0 : quality == GraphicsQuality::NORMAL ? 4 : 8;
-	rendering.shadows = rendering.fog_enabled = quality != GraphicsQuality::FAST;
+	rendering.detail = (int) quality;
+	rendering.samples = quality == GraphicsQuality::LOW ? 2 : 4;
+	rendering.shadows = rendering.fog_enabled = true;
 	rendering.clouds = true;
-	rendering.solid_clouds = quality != GraphicsQuality::FAST;
-	rendering.models = quality == GraphicsQuality::DETAILED ? 1 : 0;
+	rendering.models = quality == GraphicsQuality::HIGH ? 1 : 0;
 }

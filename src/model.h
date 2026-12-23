@@ -4,7 +4,7 @@
 
 #include <mu/utils.h>
 
-#include "graphics.h"
+#include "gpu.h"
 #include "math.h"
 
 struct Parser;
@@ -22,15 +22,16 @@ struct Face {
 	glm::vec3 center, normal; // normal is zero if the face has no side that is the front
 	bool bright; // shines by itself, sun and night don't change its color
 	FaceTwin twin; // set by meshes_find_twins()
+	bool is_glass; // set by meshes_find_glass()
 };
 
 // faces of a mesh that aren't opaque have to be drawn one by one
 struct TransparentFace {
 	glm::vec3 center;
-	uint32_t first, len; // vertices in Mesh::gl_buf
+	uint32_t first, len; // vertices in Mesh::gpu_buf
 };
 
-// what Mesh::gl_buf consists of
+// what Mesh::gpu_buf consists of
 struct MeshVertex {
 	glm::vec3 position;
 	glm::vec4 color;
@@ -38,6 +39,7 @@ struct MeshVertex {
 	glm::vec2 uv;      // models have no textures
 	float one_sided;   // 1 if there is another face at the same place that is seen from behind, 0 otherwise
 	float layer;       // on how many bigger faces it lies, like a marking on a wing or a dial on a panel
+	float glass;       // 1 if it mirrors like a window
 };
 
 // CLA: class of animation (aircraft or ground object or player controled ground vehicles)
@@ -254,6 +256,7 @@ struct Mesh {
 	mu::Str name; // name in SRF (not FIL)
 	mu::Vec<glm::vec3> vertices;
 	mu::Vec<bool> vertices_has_smooth_shading; // light it as if the faces around it were one round surface
+	bool is_smooth_by_angle; // no mesh of the model says which are, so what is nearly flat is. Set by _model_adjust_after_loading()
 	mu::Vec<Face> faces;
 	mu::Vec<uint64_t> gfs; // ???
 	mu::Vec<uint64_t> zls; // ids of faces to create a light sprite at the center of them
@@ -264,8 +267,9 @@ struct Mesh {
 	glm::mat4 animation {1.0f};   // where the STAs put it now, relative to POS
 
 	// set by mesh_load_to_gpu()
-	GLBuf gl_buf;
-	size_t num_opaque_vertices; // they come first in gl_buf
+	GpuBuf gpu_buf;
+	size_t num_opaque_vertices; // they come first in gpu_buf
+	AABB bounds;                // of the vertices of this mesh, without its children
 	mu::Vec<TransparentFace> transparent_faces;
 	float wheel_radius; // metres, around the x axis through CNT, 0 if it isn't a wheel
 
@@ -281,6 +285,9 @@ struct Mesh {
 
 // Set Face::twin of all faces, by where they are when nothing is animated.
 void meshes_find_twins(mu::Vec<Mesh>& meshes);
+
+// set Face::is_glass
+void meshes_find_glass(mu::Vec<Mesh>& meshes);
 
 // triangles of all faces, also sets num_opaque_vertices and transparent_faces
 mu::Vec<MeshVertex> mesh_vertices(Mesh& self);

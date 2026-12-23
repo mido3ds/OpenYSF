@@ -328,7 +328,7 @@ TEST_SUITE(test_views_of_the_dat_file) {
 	sys::aircrafts_prepare_render(world);
 	const auto& cockpit = world.canvas.meshes.list_cockpit;
 	mu_test(cockpit.size() == 1 && world.canvas.meshes.list_regular.empty());
-	const auto eye = glm::inverse(world.mats.projection_rotation) * cockpit[0].projection_view_model * glm::vec4{0.5f, -1, 2, 1};
+	const auto eye = cockpit[0].model * glm::vec4{0.5f, -1, 2, 1};
 	mu_test(glm::length(glm::vec3(eye)) < 0.001f);
 
 	// and look around

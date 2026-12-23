@@ -59,12 +59,13 @@ namespace sys {
 
 		ImGui::StyleColorsDark();
 
-		if (!ImGui_ImplSDL2_InitForOpenGL(world.sdl_window, world.sdl_gl_context)) {
-			mu::panic("failed to init imgui implementation for SDL2");
+		if (!ImGui_ImplSDL3_InitForSDLGPU(world.sdl_window)) {
+			mu::panic("failed to init imgui implementation for SDL3");
 		}
 
-		if (!ImGui_ImplOpenGL3_Init("#version 330")) {
-			mu::panic("failed to init imgui implementation for OpenGL3");
+		ImGui_ImplSDLGPU3_InitInfo info { .Device = gpu_device(), .ColorTargetFormat = GpuPass {}.color_format };
+		if (!ImGui_ImplSDLGPU3_Init(&info)) {
+			mu::panic("failed to init imgui implementation for SDL_GPU");
 		}
 
 		world.imgui_ini_file_path = mu::str_format("{}/{}", mu::folder_config(mu::memory::tmp()), "open-ysf-imgui.ini");
@@ -75,8 +76,8 @@ namespace sys {
 	void imgui_free(World& world) {
 		DEF_SYSTEM
 
-		ImGui_ImplOpenGL3_Shutdown();
-		ImGui_ImplSDL2_Shutdown();
+		ImGui_ImplSDLGPU3_Shutdown();
+		ImGui_ImplSDL3_Shutdown();
 		ImPlot::DestroyContext();
 		ImGui::DestroyContext();
 	}
@@ -84,8 +85,8 @@ namespace sys {
 	void imgui_rendering_begin(World& world) {
 		DEF_SYSTEM
 
-		ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
+		ImGui_ImplSDLGPU3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
 		if (world.headless) {
 			// the hidden window has another size, and no real mouse over it
 			auto& io = ImGui::GetIO();
@@ -101,7 +102,11 @@ namespace sys {
 		DEF_SYSTEM
 
 		ImGui::Render();
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+		auto data = ImGui::GetDrawData();
+		ImGui_ImplSDLGPU3_PrepareDrawData(data, gpu_commands());
+		gpu_pass_begin({ .color = world.canvas.target.picture.handle });
+		ImGui_ImplSDLGPU3_RenderDrawData(data, gpu_commands(), gpu_pass());
+		gpu_pass_end();
 	}
 
 	void imgui_logs_window(World& world) {
@@ -117,9 +122,10 @@ namespace sys {
 				world.imgui_window_logger.clear();
 			}
 
-			if (ImGui::BeginChild("logs child", {}, false, world.imgui_window_logger.wrapped? 0:ImGuiWindowFlags_HorizontalScrollbar)) {
+			if (ImGui::BeginChild("logs child", {}, 0, world.imgui_window_logger.wrapped? 0:ImGuiWindowFlags_HorizontalScrollbar)) {
 				ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2 {0, 0});
-				ImGuiListClipper clipper(world.imgui_window_logger.logs.size());
+				ImGuiListClipper clipper;
+				clipper.Begin(world.imgui_window_logger.logs.size());
 				while (clipper.Step()) {
 					for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 						if (world.imgui_window_logger.wrapped) {
@@ -209,7 +215,6 @@ namespace sys {
 				}
 
 				ImGui::InputFloat("near", &world.projection.near, 1, 10);
-				ImGui::InputFloat("far", &world.projection.far, 1, 10);
 				ImGui::DragFloat("fovy (1/zoom)", &world.projection.fovy, 1, 1, 45);
 
 				if (ImGui::Checkbox("custom aspect", &world.settings.custom_aspect_ratio) && !world.settings.custom_aspect_ratio) {
@@ -273,39 +278,24 @@ namespace sys {
 					world.settings.rendering = {};
 				}
 
-				MyImGui::EnumsCombo("Polygon Mode", &world.settings.rendering.polygon_mode, {
-					{GL_POINT, "GL_POINT"},
-					{GL_LINE,  "GL_LINE"},
-					{GL_FILL,  "GL_FILL"},
-				});
-
-				MyImGui::EnumsCombo("Regular Mesh Primitives", &world.settings.rendering.primitives_type, {
-					{GL_POINTS,          "GL_POINTS"},
-					{GL_LINES,           "GL_LINES"},
-					{GL_LINE_LOOP,       "GL_LINE_LOOP"},
-					{GL_LINE_STRIP,      "GL_LINE_STRIP"},
-					{GL_TRIANGLES,       "GL_TRIANGLES"},
-					{GL_TRIANGLE_STRIP,  "GL_TRIANGLE_STRIP"},
-					{GL_TRIANGLE_FAN,    "GL_TRIANGLE_FAN"},
-				});
-
+				ImGui::Checkbox("Wireframe", &world.settings.rendering.wireframe);
 				MyImGui::EnumsCombo("Anti-aliasing", &world.settings.rendering.samples, {
 					{0, "off"}, {2, "2x"}, {4, "4x"}, {8, "8x"},
 				});
 				ImGui::DragFloat("HUD Line Width", &world.settings.rendering.hud_line_width, 0.1f, 0.5f, 100);
 
 				ImGui::Separator();
+				ImGui::SliderInt("Detail", &world.settings.rendering.detail, 0, 2);
 				ImGui::Checkbox("Shadows", &world.settings.rendering.shadows);
 				ImGui::Checkbox("Lighting", &world.settings.rendering.lighting);
 				if (world.settings.rendering.lighting) {
-					ImGui::ColorEdit3("Ambient", (float*)&world.settings.rendering.ambient_color);
-					ImGui::DragFloat3("Light Dir", (float*)&world.settings.rendering.light_dir, 0.01f, -1.0f, 1.0f);
+					ImGui::DragFloat3("Light Dir at Noon", (float*)&world.settings.rendering.light_dir, 0.01f, -1.0f, 1.0f);
 				}
 
 			ImGui::Separator();
 			ImGui::Checkbox("Fog", &world.settings.rendering.fog_enabled);
 			ImGui::DragFloat("Visibility (m)", &world.environment.visibility, 100, 50, 100000);
-			ImGui::Checkbox("Night", &world.environment.night);
+			ImGui::SliderFloat("Hour", &world.environment.hour, 0, 24);
 
 			auto& clouds = world.environment.clouds;
 			for (int i = 0; i < (int) clouds.size(); i++) {
@@ -321,7 +311,6 @@ namespace sys {
 			if (ImGui::Button("Add Clouds")) {
 				clouds.push_back(CloudLayer { .coverage = 0.5f, .bottom = 1000, .top = 1200 });
 			}
-			ImGui::Checkbox("Solid Clouds", &world.settings.rendering.solid_clouds);
 			ImGui::DragFloat3("Wind (m/s to east, down, north)", glm::value_ptr(world.wind), 0.1f, -100, 100);
 			ImGui::DragFloat("Turbulence (m/s)", &world.environment.turbulence, 0.1f, 0, 30);
 			ImGui::DragFloat("Smoke Time (s)", &world.settings.rendering.smoke_secs, 1, 1, 300);
@@ -475,9 +464,7 @@ namespace sys {
 						{AreaKind::WATER, "WATER"},
 						{AreaKind::NOAREA, "NOAREA"},
 					});
-					ImGui::ColorEdit3("Sky Color", glm::value_ptr(field.sky_color));
 					ImGui::ColorEdit3("GND Color", glm::value_ptr(field.ground_color));
-					ImGui::Checkbox("GND Specular", &field.ground_specular);
 
 					ImGui::Checkbox("Visible", &field.visible);
 
@@ -654,12 +641,12 @@ namespace sys {
 								for (int i = 0; i < (int) p.size(); i++) {
 									p[i].y = aircraft_calc_drag_coeff(aircraft, p[i].x, aircraft_airspeed(aircraft), 1e6f);
 								}
-								ImPlot::PlotLine("Cd", &p[0].x, &p[0].y, p.size(), 0, 0, sizeof(glm::vec2));
+								ImPlot::PlotLine("Cd", &p[0].x, &p[0].y, p.size(), {ImPlotProp_Stride, sizeof(glm::vec2)});
 
 								for (int i = 0; i < (int) p.size(); i++) {
 									p[i].y = aircraft_calc_lift_coeff(aircraft, p[i].x);
 								}
-								ImPlot::PlotLine("Cl", &p[0].x, &p[0].y, p.size(), 0, 0, sizeof(glm::vec2));
+								ImPlot::PlotLine("Cl", &p[0].x, &p[0].y, p.size(), {ImPlotProp_Stride, sizeof(glm::vec2)});
 
 								float aoa = aircraft_angle_of_attack(aircraft);
 								ImPlot::PlotInfLines("AoA", &aoa, 1);

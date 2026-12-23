@@ -2,8 +2,7 @@
 
 #include <cstdint>
 
-#include <glad/glad.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <glm/vec2.hpp>
@@ -12,11 +11,15 @@
 
 #include <mu/utils.h>
 
-#include "graphics.h"
+#include "clouds.h"
+#include "gpu.h"
+#include "land_map.h"
 #include "math.h"
+#include "sky.h"
 
 struct World;
 struct Mesh;
+struct TerrMesh;
 
 // Clouds between two altitudes in metres above y=0, from weather to rendering: put them in Environment::clouds.
 struct CloudLayer {
@@ -50,9 +53,9 @@ namespace canvas {
 
 	// lights of a scenery that are in the GPU already
 	struct Lights {
-		GLuint vao;
+		SDL_GPUBuffer* buf;
 		size_t buf_len;
-		glm::mat4 projection_view_model;
+		glm::mat4 model; // around the camera
 	};
 
 	// text that always faces camera
@@ -78,34 +81,82 @@ namespace canvas {
 	};
 
 	struct Mesh {
-		GLuint vao;
+		SDL_GPUBuffer* buf;
 		size_t buf_len;
-		glm::mat4 projection_view_model;
-		glm::mat3 model_normal;
+		glm::mat4 model; // around the camera
 
-		GLuint texture_id = 0; // 0 -> none
+		GpuTexture texture {}; // may be none
 		float brightness = 1;  // of its color, less if it's burnt
+		float gloss = 0, ground_y = 1e6f; // see MeshLook in uniforms.h
+
+		// the color by the height, where bottom and top differ
+		float gradient_bottom_y = 0, gradient_top_y = 0;
+		glm::vec3 gradient_bottom_color {}, gradient_top_color {};
+
+		bool is_land = false; // of list_land: grass, rock and so on, else somebody has built it
+	};
+
+	// refined cells of a TerrMesh, see terrain.h
+	struct Terrain {
+		TerrMesh* mesh;
+		glm::mat4 model; // around the camera
+		GpuTexture picture {}; // may be none
+
+		struct Chunk { // a cell
+			glm::vec2 cell; // x, z
+			float quads;    // along each side, a power of 2
+			float skirt;    // metres
+			bool is_visible;
+			int cascades;   // see Shadow
+		};
+		mu::Vec<Chunk> chunks;
+	};
+
+	// those of a square of the ground, see Nature
+	struct Trees {
+		SDL_GPUBuffer* buf;        // Nature::Tree
+		size_t count_round, count; // the first ones have round crowns
+		glm::vec3 place;           // of the corner, around the camera
+		int level;                 // 0 is the finest, see NATURE_LEVELS
+		bool is_visible;
+		int cascades;              // see Shadow
+	};
+
+	// those of a village
+	struct Houses {
+		SDL_GPUBuffer* buf; // Nature::House
+		size_t count;
+		glm::vec3 place;    // of the center, around the camera
+		bool is_visible;
+		int cascades;
 	};
 
 	// drawn after all that isn't transparent, the farthest first
 	struct TransparentFace {
-		GLuint vao;
+		SDL_GPUBuffer* buf;
 		size_t first, buf_len;
-		glm::mat4 projection_view_model;
-		glm::mat3 model_normal;
+		glm::mat4 model; // around the camera
 		float brightness = 1;
 		float distance; // to the camera
+		bool is_inside; // of the cockpit
 	};
 
-	// what falls on the ground, the model is flattened by its matrix already
+	// what the sun doesn't shine through
 	struct Shadow {
-		GLuint vao;
+		SDL_GPUBuffer* buf;
 		size_t buf_len;
-		glm::mat4 projection_view_model;
-		float strength; // 0..1, 1 is black
+		glm::mat4 model; // around the camera
+		int cascades;    // see canvas_shadow_cascades()
 	};
 
-	// What smoke, fire, trails and clouds consist of: a quadrilateral that whoever adds it turns to the camera.
+	// A square that the sun sees, around some place near the camera. Shadows are exact in the small ones, and the big ones
+	// reach far.
+	struct ShadowCascade {
+		glm::mat4 from_place; // see uniforms::Frame::shadows
+		float radius, texel;  // metres
+	};
+
+	// What smoke, fire and trails consist of: a quadrilateral that whoever adds it turns to the camera.
 	struct Sprite {
 		struct Vertex {
 			glm::vec3 position; // around the camera
@@ -121,39 +172,23 @@ namespace canvas {
 		glm::vec3 position, direction; // around the camera
 	};
 
-	struct GradientMesh {
-		GLuint vao;
-		size_t buf_len;
-		glm::mat4 projection_view_model;
-		glm::mat3 model_normal;
-
-		float gradient_bottom_y, gradient_top_y;
-		glm::vec3 gradient_bottom_color, gradient_top_color;
-	};
-
-	struct Ground {
-		glm::vec3 color;
-		bool specular; // mirrors the sun
-	};
-
 	// 2d picture rendered on ground
 	struct GndPic {
-		glm::mat4 projection_view_model;
-		glm::mat4 model;
+		glm::mat4 model; // around the camera
 		bool on_terrain; // above y=0, otherwise terrain covers it
 
 		// points, lines, line segments or triangles
 		struct Primitive {
-			GLuint vao;
-			size_t buf_len;
-			GLenum gl_primitive_type;
+			SDL_GPUBuffer* buf;
+			size_t first, buf_len;
+			SDL_GPUPrimitiveType type;
 
 			glm::vec3 color;
 			bool gradient_enabled;
 			glm::vec3 gradient_color2;
-			bool specular;
+			bool is_land; // or water, else it's as in the file
 
-			GLuint texture_id = 0; // 0 -> none
+			GpuTexture texture {}; // may be none
 		};
 
 		mu::Vec<Primitive> list_primitives;
@@ -211,14 +246,22 @@ namespace canvas {
 		};
 	}
 
-	// Light and air of a frame. fog_density: what is d metres away keeps exp(-(d*fog_density)^2) of its color, and
-	// has haze_color for the rest.
+	// Light and air of a frame, see Frame in shaders/uniforms.h. A level white surface is about 1 at noon.
 	struct Atmosphere {
-		glm::vec3 sky_color, haze_color;
-		glm::vec3 ambient, sunlight; // a surface that faces the sun gets both
-		glm::vec3 sun_dir;           // to the sun, or the moon
-		float haze_density, fog_density; // of the sky, and of all below it, which is 0 without fog
-		float shadow_strength;
+		glm::vec3 sun_dir;   // to the sun
+		glm::vec3 light_dir; // to what shines, which is the moon by night
+		glm::vec3 sunlight, ambient, ambient_below; // as if there were no clouds
+		glm::vec3 sunlight_ground, ambient_ground; // the others are at the camera
+		glm::vec3 clouds_ambient; // light below a sky that is full of clouds
+		glm::vec3 sky_scale, sky_night;
+		float stars;
+		float haze;          // see sky_haze()
+		float haze_density;  // near the sea, 0 without fog
+		// see Frame in shaders/uniforms.h
+		mu::Arr<glm::vec4, 4> clouds;
+		int clouds_count;
+		glm::vec2 clouds_origin, clouds_slope;
+		float clouds_hide;
 	};
 
 	struct Vector {
@@ -236,89 +279,90 @@ constexpr int SPRITE_GLOW  = 13; // round light
 constexpr int SPRITE_TRAIL = 14; // x goes from one edge of the trail to the other, y along it and repeats after 1
 constexpr int SPRITE_COUNT = 15;
 
-constexpr int SPOTS_MAX = 4; // same as in GLSL_WORLD_FUNCTIONS
+
+constexpr int NATURE_LEVELS = 3;
 
 struct Canvas {
 	mu::memory::Arena arena;
 
-	// Everything is drawn here and copied to the window (or the framebuffer of a headless game) by canvas_resolve(),
-	// so anti-aliasing can change at any time.
+	// Everything is drawn here and copied to the window, if there is one, so anti-aliasing can change at any time.
 	struct {
-		GLuint framebuffer, color, depth;
+		GpuTexture color, depth; // with all samples
+		GpuTexture picture;      // the result
 		glm::ivec2 size;
-		glm::ivec2 view_size; // of what is drawn now, the whole picture or the sub window
+		glm::ivec2 view_corner, view_size; // of what is drawn now, the whole picture or the sub window
 		int samples;
-		GLint output; // framebuffer of the window
 	} target;
 
 	canvas::Atmosphere atmosphere;
-	GLuint white_texture; // for what has no texture, because samplers without one are an error on macOS
+	GpuTexture white_texture; // for what has no texture, a shader always needs one
 
 	struct {
-		GLProgram program;
-
-		mu::Vec<canvas::Mesh> list_scenery; // drawn before shadows, so that they fall on it
+		mu::Vec<canvas::Mesh> list_land;    // faces of terrains, drawn first
+		mu::Vec<canvas::Mesh> list_scenery;
 		mu::Vec<canvas::Mesh> list_regular;
-		mu::Vec<canvas::GradientMesh> list_gradient;
 		mu::Vec<canvas::Mesh> list_cockpit;
 		mu::Vec<canvas::TransparentFace> list_transparent;
 	} meshes;
 
 	struct {
-		GLProgram program;
-		GLBuf gl_buf;
-		GLuint texture; // array of the SPRITE_* pictures
+		GpuTexture texture; // array of the SPRITE_* pictures
 
 		mu::Vec<canvas::Sprite> list;
 	} sprites;
 
-	mu::Vec<canvas::Spot> list_spots; // only the first SPOTS_MAX shine
+	CloudPictures clouds;
+
+	mu::Vec<canvas::Spot> list_spots; // only the first uniforms::SPOTS_MAX shine
+
+	SkyTables sky;
 
 	struct {
-		GLProgram program;
+		GpuTexture texture; // of depths, a cell for each cascade
+		int size, texture_size; // in pixels, that it should have and has
+		canvas::ShadowCascade cascades[4];
+		int count;          // of cascades, 0 without shadows
 
 		mu::Vec<canvas::Shadow> list;
 	} shadows;
 
-	// sky and ground, both are endless
-	struct {
-		GLProgram program;
-		GLBuf gl_buf; // covers the picture
-		GLuint tile_texture;
+	mu::Vec<canvas::Terrain> list_terrains;
 
-		// we currently only render last ground in loaded fields
-		canvas::Ground last_gnd;
-	} ground;
-
+	// pictures of what the ground consists of, made by land_texture.frag
 	struct {
-		GLProgram program;
-	} clouds;
+		GpuTexture colors, bumps;
+		mu::Vec<GpuBuf> grids; // triangles of a cell with 1, 2, 4... quads along each side
+		LandPictures map;      // of the scenery around the camera
+	} land;
 
 	struct {
-		GLProgram program;
+		GpuTexture leaves; // made by leaves_texture.frag
+		GpuBuf trees, houses;
+		struct { size_t first, count; } tree_vertices[2][NATURE_LEVELS]; // with round crowns, with needles
+		float trees_end;   // metres
 
+		mu::Vec<canvas::Trees> list_trees;
+		mu::Vec<canvas::Houses> list_houses;
+	} nature;
+
+	struct {
 		mu::Vec<canvas::GndPic> list;
 	} gnd_pics;
 
 	struct {
-		GLProgram program;
-		GLBuf gl_buf;
-
 		mu::Vec<canvas::ZLPoint> list;
 		mu::Vec<canvas::Lights> list_lights;
 	} zlpoints;
 
 	struct {
-		GLfloat line_width = 5.0f; // pixels
+		float line_width = 5.0f; // pixels
 		bool on_top = true;
 
 		mu::Vec<canvas::Axis> list;
 	} axes;
 
 	struct {
-		GLProgram program;
-		GLBuf gl_buf;
-		GLuint texture;
+		GpuTexture texture;
 
 		mu::Arr<canvas::Glyph, 128> glyphs;
 
@@ -328,9 +372,7 @@ struct Canvas {
 
 	// lines, and all other shapes of one color
 	struct {
-		GLProgram program;
-		GLBuf gl_buf;
-		GLfloat line_width = 2.0f; // pixels
+		float line_width = 2.0f; // pixels
 
 		mu::Vec<canvas::Line> list;
 	} lines;
@@ -354,22 +396,30 @@ glm::mat4 canvas_around_camera(const World& world, const glm::mat4& model);
 glm::mat4 canvas_projection_view_model(const World& world, const glm::mat4& model);
 
 // How much of the height of the picture the box takes, 0 if nobody can see it: outside, too far or lost in the fog.
-// Above 1 if the camera is next to it.
-float canvas_size_on_screen(const World& world, const glm::mat4& projection_view_model, const AABB& box);
+// Above 1 if the camera is next to it. around_camera: see canvas_around_camera()
+float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, const AABB& box);
 
-enum class CanvasMeshKind { MODEL, COCKPIT, SCENERY };
+// What it consists of, and when it's drawn. VEHICLE is for ships too, and BUILDING for all that stands
+enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, COCKPIT, SCENERY };
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
 // where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind = CanvasMeshKind::MODEL,
-	float brightness = 1);
+// ground_y: around the camera, see MeshLook in uniforms.h
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f);
 
-// The matrix that moves everything, which is around the camera, along the light to a plane. False if the light comes from
-// below it. point: any of the plane, in the world
-bool canvas_shadow_matrix(const World& world, const glm::vec3& point, const glm::vec3& normal, glm::mat4& out);
+// Where the shadow of the box may be seen: a bit for each of Canvas::shadows.cascades, for canvas::Shadow. It may be far outside
+// of the picture itself.
+int canvas_shadow_cascades(const World& world, const glm::mat4& around_camera, const AABB& box);
+
+// Is the coarse model good enough? size: of canvas_size_on_screen(), cascades: of canvas_shadow_cascades(). What is just outside of the
+// picture has no size, but one sees its shadow from near.
+bool canvas_model_is_coarse(const World& world, float size, int cascades);
+
+// chooses what the cascades of this view cover, before anybody adds shadows
+void canvas_shadows_place(World& world);
 
 // The texture array of SPRITE_* pictures: from misc/particle_tile.png of the user, or made up without it. See sprites.cpp
-GLuint sprites_texture_new();
+GpuTexture sprites_texture_new();
 
 canvas::Atmosphere canvas_atmosphere(const World& world);
 
@@ -465,7 +515,9 @@ inline void canvas_add(Canvas& self, canvas::Lights&& l) {
 }
 
 inline void canvas_add(Canvas& self, canvas::Shadow&& s) {
-	self.shadows.list.push_back(std::move(s));
+	if (s.cascades != 0 && s.buf_len > 0) {
+		self.shadows.list.push_back(std::move(s));
+	}
 }
 
 inline void canvas_add(Canvas& self, canvas::Sprite&& s) {
@@ -476,12 +528,12 @@ inline void canvas_add(Canvas& self, canvas::Spot&& s) {
 	self.list_spots.push_back(std::move(s));
 }
 
-inline void canvas_add(Canvas& self, canvas::GradientMesh&& m) {
-	self.meshes.list_gradient.push_back(std::move(m));
+inline void canvas_add(Canvas& self, canvas::Trees&& t) {
+	self.nature.list_trees.push_back(std::move(t));
 }
 
-inline void canvas_add(Canvas& self, canvas::Ground&& g) {
-	self.ground.last_gnd = g;
+inline void canvas_add(Canvas& self, canvas::Houses&& h) {
+	self.nature.list_houses.push_back(std::move(h));
 }
 
 inline void canvas_add(Canvas& self, canvas::GndPic&& p) {

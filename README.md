@@ -19,12 +19,12 @@ Or keep them where they are, and tell OpenYSF by one of:
 
 # Build
 Dependencies:
-- cmake 3.16
+- cmake 3.24
 - C++20 compiler. This version was built by Clang on macOS and by GCC 13 and Clang 18 on Linux, see [below](#never-tried)
-- OpenGL 3.3
+- A graphics card with Vulkan, or Metal on macOS
 - Internet, once: cmake downloads the libraries
-- (Linux) Zenity, and the headers of X11, OpenGL and sound. On Ubuntu:
-  `sudo apt install build-essential cmake git zenity libgl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libasound2-dev libpulse-dev`
+- (Linux) Zenity, and the headers of X11 and sound. On Ubuntu:
+  `sudo apt install build-essential cmake git zenity libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libasound2-dev libpulse-dev`
 - (only for the end-to-end tests and the MCP server) Python 3.8, its standard library is enough
 
 ```sh
@@ -133,7 +133,7 @@ python3 tests/e2e/test_commands.py
 
 Both have their own made up data in `tests/fixtures`. Tests that need the original game files are skipped when the files are missing.
 
-The hidden window still needs OpenGL. On a Linux machine without a display install `xvfb` and `libgl1-mesa-dri` and run `xvfb-run ctest --test-dir build`.
+They need no display, but they do need Vulkan or Metal. On a Linux machine without a graphics card install `mesa-vulkan-drivers`, which draws by the CPU.
 
 # Multiplayer
 ```sh
@@ -209,7 +209,9 @@ Both variables are optional: the default is the build of this repo, and the file
 - Multiplayer has its own protocol. OpenYSF and YSFLIGHT can't play with each other.
 - A replay is gone when the next flight begins, there is no file for it.
 - No refuelling in the air, no language but English, no pictures in the briefing of a mission, and no map to choose a start from.
-- Shadows are flat, and some options of old graphics cards in `flight.cfg` do nothing.
+- Mountains have finer shapes than in the files, coasts are bent, and there are forests, fields and villages that no file has. They are the same for
+  everybody, and who touches a tree or a house crashes.
+- Light, sky, clouds and shadows are made by code for any hour of the day. Some options of old graphics cards in `flight.cfg` do nothing.
 - Computers don't fly helicopters.
 - Paths in the `.lst` and `.dat` files must have the right case where the file system cares, as on Linux. Those of YSFLIGHT itself do.
 

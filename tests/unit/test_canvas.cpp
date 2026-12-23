@@ -93,6 +93,73 @@ TEST_SUITE(test_canvas_mesh_smooth) {
 	}
 }
 
+TEST_SUITE(test_canvas_mesh_round) {
+	// a strip along z that is bent twice, 25 and 60 degrees, each face with vertices of its own
+	const auto strip = [](const char* smooth) {
+		mu::Str vertices, faces;
+		glm::vec2 at {0, 0};
+		for (int i = 0; i < 3; i++) {
+			const float angle = glm::radians(i == 0 ? 0.0f : i == 1 ? 25.0f : 85.0f);
+			const glm::vec2 next = at + glm::vec2{std::cos(angle), -std::sin(angle)};
+			vertices += mu::str_format("V {} {} 0{}\nV {} {} 0{}\nV {} {} 1{}\n", at.x, at.y, smooth, next.x, next.y, smooth, next.x, next.y, smooth);
+			faces += mu::str_format("F\nC 9 9 {}\nN 0 0 0 {} {} 0\nV {} {} {}\nE\n", 9 + i, std::sin(angle), std::cos(angle), i*3, i*3 + 1, i*3 + 2);
+			at = next;
+		}
+		return mu::str_format("DYNAMODEL\nDNMVER 1\nPCK a.srf 26\nSURF\n{}{}E\n\nSRF \"a\"\nFIL a.srf\nCLA 0\nNST 0\nPOS 0 0 0 0 0 0 1\nCNT 0 0 0\nREL DEP\nNCH 0\nEND\nEND\n", vertices, faces);
+	};
+	for (const char* smooth : {" R", ""}) {
+		auto model = _model(strip(smooth).c_str());
+		_model_adjust_after_loading(model);
+		mu_test(model.meshes.size() == 1 && model.meshes[0].faces.size() == 3);
+		const auto vertices = mesh_vertices(model.meshes[0]);
+		mu_test(vertices.size() == 9);
+		// both faces have the same normal where they meet, if the edge between them isn't sharp
+		const auto normals_at = [&vertices](float x, float y) {
+			mu::Vec<glm::vec3> normals;
+			for (const auto& vertex : vertices) {
+				if (_is_near(vertex.position, glm::vec3(x, -y, 0), 0.001f)) {
+					normals.push_back(vertex.normal);
+				}
+			}
+			return normals;
+		};
+		const auto round = normals_at(1, 0), sharp = normals_at(1 + std::cos(glm::radians(25.0f)), -std::sin(glm::radians(25.0f)));
+		mu_test(round.size() == 2 && sharp.size() == 2);
+		for (const auto& normal : round) {
+			mu_test(_is_near(normal, round[0], 0.001f) && std::abs(normal.x) > 0.2f && std::abs(normal.x) < 0.24f); // 12.5 degrees
+		}
+		mu_test(!_is_near(sharp.front(), sharp.back(), 0.5f));
+	}
+}
+
+TEST_SUITE(test_canvas_glass) {
+	// a body of 100 m2 and a face of another color and size
+	const auto is_glass = [](const char* color, float size) {
+		auto model = _model(mu::str_format("DYNAMODEL\nDNMVER 1\nPCK a.srf 20\nSURF\nV 0 0 0\nV 10 0 0\nV 10 0 10\nV 0 0 10\nV 0 5 0\nV {0} 5 0\nV {0} 5 {0}\nV 0 5 {0}\n"
+			"F\nC 90 90 90\nN 0 0 0 0 1 0\nV 0 1 2 3\nE\nF\nC {1}\nN 0 5 0 0 1 0\nV 4 5 6 7\nE\nE\n\n"
+			"SRF \"a\"\nFIL a.srf\nCLA 0\nNST 0\nPOS 0 0 0 0 0 0 1\nCNT 0 0 0\nREL DEP\nNCH 0\nEND\nEND\n", size, color).c_str());
+		_model_adjust_after_loading(model);
+		mu_test(!model.meshes[0].faces[0].is_glass);
+		const auto vertices = mesh_vertices(model.meshes[0]);
+		mu_test(vertices.front().glass == 0 && (vertices.back().glass == 1) == model.meshes[0].faces[1].is_glass);
+		return model.meshes[0].faces[1].is_glass;
+	};
+	mu_test(is_glass("0 0 255", 2) && is_glass("40 40 160", 2));
+	mu_test(!is_glass("0 0 255", 9)); // an aircraft that is painted blue
+	// a stripe along the whole aircraft, of three faces, and a window of the same color
+	auto parser = parser_from_str("SURF\nV 0 0 0\nV 9 0 0\nV 9 0 10\nV 0 0 10\nV 0 1 0\nV 0 1 4\nV 0 1 6\nV 0 1 10\nV 0 1.3 0\nV 0 1.3 4\nV 0 1.3 6\nV 0 1.3 10\n"
+		"V 0 2 9\nV 0 2 9.5\nV 0 2.3 9.5\nV 0 2.3 9\n"
+		"F\nC 90 90 90\nN 0 0 0 0 1 0\nV 0 1 2 3\nE\n"
+		"F\nC 0 0 255\nN 0 0 0 1 0 0\nV 4 5 9 8\nE\nF\nC 0 0 255\nN 0 0 0 1 0 0\nV 5 6 10 9\nE\nF\nC 0 0 255\nN 0 0 0 1 0 0\nV 6 7 11 10\nE\n"
+		"F\nC 0 0 255\nN 0 0 0 1 0 0\nV 12 13 14 15\nE\nE\n");
+	mu::Vec<Mesh> airliner;
+	airliner.push_back(_mesh_from_srf_str(parser, "test"));
+	meshes_find_glass(airliner);
+	mu_test(airliner[0].faces.size() == 5);
+	mu_test(!airliner[0].faces[1].is_glass && !airliner[0].faces[2].is_glass && !airliner[0].faces[3].is_glass && airliner[0].faces[4].is_glass);
+	mu_test(!is_glass("0 0 98", 2) && !is_glass("90 160 200", 2) && !is_glass("255 0 0", 2)); // a roundel, light blue and red paint
+}
+
 TEST_SUITE(test_canvas_mesh_transparent_faces) {
 	auto mesh = _mesh(
 		"SURF\nV 0 0 0\nV 3 0 0\nV 0 0 3\nV 0 9 0\n"
@@ -189,7 +256,7 @@ TEST_SUITE(test_canvas_size_on_screen) {
 	_world_init(world);
 	const AABB box {{-1, -1, -1}, {1, 1, 1}};
 	const auto size_at = [&](glm::vec3 position) {
-		return canvas_size_on_screen(world, canvas_projection_view_model(world, glm::translate(position)), box);
+		return canvas_size_on_screen(world, canvas_around_camera(world, glm::translate(position)), box);
 	};
 
 	const float at_50 = size_at({0, 0, 50}), at_500 = size_at({0, 0, 500});
@@ -204,7 +271,7 @@ TEST_SUITE(test_canvas_size_on_screen) {
 	mu_test(size_at({0, +100, 50}) == 0);
 	mu_test(size_at({-20, 0, 50}) > 0);
 
-	mu_test(canvas_size_on_screen(world, world.mats.projection_rotation, AABB { glm::vec3{+FLT_MAX}, glm::vec3{-FLT_MAX} }) == 0); // no vertices
+	mu_test(canvas_size_on_screen(world, glm::mat4(1), AABB { glm::vec3{+FLT_MAX}, glm::vec3{-FLT_MAX} }) == 0); // no vertices
 
 	// in the fog
 	world.environment.visibility = 1000;
@@ -216,58 +283,89 @@ TEST_SUITE(test_canvas_size_on_screen) {
 	mu_test(size_at({0, 0, 1600}) > 0);
 }
 
+static float _level_light(const canvas::Atmosphere& self) { // green, on level ground
+	return self.ambient.g + self.sunlight.g * std::max(-self.light_dir.y, 0.0f);
+}
+
 TEST_SUITE(test_canvas_atmosphere) {
 	World world {};
-	world.scenery.root_fld.sky_color = {0, 0, 1};
 	world.camera.position = {0, -100, 0};
+	const auto at = [&](float hour) {
+		world.environment.hour = hour;
+		return canvas_atmosphere(world);
+	};
 
-	// level ground has the colors of the files, and things can be seen as far as `visibility`
-	const auto day = canvas_atmosphere(world);
-	const auto level_light = day.ambient + day.sunlight * -day.sun_dir.y;
-	mu_test(almost_equal(level_light, glm::vec3(1, 1, 1)));
-	mu_test(day.sun_dir.y < 0); // it shines from above
-	mu_test(day.shadow_strength > 0);
-	const float d = day.fog_density * world.environment.visibility;
+	// level ground has the colors of the files at noon, and things can be seen as far as `visibility`
+	const auto day = at(12);
+	mu_test(_is_near(_level_light(day), 1, 0.15f));
+	mu_test(day.light_dir == day.sun_dir && almost_equal(day.sun_dir, world.settings.rendering.light_dir));
+	mu_test(day.stars == 0 && day.sky_night == glm::vec3(0, 0, 0));
+	const float d = day.haze_density * world.environment.visibility;
 	mu_test(almost_equal(std::exp(-d*d), 0.05f));
 
-	world.environment.night = true;
-	const auto night = canvas_atmosphere(world);
-	mu_test(night.sky_color.b < day.sky_color.b / 5);
-	mu_test(night.haze_color.r < day.haze_color.r / 5);
-	mu_test(night.haze_color.b > 0.1f && night.sky_color.b > 0.05f); // black mountains are visible in front of it
-	mu_test(night.ambient.r < day.ambient.r && night.sunlight.r < day.sunlight.r);
-	mu_test(night.shadow_strength == 0);
-	world.environment.night = false;
+	// the sun rises in the east and sets in the west, and evenings are darker and red
+	mu_test(at(8).sun_dir.x > 0.5f && at(16).sun_dir.x < -0.5f);
+	float before = _level_light(day);
+	for (float hour = 12.25f; hour <= 24; hour += 0.25f) {
+		const auto now = at(hour);
+		mu_test(_level_light(now) < before + 0.01f);
+		mu_test(_level_light(now) > 0.02f); // black mountains are visible in front of the sky
+		mu_test(now.light_dir.y < 0.07f); // whatever shines isn't far below the horizon
+		before = _level_light(now);
+	}
+	const auto evening = at(17.8f), night = at(0);
+	mu_test(evening.sunlight.r > 2 * evening.sunlight.b && day.sunlight.r < 1.5f * day.sunlight.b);
+	mu_test(_level_light(night) < 0.15f * _level_light(day));
+	mu_test(night.light_dir == -night.sun_dir && night.light_dir.y < -0.8f && night.stars == 1); // the moon
+	mu_test(almost_equal(_level_light(at(24)), _level_light(night)));
 
+	// from high up the ground looks the same, and what faces the sun isn't too bright on any evening
+	for (const float altitude : {3000.0f, 10000.0f, 200000.0f}) {
+		world.camera.position.y = -altitude;
+		const auto high = at(12);
+		mu_test(_is_near(high.ambient_ground.r, day.ambient_ground.r, 0.1f * day.ambient_ground.r));
+		mu_test(_is_near(high.sunlight_ground.r, day.sunlight_ground.r, 0.1f * day.sunlight_ground.r));
+		for (float hour = 12; hour < 24; hour += 0.1f) {
+			const auto now = at(hour);
+			const auto most = glm::max(now.sunlight, now.sunlight_ground);
+			mu_test(std::max({most.r, most.g, most.b}) < 5);
+		}
+	}
+	world.camera.position.y = -100;
+
+	world.environment.hour = 12;
 	world.environment.clouds.push_back(CloudLayer { .coverage = 1, .bottom = 500, .top = 900 });
-	const auto below = canvas_atmosphere(world);
-	mu_test(below.sunlight.r < day.sunlight.r);
-	mu_test(below.shadow_strength == 0);
-	mu_test(below.fog_density == day.fog_density);
-	world.camera.position.y = -700;
-	mu_test(canvas_atmosphere(world).fog_density > 50 * day.fog_density);
-	world.camera.position.y = -1000;
-	const auto above = canvas_atmosphere(world);
-	mu_test(above.sunlight == day.sunlight && above.fog_density == day.fog_density);
+	world.environment.clouds.push_back(CloudLayer { .coverage = 0.5f, .bottom = 200, .top = 300 });
+	const auto cloudy = canvas_atmosphere(world);
+	mu_test(cloudy.clouds_count == 2 && cloudy.clouds[0].x == 200 && cloudy.clouds[1].x == 500); // the lowest first
+	mu_test(cloudy.clouds[0].w < cloudy.clouds[1].w && cloudy.clouds[1].w == 1);
+	// the shaders know what is below them, so the sun is the same
+	mu_test(cloudy.sunlight == day.sunlight && cloudy.sunlight_ground == day.sunlight_ground);
+	// it's darker there, but not dark
+	mu_test(cloudy.clouds_ambient.g < 0.7f * (day.sunlight_ground.g + day.ambient_ground.g) && cloudy.clouds_ambient.g > day.ambient_ground.g);
+	mu_test(cloudy.ambient_below.g < day.ambient_below.g);
 
-	// the ground is visible from above the haze, and fades evenly on the way into a cloud up there
-	world.environment.clouds[0] = CloudLayer { .coverage = 1, .bottom = 11000, .top = 12000 };
-	world.camera.position.y = -10000;
-	const float high = canvas_atmosphere(world).fog_density;
-	mu_test(high * 10000 < 0.5f && high > 0);
-	world.camera.position.y = -10999;
-	mu_test(canvas_atmosphere(world).fog_density < 1.1f * high);
-	world.camera.position.y = -11500;
-	mu_test(canvas_atmosphere(world).fog_density > 50 * day.fog_density);
-	world.camera.position.y = -1000;
+	// they go with the wind, and repeat far away
+	world.wind = {10, 0, -20};
+	world.sim.time = 5;
+	const auto later = canvas_atmosphere(world).clouds_origin, sooner = cloudy.clouds_origin;
+	mu_test(_is_near(std::fmod(sooner.x - later.x + 65536, 65536), 50, 0.1f) && _is_near(std::fmod(later.y - sooner.y + 65536, 65536), 100, 0.1f));
+
+	// nobody draws what isn't there, and what makes no sense
+	world.environment.clouds = {{0, 100, 200}, {1, 300, 300}, {NAN, 100, 200}, {1, NAN, 200}, {2, 100, 200}};
+	mu_test(canvas_atmosphere(world).clouds_count == 1 && canvas_atmosphere(world).clouds[0].z == 1);
+	world.environment.clouds.assign(9, CloudLayer { 0.5f, 100, 200 });
+	mu_test(canvas_atmosphere(world).clouds_count == 4);
+	world.settings.rendering.clouds = false;
+	mu_test(canvas_atmosphere(world).clouds_count == 0);
 
 	// what the debug window can set
 	world.settings.rendering.light_dir = {0, 0, 0};
 	world.settings.rendering.fog_enabled = false;
 	world.environment.visibility = 0;
 	const auto odd = canvas_atmosphere(world);
-	mu_test(odd.fog_density == 0);
-	mu_test(std::isfinite(odd.haze_density) && almost_equal(glm::length(odd.sun_dir), 1));
+	mu_test(odd.haze_density == 0);
+	mu_test(std::isfinite(_level_light(odd)) && almost_equal(glm::length(odd.sun_dir), 1));
 }
 
 TEST_SUITE(test_canvas_coarse_models) {
@@ -316,10 +414,10 @@ TEST_SUITE(test_canvas_shadows) {
 	world.camera.front = glm::normalize(glm::vec3{0, 1000, 500});
 	world.camera.target_pos = {0, 0, 0};
 	sys::cached_matrices_recalc(world);
-	world.canvas.atmosphere = canvas_atmosphere(world);
-
 	auto& plane = world.aircrafts[0];
 	const auto shadow = [&](float altitude) {
+		world.canvas.atmosphere = canvas_atmosphere(world);
+		canvas_shadows_place(world);
 		plane.translation = {0, -altitude, 0};
 		meshes_transform(plane.model.meshes, transformation_matrix(plane.translation, {}));
 		world.canvas.shadows.list.clear();
@@ -328,27 +426,62 @@ TEST_SUITE(test_canvas_shadows) {
 		return world.canvas.shadows.list;
 	};
 
+	// where the light goes through a point it meets the ground, and the sun sees both at the same place
 	const auto high = shadow(300);
 	mu_test(high.size() == 2);
-
-	// The light goes to the north and down. Vertex 0 of the plane falls on the ground, in front of the plane.
-	const auto& to_sun = world.canvas.atmosphere.sun_dir;
-	const auto vertex = glm::vec3(plane.model.meshes[0].transformation * glm::vec4(plane.model.meshes[0].vertices[0], 1));
+	const auto& cascades = world.canvas.shadows.cascades;
+	const auto& to_sun = world.canvas.atmosphere.light_dir;
+	const auto around_camera = glm::vec3(high[0].model * glm::vec4(plane.model.meshes[0].vertices[0], 1));
+	const auto vertex = around_camera + world.camera.position;
+	mu_test(_is_near(vertex, glm::vec3(plane.model.meshes[0].transformation * glm::vec4(plane.model.meshes[0].vertices[0], 1)), 0.001f));
 	const auto on_ground = vertex - to_sun * (vertex.y / to_sun.y);
-	mu_test(on_ground.z > 100);
-	const auto expected = canvas_projection_view_model(world, glm::translate(on_ground))[3];
-	const auto drawn = high[0].projection_view_model * glm::vec4(plane.model.meshes[0].vertices[0], 1);
-	mu_test(_is_near(glm::vec3(drawn) / drawn.w, glm::vec3(expected) / expected.w, 0.001f));
+	mu_test(on_ground.z > 100); // the sun is in the south
+	for (const auto& cascade : cascades) {
+		const auto seen = cascade.from_place * glm::vec4(around_camera, 1);
+		const auto ground_seen = cascade.from_place * glm::vec4(on_ground - world.camera.position, 1);
+		mu_test(_is_near(glm::vec3(seen.x, seen.y, 0), glm::vec3(ground_seen.x, ground_seen.y, 0), 0.001f));
+		mu_test(seen.z > ground_seen.z && seen.z < 1 && ground_seen.z > 0); // the greater depth is in front
+	}
 
-	mu_test(shadow(10)[0].strength > high[0].strength);
-	mu_test(shadow(SHADOW_ALTITUDE_MAX + 1).empty());
+	// a shadow of something behind the camera, which nobody sees itself. Nothing so small is in the coarsest one
+	world.camera.front = -world.camera.front;
+	world.camera.target_pos = world.camera.position + world.camera.front;
+	sys::cached_matrices_recalc(world);
+	const auto behind = shadow(300);
+	mu_test(behind.size() == 2 && world.canvas.meshes.list_regular.empty());
+	mu_test((behind[0].cascades & 0b1111) != 0 && (behind[0].cascades & 0b1000) == 0);
+	mu_test(cascades[0].texel < 0.2f && cascades[3].radius > 5000);
+
+	// The shadow of what is next to the camera is seen from near, although it's not in the picture itself
+	plane.coarse_model = model_from_srf_file(fixture_path("aircraft/tetra.srf"));
+	mesh_load_to_gpu(plane.coarse_model.meshes[0]);
+	world.camera.position.z = -30;
+	sys::cached_matrices_recalc(world);
+	mu_test(shadow(990).size() == 2 && world.canvas.meshes.list_regular.empty());
+	mu_test(canvas_model_is_coarse(world, 0, 0b1100) && !canvas_model_is_coarse(world, 0, 0b0100 | 0b0010));
+	world.settings.rendering.models = 2; // always the coarse one
+	mu_test(shadow(990).size() == 1);
+	world.settings.rendering.models = 0;
+	plane.coarse_model = {};
+
+	// texels stay at their places in the world when the camera moves
+	const auto texel_of = [&](glm::vec3 place) {
+		canvas_shadows_place(world);
+		const auto at = cascades[1].from_place * glm::vec4(place - world.camera.position, 1);
+		return glm::vec2(at) * cascades[1].radius / cascades[1].texel;
+	};
+	const auto before = texel_of({10, 0, 20});
+	world.camera.position += glm::vec3{3.3f, 0.7f, -2.1f};
+	const auto moved = texel_of({10, 0, 20}) - before;
+	mu_test(glm::length(moved - glm::round(moved)) < 0.05f);
 
 	world.settings.rendering.shadows = false;
 	mu_test(shadow(10).empty());
 	world.settings.rendering.shadows = true;
-	world.environment.night = true;
-	world.canvas.atmosphere = canvas_atmosphere(world);
+	world.environment.hour = 18.2f; // the sun is gone and the moon isn't there yet
 	mu_test(shadow(10).empty());
+	world.environment.hour = 0;
+	mu_test(!shadow(10).empty());
 	world.text_overlay_list.clear();
 }
 
@@ -378,7 +511,7 @@ TEST_SUITE(test_canvas_draws_between_steps) {
 		sys::camera_update(world);
 		sys::cached_matrices_recalc(world);
 		sys::aircrafts_prepare_render(world);
-		return glm::inverse(world.mats.projection_rotation) * world.canvas.meshes.list_regular.at(0).projection_view_model;
+		return world.canvas.meshes.list_regular.at(0).model;
 	};
 	const float between = render()[3].z;
 	mu_test(_is_near(world.camera.target_pos.z, 0.25f * translation.z, 0.001f));
@@ -432,7 +565,6 @@ TEST_SUITE(test_canvas_pictures) {
 	};
 
 	const auto& pictures = prepare_at({0, -100, 0});
-	mu_test(world.canvas.ground.last_gnd.color == fld.ground_color);
 	mu_test(pictures.size() == 2);
 	mu_test(pictures[0].list_primitives.size() == 1); // points aren't in it
 	mu_test(!pictures[0].on_terrain && pictures[1].on_terrain);

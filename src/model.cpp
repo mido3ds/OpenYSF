@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <numeric>
 #include <tuple>
 
 #include "parser.h"
@@ -116,18 +117,50 @@ static mu::Vec<int> _faces_layers(const Mesh& self) {
 	return layers;
 }
 
-mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
-	// normals of smooth vertices: of all faces around them, big ones count more
-	mu::Vec<glm::vec3> smooth_normals(self.vertices.size(), glm::vec3{0, 0, 0}, mu::memory::tmp());
-	for (const auto& face : self.faces) {
-		for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
-			const uint32_t* ids = &face.vertices_ids[i];
-			const float area = glm::length(glm::cross(self.vertices[ids[1]] - self.vertices[ids[0]], self.vertices[ids[2]] - self.vertices[ids[0]]));
-			for (int j = 0; j < 3; j++) {
-				smooth_normals[ids[j]] += normalize_or_zero(face.normal) * area;
+// Normals of round surfaces: at each corner of a face, of all faces around it, big ones count more.
+struct SmoothNormals {
+	struct Corner {
+		glm::vec3 place, normal; // the normal is as long as the area
+		uint32_t vertex;
+		auto key() const { return std::tie(place.x, place.y, place.z); }
+	};
+	mu::Vec<Corner> corners {mu::memory::tmp()}; // those at the same place are next to each other
+	float cos_max; // of the angle between faces with different vertices at the same place
+
+	explicit SmoothNormals(const Mesh& mesh) : cos_max(std::cos(glm::radians(mesh.is_smooth_by_angle ? 28.0f : 50.0f))) {
+		for (const auto& face : mesh.faces) {
+			for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
+				const uint32_t* ids = &face.vertices_ids[i];
+				const float area = glm::length(glm::cross(mesh.vertices[ids[1]] - mesh.vertices[ids[0]], mesh.vertices[ids[2]] - mesh.vertices[ids[0]]));
+				const auto normal = normalize_or_zero(face.normal) * area;
+				for (int j = 0; j < 3; j++) {
+					const auto& place = mesh.vertices[ids[j]];
+					if ((mesh.is_smooth_by_angle || mesh.vertices_has_smooth_shading[ids[j]]) && std::isfinite(place.x + place.y + place.z)) {
+						corners.push_back({ .place = place, .normal = normal, .vertex = ids[j] });
+					}
+				}
 			}
 		}
+		std::stable_sort(corners.begin(), corners.end(), [](const Corner& a, const Corner& b) { return a.key() < b.key(); });
 	}
+
+	// Files say which vertices are round, but where the color changes they have two of them, and one would see the seam.
+	glm::vec3 at(const Mesh& mesh, uint32_t vertex, const glm::vec3& face_normal) const {
+		const Corner here { .place = mesh.vertices[vertex] };
+		glm::vec3 sum {0, 0, 0};
+		auto it = std::lower_bound(corners.begin(), corners.end(), here, [](const Corner& a, const Corner& b) { return a.key() < b.key(); });
+		for (; it != corners.end() && it->place == here.place; it++) {
+			const bool is_same_vertex = it->vertex == vertex && !mesh.is_smooth_by_angle;
+			if (is_same_vertex || glm::dot(it->normal, face_normal) > cos_max * glm::length(it->normal)) {
+				sum += it->normal;
+			}
+		}
+		return normalize_or_zero(sum);
+	}
+};
+
+mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
+	const SmoothNormals smooth_normals(self);
 
 	const auto layers = _faces_layers(self);
 	mu::Vec<MeshVertex> buffer(mu::memory::tmp());
@@ -145,7 +178,7 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 			for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
 				uint32_t ids[3] {face.vertices_ids[i], face.vertices_ids[i+1], face.vertices_ids[i+2]};
 
-				// Order the corners so that OpenGL sees the front of the triangle where its normal points to.
+				// Order the corners so that the GPU sees the front of the triangle where its normal points to.
 				const auto winding_normal = normalize_or_zero(glm::cross(self.vertices[ids[1]] - self.vertices[ids[0]], self.vertices[ids[2]] - self.vertices[ids[0]]));
 				auto face_normal = normalize_or_zero(face.normal);
 				if (face_normal == glm::vec3{0, 0, 0}) {
@@ -158,9 +191,9 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 					auto normal = face_normal;
 					if (face.bright) {
 						normal = {0, 0, 0};
-					} else if (self.vertices_has_smooth_shading[id]) {
+					} else if (self.is_smooth_by_angle || self.vertices_has_smooth_shading[id]) {
 						// the other side of a thin wing has the same vertices, but isn't the same surface
-						const auto smooth_normal = normalize_or_zero(smooth_normals[id]);
+						const auto smooth_normal = smooth_normals.at(self, id, face_normal);
 						if (glm::dot(smooth_normal, face_normal) > 0) {
 							normal = smooth_normal;
 						}
@@ -172,6 +205,7 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 						.uv = {0, 0},
 						.one_sided = face.twin == FaceTwin::BACK ? 1.0f : 0.0f,
 						.layer = (float) layers[f],
+						.glass = face.is_glass ? 1.0f : 0.0f,
 					});
 					center += self.vertices[id];
 				}
@@ -189,7 +223,11 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 }
 
 void mesh_load_to_gpu(Mesh& self) {
-	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2, float, float>(mesh_vertices(self));
+	self.gpu_buf = gpu_buf_new(mesh_vertices(self));
+	self.bounds = { glm::vec3{+FLT_MAX}, glm::vec3{-FLT_MAX} };
+	for (const auto& v : self.vertices) {
+		self.bounds = { glm::min(self.bounds.min, v), glm::max(self.bounds.max, v) };
+	}
 
 	for (auto& child : self.children) {
 		mesh_load_to_gpu(child);
@@ -197,7 +235,7 @@ void mesh_load_to_gpu(Mesh& self) {
 }
 
 void mesh_unload_from_gpu(Mesh& self) {
-	gl_buf_free(self.gl_buf);
+	gpu_buf_free(self.gpu_buf);
 
 	for (auto& child : self.children) {
 		mesh_unload_from_gpu(child);
@@ -474,6 +512,100 @@ Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name) {
 	return mesh;
 }
 
+// A stripe along an airliner has the blue of its windows. Glass that hangs together and is long but not high is one.
+static void _stripes_arent_glass(Mesh& mesh, float model_length) {
+	struct Corner {
+		glm::vec3 place;
+		size_t face;
+		auto key() const { return std::tie(place.x, place.y, place.z); }
+	};
+	mu::Vec<Corner> corners(mu::memory::tmp());
+	for (size_t f = 0; f < mesh.faces.size(); f++) {
+		for (const auto id : mesh.faces[f].vertices_ids) {
+			if (const auto& place = mesh.vertices[id]; mesh.faces[f].is_glass && std::isfinite(place.x + place.y + place.z)) {
+				corners.push_back({ place, f });
+			}
+		}
+	}
+	std::sort(corners.begin(), corners.end(), [](const Corner& a, const Corner& b) { return a.key() < b.key(); });
+
+	// faces that share a corner belong to the same piece, which has the name of one of them
+	mu::Vec<size_t> next(mesh.faces.size(), 0, mu::memory::tmp());
+	std::iota(next.begin(), next.end(), 0);
+	const auto piece_of = [&next](size_t face) {
+		while (next[face] != face) {
+			face = next[face] = next[next[face]];
+		}
+		return face;
+	};
+	for (size_t i = 1; i < corners.size(); i++) {
+		if (corners[i].place == corners[i-1].place) {
+			next[piece_of(corners[i].face)] = piece_of(corners[i-1].face);
+		}
+	}
+	mu::Vec<AABB> boxes(mesh.faces.size(), AABB { glm::vec3(INFINITY), glm::vec3(-INFINITY) }, mu::memory::tmp());
+	for (const auto& corner : corners) {
+		auto& box = boxes[piece_of(corner.face)];
+		box.min = glm::min(box.min, corner.place);
+		box.max = glm::max(box.max, corner.place);
+	}
+	for (size_t f = 0; f < mesh.faces.size(); f++) {
+		const auto& box = boxes[piece_of(f)];
+		const auto size = box.max - box.min;
+		mesh.faces[f].is_glass = mesh.faces[f].is_glass && !(size.z > 0.5f * model_length && size.y < 0.1f * size.z);
+	}
+}
+
+// Files have no word for glass, but nearly all aircraft have blue canopies and windows. The roundels of the RAF are darker, and where much
+// of an aircraft is blue it's paint. shortcut: other small blue things count too, like the nose of the SU-27. Make a list of names when that is ever wrong
+void meshes_find_glass(mu::Vec<Mesh>& meshes) {
+	constexpr float SHARE_MAX = 0.2f; // of the area of the model
+	const auto is_blue = [](const glm::vec4& c) { return c.a == 1 && c.b > 0.505f && c.r <= 0.55f * c.b && c.g <= 0.55f * c.b; };
+	const auto area_of = [](const Mesh& mesh, const Face& face) {
+		float area = 0;
+		for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
+			const auto &a = mesh.vertices[face.vertices_ids[i]], &b = mesh.vertices[face.vertices_ids[i+1]], &c = mesh.vertices[face.vertices_ids[i+2]];
+			area += glm::length(glm::cross(b - a, c - a));
+		}
+		return area;
+	};
+	struct Blue {
+		glm::vec4 color;
+		float area;
+	};
+	mu::Vec<Blue> blues(mu::memory::tmp()); // a model has few
+	const auto blue_of = [&blues](const glm::vec4& color) {
+		return std::find_if(blues.begin(), blues.end(), [&color](const Blue& blue) { return blue.color == color; });
+	};
+	float all = 0, length = 0;
+	meshes_foreach(meshes, [&](Mesh& mesh) {
+		float first = INFINITY, last = -INFINITY;
+		for (const auto& vertex : mesh.vertices) {
+			first = std::min(first, vertex.z);
+			last = std::max(last, vertex.z);
+		}
+		length = std::max(length, last - first);
+		for (const auto& face : mesh.faces) {
+			const float area = area_of(mesh, face);
+			all += area;
+			if (is_blue(face.color)) {
+				auto blue = blue_of(face.color);
+				blue = blue == blues.end() ? blues.insert(blue, Blue { face.color }) : blue;
+				blue->area += area;
+			}
+		}
+		return true;
+	});
+	meshes_foreach(meshes, [&](Mesh& mesh) {
+		for (auto& face : mesh.faces) {
+			const auto blue = is_blue(face.color) ? blue_of(face.color) : blues.end();
+			face.is_glass = blue != blues.end() && blue->area < SHARE_MAX * all;
+		}
+		_stripes_arent_glass(mesh, length);
+		return true;
+	});
+}
+
 void _model_adjust_after_loading(Model& self) {
 	// CNT is the pivot of the mesh in the coordinates of its vertices, POS is where the pivot goes to in the parent.
 	// POS of children is in the coordinates of the parent's vertices, so its CNT comes off them as well.
@@ -496,6 +628,17 @@ void _model_adjust_after_loading(Model& self) {
 
 	meshes_transform(self.meshes, glm::identity<glm::mat4>());
 	meshes_find_twins(self.meshes);
+	meshes_find_glass(self.meshes);
+
+	bool is_any_smooth = false;
+	meshes_foreach(self.meshes, [&is_any_smooth](Mesh& mesh) {
+		is_any_smooth = is_any_smooth || std::find(mesh.vertices_has_smooth_shading.begin(), mesh.vertices_has_smooth_shading.end(), true) != mesh.vertices_has_smooth_shading.end();
+		return true;
+	});
+	meshes_foreach(self.meshes, [is_any_smooth](Mesh& mesh) {
+		mesh.is_smooth_by_angle = !is_any_smooth;
+		return true;
+	});
 }
 
 // move the mesh out of the map, and its children with it

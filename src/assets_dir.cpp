@@ -19,7 +19,7 @@ mu::Str assets_path(mu::StrView relative_path) {
 	return mu::str_format("{}/{}", _assets_dir(), relative_path);
 }
 
-// all that the program can't start without
+// All that the program can't start without. Whatever is missing in them is only not seen or heard.
 static mu::Str _first_missing_path() {
 	std::error_code err;
 	for (const char* subdir : {"aircraft", "ground", "misc", "scenery", "sound"}) {
@@ -27,9 +27,7 @@ static mu::Str _first_missing_path() {
 			return assets_path(subdir);
 		}
 	}
-
-	const auto ground_tile = assets_path("misc/groundtile.png");
-	return std::filesystem::is_regular_file(ground_tile.c_str(), err) ? mu::Str() : ground_tile;
+	return {};
 }
 
 mu::Str assets_missing_message() {

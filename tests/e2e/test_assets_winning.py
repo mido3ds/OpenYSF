@@ -37,9 +37,14 @@ class Winning(unittest.TestCase):
 
     def test_duels(self):
         """missions without goals end when nobody is left to shoot down, and the computer can do that with some lives"""
+        for duels in filter(None, harness.shard([None] * len(MISSIONS) + [DUELS[::2], DUELS[1::2]])):
+            with self.subTest(duels=duels):
+                self.fight(duels)
+
+    def fight(self, duels):
         outcomes = {}
         with harness.original_game(timeout=250) as game:
-            for mission in harness.shard([name for name in DUELS if name in game.names("missions")]):
+            for mission in [name for name in duels if name in game.names("missions")]:
                 game.command("load-mission", mission)
                 game.step()
                 game.command("pilot", game.state()["player"], "dogfight")

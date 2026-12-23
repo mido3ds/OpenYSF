@@ -521,6 +521,11 @@ static void _place_all(World& world) {
 			_refuse(world, "This field has no gates for a race, take another one");
 			return;
 		}
+		for (size_t i = 0; i < self.race.gates.size(); i++) {
+			constexpr float SPACE = 150; // metres on both sides, for whoever flies low from gate to gate
+			const auto &from = self.race.gates[i].pos, &to = self.race.gates[(i+1) % self.race.gates.size()].pos;
+			nature_clear(world.scenery.nature, {from.x, from.z}, {to.x, to.z}, SPACE);
+		}
 		self.race.laps = settings.laps;
 		self.race.racers = {{ .id = self.player }};
 		for (int i = 0; i < settings.opponents; i++) {

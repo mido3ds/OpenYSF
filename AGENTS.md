@@ -5,7 +5,7 @@ Last updated: 2026-12-23
 OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
 - Reads native YS formats: `.fld` (terrain), `.stp` (starts), `.dat` (params), `.dnm` (model), `.srf` (mesh), `.yfs` (missions)
 - Implements full flight model (lift/drag/thrust/weight), CLA/STA animation, scenery hierarchy
-- Stack: SDL2 + OpenGL 3.3 + ImGui + ImPlot + GLAD + FreeType + glm + mu (custom util lib)
+- Stack: SDL 3 with SDL_GPU (Metal, Vulkan) + ImGui + ImPlot + FreeType + glm + mu (custom util lib)
 - Main contributor: Mahmoud Adas.
 
 ## Golden Rule: Assets Are Read-Only
@@ -18,7 +18,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/main.cpp` | Arguments and the interactive loop, nothing else |
 | `src/world.h` | `World`, `Events`, `Signals`, `SIM_DT`, `Collision`, and the declarations of all systems |
 | `src/loop.cpp` | `game_init`, `game_free`, `sim_advance`, `render_frame`, frame timer |
-| `src/window.cpp` | SDL window and GL context (off-screen framebuffer when headless) |
+| `src/window.cpp` | SDL and its window, which stays hidden when headless |
 | `src/input.{h,cpp}` | `Input`, SDL events of keyboard, mouse and joysticks to `Events` |
 | `src/control_assignment.cpp` | `config/ctlassign.cfg`, the default keys, and the tables of functions that keys and axes can have |
 | `src/control.cpp` | `--control`: the commands that scripts and tests drive the game with |
@@ -43,7 +43,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/collision_model.{h,cpp}` | Triangles of a collision model, do two of them touch on their way, segment against one |
 | `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
 | `src/effects.{h,cpp}` | Particles and trails: explosions, fire, smoke, vapor, contrails, tracers, landing lights |
-| `src/weather.cpp` | `wind_at` (turbulence), single clouds and `cloud_density_at` |
+| `src/weather.cpp` | `wind_at` (turbulence) and `cloud_density_at` |
+| `src/clouds.{h,cpp}`, `src/shaders/clouds*`, `cloud_*` | Pictures of clouds. `clouds.h` says where they are, for the simulation and the picture |
 | `src/camera.{h,cpp}` | All views, projection, cached matrices |
 | `src/sub_window.cpp` | Menu of the second picture in the corner, `render_frame` draws it |
 | `src/airport.{h,cpp}` | `World::airports`: runways, their ILS, decks to land on, ways to taxi |
@@ -81,13 +82,21 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/projectiles.cpp` | How rounds, missiles, bombs and flares fly, seekers, fuses, what they hit, `aircraft_bomb_impact` |
 | `src/weapons_render.cpp` | Models of weapons under the wings and in the air |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
-| `src/canvas_shaders.h` | All GLSL |
-| `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
+| `src/shaders/` | All GLSL. `world.glsl` is what they share, `uniforms.h` what C++ tells them, `atmosphere.h` the air, for both |
+| `tools/shaders/` | Compiles them while the game is built, to `shaders.gen.h` |
+| `src/terrain.{h,cpp}`, `src/shaders/terrain.h` | Finer shape of the mountains, for the simulation and the picture |
+| `src/shaders/land.glsl`, `land_texture.frag`, `patterns.glsl` | What the ground consists of, and the pictures of it, all by code |
+| `src/land_map.{h,cpp}`, `src/shaders/land_map*` | Sea and flat land seen from above, with bent coasts, for the simulation and the picture |
+| `src/shaders/water.glsl` | How seas, lakes and rivers look |
+| `src/nature.{h,cpp}`, `src/shaders/nature.h` | Where trees, fields and villages are, who touches them, and clearings, for the simulation and the picture |
+| `src/nature_render.cpp`, `src/shaders/trees*`, `houses*`, `leaves_texture.frag` | Their shapes, and which of them are drawn |
+| `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
+| `src/sprites.cpp` | Pictures of smoke and fire (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
 | `src/field.{h,cpp}` | `.fld` |
 | `src/dat.{h,cpp}`, `src/stp.{h,cpp}`, `src/templates.{h,cpp}` | `.dat`, `.stp`, `.lst` |
 | `src/parser.{h,cpp}` | Generic text parser (str, pos, line): accept/peek/expect/panic |
-| `src/math.{h,cpp}`, `src/graphics.{h,cpp}` | Geometry and flight math, OpenGL wrappers |
+| `src/math.{h,cpp}`, `src/gpu.{h,cpp}` | Geometry and flight math, the layer over SDL_GPU |
 | `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
 | `src/memory.h` | `memory_reset_tmp()` and `arena_reset()`, which free, see Contracts |
 | `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |
@@ -98,15 +107,16 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 ## Build System
 
 ```cmake
-cmake_minimum_required(VERSION 3.16) → C++20
+cmake_minimum_required(VERSION 3.24) → C++20
 option: OPENYSF_PEDANTIC_BUILD (OFF)
 
 Dependencies via CPM.cmake:
   - mu (github.com/mido3ds/mu) — custom utility lib (Arena, Vec, Map, string, file I/O, logging)
-  - SDL2 (release-2.24.1), SDL_image (release-2.6.2)
+  - SDL3 (release-3.4.22)
   - glm (0.9.9.8), freetype (VER-2-13-2, all features disabled)
   - portable-file-dialogs (0.1.0)
-  - _glad (extern/glad), _imgui (extern/imgui-1.85), _implot (extern/implot-0.16)
+  - imgui (v1.93.1), implot (v1.1)
+  - glslang and SPIRV-Cross (vulkan-sdk-1.4.370.0), only for tools/shaders
 
 Compile defs: OPENYSF_ASSETS_DIR, OPENYSF_FONT_FILE, OS_WINDOWS/LINUX/MACOS, COMPILER_{CLANG,GNU,MSVC}, DEBUG
 
@@ -127,6 +137,7 @@ FLAGS="-fsanitize=address,undefined -fno-sanitize=alignment -fno-omit-frame-poin
 cmake -S. -Bbuild-san -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$FLAGS"
 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build-san -j4
 ```
+`e2e_test_start` fails there now and then, because the sanitizer keeps what was freed. `ASAN_OPTIONS=quarantine_size_mb=1` shows if it's only that.
 
 The YSFLIGHT files are found by `--assets`, then the environment variable `OPENYSF_ASSETS_DIR`, then the
 CMake option of the same name (default `<repo>/assets`). In code use `assets_path("aircraft")`, never a literal path.
@@ -153,6 +164,7 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   The text files are written by hand, `generate.py` writes the images and sounds.
 - `tests/fixtures/instruments/` has radio stations, a scenery with them and an aircraft with a panel, `test_instruments.py` copies
   its `.lst` files into a copy of `tests/fixtures`.
+- `tests/fixtures/nature/` has 24 km of open land with a runway, a road and a strip of coast, for `test_nature` of both kinds.
 - `tests/fixtures/modes/` has a base with a race around it, a carrier, a fuel truck, a tank, a gun on wheels and a helicopter.
   `test_modes.py` plays every mode to its outcome, `test_assets_modes.py` begins them on the original sceneries.
 - `tests/unit/test_network.cpp` has a server and clients in one process, `tests/e2e/test_network.py` one process for each, all on the
@@ -215,9 +227,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `vehicle <index>` drives a ground object with the keys, `state` has `vehicle` then, and no player.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
-- `environment.night`, `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
-  metres) change light and weather, `settings.antialiasing` (samples), `settings.shadows`, `settings.fog`, `settings.light_dir` and
-  `settings.solid_clouds` how it is drawn.
+- `environment.hour` (0 to 24, `environment.night 1` is midnight), `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
+  metres) change light and weather, `settings.detail` (0 to 2), `settings.antialiasing` (samples), `settings.shadows`, `settings.fog` and
+  `settings.light_dir` how it is drawn.
 - `damage-ground <index> <points>` damages a ground object. `effects` of `state` counts the particles and points of trails that are
   visible, a picture is as before an explosion when both are 0 again.
 - `frame-time <n>` draws n frames as fast as possible and returns the milliseconds of one, to compare before and after a change.
@@ -278,7 +290,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Moving ground objects**: `sys::ground_objs_update` moves ships and vehicles along their ground path, and what stands on a deck
   goes with it. `Aircraft::deck_velocity` is that of the ground under the wheels.
 - **Airports**: `World::airports` is made when a scenery is loaded. Decks move, so find a runway again
-  (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now. `pilot_find_base` finds where a pilot can land.
+  (`runway_find`, `runway_find_nearest`, `runway_on_ground_obj`) for where it is now. Without an ILS the way down is 3 degrees, or steeper
+  where hills are below it. `pilot_find_base` finds where a pilot can land.
 - **Menus** of the receivers, autopilot, radio and sub window: one is open at a time, so whoever opens one calls `menus_close()`
   before. `menu_shown()` is what the HUD and `state` show, in every view. `events_collect` asks `menu_takes_digit()` and gives the
   digit to the menu as `Events::menu_digit` in place of the function of the key. The menu of the stations leaves out 7 and 8,
@@ -301,6 +314,31 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
   taxiway or airport). Nothing else may assume a flat ground at y=0. Aircraft use `world_surface_at(world, pos)`, which adds the
   decks of ships, bridges and islands (`CARRIER` in the `.dat`).
+- **Mountains** are finer than in the file: `terrain_height()` of `src/shaders/terrain.h` is the only place that knows their shape, C++ and
+  GLSL both compile it. Heights at the corners of a cell stay as in the file. Cells that are flat, small (`TERRAIN_CELL_MIN`), have a
+  hole, or that something of the scenery stands on (`_collect_kept`) stay as in the file at all. Missions don't count for that, because
+  others may play in the same scenery without them: `scenery_raised_at()` moves what they place on a slope.
+  Where a mountain stands in the sea its foot goes below 0, and of a cell with only one face the other half does. What of a refined cell is below
+  0 isn't there: the picture cuts it off, and `scenery_surface_at` finds the ground at 0. Only a terrain at sea level has such feet.
+- **Coasts** are bent by `coast_bend()` of `src/shaders/terrain.h`, up to some hundred metres, but not within 20 m of anything that somebody has built,
+  a start or a mountain, and little up to 700 m (`LandMap::Cell::bend`). What a mission places doesn't count (`Field::gobs_of_scenery`), others may not have it. `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
+  C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file.
+- **Trees and villages** are in no file, and as solid as they look: aircraft and `World::vehicle` crash into them (`DamageCause::TREE`, `HOUSE`), weapons,
+  gunners and cameras don't see them. They follow only from the scenery and `Nature::clearings`, never from settings, so they are the same for everybody
+  in a network game. `nature_chunk()` makes the trees of a square when somebody asks. Whoever puts something on the ground doesn't have to care:
+  `sys::nature_update` clears the place of each new ground object and its path, `aircrafts_park` the way ahead of an aircraft. Anything else that needs room calls `nature_clear()`,
+  and the network tells all others, so nobody hits a tree that somebody else doesn't see.
+  `growth_at()` of `src/shaders/nature.h` is the only place that knows where forests and fields are, C++ and GLSL both compile it.
+- **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
+  flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example
+  grass that lies on a runway, is still a picture on top, unless it's so big that it's rather the land around it (`built_max` in `land_map_make()`). A color is water by `is_water()` of `terrain.h`.
+- **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. `Face::is_glass` is guessed
+  by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
+- **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
+  moon, whatever `GNDSPECULAR` and `SPEC` of the file say.
+- **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
+  sand, rock and snow. Pictures of files, and what `Primitive2D::is_land` is false for (roads, runways, paint), stay as they are.
+  Its patterns repeat after a power of two of metres up to 16384, else they jump when `Frame::tile_origin` does.
 - **Pictures**: `Picture2D`s lie flat on the ground, or on a terrain of the same height. They cover each other in the order of
   the file, and have no depth of their own, see `_pictures_prepare_render` before moving them.
 - **Starts**: `aircraft_set_start()` puts it somewhere, and the next `sim_load()` does the rest: on its wheels (`should_be_parked`), or in
@@ -354,20 +392,37 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `aircraft_pose_shown(world, aircraft)`, not `Aircraft::translation`. In headless and controlled games both are the same.
 - **Matrices**: things are drawn relative to the camera, by `canvas_around_camera()` or `canvas_projection_view_model()`. Never
   multiply `mats.projection_view` with a place in the world, floats are too coarse for that a few kilometres from the origin.
-- **Shaders** start with `GLSL_WORLD_FUNCTIONS` and are used by `_program_use()`. What has a place in the world writes
-  `gl_FragDepth = depth_at(w)`, because the depth buffer is logarithmic, and mixes with `haze_color` by `fog_visible()`.
-- **Light and weather**: `World::environment` has night, visibility, turbulence and cloud layers. Missions and menus write it.
-  `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads. A layer up to `CLOUDS_OVERCAST` consists of
-  single clouds, each square of a grid always has the same one, and `cloud_density_at()` says how much one hides.
+- **Shaders** are files of `src/shaders`: `<name>.vert` becomes `shaders::<NAME>_VERT`. Vertices have the attributes of the shader in
+  their order without gaps, those named `instance_*` are one for each instance. What C++ gives them is a struct of `uniforms.h`, which both read.
+  Slot 0 is always `Frame`, set once for each view by `_frame_uniforms_set()`. Places in them are around the camera, with the axes of the
+  world. Whatever includes `world.glsl` needs the sky and the shadows, so bind textures by `_textures_use()`, and declare them by `TEXTURE(n)`.
+- **Colors** of files are for the eye. A shader makes them `linear()` before it multiplies them with light, puts the air in front by
+  `through_air()`, and `shown()` is the last thing it does. What shines by itself has exactly the color of the file, by `shining_through_air()`.
+- **Depth** is `near / distance`, so 0 is infinitely far away, the greater one is in front, and a float is exact enough from a cockpit to
+  the horizon. To draw something above what it lies on make its `gl_Position.z` a little greater, `gl_FragDepth` is slow.
+- **Light and weather**: `World::environment` has hour, visibility, turbulence and cloud layers. Missions and menus write it, and the hour
+  doesn't go on in a flight. Ask `environment_is_night()`, it's day from about 6 to 18.
+  `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads: `light_dir` is the sun, or the moon at night. There
+  is more sun and less light of the sky high up, so it has both for the ground and for the camera, and `light_on()` mixes them.
+- **Clouds** are volumes: `cloud_cover_at()` and `cloud_depth()` of `src/shaders/clouds.h` are the only place that knows where one is, C++ and GLSL both compile it,
+  and only the picture adds billows. A layer up to `CLOUDS_OVERCAST` has holes. They stand still in a space that goes with the wind and repeats after `CLOUDS_PERIOD`.
+  At most `CLOUD_LAYERS_MAX` layers are drawn. For each view `clouds.frag` draws them alone, with their distance, before anything else. Whatever is drawn after that
+  asks `clouds_before(place)` for what of them is in front of it, which `through_air()` does, so nothing has to be sorted. `Atmosphere::sunlight` and `ambient`
+  are those of a clear sky, `sun_through_clouds()` and `ambient_at()` say what of them arrives at a place.
+- **Shadows**: `canvas_shadows_place()` puts four squares of growing size around the camera, seen from the sun. What throws a shadow is added
+  with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself. `light_on()` reads them, for
+  everything but the inside of the cockpit.
 - **Effects**: `effects_update` is the last system of a step. It reads what happened, `World::damage_events` and
   `World::weapon_events` with the time of this step, and what is there: `World::projectiles`, `AircraftWeapons::smoke_on`, damage,
   forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their
   place follows from their age. Both have a fixed budget, the new ones replace the old ones. Whatever leaves a trail keeps the
   serial of its end and gives it to `effects_trail()` in each step.
-- **Sprites**: smoke, fire and clouds are quads around the camera (`canvas::Sprite`), and `canvas_render_transparent` sorts them
+- **Sprites**: smoke and fire are quads around the camera (`canvas::Sprite`), and `canvas_render_transparent` sorts them
   together with the transparent faces of models. `glow` 1 only adds light, 0 covers what is behind and is lit by the sun.
-- **OpenGL errors**: each pass ends with `gl_process_errors(__func__)`, which panics in debug builds. Culling stays off, some
-  shipped models are open. A sampler always has a texture, `Canvas::white_texture` if there is none.
+- **GPU**: only `gpu.h` talks to SDL_GPU. A pipeline is described where it's used, `gpu_pipeline_use()` keeps those that were made.
+  What is drawn once and stays (`_view_begin`) needs a `gpu_frame_split()` after it. Vertices of one frame go by `gpu_stream()`, and nobody waits for the GPU but `gpu_wait()`. Without a device buffers and textures are empty, and
+  the simulation runs. A debug build panics at any mistake that SDL finds. Nothing is culled, some shipped models are open. A shader
+  always gets a texture, `Canvas::white_texture` if there is none.
 - **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
   friends, otherwise scripts can't control it. It never compares a key to do something in the game: that is a function in
   `BUTTON_FUNCTIONS` or `AXIS_FUNCTIONS`. To implement one that has no event yet, add a member to `Events` and put it there,
@@ -411,7 +466,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 struct World {
   bool headless, ivec2 headless_size
   bool controlled                          // by control_loop()
-  SDL_Window*, SDL_GLContext
+  SDL_Window*
 
   ImGuiWindowLogger (arena-backed log buffer)
   mu::Str imgui_ini_file_path
@@ -441,7 +496,7 @@ struct World {
 
   Camera                                   // see Camera System
   SubWindow { is_open, menu_is_open, Camera, Events }
-  PerspectiveProjection                    // near=0.01, far=100000, fovy=45°, center (SCRNCNTR), magnification
+  PerspectiveProjection                    // near=0.01, no far plane, fovy=45°, center (SCRNCNTR), magnification
   CachedMatrices                           // view, proj, view·proj + inverses
 
   Signals                                  // quit, wnd_configs_changed, scenery_loaded
@@ -455,7 +510,7 @@ struct World {
   Replay replay                            // recording of this flight
   Shell shell                              // menus around the flight
   Settings                                 // fullscreen, fps limit, rendering options
-  Environment { night, visibility, clouds, turbulence }, vec3 wind
+  Environment { hour, visibility, clouds, turbulence }, vec3 wind
 
   Canvas                                   // deferred render command buffer (arena-allocated)
   mu::Str screenshot_path                  // render_frame saves the frame there
@@ -488,7 +543,7 @@ Mesh {                                    // SRF/DNM mesh node
   mu::Vec<Mesh> children
   mu::Vec<AnimationState> animation_states  // STA array
   AnimationState initial_state              // POS
-  GLBuf gl_buf                            // MeshVertex[], opaque faces first
+  GpuBuf gpu_buf                          // MeshVertex[], opaque faces first
   size_t num_opaque_vertices; mu::Vec<TransparentFace> transparent_faces
   glm::vec3 cnt, translation, rotation; bool visible
 }
@@ -548,7 +603,7 @@ Aircraft {                                // per-instance
   step_start                               // pose before the last step, for collisions and aircraft_pose_shown()
 }
 
-Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo>; SceneryGround ground }
+Scenery { SceneryTemplate; Field root_fld; Vec<StartInfo>; SceneryGround ground; LandMap land_map; Nature nature }
 
 GroundObj { GroundObjTemplate; Model; DATMap
   AABB initial/current; vec3 translation; LocalEulerAngles angles
@@ -574,12 +629,13 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
     airports_load         runways of a new scenery, its traffic
     mode_load             everybody that a new game mode brings
     aircrafts_park        put aircraft on their wheels, on the ground or a deck
+    nature_update         no trees where something new stands, forget those that nobody has needed for long
   collisions_begin_step   remember where everything is, in step_start
   mission_update          orders to pilots, events, controller, goals
   aircrafts_update        user controls, menus, pilots, gunners, physics, animation
   vehicle_update          keys of the user to World::vehicle
   ground_objs_update      move ships and vehicles, and who stands on them
-  models_handle_collision who touched whom to World::collisions, damage
+  models_handle_collision who touched whom to World::collisions, or a tree or a house, damage
   aircrafts_handle_crashes damage by the ground
   projectiles_update      missiles, rounds and bombs fly and hit
   weapons_update          lock on, fire what the triggers want
@@ -590,7 +646,7 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
 network_update          tell them what happened
 render_frame
   projection_update, camera_update, cached_matrices_recalc
-  scenery/aircrafts/ground_objs/collisions/effects/clouds _prepare_render, canvas_render_*
+  scenery/nature/aircrafts/ground_objs/collisions/effects _prepare_render, canvas_render_*
   the same again from cached_matrices_recalc on for the sub window, if it's open
   hud, network and bomb sight _prepare_render, above both pictures
   imgui windows and shell_draw, swap, reset tmp memory
@@ -688,31 +744,38 @@ Do NOT invent custom keys — only parse keys that exist in the actual `.dat` fi
 
 ## Rendering Pipeline (Canvas — deferred, arena-allocated)
 ```
-canvas_rendering_begin        bind Canvas::target, a multisampled framebuffer, and clear it
-  → canvas_render_ground         sky, horizon and endless ground (last GND set wins), no depth
+canvas_rendering_begin
+  sky_tables_update             light of the sky by direction, only when the hour, the haze or the altitude has changed
+  _land_textures_make, terrain_textures_make   once, when they are needed for the first time
+  land_pictures_update          squares of the land map that the camera has come to
+  _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
+  cloud_pictures_draw           clouds and their distances, to small pictures of their own
+  begin a pass to Canvas::target, which has several samples of each pixel, and clear it
+  → canvas_render_ground         sky, sun, moon, stars, and all flat land and water of the land map, no depth
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
   → canvas_render_scenery        terrains, field meshes, pictures on terrains
+  → canvas_render_nature         houses, and trees whose leaves are cut out by the samples of a pixel
   → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
-  → canvas_render_shadows        flattened aircraft and ground objects, each pixel gets dark once (stencil), on decks too
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
-  → canvas_render_clouds         both sides of overcast layers, and of all without settings.solid_clouds
-  → canvas_render_transparent    transparent faces and sprites (smoke, fire, single clouds), the farthest first
+  → canvas_render_transparent    transparent faces and sprites (smoke, fire), the farthest first
   → canvas_render_axes, _lines, _text       debug gizmos, force vectors and their labels
   → canvas_render_hud_geoms, _hud_text      HUD, [0,1] coordinates
-canvas_resolve                copy to the window
+canvas_resolve                end of the pass, target.picture has one color for each pixel now
   → imgui_rendering_begin/end    debug UI
-canvas_rendering_end          save the screenshot, swap, arena_reset
+canvas_rendering_end          hand all to the GPU, which copies it to the window. Save the screenshot, arena_reset
 ```
-- Sun: `settings.rendering.light_dir`, default of `config/flight.cfg` (`LIGHTSRCD`). Level ground has exactly the colors of the files.
+- Sun: at noon it's at `settings.rendering.light_dir`, default of `config/flight.cfg` (`LIGHTSRCD`). It rises in the east at 6 and sets at 18.
+  Its light and that of the sky come from a model of the air (Hillaire 2020), `SKY` of the files isn't used.
 - Places of `canvas::hud` go from 0 to 1, y up, but radii are parts of the width. `HudPen` knows that. Lines and letters get bigger
   with the picture, `HUD_HEIGHT` is where a pixel is a pixel.
 - Lights that are too far away for `LIGHT_MIN_PIXELS` fade by day, and stay bright at night.
-- `mesh_vertices()` makes the triangles: the winding agrees with N, vertices with `R` are smooth, bright faces have no normal.
+- `mesh_vertices()` makes the triangles: the winding agrees with N, vertices with `R` are smooth, bright faces have no normal. If no vertex of a model has
+  `R` the angle between faces decides (`SmoothNormals`).
 - `MeshVertex::layer` counts on how many bigger faces a face lies, `_faces_layers()` finds them. The shader draws each a little nearer,
   or dials and markings would flicker.
-- Lines are quads by `_line_push()`, because `glLineWidth()` does nothing on macOS.
+- Lines are quads by `_line_push()`, because those of the GPU are one pixel wide.
 - `canvas_size_on_screen()` is 0 for what is outside of the picture or lost in the fog. Below `COARSE_MODEL_SIZE` the coarse model
-  is drawn, below `TINY_MODEL_SIZE` nothing.
+  is drawn, below `TINY_MODEL_SIZE` nothing. `canvas_model_is_coarse()` knows that a shadow may be near when the aircraft itself is out of the picture.
 - By night the `SPOTS_MAX` nearest landing lights (CLA 33 and 34) shine on terrain, models and the ground (`spot_light()`).
 - Lamps (CLA 30-34) that are off keep their faces without light and lose their sprite, see `mesh_animate_switch()`.
 
@@ -720,20 +783,23 @@ canvas_rendering_end          save the screenshot, swap, arena_reset
 ```
 Canvas {
   arena (mu::memory::Arena — per-frame reset)
-  target     { framebuffer, size, samples }
-  atmosphere { sky, haze, ambient, sunlight, sun_dir, fog, shadow strength }
+  target     { color and depth, picture, size, samples }
+  atmosphere { sun_dir, light_dir, sunlight, ambient, haze, stars, clouds }
+  sky        { tables of sky.cpp }
+  clouds     { CloudPictures: shape, shadow on the ground, what the camera sees }
 
-  meshes:   { GLProgram, list_scenery, list_gradient, list_regular, list_cockpit, list_transparent }
-  shadows:  { GLProgram, list (Shadow[]) }
-  sprites:  { GLProgram, GLBuf, texture (array of SPRITE_*), list (Sprite[]) }
+  meshes:   { list_land, list_scenery, list_regular, list_cockpit, list_transparent }
+  land:     { pictures of land_texture.frag, triangles of the cells of terrains, LandPictures }
+  list_terrains (Terrain[])                                   // refined cells
+  nature:   { leaves, shapes, list_trees, list_houses }       // squares of trees and villages
+  shadows:  { depth, cascades[4], list (Shadow[]) }
+  sprites:  { texture (array of SPRITE_*), list (Sprite[]) }
   list_spots (Spot[])                                         // landing lights
-  ground:   { GLProgram, GLBuf, tile_texture, last_gnd (Ground) }
-  clouds:   { GLProgram }
-  gnd_pics: { GLProgram, GndPic[] }
-  zlpoints: { GLProgram, GLBuf, list (ZLPoint[]), list_lights (Lights[]) }
+  gnd_pics: { GndPic[] }
+  zlpoints: { list (ZLPoint[]), list_lights (Lights[]) }
   axes:     { list (Axis[]), line_width, on_top }
-  lines:    { GLProgram, GLBuf, list (Line[]), line_width }   // also draws axes and hud_geoms
-  text:     { GLProgram, GLBuf, texture of all glyphs, Glyph[128], list_world, list_hud }
+  lines:    { list (Line[]), line_width }   // also draws axes and hud_geoms
+  text:     { texture of all glyphs, Glyph[128], list_world, list_hud }
   hud_geoms: circles, lines, line strips, filled arcs, filled triangles, texts (StrokeText, letters made of lines)
 }
 ```
@@ -741,17 +807,16 @@ Canvas {
 ### Canvas Draw Call Types
 | Type | Fields | Purpose |
 |------|--------|---------|
-| `canvas_add_mesh()` | Mesh, matrix around the camera | Opaque faces, transparent faces and lights of a mesh |
-| `canvas::Mesh` | vao, buf_len, projection_view_model, texture, brightness | Opaque triangles, dark if burnt |
+| `canvas_add_mesh()` | Mesh, matrix around the camera, kind | Opaque faces, transparent faces and lights of a mesh |
+| `canvas::Mesh` | buf, buf_len, model (around the camera), texture, brightness, colors by height | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
-| `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail or cloud |
+| `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail |
 | `canvas::Spot` | position, direction | Landing light |
-| `canvas::GradientMesh` | + gradient_bottom/top_y + colors | Height-based gradient mesh |
-| `canvas::Shadow` | vao, buf_len, projection_view_model, strength | Model flattened to the ground |
-| `canvas::Ground` | color | Infinite ground plane |
-| `canvas::GndPic::Primitive` | vao, buf_len, GLenum primitive_type, color, gradient | 2D field primitives |
+| `canvas::Shadow` | buf, buf_len, model, cascades (bits) | Something that throws a shadow |
+| `canvas::Trees`, `canvas::Houses` | buf, count, place, level, cascades (bits) | Trees of a square, houses of a village |
+| `canvas::GndPic::Primitive` | buf, first, buf_len, type, color, gradient | 2D field primitives |
 | `canvas::ZLPoint` | center around the camera, color | One light |
-| `canvas::Lights` | vao, buf_len, projection_view_model | Lights of a field |
+| `canvas::Lights` | buf, buf_len, model (around the camera) | Lights of a field |
 | `canvas::Axis` | transformation | RGB XYZ gizmo |
 | `canvas::Box` | translation, scale, color | AABB debug box, 12 lines |
 | `canvas::Line` | p0, p1, color | Debug line |
@@ -809,7 +874,7 @@ Signals (persistent until handled):
 AudioBuffer { Str file_path; Vec<float> samples }  // one channel, 22050 Hz, all have the same RMS (AUDIO_LOUDNESS)
 AudioMixer { AudioVoice voices[]; AudioListener; limiter }
   audio_mix(mixer, out, frames)   // stereo floats, no SDL and no allocation, tests call it
-AudioDevice { SDL_AudioDeviceID id; AudioMixer mixer }
+AudioDevice { SDL_AudioStream* stream; AudioMixer mixer }
   its thread calls audio_mix(), all audio_device_*() take the lock of the device
 ```
 - Each voice has gain, pitch, and a place or none: inverse distance, pan and Doppler, seen from `AudioListener` (the camera).
@@ -825,7 +890,7 @@ assets/
 ├─ ground/      → .dat, .dnm, .srf      (gro*.lst → GroundObjTemplate)
 ├─ sound/       → engine0-9.wav, prop0-9.wav, burner.wav
 ├─ fonts/       → zig.ttf (ours, in git)
-└─ misc/        → groundtile.png
+└─ misc/        → particle_tile.png
 
 parser.h → Parser (str, pos, line) + accept/peek/expect/panic/fork
   .fld  → Field tree (recursive: FIELD → GND, SKY..., PCK {TerrMesh/Pict2/FIELD/Surf}, items that place them or have their own data)
@@ -837,21 +902,27 @@ parser.h → Parser (str, pos, line) + accept/peek/expect/panic/fork
   .dnm  → Model (PCK → SRF blocks with FIL/CLA/NST/STA/POS/CNT/REL DEP/NCH)
   .srf  → Mesh (single SURF block: V, F, ZA/GF/ZL/ZZ)
 
-OpenGL wrappers (graphics.h):
-  GLProgram   → shader compile/link + uniform setters (glm types)
-  GLBuf       → VAO/VBO with variadic vertex attribs (template <Vec3, Vec4>)
-  gl_buf_new  → static GPU buffer from Vec<T>
-  gl_buf_new_dyn → dynamic GPU buffer (GL_DYNAMIC_DRAW)
+src/gpu.h:
+  gpu_init      → the device, for a window or without one
+  GpuBuf        → vertices in the GPU: gpu_buf_new(Vec<T>)
+  GpuTexture    → with its sampler: gpu_texture_new(info, pixels)
+  GpuPipeline   → shaders, primitive, blending and depth: gpu_pipeline_use()
+  frame         → gpu_frame_begin, gpu_pass_begin, gpu_uniforms_set, gpu_textures_use, gpu_draw*, gpu_pass_end, gpu_frame_end
 ```
 
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu, until then sanitizers leave out the check of alignment.
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
-- Shadows fall on one plane, the ground under the aircraft or the ground object. They don't bend over the edge of a hill.
+- Where the areas (`PST`) and the pictures of a file disagree one can stand on what looks like water, most in HAWAII.
+- How much forest there is, how high trees are, and all of the villages is invented.
+- Lamps and transparent faces throw no shadows. What is glass, how much paint shines and how dirty buildings are is guessed.
+- How big clouds are and how they look is guessed, files only have their altitudes. One sees through them only as a whole: what is behind some of a cloud and
+  in front of the rest is hidden by a share that follows from the mean distance.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
-  ground, clouds have no shadows, and wrecks are the same model, burnt and crushed.
-- How bright and wide the sun is on water (`GNDSPECULAR`, and `SPEC` of pictures) is guessed. `SPEC` of terrains isn't used, it's always `FALSE`.
+  ground, and wrecks are the same model, burnt and crushed.
+- `GNDSPECULAR` and `SPEC` are read and not used, because all water mirrors the sun. How high waves are, how deep water is and how wide beaches are is guessed.
+- The sub window shows coasts by the map around the big picture, so they are less exact far away from there.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
   model decides about crashes.
 - The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.

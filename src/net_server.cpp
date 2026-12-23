@@ -93,6 +93,7 @@ static void _welcome_send(World& world, NetPeer& peer) {
 		.is_one_team = is_one_team,
 		.iff = !is_one_team ? 0 : host ? host->iff : world.ground_objs[vehicle].spawn.iff,
 	});
+	peer.clearings_known = 0;
 	net_channel_send(peer.channel, NetMessage::ENVIRONMENT, net_environment_of(world));
 	for (const auto& known : net.server.known) {
 		if (const int i = world_find_aircraft(world, known.id); i != -1) {
@@ -368,6 +369,9 @@ static void _handle_message(World& world, NetPeer& peer, NetMessage kind, NetStr
 			}
 		});
 		break;
+	case NetMessage::CLEARINGS:
+		net_read<NetClearings>(stream, [&](const auto& message) { net_clearings_apply(world, message, peer.clearings_known, &peer.clearings); });
+		break;
 	case NetMessage::STOP_FLYING:
 		peer.wants.reset();
 		_puppet_remove(world, peer);
@@ -632,6 +636,9 @@ void net_server_update(World& world) {
 	}
 	_aircraft_update(world);
 	_ground_objs_update(world);
+	for (auto& peer : self.peers) {
+		net_clearings_send(world, peer.channel, peer.clearings_known);
+	}
 	_shots_update(world);
 	_damage_update(world);
 	_environment_update(world);

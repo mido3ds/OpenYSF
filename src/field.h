@@ -4,7 +4,8 @@
 
 #include <mu/utils.h>
 
-#include "graphics.h"
+#include "gpu.h"
+#include "terrain.h"
 #include "math.h"
 #include "model.h"
 
@@ -37,8 +38,11 @@ struct TerrMesh {
 
 	bool specular; // SPEC, not used: only pictures of lakes have TRUE
 
-	GLBuf gl_buf;
-	AABB bounds; // set by terr_mesh_load_to_gpu()
+	TerrainShape shape;
+
+	// Both are set by terr_mesh_load_to_gpu(). Faces that aren't refined, and the walls
+	GpuBuf gpu_buf;
+	AABB bounds;
 
 	mu::Str tex_name;
 
@@ -49,7 +53,8 @@ struct TerrMesh {
 
 // Height and normal of the mesh at point (x,z), all in the coordinates of the mesh.
 // False if there is nothing: outside of the mesh, or in a face that is hidden.
-bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal);
+// is_refined: false for the triangles of the file
+bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal, bool is_refined = true);
 
 void terr_mesh_load_to_gpu(TerrMesh& self);
 
@@ -72,7 +77,9 @@ struct Primitive2D {
 	glm::vec3 gradient_color2; // only for kind=GRADATION_QUAD_STRIPS
 
 	float max_distance; // DST, metres. Not drawn when the camera is farther, 0 is without a limit
-	bool specular;      // SPEC, mirrors the sun
+	bool specular;      // SPEC, mirrors the sun. Not used, all water does
+	bool is_land;       // or water, set by primitive2d_load_to_gpu(). Else it's paint, a road or a runway, as in the file
+	bool is_in_map;     // drawn with the ground and not as a picture, set by land_map_make()
 
 	// (X,Z), y=0. Whole triangles for all kinds but points and lines, none if the shape has no area
 	mu::Vec<glm::vec2> vertices;
@@ -81,7 +88,7 @@ struct Primitive2D {
 	mu::Vec<glm::vec2> tex_coords; // one per vertex, same order as vertices
 
 	// set by primitive2d_load_to_gpu(). POINTS and APPROACH_LIGHTS are lights and have {position, color} of canvas.zlpoints, others have {position, uv}
-	GLBuf gl_buf;
+	GpuBuf gpu_buf;
 	AABB bounds;
 };
 
@@ -214,7 +221,7 @@ struct Field {
 
 	AreaKind default_area;
 	glm::vec3 ground_color, sky_color;
-	bool ground_specular; // GNDSPECULAR, mirrors the sun
+	bool ground_specular; // GNDSPECULAR, mirrors the sun. Not used, all water does
 
 	// Of the whole scenery, so only the ones of the root count. Only race_desert.fld has them, near Reno.
 	float base_elevation;     // BASEELV, metres from the sea up to y=0
@@ -230,15 +237,16 @@ struct Field {
 	mu::Vec<Field> subfields;
 	mu::Vec<Mesh> meshes;
 	mu::Vec<GroundObjSpawn> gobs;
+	mu::Vec<glm::vec3> gobs_of_scenery; // where those of the scenery stand, also when a mission has replaced them
 	mu::Vec<FieldGroundPath> ground_paths;
 	mu::Vec<AirRoute> air_routes;
 	mu::Vec<AircraftSpawn> aircraft_spawns;
-	mu::Map<mu::Str, uint32_t> textures;
+	mu::Map<mu::Str, GpuTexture> textures;
 
 	struct PendingTexture {
 		mu::Str name;
 		mu::Vec<uint8_t> png_data;
-		GLenum filter_min, filter_mag;
+		GpuFilter filter;
 		float random_noise; // RANDOMNOISE, 0.05 or 0.12. shortcut: unused, it's unknown what is random
 	};
 	mu::Vec<PendingTexture> pending_textures;

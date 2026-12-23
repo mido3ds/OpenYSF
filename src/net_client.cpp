@@ -79,6 +79,7 @@ static void _handle_welcome(World& world, const NetWelcome& welcome) {
 	net.shots.clear();
 	net.client.announced = 0;
 	net.client.net_id = 0;
+	net.client.clearings_known = 0;
 
 	const auto* player = world.camera.aircraft;
 	for (auto& aircraft : world.aircrafts) {
@@ -232,6 +233,9 @@ static void _handle_message(World& world, NetMessage kind, NetStream& stream) {
 	case NetMessage::CHAT:        net_read<NetChat>(stream, [&](const auto& message) { net_chat_show(world, message); }); break;
 	case NetMessage::GROUND_POSE: net_read<NetGroundPose>(stream, [&](const auto& message) { _handle_ground_pose(world, message); }); break;
 	case NetMessage::GROUND_OBJ:  net_read<NetGroundObj>(stream, [&](const auto& message) { _handle_ground_obj(world, message); }); break;
+	case NetMessage::CLEARINGS:
+		net_read<NetClearings>(stream, [&](const auto& message) { net_clearings_apply(world, message, net.client.clearings_known, nullptr); });
+		break;
 	case NetMessage::GROUND_OBJ_GONE:
 		net_read<uint32_t>(stream, [&](const auto& index) {
 			if (const int i = world_find_ground_obj(world, net_ref_find(world, {NetRef::GROUND_OBJECT, index})); i != -1) {
@@ -381,6 +385,8 @@ static void _report(World& world) {
 			self.loadout = std::move(loadout);
 		}
 	}
+
+	net_clearings_send(world, self.channel, self.clearings_known);
 
 	NetDamage crash {}; // all of this frame, one that slides over the ground has a hit in each step
 	for (const auto& event : world.damage_events) {
