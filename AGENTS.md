@@ -176,7 +176,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Ids**: `Aircraft::id` and `GroundObj::id` name one that may be gone, `world_find_aircraft` and `world_find_ground_obj` find it. Indices
   change when something is removed. A respawned aircraft has a new id, and orders about it follow.
 - **Friend or foe**: `iff` of aircraft and ground objects, two are hostile when it differs. That goes for traffic and the radar too.
-  A start with `IFF` makes the aircraft a member of that team.
+  A start with `IFF` makes the aircraft a member of that team until its next start, `Aircraft::own_iff` is the one that it goes back to.
 - **Moving ground objects**: `sys::ground_objs_update` moves ships and vehicles along their ground path, and what stands on a deck
   goes with it. `Aircraft::deck_velocity` is that of the ground under the wheels.
 - **Airports**: `World::airports` is made when a scenery is loaded. Decks move, so find a runway again
@@ -225,6 +225,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `weapons_shown()`, which reads `Aircraft::weapons`. `World::instruments` is only for the player.
 - **HUD**: draw with a `HudPen`, never with places on the canvas. 0 is the middle of its plane and 1 its upper edge, x is as long as y.
   In the cockpit the plane is the glass, so the pitch ladder, the velocity vector and the target are where they are outside.
+  Lines are above all that is filled, unless `canvas_hud_layer_begin()` begins a new layer. What must be readable in front of others
+  is a `pen_label()`, and warnings go to `_warnings()` in `src/hud.cpp`, side by side above the middle.
 - **step_start** of aircraft and ground objects is the pose when the step began, after loading. Collisions are searched on the
   way from there, so nothing is too fast for them, and moving something by hand between two steps is never a collision.
 - **Simulation**: `sim_advance(world, dt)` runs whole steps of `SIM_DT`. Systems inside it use `SIM_DT`, never
@@ -442,9 +444,10 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
   effects_update          smoke, fire and trails of all that happened, after everybody else
 render_frame
   projection_update, camera_update, cached_matrices_recalc
-  scenery/aircrafts/hud/ground_objs/collisions/effects/clouds _prepare_render
+  scenery/aircrafts/ground_objs/collisions/effects/clouds _prepare_render
   canvas_render_*, imgui windows, swap, reset tmp memory
   the same again from cached_matrices_recalc on for the sub window, if it's open
+  hud_prepare_render and the bomb sight, above both pictures
 sounds_update           loops and events to the mixer, as they are heard at the camera
 ```
 With `--control` the loop is `control_loop()`, and `step` does the same for each of its frames, but draws only if the window is visible.
@@ -552,6 +555,8 @@ canvas_rendering_end          save the screenshot, swap, arena_reset
   with the picture, `HUD_HEIGHT` is where a pixel is a pixel.
 - Lights that are too far away for `LIGHT_MIN_PIXELS` fade by day, and stay bright at night.
 - `mesh_vertices()` makes the triangles: the winding agrees with N, vertices with `R` are smooth, bright faces have no normal.
+- `MeshVertex::layer` counts on how many bigger faces a face lies, `_faces_layers()` finds them. The shader draws each a little nearer,
+  or dials and markings would flicker.
 - Lines are quads by `_line_push()`, because `glLineWidth()` does nothing on macOS.
 - `canvas_size_on_screen()` is 0 for what is outside of the picture or lost in the fog. Below `COARSE_MODEL_SIZE` the coarse model
   is drawn, below `TINY_MODEL_SIZE` nothing.
@@ -688,7 +693,7 @@ OpenGL wrappers (graphics.h):
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu.
-- Shadows fall on one plane: the ground under the aircraft, or the level of the origin of a ground object.
+- Shadows fall on one plane, the ground under the aircraft or the ground object. They don't bend over the edge of a hill.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
   ground, clouds have no shadows, and wrecks are the same model, burnt and crushed.
 - `SPEC` and `GNDSPECULAR` of `.fld` files are read but nothing shines.
