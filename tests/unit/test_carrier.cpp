@@ -71,6 +71,23 @@ TEST_SUITE(test_carrier_catapult) {
 	mu_test(!self.damage.destroyed && self.carrier_pull.kind == CarrierPull::Kind::NONE);
 }
 
+// with engines that are much stronger than the brakes
+TEST_SUITE(test_carrier_catapult_holds) {
+	World world {};
+	const int ship = _carrier_world_init(world, 15);
+	auto& self = world.aircrafts[0];
+	const auto place = [&] { return self.translation - world.ground_objs[ship].translation; };
+	const auto begin = place();
+	self.controls.throttle = 1;
+	self.engine.thrust_mili = 3 * GRAVITY * aircraft_mass_total(self);
+	sim_advance(world, 10);
+	mu_test(self.engine.speed_percent > 0.95f && glm::length(aircraft_forces_total(self)) > 2 * GRAVITY * aircraft_mass_total(self));
+	mu_test(glm::distance(place(), begin) < 0.3f && self.carrier_pull.kind == CarrierPull::Kind::NONE);
+	self.controls.wheel_brake = false;
+	sim_advance(world, 0.1);
+	mu_test(self.carrier_pull.kind == CarrierPull::Kind::CATAPULT);
+}
+
 // a computer takes off from it, and comes back to the wires
 TEST_SUITE(test_carrier_pilot) {
 	World world {};

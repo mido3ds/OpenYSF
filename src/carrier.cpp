@@ -140,6 +140,11 @@ glm::vec3 carrier_pull(World& world, Aircraft& self) {
 			_say(world, self, controls.wheel_brake ? "ON THE CATAPULT: FULL THROTTLE, THEN RELEASE THE BRAKE" : "ON THE CATAPULT: FULL THROTTLE TO LAUNCH");
 		}
 		pull.was_ready = ready;
+		if (ready && controls.wheel_brake && speed < STANDS) {
+			// a bar holds it back, many engines are stronger than the brakes of the wheels
+			const float pushes = glm::dot(aircraft_forces_total(self), nose) / aircraft_mass_total(self) + glm::dot(along, nose) / (float) SIM_DT;
+			return -std::max(pushes, 0.0f) * nose;
+		}
 
 		const auto hook = _on_ship(ship, self.translation + self.orientation * self.hook);
 		if (controls.arrester.actual > 0.5f && speed > WIRE_SPEED_MIN && _is_over(ship.carrier.wires, hook)) {

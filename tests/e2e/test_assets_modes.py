@@ -73,5 +73,8 @@ class OriginalModes(unittest.TestCase):
         self.assertLess(plane["position"][1], -100)
 
 
+        self.game.command("set", f"aircraft.{player}.afterburner", 1)
+        self.game.step(300)  # stronger than the brakes, but a bar holds it
+        self.assertLess(math.dist(begin, self.game.state()["aircraft"][player]["position"]), 1)
 if __name__ == "__main__":
     harness.main()

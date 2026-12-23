@@ -22,7 +22,7 @@ struct CarrierGear {
 
 CarrierGear carrier_gear_from_dat(const DATMap& dat);
 
-// What a ship does to an aircraft. Full throttle and no brakes on the catapult launches it, and a hook that is down in the
+// What a ship does to an aircraft. The brake on the catapult holds it, whatever the engines do, full throttle without it launches it, and a hook that is down in the
 // area of the wires, which goes with the brake, stops it.
 struct CarrierPull {
 	enum class Kind { NONE, CATAPULT, WIRE } kind;
