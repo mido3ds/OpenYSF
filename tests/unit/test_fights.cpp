@@ -1,6 +1,8 @@
 #include "tests/airfield.h"
 #include "tests/weapons.h"
 
+#include "src/pilot_tasks.h"
+
 // What play-testing of all missions and game modes found. Each of these made fights unfair, or flew aircraft into the ground.
 
 // A gunner doesn't hold his gun still: bursts that spread around the target, with pauses.
@@ -119,26 +121,22 @@ TEST_SUITE(test_fight_fast_and_level) {
 	mu_test(pilot_climb_to(slow, 1000, 390) < 0);
 }
 
-// The leader is low and goes down slowly. Who covers him looks at the ground before it's too late to climb.
-TEST_SUITE(test_fight_wingman_and_ground) {
+// Who comes down fast to a leader who is low has to level off before he is at the margin, 60 m are 2 s then.
+TEST_SUITE(test_fight_levels_off_in_time) {
 	World world {};
 	airfield_world_init(world);
-	world.settings.handle_collision = false; // the leader is a ghost
-	airfield_put_in_air(world.aircrafts[0], {-8000, -200, 0}, 0, 150);
-	const int wingman = airfield_add_plane(world, 0, {-8050, -210, -50}, 0, 150);
-	pilot_command(world.aircrafts[wingman], {.task = PilotTask::FORMATION, .target = world.aircrafts[0].id, .position = pilot_formation_place(0)});
-	float lowest = INFINITY;
-	for (int i = 0; i < 50 * 60; i++) {
-		auto& leader = world.aircrafts[0];
-		const float height = 200 - 6 * i * (float) SIM_DT; // into the ground after 33 s
-		airfield_put_in_air(leader, {-8000, -std::max(height, 3.0f), 150 * i * (float) SIM_DT}, 0, 150);
-		leader.velocity.y = 6;
-		leader.acceleration = {};
-		leader.damage = Damage { .strength = 1e9f };
-		sim_advance(world, SIM_DT);
-		lowest = std::min(lowest, -world.aircrafts[wingman].translation.y);
-	}
-	mu_test(!world.aircrafts[wingman].damage.destroyed && lowest > 10);
+	auto& self = world.aircrafts[0];
+	const auto climb_at = [&](float altitude) {
+		airfield_put_in_air(self, {-8000, -altitude, 0}, 0, 330);
+		self.pilot.look_time = 0;
+		Course course { .climb = -35, .speed = 330 };
+		pilot_avoid_terrain(world, self, pilot_flight_state(world, self), course, 60);
+		return course.climb;
+	};
+	mu_test(climb_at(1000) == -35);
+	mu_test(climb_at(200) > -20 && climb_at(200) < 0);
+	mu_test(climb_at(70) > -5);
+	mu_test(climb_at(40) > 0);
 }
 
 // The formations of the missions have few metres between the wings. All find their place while the leader circles, and
