@@ -83,8 +83,12 @@ static void _handle_collision(World& world, const Collision& collision) {
 		aircraft_damage(world, collision.aircraft, damage, DamageCause::AIRCRAFT, collision.point);
 		aircraft_damage(world, collision.other, damage, DamageCause::AIRCRAFT, collision.point);
 		const auto velocity = (a.velocity * mass_a + b.velocity * mass_b) / (mass_a + mass_b);
-		_aircraft_bounce(a, velocity);
-		_aircraft_bounce(b, velocity);
+		// away from each other, else wings that touch hold both until they fall into the ground. No faster than what is harmless,
+		// because they may touch again.
+		const auto way = a.translation - b.translation;
+		const auto apart = glm::length(way) > 0.1f ? 0.5f * TOUCH_SPEED_HARMLESS * glm::normalize(way) : glm::vec3{};
+		_aircraft_bounce(a, velocity + apart);
+		_aircraft_bounce(b, velocity - apart);
 	} else {
 		// shortcut: the ground object stays as it is, the manual only says what happens to aircraft
 		const auto& b = world.ground_objs[collision.other];

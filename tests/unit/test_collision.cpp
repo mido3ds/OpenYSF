@@ -170,6 +170,21 @@ TEST_SUITE(test_collision_mid_air) {
 	}
 	mu_test(formation.aircrafts[1].translation.z - formation.aircrafts[0].translation.z > 11.9f);
 
+	// Wings that touch don't stick together: both can turn, else they would go straight on into the ground.
+	World touching {};
+	meet(touching, 200.8f, 200, 0);
+	auto& behind = touching.aircrafts[0];
+	int touched = 0;
+	for (int i = 0; i < 3 * 60; i++) {
+		behind.velocity.z = std::max(behind.velocity.z, touching.aircrafts[1].velocity.z + 0.2f); // it pushes on
+		behind.controls.aileron = 1;
+		sim_advance(touching, SIM_DT);
+		touched += !touching.collisions.empty();
+	}
+	mu_test(touched > 0 && touched < 3 * 60 / 2);
+	mu_test(std::abs((behind.orientation * glm::vec3{1, 0, 0}).y) > 0.2f);
+	mu_test(!behind.damage.destroyed);
+
 	World nothing {};
 	nothing.settings.handle_collision = false;
 	meet(nothing, 300, -300, 180);
