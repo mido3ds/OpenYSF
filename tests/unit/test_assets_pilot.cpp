@@ -36,11 +36,12 @@ TEST_SUITE(test_assets_pilot_lands) {
 	}
 }
 
-// At its landing speed a P-51 needs almost all of its power. Whoever takes off slower than that flies, but never climbs.
+// At its landing speed a P-51 needs almost all of its power. Whoever takes off slower than that flies, but never climbs. The nose
+// of the last two points down as long as they stand on their wheels.
 TEST_SUITE(test_assets_pilot_climbs_after_take_off) {
 	TEST_NEEDS_ASSETS()
 
-	for (const auto* name : {"P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190"}) {
+	for (const auto* name : {"P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "ALPHAJET", "AMX"}) {
 		World world {};
 		_init(world);
 		const int index = airfield_add_plane(world, 0, {0, 0, -1500}, 0, 0, name);

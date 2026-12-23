@@ -439,6 +439,9 @@ static void _take_off(World& world, int index, const FlightState& state) {
 		controls.throttle = flaps;
 		if (aircraft_on_ground(self)) {
 			controls.rudder = 0;
+			// what is enough in the air doesn't lift a nose that points down on its wheels
+			constexpr float NOSE_UP = 10; // degrees, no tail touches the ground there
+			controls.elevator = std::min(controls.elevator, clamp(-NOSE_UP / std::max(self.maneuver.pitch_input_max, NOSE_UP) - controls.trim, -1.0f, 1.0f));
 		}
 		return;
 	}
