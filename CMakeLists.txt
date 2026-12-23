@@ -279,7 +279,7 @@ if (${OPENYSF_PEDANTIC_BUILD})
 			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types -Wno-missing-field-initializers>
 	)
 	# they compile headers of src/shaders, and need only some of the functions there
-	set_source_files_properties(src/nature.cpp src/terrain.cpp src/weather.cpp PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-unused-function>")
+	set_property(SOURCE src/nature.cpp src/terrain.cpp src/weather.cpp APPEND PROPERTY COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-unused-function>")
 	# only our own code has to be without warnings
 	target_include_directories(open-ysf-lib SYSTEM PUBLIC $<TARGET_PROPERTY:mu,INTERFACE_INCLUDE_DIRECTORIES>)
 endif()

@@ -137,6 +137,7 @@ FLAGS="-fsanitize=address,undefined -fno-sanitize=alignment -fno-omit-frame-poin
 cmake -S. -Bbuild-san -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$FLAGS"
 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build-san -j4
 ```
+`e2e_test_start` fails there now and then, because the sanitizer keeps what was freed. `ASAN_OPTIONS=quarantine_size_mb=1` shows if it's only that.
 
 The YSFLIGHT files are found by `--assets`, then the environment variable `OPENYSF_ASSETS_DIR`, then the
 CMake option of the same name (default `<repo>/assets`). In code use `assets_path("aircraft")`, never a literal path.
