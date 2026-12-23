@@ -57,7 +57,7 @@ struct Shell {
 	mu::Map<mu::Str, mu::Str> categories; // aircraft -> CATEGORY, empty until they are needed
 	mu::Str starts_of;    // scenery that `starts` are of
 	mu::Vec<mu::Str> starts;
-	mu::Vec<mu::Str> vehicles; // that a player can drive, empty until they are needed
+	mu::Vec<mu::Str> vehicles, drivable; // that shoot, and that drive. Empty until they are needed
 	FlightLoadout supply;
 
 	mu::Str file_name;    // to save
@@ -113,6 +113,7 @@ void quick_settings_end(World& world); // back to the ones that the user has cho
 ///////////////////////////// for its own files /////////////////////////////
 
 void shell_draw_flight_setup(World& world);
+void shell_draw_start(World& world); // only the start position
 void shell_draw_mode_setup(World& world);
 void shell_draw_supply(World& world);
 void shell_draw_options(World& world);

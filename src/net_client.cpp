@@ -107,6 +107,9 @@ static void _handle_welcome(World& world, const NetWelcome& welcome) {
 			const int number = std::max<int>(welcome.player, 1) - 1, count = starts.size();
 			auto start = starts[number % count];
 			start.position += glm::vec3(transformation_matrix({}, start.attitude) * glm::vec4(SPACE * (number / count), 0, 0, 0));
+			for (const auto& other : starts) {
+				start = !net.options.start.empty() && other.name == net.options.start ? other : start;
+			}
 			aircraft_set_start(world.aircrafts[i], start);
 		}
 		if (welcome.is_one_team || net.options.iff_join != -1) {

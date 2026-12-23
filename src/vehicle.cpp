@@ -19,6 +19,10 @@ bool vehicle_can_shoot(const DATMap& dat) {
 	return can.find("GUN") != mu::Str::npos || can.find("SAM") != mu::Str::npos;
 }
 
+bool vehicle_can_drive(const DATMap& dat) {
+	return datmap_get_str(dat, "USERCTRL").find("DRIVE") != mu::Str::npos;
+}
+
 int vehicle_index(const World& world) {
 	return world.vehicle.id == 0 ? -1 : world_find_ground_obj(world, world.vehicle.id);
 }

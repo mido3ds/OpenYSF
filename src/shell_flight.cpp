@@ -40,6 +40,23 @@ static void _field_changed(Shell& self) {
 	for (auto& member : self.setup.enemies) { member.start.clear(); }
 }
 
+// all that the user can control and that `is_wanted`
+static mu::Vec<mu::Str> _vehicle_names(const World& world, bool (*is_wanted)(const DATMap&)) {
+	mu::Vec<mu::Str> names;
+	for (const auto& [name, ground_obj_template] : world.ground_obj_templates) {
+		if (is_wanted(datmap_from_dat_file(ground_obj_template.dat))) {
+			names.push_back(name);
+		}
+	}
+	std::sort(names.begin(), names.end());
+	return names;
+}
+
+void shell_draw_start(World& world) {
+	auto& self = world.shell;
+	_choice_or(self.ui, "Start position", self.setup.player.start, "The first one", _starts(world));
+}
+
 ///////////////////////////// tabs /////////////////////////////
 
 static void _draw_general(World& world) {
@@ -51,11 +68,16 @@ static void _draw_general(World& world) {
 		_field_changed(self);
 	}
 	ui_gap(self.ui);
-	_choice_or(self.ui, "Start position", setup.player.start, "The first one", _starts(world));
+	shell_draw_start(world);
+	ui_label(self.ui, "Your aircraft", setup.player.aircraft);
 	if (setup.mode == FlightMode::COMBAT) {
 		ui_toggle(self.ui, "Use missiles", setup.missiles);
+	} else {
+		if (self.drivable.empty()) {
+			self.drivable = _vehicle_names(world, vehicle_can_drive);
+		}
+		_choice_or(self.ui, "Drive a vehicle", setup.drives, "No, fly", self.drivable);
 	}
-	ui_label(self.ui, "Your aircraft", setup.player.aircraft);
 }
 
 static void _draw_aircraft(World& world) {
@@ -203,17 +225,6 @@ void shell_draw_flight_setup(World& world) {
 	_footer(world);
 }
 
-static mu::Vec<mu::Str> _vehicle_names(const World& world) {
-	mu::Vec<mu::Str> names;
-	for (const auto& [name, ground_obj_template] : world.ground_obj_templates) {
-		if (vehicle_can_shoot(datmap_from_dat_file(ground_obj_template.dat))) {
-			names.push_back(name);
-		}
-	}
-	std::sort(names.begin(), names.end());
-	return names;
-}
-
 // what the command line of the manual has for these: Airplane Field Stealth Escort HeavyBomber Bomb NEnemy NWingmen WingmenLvl
 void shell_draw_mode_setup(World& world) {
 	auto& self = world.shell;
@@ -248,8 +259,11 @@ void shell_draw_mode_setup(World& world) {
 	}
 	if (mode == FlightMode::GROUND_TO_AIR) {
 		if (self.vehicles.empty()) {
-			self.vehicles = _vehicle_names(world);
-			setup.vehicle = self.vehicles.empty() ? mu::Str() : self.vehicles[0];
+			self.vehicles = _vehicle_names(world, vehicle_can_shoot);
+			const auto drives = std::find_if(self.vehicles.begin(), self.vehicles.end(), [&world](const mu::Str& name) {
+				return vehicle_can_drive(datmap_from_dat_file(world.ground_obj_templates.at(name).dat)); // better than one that only stands there
+			});
+			setup.vehicle = drives != self.vehicles.end() ? *drives : self.vehicles.empty() ? mu::Str() : self.vehicles[0];
 		}
 		ui_choice(ui, "Vehicle", setup.vehicle, self.vehicles);
 	} else if (ui_choice(ui, "Aircraft", setup.player.aircraft, shell_aircraft_names(world))) {

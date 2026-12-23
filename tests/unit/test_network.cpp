@@ -374,6 +374,22 @@ TEST_SUITE(test_network_timeouts) {
 	mu_test(party.b.network.error == "closed" && party.b.aircrafts.size() == 1);
 }
 
+TEST_SUITE(test_network_join_at_a_start_position) {
+	Party party(0);
+	for (const auto& [name, expected] : {std::pair{"RUNWAY", "RUNWAY"}, {"NOWHERE", "AIR"}}) { // the host is at the first one
+		World world {};
+		Party::init_world(world);
+		world.scenery_templates["TEST_AIRFIELD"].stp = fixture_path("modes/base.stp");
+		mu_test(net_join(world, {.name = "Anna", .host = "127.0.0.1", .port = party.server.network.options.port, .iff_join = 2, .start = name}).empty());
+		party.all.push_back(&world);
+		party.wait([&] { return net_is_client(world.network) && world.network.client.net_id != 0; });
+		mu_test(_own(world).start.name == expected && _own(world).iff == 2);
+		net_leave(world);
+		party.all.pop_back();
+		party.wait([&] { return party.server.network.server.peers.empty(); });
+	}
+}
+
 TEST_SUITE(test_network_other_scenery) {
 	Party party;
 	party.server.scenery_templates["TEST_FIELD"].name = "TEST_FIELD";

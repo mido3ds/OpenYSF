@@ -62,7 +62,8 @@ struct FlightSetup {
 	int wingman_level = 3, enemy_level = 3; // 1 to 5
 	int laps = 2;
 	bool stealth = true, escort = true, heavy_bombers = false, bombs = true;
-	mu::Str vehicle; // GroundObjTemplate::short_name
+	mu::Str vehicle; // GroundObjTemplate::short_name, of GROUND_TO_AIR
+	mu::Str drives;  // same, of FREE: what the user drives in place of the aircraft, empty -> he flies
 };
 
 // The settings of the user as a flight. Names that nobody has are replaced by the first ones.
@@ -87,7 +88,7 @@ FlightConditions flight_conditions_of(const World& world);
 glm::vec3 flight_formation_place(FlightFormation formation, int index);
 
 // Remove all aircraft, load the scenery again, and add the ones of FREE and COMBAT with their orders. The player sits in the
-// cockpit when it returns, and World::mode judges a COMBAT. Returns what went wrong, or an empty string.
+// cockpit when it returns, or in the vehicle, and World::mode judges a COMBAT. Returns what went wrong, or an empty string.
 mu::Str flight_setup_begin(World& world, const FlightSetup& setup);
 
 // Nobody is there anymore and nothing burns, and the scenery is as in the beginning. If a mission or a game mode has just been

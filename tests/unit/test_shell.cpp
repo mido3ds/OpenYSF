@@ -422,6 +422,33 @@ TEST_SUITE(test_shell_errors_stay) {
 	std::filesystem::remove(test.config_dir);
 }
 
+TEST_SUITE(test_shell_drives_a_vehicle) {
+	ShellTest test;
+	auto& world = test.world;
+	_add_base(world);
+	shell_begin(world);
+	test.act("Create new flight");
+	test.frame();
+	mu_test(test.act("Field", "TEST_BASE").empty());
+	mu_test(test.act("Drive a vehicle", "TEST_FUEL_TRUCK").empty()); // without any weapon
+	test.act("Fly");
+	const int index = vehicle_index(world);
+	mu_test(test.screen() == ShellScreen::NONE && index != -1 && world.camera.aircraft == nullptr && !world.mode.is_running);
+	mu_test(world.ground_objs[index].ground_obj_template.short_name == "TEST_FUEL_TRUCK" && world.vehicle.drives);
+	_run(world, 1);
+	test.escape();
+	test.escape();
+	mu_test(test.act("Fly again").empty() && vehicle_index(world) != -1);
+	test.escape();
+	test.escape();
+	test.act("Main menu");
+	test.act("Create new flight");
+	test.frame();
+	mu_test(test.act("Drive a vehicle", "No, fly").empty());
+	test.act("Fly");
+	mu_test(vehicle_index(world) == -1 && world.camera.aircraft != nullptr);
+}
+
 // nothing of the result is below the end of its panel, whatever the reason
 TEST_SUITE(test_shell_result_fits) {
 	ShellTest test;
@@ -465,8 +492,11 @@ TEST_SUITE(test_shell_network) {
 	mu_test(test.widget("Your name") != nullptr && !world.shell.network.user_name.empty());
 	mu_test(test.act("Your name", "Anna").empty());
 	world.shell.network.port = _free_port();
+	mu_test(test.act("Team", "4").empty());
+	mu_test(test.act("Start position", "PARKED").empty());
 	mu_test(test.act("Host").empty());
 	mu_test(test.screen() == ShellScreen::NONE && net_is_server(world.network));
+	mu_test(world.camera.aircraft->iff == 3 && world.camera.aircraft->start.name == "PARKED");
 	mu_test(world.network.options.bind == "127.0.0.1" && world.network.options.name == "Anna"); // nobody else unless he says so
 
 	// the others don't wait

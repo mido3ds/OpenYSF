@@ -83,6 +83,10 @@ static NetOptions _options(const NetworkForm& form) {
 	options.host = form.host;
 	options.port = form.port;
 	options.bind = form.others_can_join ? "0.0.0.0" : "127.0.0.1";
+	options.start = form.start;
+	if (form.team > 0) {
+		options.iff_host = options.iff_join = form.team - 1;
+	}
 	return options;
 }
 

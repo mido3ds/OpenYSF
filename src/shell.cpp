@@ -193,16 +193,19 @@ static void _draw_network(World& world) {
 	if (ui_choice(self.ui, "Aircraft", self.setup.player.aircraft, shell_aircraft_names(world))) {
 		self.setup.player.loadout = {};
 	}
+	ui_choice(self.ui, "Team", form.team, {"The usual one", "1", "2", "3", "4"});
+	if (ui_choice(self.ui, "Field", self.setup.scenery, shell_scenery_names(world))) {
+		self.setup.player.start.clear();
+	}
+	shell_draw_start(world);
 	ui_heading(self.ui, "Join a game");
+	ui_note(self.ui, "The server chooses the field. If it's this one you begin at your start position.");
 	ui_text(self.ui, "Address of the server", form.host, 200);
 	_button_for(self, "Join", ShellRequest::JOIN, !self.is_joining && !form.host.empty() && !form.user_name.empty(), 160);
 	if (self.is_joining) {
 		ui_note(self.ui, "Waiting for the server");
 	}
 	ui_heading(self.ui, "Host a game");
-	if (ui_choice(self.ui, "Field", self.setup.scenery, shell_scenery_names(world))) {
-		self.setup.player.start.clear();
-	}
 	ui_toggle(self.ui, "Others can join", form.others_can_join);
 	ui_note(self.ui, WHO_CAN_JOIN);
 	_button_for(self, "Host", ShellRequest::HOST, !self.is_joining && !form.user_name.empty(), 160);
@@ -531,6 +534,7 @@ static void _request_handle(World& world, ShellRequest request) {
 	}
 	case ShellRequest::HOST:
 		self.setup.mode = FlightMode::FREE;
+		self.setup.drives.clear(); // that screen asks for an aircraft
 		self.error = _fly_setup(world);
 		self.demo_is_there = false;
 		self.error = self.error.empty() ? hook_network_host(world, self.network) : self.error;
@@ -539,6 +543,7 @@ static void _request_handle(World& world, ShellRequest request) {
 		}
 		break;
 	case ShellRequest::JOIN:
+		self.network.start = self.setup.player.start;
 		self.error = hook_network_join(world, self.network);
 		self.is_joining = self.error.empty();
 		break;

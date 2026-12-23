@@ -296,6 +296,15 @@ mu::Str flight_setup_begin(World& world, const FlightSetup& setup) {
 	chosen = chosen ? chosen : _start_first(world, OURS);
 	const StartInfo player_start = chosen ? *chosen : StartInfo { .name = "-" };
 
+	if (setup.mode == FlightMode::FREE && !setup.drives.empty()) {
+		auto near = player_start.position;
+		if (Runway runway; player_start.speed != 0 && runway_find_nearest(world, near, 0, false, runway)) {
+			near = runway.touchdown;
+		}
+		flight_view_begin(world);
+		return vehicle_place(world, setup.drives, near) ? "" : "This field has no land for a vehicle, take another one";
+	}
+
 	const int player = _add(world, setup.player, player_start, OURS, missiles);
 	world.camera.aircraft = &world.aircrafts[player];
 

@@ -30,6 +30,8 @@ struct NetworkForm {
 	mu::Str host;           // to join
 	int port = 7915;        // PORTNUMBER of network.cfg
 	bool others_can_join;   // other computers too, else only this one
+	int team;               // 0 -> of network.cfg, else 1 + Aircraft::iff
+	mu::Str start;          // to join, empty -> any where nobody is
 };
 NetworkForm hook_network_form(); // what config/network.cfg has
 mu::Str hook_network_host(World& world, const NetworkForm& form); // others can join the flight that goes on now

@@ -135,7 +135,7 @@ mu::Str mode_start(World& world, const ModeSettings& settings) {
 			const auto can = datmap_get_str(dat, "USERCTRL");
 			if (s.vehicle.empty() && vehicle_can_shoot(dat) && !drives) {
 				self.vehicle = name;
-				drives = can.find("DRIVE") != mu::Str::npos; // better than one that only stands there
+				drives = vehicle_can_drive(dat); // better than one that only stands there
 			}
 			if (name == s.vehicle && can.empty()) {
 				return mu::str_format("nobody can drive '{}'", name);

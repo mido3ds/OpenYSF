@@ -43,6 +43,7 @@ struct NetOptions {
 	int same_address_max = 0;        // MLTCONNLMT, players from the same address, 0 -> no limit
 	float name_distance = 4000;      // SHWUSRNAME, metres, to see the names of players next to their aircraft
 	int iff_host = -1, iff_join = -1; // DEFIFFSRVR, DEFIFFCLNT: team of the own aircraft, -1 -> as it is
+	mu::Str start;                   // StartInfo::name for who joins. Empty, or one that the server's scenery doesn't have -> where nobody is
 	mu::Vec<mu::Str> welcome;        // lines of netwelcomemsg.txt, for who joins
 };
 NetOptions net_options_from_cfg(mu::StrView file_path); // defaults if there is no such file
