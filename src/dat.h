@@ -16,8 +16,8 @@ struct DATMap {
 	mu::Vec<Line> lines;
 };
 
-// only what comes before the first mistake if the file is malformed
-DATMap datmap_from_dat_file(mu::StrView dat_file_path);
+// Without the lines that are malformed, and without what comes after AUTOCALC. is_whole: if that is nothing
+DATMap datmap_from_dat_file(mu::StrView dat_file_path, bool* is_whole = nullptr);
 
 mu::Str datmap_get_str(const DATMap& self, const mu::Str& key,
 	mu::memory::Allocator* allocator = mu::memory::default_allocator());

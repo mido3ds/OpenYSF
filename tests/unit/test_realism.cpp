@@ -1,8 +1,13 @@
 // "Realistic flight", see docs/realism.md. test_flight_before.cpp has the flight without it.
+#include <cstdio>
+#include <filesystem>
+
 #include "tests/airfield.h"
+#include "tests/log_counter.h"
 #include "tests/test.h"
 
 #include "src/flight_setup.h"
+#include "src/realism.h"
 
 static bool _all_are(const World& world, bool is_realistic) {
 	return world.is_realistic == is_realistic && !world.aircrafts.empty()
@@ -85,4 +90,157 @@ TEST_SUITE(test_realism_begins_with_a_flight) {
 	replay_stop(world);
 	flight_demo_begin(world, "TEST_PLANE", 2);
 	mu_test(_all_are(world, true) && world.aircrafts.size() == 3);
+}
+
+///////////////////////////// numbers laid over the original files /////////////////////////////
+
+// tests/fixtures/realism has files for TEST_PLANE, TEST_JET and TEST_TAIL_WHEEL
+
+static AircraftTemplate _template(mu::StrView dat) {
+	return {.short_name = "ANY NAME", .dat = fixture_path(dat)}; // only IDENTIFY counts
+}
+
+static bool _is_same(const DATMap& a, const DATMap& b) {
+	return a.map == b.map && std::equal(a.lines.begin(), a.lines.end(), b.lines.begin(), b.lines.end(),
+		[](const auto& a, const auto& b) { return a.key == b.key && a.value == b.value; });
+}
+
+static bool _is_original(const AircraftTemplate& self) {
+	return _is_same(aircraft_dat(self, true), datmap_from_dat_file(self.dat));
+}
+
+TEST_SUITE(test_realism_files_laid_over) {
+	LogCounter logs;
+	realism_dir_set(fixture_path("realism"));
+	for (const char* file : {"aircraft/jet.dat", "aircraft/tail_wheel.dat", "aircraft/light.dat"}) {
+		mu_test(_is_same(aircraft_dat(_template(file), false), datmap_from_dat_file(fixture_path(file))));
+	}
+	mu_test(_is_original(_template("aircraft/light.dat"))); // nobody has corrected it
+
+	const auto original = datmap_from_dat_file(fixture_path("aircraft/jet.dat"));
+	const auto jet = aircraft_dat(_template("aircraft/jet.dat"), true);
+	mu_test(datmap_get_str(jet, "WEIGHCLN") == "12t" && datmap_get_all(jet, "WEIGHCLN") == mu::Vec<mu::Str>{"12t"});
+	mu_test(datmap_get_str(jet, "THRSTREV") == "0.3" && !original.map.contains("THRSTREV")); // added
+	mu_test(datmap_get_str(jet, "CRITAOAP") == "20deg");
+	mu_test(jet.lines.size() == original.lines.size() + 1);
+	size_t others = 0; // stay in their order, before ours
+	for (const auto& line : original.lines) {
+		if (jet.lines[others].key == line.key && jet.lines[others].value == line.value) {
+			others++;
+		} else {
+			mu_test(datmap_get_str(jet, line.key) != line.value);
+		}
+	}
+	mu_test(others == original.lines.size() - 9);
+
+	const auto propeller = aircraft_dat(_template("aircraft/tail_wheel.dat"), true);
+	mu_test(datmap_get_str(propeller, "REALPROP 0 CD") == "0deg 0.02 20deg 0.3" && datmap_get_all(propeller, "REALPROP 0 CD").size() == 1);
+	mu_test(datmap_get_str(propeller, "REALPROP 0 CL") == "0deg 0.2 10deg 1.0");
+	mu_test(datmap_get_str(propeller, "WEIGHCLN") == "1000kg");
+	mu_test(logs.warnings == 0 && logs.errors == 0);
+}
+
+TEST_SUITE(test_realism_aircraft_is_heavier) {
+	realism_dir_set(fixture_path("realism"));
+	World world {};
+	fixture_world_init(world);
+	auto& self = world.aircrafts[0];
+	for (const bool is_realistic : {false, true, false}) {
+		world.settings.realistic_flight = is_realistic;
+		world.scenery.should_be_loaded = true;
+		sim_load(world);
+		mu_test(self.mass.clean == (is_realistic ? 12000 : 10000) && self.wing_area == (is_realistic ? 55 : 50));
+		mu_test(std::abs(self.engine.reverser_efficiency - (is_realistic ? 0.3f : 0.0f)) < 1e-6f);
+	}
+}
+
+TEST_SUITE(test_realism_modes_and_demo) {
+	realism_dir_set(fixture_path("realism"));
+	World world {};
+	fixture_world_init(world);
+	sim_load(world);
+	const auto near = [](float a, float b) { return std::abs(a - b) < 0.1f; };
+	const auto cruise_of_mode = [&](bool wanted) {
+		world.settings.realistic_flight = wanted;
+		mu_test(mode_start(world, {.kind = ModeKind::AIR_COMBAT, .scenery = "TEST_FIELD", .aircraft = "TEST_PLANE"}).empty());
+		mu_test(world.is_realistic != wanted && world.mode.crafts.size() == 1); // the scenery comes later
+		const float speed = world.mode.crafts[0].cruise_speed;
+		sim_load(world);
+		return speed;
+	};
+	mu_test(near(cruise_of_mode(true), 750 / 3.6f * std::sqrt(air_density_at(6000) / air_density_at(0))));
+	world.settings.realistic_flight = false; // the demo loads no scenery, so it flies as before
+	flight_demo_begin(world, "TEST_PLANE", 1);
+	mu_test(near(world.aircrafts[0].start.speed, 0.8f * 750 / 3.6f) && world.aircrafts[0].mass.clean == 12000);
+
+	mu_test(near(cruise_of_mode(false), 700 / 3.6f * std::sqrt(air_density_at(5000) / air_density_at(0))));
+	world.settings.realistic_flight = true;
+	flight_demo_begin(world, "TEST_PLANE", 1);
+	mu_test(near(world.aircrafts[0].start.speed, 0.8f * 700 / 3.6f) && world.aircrafts[0].mass.clean == 10000);
+}
+
+TEST_SUITE(test_realism_mistakes) {
+	namespace fs = std::filesystem;
+	const auto dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-realism-{}", SDL_GetPerformanceCounter()).c_str();
+	mu_defer(fs::remove_all(dir));
+	const auto write = [&](const char* name, mu::StrView content) {
+		fs::create_directories(dir / "aircraft");
+		FILE* file = fopen((dir / "aircraft" / name).string().c_str(), "wb");
+		mu_test(file && fwrite(content.data(), 1, content.size(), file) == content.size());
+		fclose(file);
+		realism_dir_set(dir.string().c_str());
+	};
+	const auto plane = _template("aircraft/plane.dat"), light = _template("aircraft/light.dat");
+
+	// no directory, that's said once and not for each aircraft
+	{
+		LogCounter logs;
+		realism_dir_set(dir.string().c_str());
+		mu_test(_is_original(plane) && _is_original(light));
+		mu_test(logs.warnings == 1);
+	}
+
+	const mu::Str name = "IDENTIFY TEST_PLANE\n";
+	for (const char* line : {
+		"HRDPOINT 1m 0m 0m AIM9", // a weapon
+		"WEIGHTCLN 9t", "REALPROP 0 WINGAREA 9m^2", "CD 0deg 0.01 20deg 0.2", // no such keys
+		"FUELMILI 1kg\nFUELMILI 1kg",
+		"FUELMILI", "FUELMILI 1 kg", "FUELMILI 1kgg", "FUELMILI nan", "FUELMILI 1kg 2kg", "FUELMILI x", "FUELMILI 1e38t",
+		"CLBYFLAP 100ft^2", // feet are no area
+		"REALPROP 0 CD 0deg 0.01 20deg", "REALPROP x CD 0deg 0.01 20deg 0.2", "REALPROP",
+		"AFTBURNR YES", "AFTBURNR", "AFTBURNR 1",
+		"IDENTIFY \"\"",
+		"AUTOCALC\nHTRADIUS 5m",
+		"WEIGHCLN 9t", "WINGAREA 9m^2\nWEIGHCLN 9t", // only a part of what makes the wings
+	}) {
+		LogCounter logs;
+		write("a.dat", name + "INITFUEL 50%\n" + line + "\n");
+		if (!_is_original(plane) || logs.warnings == 0) {
+			fmt::print(stderr, "'{}' is taken\n", line);
+			mu_test(false);
+		}
+	}
+	{
+		LogCounter logs;
+		write("a.dat", "INITFUEL 50%\n"); // for nobody
+		mu_test(_is_original(plane) && logs.warnings == 1);
+	}
+
+	// others don't suffer from it, and of two files for the same aircraft the first one counts
+	LogCounter logs;
+	write("a.dat", name + "INITFUEL 50%\nCATEGORY FIGHTER\n");
+	write("b.dat", "\r\n# from here\r\n#and there\r\n" + name + "INITFUEL 40% # page 1\r\nCROLLMAN   -.5\r\nREALPROP 1 CL   0deg 0.2  15deg 1.2\n");
+	write("c.dat", "IDENTIFY TEST_PLANE_LIGHT\n" + name + "INITFUEL 30%\n");
+	const auto dat = aircraft_dat(plane, true);
+	mu_test(datmap_get_str(dat, "INITFUEL") == "40%" && datmap_get_str(dat, "CROLLMAN") == "-.5" && dat.map.contains("REALPROP 1 CL"));
+	mu_test(_is_original(light));
+	mu_test(logs.warnings == 2);
+	write("c.dat", "IDENTIFY \"TEST_HELICOPTER\"\nWEIGHCLN 3t\n"); // its wings are nothing
+	mu_test(datmap_get_str(aircraft_dat(_template("modes/helicopter.dat"), true), "WEIGHCLN") == "3t");
+}
+
+TEST_SUITE(test_realism_files_of_the_repository) {
+	LogCounter logs;
+	aircraft_dat(_template("aircraft/plane.dat"), true);
+	mu_test(logs.warnings == 0 && logs.errors == 0);
 }

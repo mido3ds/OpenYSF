@@ -194,6 +194,7 @@ target_compile_definitions(open-ysf-lib
 	PRIVATE
 		OPENYSF_ASSETS_DIR="${OPENYSF_ASSETS_DIR}"
 		OPENYSF_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf"
+		OPENYSF_REALISM_DIR="${CMAKE_CURRENT_SOURCE_DIR}/realism"
 	PUBLIC
 		$<$<PLATFORM_ID:Windows>:UNICODE;_UNICODE>
 		$<$<PLATFORM_ID:Windows>:OS_WINDOWS=1>

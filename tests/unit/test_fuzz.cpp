@@ -7,6 +7,7 @@
 #include "src/config.h"
 #include "src/mission.h"
 #include "src/parser.h"
+#include "src/realism.h"
 #include "src/world.h"
 
 // Files of users are full of mistakes. These load, fly and draw the fixtures with random ones, see test_fuzz_factor().
@@ -133,6 +134,10 @@ static void _load(const fs::path& file, const mu::Str& path) {
 		const auto dat = datmap_from_dat_file(path);
 		datmap_get_excameras(dat);
 		turrets_from_dat(dat);
+		if (file.parent_path() == fs::path("realism") / "aircraft") { // one of our own, laid over itself
+			realism_dir_set(fs::path(path).parent_path().parent_path().string());
+			aircraft_dat({.dat = path}, true);
+		}
 	} else if (extension == ".yfs") {
 		Mission mission;
 		if (mission_from_yfs_file(path, mission)) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "hud_pen.h"
+#include "realism.h"
 #include "world.h"
 
 // shortcut: distances and times of all modes are guessed, the manual has only the 15 minutes
@@ -109,7 +110,7 @@ mu::Str mode_start(World& world, const ModeSettings& settings) {
 	}
 
 	for (const auto& [name, aircraft_template] : world.aircraft_templates) {
-		self.crafts.push_back(_craft_from_dat(name, datmap_from_dat_file(aircraft_template.dat)));
+		self.crafts.push_back(_craft_from_dat(name, aircraft_dat(aircraft_template, world.settings.realistic_flight)));
 	}
 	std::sort(self.crafts.begin(), self.crafts.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
 	if (self.crafts.empty()) {

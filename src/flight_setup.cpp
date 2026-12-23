@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "flight_setup.h"
+#include "realism.h"
 
 constexpr float KNOTS = 3600.0f / NAUTICAL_MILE; // in a m/s
 
@@ -378,7 +379,7 @@ void flight_demo_begin(World& world, const mu::Str& aircraft, int num_wingmen) {
 	}
 	start.position.y = scenery_surface_at(world.scenery, start.position.x, start.position.z).y - ALTITUDE;
 	start.speed = SPEED;
-	const auto dat = datmap_from_dat_file(aircraft_template->dat);
+	const auto dat = aircraft_dat(*aircraft_template, world.is_realistic);
 	datmap_get_floats(dat, "REFVCRUS", {&start.speed});
 	start.speed *= 0.8f;
 

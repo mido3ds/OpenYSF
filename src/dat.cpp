@@ -38,21 +38,27 @@ static void _parse_line(Parser& parser, DATMap& dat) {
 	dat.map[std::move(key)] = std::move(value);
 }
 
-static void _datmap_from_dat_str(Parser& parser, DATMap& dat) {
+static bool _datmap_from_dat_str(Parser& parser, DATMap& dat) {
+	bool is_whole = true;
 	while (!parser_finished(parser) && !parser_peek(parser, "AUTOCALC")) {
 		if (!parser_peek(parser, '\n') && !parser_peek(parser, "REM ")) {
-			parser_try(parser.file_path, [&] { _parse_line(parser, dat); }); // the other lines may be fine
+			is_whole &= parser_try(parser.file_path, [&] { _parse_line(parser, dat); }); // the other lines may be fine
 		}
 		parser_skip_after(parser, '\n');
 	}
+	return is_whole && parser_finished(parser);
 }
 
-DATMap datmap_from_dat_file(mu::StrView dat_file_path) {
+DATMap datmap_from_dat_file(mu::StrView dat_file_path, bool* is_whole) {
 	DATMap dat {};
+	bool ok = false;
 	parser_try(dat_file_path, [&] {
 		auto parser = parser_from_file(dat_file_path, mu::memory::tmp());
-		_datmap_from_dat_str(parser, dat);
+		ok = _datmap_from_dat_str(parser, dat);
 	});
+	if (is_whole) {
+		*is_whole = ok;
+	}
 	return dat;
 }
 

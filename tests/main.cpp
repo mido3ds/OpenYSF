@@ -4,6 +4,7 @@
 
 #include "src/assets_dir.h"
 #include "src/memory.h"
+#include "src/realism.h"
 #include "test.h"
 
 constexpr int EXIT_SKIPPED = 77; // the same convention as automake and ctest's SKIP_RETURN_CODE
@@ -55,7 +56,7 @@ int main(int argc, char* argv[]) {
 		exact = exact || suite.name == filter;
 	}
 
-	const auto assets_dir = assets_path(".");
+	const auto assets_dir = assets_path("."), realism = realism_dir();
 	int passed = 0, skipped = 0;
 	for (const auto& suite : _suites()) {
 		const mu::StrView name = suite.name;
@@ -65,6 +66,7 @@ int main(int argc, char* argv[]) {
 
 		test_skip_reason = nullptr;
 		assets_dir_set(assets_dir); // suites with fixtures change it
+		realism_dir_set(realism);
 		SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", "", 1); // the options of the user stay out of the tests
 		suite.fn();
 		if (test_skip_reason) {

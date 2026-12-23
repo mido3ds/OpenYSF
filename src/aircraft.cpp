@@ -1,5 +1,6 @@
 #include <algorithm>
 
+#include "realism.h"
 #include "world.h"
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template) {
@@ -371,7 +372,7 @@ void aircraft_load(Aircraft& self, bool is_realistic) {
 	}
 	self.current_aabb = self.initial_aabb;
 
-	self.dat = datmap_from_dat_file(self.aircraft_template.dat);
+	self.dat = aircraft_dat(self.aircraft_template, is_realistic);
 
 	const auto get = [&self](const char* key, float fallback) {
 		datmap_get_floats(self.dat, key, {&fallback});
