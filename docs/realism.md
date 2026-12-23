@@ -1,0 +1,217 @@
+# Realistic flight
+
+Status: specification of 2026-12-24, nothing of it is written yet.
+
+Aircraft shall fly as the real ones do, and still be flown with a keyboard and a mouse. Two things are in the way. Many numbers of
+the original `.dat` files are far from real: an F-15C can fly at full dry power for 4.8 hours. And a lot of what real air does to an
+aircraft is in no file and not in the code: nothing spins, propellers pull nobody to the side, and a helicopter never lacks power.
+
+## Decisions
+
+| | |
+|---|---|
+| Numbers | Our own small file for each type, with corrected values of existing keys. It's laid over the original `.dat` when that is loaded |
+| Switch | "Realistic flight", one for numbers and behaviour together, on by default. Off is exactly the flight of before |
+| What no file says | General formulas from existing keys, and typical values for a class of aircraft |
+| Stall | Buffet, a wing that drops, spin and recovery. Who can stall by the stick alone is as in reality |
+| Buffet | The cockpit shakes and rumbles. The shaking can be turned off |
+| Energy | Thrust by Mach number and altitude, slow jet engines, real fuel burn, loads that make an aircraft sluggish |
+| Propellers | Torque, slipstream and P-factor. The pilot corrects them at take-off, in normal flight the trim does |
+| Wind | Less near the ground, rough air near the ground and over hills |
+| Helicopters | As easy to control as before, with limited power, ground cushion, vortex ring and autorotation |
+| Computer pilots | The same physics as the player |
+| Multiplayer | The host decides |
+| Missions, game modes | Follow the switch |
+| Proof | Tests compare each type with published numbers, within 10% |
+| Delivery | One pull request, all types in it |
+
+Not part of it: weapons and damage, smarter computer pilots, air traffic control, engine failures, icing, thermals, computer pilots in
+helicopters.
+
+## Rules
+
+- `assets/` is never written, and no part of an original file is committed. Our files have only keys that original files have.
+- With the switch off every number of the simulation is what it was before, to the last bit on the same computer.
+- Nothing is random. The same flight with the same controls ends in the same way, in a replay and in a test.
+- A number of a real aircraft has a source, which is written next to it. No number is taken from memory.
+- A formula is preferred to a table, and a table for a class of aircraft to one for each type.
+
+## The switch
+
+`Settings::realistic_flight` is what the user wants: a row in the table of `config.cpp`, and a toggle in the "Game" options, which is
+disabled for a client in a network game. Who has a `settings.cfg` without it gets the default, so it's on for him too.
+
+`World::is_realistic` is what this flight has. It's set when a scenery is loaded, which every flight, mission and game mode begins with, and
+doesn't change before the next one. `aircraft_load()` and the physics read only this one. So the switch does nothing in a flight that goes on.
+Aircraft may outlive the scenery, as that of a player who joins a server does. If the value changes all of them are loaded again.
+
+In a network game the server puts its `World::is_realistic` in `WELCOME`, beside the scenery, because both change at the same time. The
+client takes it before it loads the scenery. It doesn't go to `NetEnvironment`, which may come at any moment, and the setting of the
+client isn't touched, so his next own flight is as he likes it. `NET_VERSION` becomes 7.
+
+For scripts there is `set settings.realistic_flight`, which counts from the next `load-scenery` on, and `realistic` in `state`.
+
+## Numbers: `realism/aircraft/*.dat`
+
+A directory `realism/` at the top of the repository, found by a compile definition as the font is. A file looks like a `.dat` file:
+
+```
+IDENTIFY "F-15C_EAGLE"
+IDENTIFY "F-15J_EAGLE"
+WEIGHCLN <value with unit>   # <source: document, page>
+```
+
+- `IDENTIFY` says for which aircraft it is, and may come more than once, for variants and paint schemes. The name of the file means
+  nothing. An add-on that is also called `f15.dat` but is another aircraft gets nothing of ours.
+- Each other key replaces all lines of that key in the original, in `DATMap::map` and in `DATMap::lines`. One that the original lacks
+  is added. `REALPROP 0 CD` is one key, as it is in `DATMap`.
+- Only keys about mass, engine, fuel, wings, speeds, turning and landing are allowed. A key about the model, the cockpit or weapons is a
+  mistake that a test finds. So is a key that no original file has, or an `IDENTIFY` that is in two of our files.
+- Four places read the `.dat` of an aircraft: `aircraft_load()`, `mode_start()`, the demo of `flight_setup.cpp`, and the list of
+  `shell_flight.cpp`. All get it from one new function, `aircraft_dat(template, realistic)`. `mode_start()` and the list run before the scenery
+  is loaded, so they ask for what the user wants, and the two others for what the flight has.
+- A malformed or missing file of ours logs a warning, and the aircraft flies with its original numbers.
+- An aircraft that we have no file for keeps its numbers and gets the new behaviour.
+
+The reference values stay what the wings are made of: `_aircraft_fit_coeffs()` still solves for lift and drag from cruise and landing. So a
+corrected type has all of `REFVCRUS`, `REFACRUS`, `REFTCRUS`, `REFVLAND`, `REFAOALD`, `REFTHRLD`, `WINGAREA` and `WEIGHCLN` from the same
+kind of source, or none of them. Half of them real and half not would make a wing that nothing has.
+
+The 88 original files are 72 types, without the variants: ten more F-15, and one more each of F-16, F-18C, F-4E, Hawk, U-125 and UH-60. The first ten
+prove the method: F-16C, F-15C, A-10A, MiG-21, AV-8B, P-51, Spitfire, Cessna 172R, B747 and C-130. The others follow in the same pull request.
+
+## Energy and engines
+
+- **Thrust** depends on Mach number and air density by the simple formulas for classes of engines in Mattingly, Heiser and Pratt, *Aircraft
+  Engine Design*. The class follows from keys: with `AFTBURNR` or a supersonic `MAXSPEED` it's a low-bypass engine, `CATEGORY` `NORMAL`,
+  `UTILITY` and `HEAVYBOMBER` have a high-bypass one, all other jets are turbojets. `THRMILIT` and `THRAFTBN` are at the sea and standing still.
+  The callers of `aircraft_calc_thrust()` stay as they are, because in the standard atmosphere the speed of sound follows from the density.
+- **Drag** near the speed of sound grows by Mach number and not by speed: `CRITSPED` and `MAXSPEED` count at the altitude of the cruise.
+- **Fuel** burns by the thrust that the engine makes, `FUELMILI / THRMILIT` for each newton, and not less than at idle. So who flies high
+  flies far. The afterburner burns `FUELABRN` more.
+- **Spool-up**: a jet needs seconds from idle to full power and is slowest near idle, a piston engine follows at once, a turboprop is in
+  between. The afterburner lights a moment after the key. This replaces `ENGINE_PROPELLERS_RESISTENCE`.
+- **Loads**: the springs and the roll of `_turn()` get weaker by what fuel and weapons add to the inertia. What hangs far out on the wings
+  counts more for the roll.
+- **Roll**: below the speed where the wings reach the allowed g, the rate goes with the airspeed, because a full aileron makes the same spiral
+  through the air at any speed. `MXIPTROL` is what it is at that speed.
+
+## Stall and spin
+
+Below the critical angle everything stays as it is: the stick asks for an angle of attack, springs bring the nose there, and the limit of g
+holds. The new part begins there.
+
+- Each half of the wing has its own angle of attack, from the roll rate, the sideslip and the gusts at its own place, and its own lift
+  by the curve that `aircraft_calc_lift_coeff()` has. The difference rolls the aircraft, that of the drag turns it.
+- Below the stall that damps a roll. Beyond it the wing that goes down loses more lift, so it goes on: that is the spin. No state says
+  "is in a spin", it follows from the two halves.
+- With more of the wing stalled ailerons do less, and may turn it the wrong way. The rudder keeps a part of its effect, else nobody gets out.
+- Perfect symmetry never drops a wing, and keys are perfectly symmetric. So each aircraft hangs a little to the left, as if it was rigged
+  badly, too little to be noticed before the stall.
+- **Recovery**: rudder against the turn and stick forward ends it quickly. To let go of all keys ends it too, more slowly, and at once in
+  trainers and light aircraft.
+- `_trim_follow()` does nothing while the wings are stalled. Else it would pull the stick back for the player and hold him in the spin.
+- **Who can stall**: 80 of the 88 original files let the stick go beyond the stall (`MXIPTAOA` above `CRITAOAP`). Our file of a type with a
+  limiter has `MXIPTAOA` below it. No new key is needed, and an F-16 doesn't spin by the stick alone.
+- **Buffet** goes from 0 to 1 between 80% of the critical angle and the stall. The view from the cockpit shakes by it and a rumble gets louder, which
+  `audio_buffer_*()` makes as it makes the wind. It's in `ReplayAircraft`, so that a replay shakes too. `Settings::buffet_shake` turns off the
+  shaking only, it's the user's own and not the server's. Other views never shake.
+
+## Propellers
+
+One number says how strong the propeller pulls to the side, in parts of the full rudder. It comes from the torque of the engine, the turning air behind
+the propeller that hits the fin, and the blade that bites more when the nose is up. It's greatest at full power and low speed, and fades with
+the square of the speed.
+
+- It's added to the rudder, for the wheels on the ground and for the sideslip in the air. So a P-51 swings when it takes off, and the pedals hold it.
+- The torque also lowers a wing, which matters at low speed only.
+- From 1.2 to 1.5 times the stall speed the trim takes over all of it, also for who trims by himself. There is no key for a rudder trim.
+- All propellers turn clockwise for the pilot, so they pull to the left. `REALPROP n CLOCKWISE` of the original files says "clockwise" for every
+  engine that it's about, but not from where one looks. That it's meant from the cockpit is guessed.
+- With several engines the torque counts by the mass and the span of the aircraft, which makes it small.
+- At no throttle setting may it need more than 70% of the pedals, else nobody can take off with keys.
+
+## Wind and air
+
+- `World::wind` stays the wind of the free air, 600 m above the ground and higher. So clouds, saved missions, the menu and the network don't change.
+  Below that `wind_at()` makes it weaker by the power law with 1/7, to about 56% at 10 m, and turns it a little.
+- Near the ground the wind makes gusts by itself, as strong and as large as in the low-altitude model of MIL-F-8785C. `Environment::turbulence` comes on
+  top of that. In calm air there are none.
+- Air follows the slopes: it rises where the wind blows up a hill and sinks behind it, less with height, and it's rougher behind. The slope comes from
+  `scenery_surface_at()` at a few places around, for aircraft only and not for bombs and flares, which are many.
+- Both halves of the wing ask for the wind at their own place, so gusts roll an aircraft.
+- `aircraft_bomb_impact()`, the start in the air and the smoke use `world.wind` directly. They get the wind of their height.
+
+## Helicopters and the Harrier
+
+The throttle still asks for a climb and the stick for a lean, a stick in the middle still brings it to a hover, and the heading holds itself. New is
+what the engine can do for that.
+
+- **Power needed** is that of momentum theory for the lift, plus a part for the blades, plus the drag of the body. The last one is chosen so that level
+  flight at `MAXSPEED` takes all of it. **Power there is** follows from `PROPELLR` and the density of the air.
+- So a heavy helicopter can't hover high up, and it can when it moves, because the rotor gets fresh air. Near the ground it needs less (Cheeseman and Bennett).
+- **Vortex ring**: who sinks fast and nearly straight down falls through his own air, and more throttle doesn't help. To fly forward does.
+- **Rotor speed** is new state. It drops when more power is asked for than there is, and then the tail rotor can't hold the nose, which turns to
+  the right. A helicopter with two big rotors, like the V-107, only sinks.
+- **Autorotation**: without fuel the air that comes from below turns the rotor. It sinks steadily, slowest with some speed forward, and what is
+  in the rotor is enough for one soft landing with the throttle pulled up near the ground.
+- **Radius of the rotor**: no key has it. It's the reach of the largest part that spins (CLA 3) with its children in the model. A second one that
+  is at least half as large makes it a tandem. If that gives nothing between 40% and 100% of `HTRADIUS`, it's 65% of that.
+
+The Harrier hovers as before. With its real weight and thrust it can do that only with little fuel and few weapons, and `aircraft_begin_in_the_air()` and
+missions that start it in a hover have to cope with that.
+
+## Computer pilots
+
+They already ask the flight model what an aircraft can do (`aircraft_stall_speed()`, `aircraft_calc_thrust()`), so much follows by itself. What has to change:
+
+- `pilot_steer()` counts on the springs of `_turn()`. It has to know that they are weaker with loads, and that the roll depends on the speed.
+- It adds the rudder against the pull of the propeller, and keeps the stick below the stall in gusts too.
+- Pilots who wait for thrust have to give throttle earlier, most of all in a landing that goes wrong and in a formation.
+- `Pilot::returns_to_base` and the fuel for that have to fit the real consumption.
+- Approaches end in the weaker wind near the ground.
+
+Retuning them is the largest risk of all this. A pilot never gets other physics to make a test pass.
+
+## Tests
+
+- **Off is as before**: before anything changes, a new test flies the aircraft of the fixtures through turns, a stall, a landing and a hover, and its
+  numbers are recorded from the code of today. They have to stay. For the original aircraft a tool compares two builds, its numbers aren't committed.
+- **All old tests of flight, pilots, fights, modes and missions run twice**, with the switch off and on. Those that say what isn't true anymore with it on (no
+  spin, endless power) get a second version. The other old tests run with it off, tests and harness say so by themselves.
+- `test_realism.cpp`, with the fixtures: files laid over others, the switch and when it counts, thrust and fuel by altitude, a loaded aircraft that
+  rolls slower, wind by height, still air that stays still, a hill, the swing at take-off, the power of a hover, vortex ring, autorotation.
+- **Spin**, with a stick that goes beyond the stall: full stick and rudder at the stall make at least two turns, rudder against it and stick forward end it
+  within two more. With a limiter the stick alone never stalls it.
+- `test_assets_realism.cpp`, with the original files: a table of what each type can do, with its weight, altitude and source. Tested are the stall speed, the top
+  speed at its best altitude, the first climb and the run to take off. The sustained turn of fighters and the top speed at the sea are tested where there is a source. Of
+  helicopters it's the top speed, the climb and the highest hover. All within 10%. A number that no public source has is left out with a comment, and
+  a type with fewer than three isn't done.
+- **Missions**: `test_assets_winning` has to win what it wins today. If it doesn't, the pilots change and not the missions.
+- **Network**: a client whose own switch is off flies realistically with a server that has it on, and has his own setting again after that.
+- **Speed**: a step of the simulation with 20 aircraft takes at most 1.3 times as long in a Release build.
+
+## Order of the work
+
+One pull request, and in it at least one commit for each step. After each one all tests pass.
+
+1. Record the flight of today. The switch, the files laid over others, menu, scripts, network.
+2. Energy and engines, with the numbers and the table of the first ten types.
+3. Stall, spin and buffet.
+4. Wind and air.
+5. Propellers.
+6. Helicopters and the Harrier.
+7. The other 62 types.
+8. `AGENTS.md`, `README.md` and this page. "An arcade game" isn't true anymore, and "Don't add a factor to make something feel right" is then about the flight
+   with the switch off.
+
+Steps 3 to 6 may change what the types of step 2 can do. The table of the tests shows it, and their numbers are corrected again in that step.
+
+## What isn't known yet
+
+- Whether public sources have enough for the rarer types, such as T-2, AMX, MU-2 and G4M.
+- Whether the three classes of engines are enough. A-10 and S-3 have high-bypass engines and count as turbojets by the rule above. If the table
+  shows that this matters, the class gets a list of names.
+- How well the reach of the rotor in the models fits. AH-1 and AH-64 give 6.6 and 6.3 m. In UH-60 and V-107 the blades are children of the
+  hub, which nobody has measured yet.
+- How it feels. Tests can't tell, somebody has to fly it.
