@@ -66,16 +66,16 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"TURRETUP",          &Events::turret_up,             ButtonFunction::LEVEL},
 	{"TURRETDOWN",        &Events::turret_down,           ButtonFunction::LEVEL},
 	{"TURRETNEUTRAL",     &Events::turret_center,         ButtonFunction::ONCE},
-	{"FIREWEAPON"},
-	{"FIREGUN"},
-	{"FIREAAM"},
-	{"FIREAGM"},
-	{"FIREROCKET"},
-	{"DROPBOMB"},
-	{"DISPENSEFLARE"},
-	{"SMOKE"},
+	{"FIREWEAPON",        &Events::fire_weapon,           ButtonFunction::LEVEL},
+	{"FIREGUN",           &Events::fire_gun,              ButtonFunction::LEVEL},
+	{"FIREAAM",           &Events::fire_aam,              ButtonFunction::ONCE},
+	{"FIREAGM",           &Events::fire_agm,              ButtonFunction::ONCE},
+	{"FIREROCKET",        &Events::fire_rocket,           ButtonFunction::ONCE},
+	{"DROPBOMB",          &Events::drop_bomb,             ButtonFunction::ONCE},
+	{"DISPENSEFLARE",     &Events::dispense_flare,        ButtonFunction::ONCE},
+	{"SMOKE",             &Events::smoke,                 ButtonFunction::LEVEL},
 	{"CYCLESMOKESELECTOR", &Events::smoke_selector_cycle, ButtonFunction::ONCE},
-	{"SELECTWEAPON"},
+	{"SELECTWEAPON",      &Events::select_weapon,         ButtonFunction::ONCE},
 	{"RADAR",             &Events::radar_range_cycle,     ButtonFunction::ONCE},
 	{"RADARRANGEUP",      &Events::radar_range_up,        ButtonFunction::ONCE},
 	{"RADARRANGEDOWN",    &Events::radar_range_down,      ButtonFunction::ONCE},
@@ -238,7 +238,8 @@ static const KeyName KEY_NAMES[] = {
 	{"TENENTER",    {SDLK_KP_ENTER}},
 };
 
-// What assets/document/control.html describes, but C: there it's the sensitivity as well as the rudder.
+// What assets/document/control.html describes, but C: there it's the sensitivity as well as the rudder. And flares, that it
+// forgets, are on the key of the ctlassign.cfg that comes with YSFLIGHT.
 // Those that BUTTON_FUNCTIONS has no event for do nothing yet.
 constexpr mu::StrView DEFAULT_ASSIGNMENT = R"(
 AXS 0 0 AILERON
@@ -255,6 +256,7 @@ TRG M 1 SELECTWEAPON
 KEY SPACE FIREWEAPON
 KEY 2 SELECTWEAPON
 KEY 3 RADAR
+KEY 4 DISPENSEFLARE
 KEY INS TRIMDOWN
 KEY DEL TRIMUP
 KEY T AUTOTRIM

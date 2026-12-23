@@ -49,6 +49,9 @@ FlightLoadout flight_loadout_apply(Aircraft& self, const FlightLoadout& loadout)
 	auto& weapons = self.weapons;
 
 	self.mass.fuel = _fuel_capacity(self) * clamp(loadout.fuel, 0, 100) / 100;
+	const float radar_range = weapons.radar_range;
+	aircraft_load_weapons(self); // the rounds of the guns
+	weapons.radar_range = radar_range;
 	weapons.smoke_oil = !loadout.has_smoke ? 0 : weapons.smoke_oil > 0 ? weapons.smoke_oil : SMOKE_OIL;
 	aircraft_unload_weapons(self);
 	aircraft_load_weapon(self, "IFLR", loadout.flares);

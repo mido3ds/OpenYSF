@@ -80,6 +80,7 @@ struct AircraftWeapons {
 	// Triggers go back to false after each simulation step, to hold one set it in every step.
 	bool trigger;           // fire what is selected
 	bool trigger_gun;       // fire the gun, whatever is selected
+	bool trigger_smoke;     // same
 	WeaponKind selected = WeaponKind::NONE;
 	ObjectId wanted_target; // lock on this one only, 0 -> on what is nearest to the nose
 	float radar_range;      // m, 0 -> the radar is off
@@ -131,6 +132,8 @@ struct TurretWeapon {
 	float power;     // damage of each round, a missile has its own
 	float range;     // m
 	float spread;    // radians, rounds miss by up to that much
+	float speed;     // m/s, that a missile reaches or the gun adds
+	float turn_rate, seeker_angle; // radians/s and radians, of a missile
 	bool anti_air, anti_ground; // what the gunner may shoot at
 
 	glm::vec3 pos, angles;      // where it turns around, and how it stands at {0, 0}. In the aircraft or ground object
@@ -149,7 +152,7 @@ struct Projectile {
 	ObjectId shooter;     // aircraft or ground object
 	ObjectId target;      // what a missile flies to, 0 if it lost it or never had one. Also a flare that fools it.
 	ObjectId wanted;      // what it was fired at
-	float damage;
+	float damage, blast_radius; // see WeaponSpec
 	float speed_max;      // m/s
 	float turn_rate, seeker_angle; // of a missile
 	float range_left;     // m
@@ -180,12 +183,21 @@ struct WeaponEvent {
 // Guns, hardpoints, and what they carry in the beginning. The .dat and the turrets must be there already.
 void aircraft_load_weapons(Aircraft& self);
 
+// After hardpoints, rounds or flares changed: sets AircraftWeapons::counts, and weight and drag of what it carries.
+void aircraft_count_weapons(Aircraft& self);
+
+// kg that it could take from the tanks outside, up to the given ones
+float aircraft_take_tank_fuel(Aircraft& self, float fuel);
+
 // Take off everything but gun rounds, as UNLOADWP of missions does.
 void aircraft_unload_weapons(Aircraft& self);
 
 // LOADWEPN of .dat files and missions. IFLR is for flares in the aircraft, FUEL for one tank with `count` kg.
 // Returns how many there was place for.
 int aircraft_load_weapon(Aircraft& self, mu::StrView name, int count);
+
+// what turrets_from_dat() leaves to it: the TURRET* keys that are about shooting
+void turret_weapon_parse(TurretWeapon& self, mu::StrView key, const char* value);
 
 // guns, cannon and launchers, the model and the .dat must be there already
 void ground_obj_load_weapons(GroundObj& self);
@@ -200,9 +212,6 @@ void aircraft_select_next_weapon(Aircraft& self);
 // closed. A missile without a lock flies straight on, and a lock needs a missile of the same seeker to be selected.
 bool aircraft_fire_weapon(World& world, int index, WeaponKind kind);
 
-// OFF, 5, 10 and 50 miles
-void aircraft_next_radar_range(Aircraft& self);
-
 // Turn a turret to a target, as much ahead of it as the flight of a round takes, and pull the trigger once it points there
 // and the target is in range. Call it in every step. Returns if the trigger is pulled.
 bool aircraft_turret_aim(World& world, int aircraft, int turret, ObjectId target);
@@ -214,9 +223,6 @@ bool ground_obj_turret_aim(World& world, int ground_obj, int turret, ObjectId ta
 int world_find_aircraft(const World& world, ObjectId id);
 int world_find_ground_obj(const World& world, ObjectId id);
 int world_find_projectile(const World& world, ObjectId id);
-
-// Team. Nobody can lock on one of the same.
-int aircraft_iff(const Aircraft& self);
 
 // Where to aim at to hit an aircraft, a ground object or a flare, and how fast that moves. False if it's gone or destroyed.
 bool world_target_at(const World& world, ObjectId target, glm::vec3& position, glm::vec3& velocity);

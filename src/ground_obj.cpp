@@ -48,6 +48,7 @@ void ground_obj_load(GroundObj& self) {
 	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
 	ground_obj_load_crash(self);
+	ground_obj_load_weapons(self);
 	self.nav_aid = nav_aid_from_dat(self.dat);
 	self.burning = 0;
 	// NOSHADOW TRUE

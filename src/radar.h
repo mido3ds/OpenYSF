@@ -19,9 +19,5 @@ struct RadarContact {
 // range: nautical miles
 mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, float range);
 
-// Where a bomb without drag, that falls now, hits the ground.
-// shortcut: real ones are slower than that, ask the simulation of bombs when there is one
-glm::vec3 bomb_impact(const World& world, const Aircraft& self);
-
 // a square with these sides
 void radar_draw(const HudPen& pen, const World& world, const Aircraft& self, RadarMode mode, glm::vec2 center, float half);

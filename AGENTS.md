@@ -55,7 +55,10 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/pilot_menu.{h,cpp}` | Autopilot and radio menus |
 | `src/gunners.cpp` | Targets of turrets, those of aircraft and those on the ground |
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
-| `src/weapons.{h,cpp}`, `src/weapons_stub.cpp` | State of the weapons, and stand-ins for the functions that pilots call, see Known problems |
+| `src/weapons.{h,cpp}` | What each weapon is like (`weapon_spec`), lock on, aim, fire, the keys |
+| `src/loadout.cpp` | What aircraft and ground objects carry: `HRDPOINT`, `LOADWEPN`, `INIT*`, turrets, `AAA`, `SAM` and cannons |
+| `src/projectiles.cpp` | How rounds, missiles, bombs and flares fly, seekers, fuses, what they hit, `aircraft_bomb_impact` |
+| `src/weapons_render.cpp` | Models of weapons under the wings and in the air |
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
 | `src/canvas_shaders.h` | All GLSL |
 | `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
@@ -120,6 +123,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   The text files are written by hand, `generate.py` writes the images and sounds.
 - `tests/fixtures/instruments/` has radio stations, a scenery with them and an aircraft with a panel, `test_instruments.py` copies
   its `.lst` files into a copy of `tests/fixtures`.
+- `tests/fixtures/weapons/` has a fighter, a bomber, a gunship and an anti-aircraft gun, `tests/weapons.h` puts them in an empty world.
+  Guns on the ground and gunners fire by themselves when `iff` differs. `test_assets_weapons` fires all that the original files carry.
 - What is on the HUD is in `tests/unit/test_hud.cpp`: `canvas.hud_geoms.list_texts` and `list_lines`, no window needed.
 - Never commit an original file, or a part or a screenshot of one.
 
@@ -148,6 +153,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `pilot <index> land name=<runway>` gives an order to the pilot of an aircraft, `help` has all of them, `pilot <index> none` ends it.
   `state` has `pilot` (task, phase, runway) of each aircraft. `runways` lists names to land at,
   `ground-objects` what there is to attack. `set aircraft.<index>.iff` (0 to 3) makes enemies of those that have another one.
+- `select-weapon <index> <name>`, `load-weapon <index> <name> <count>` (`none` takes all off but the gun) and `fire <index> [name]` are for
+  any aircraft. `state` has `weapons` of each one (selected, counts, locked, kills) and all `projectiles`.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
 - `environment.night`, `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
@@ -199,7 +206,15 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   frame may come before the next step. `Events::respawn` (Enter) does that to a destroyed player, also in a pause.
 - **g limit**: `crash.load_max` and `load_min` are what the wings break at, `LOAD_BREAKS` times what `CATEGORY` allows. The stick
   can't ask for more than what is allowed, only a gust or a collision can.
-- **Weapons**: `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the way of a bullet in one step.
+- **Weapons**: `src/weapons.h` is the whole interface. Who controls an aircraft sets `trigger`, `trigger_gun`, `trigger_smoke` and
+  `selected` before `weapons_update`, which clears the triggers, or calls `aircraft_fire_weapon`. `aircraft_turret_aim` and
+  `ground_obj_turret_aim` turn a turret and pull its trigger once it points there, call them in each step. Change what is loaded only by
+  `aircraft_load_weapon` and `aircraft_unload_weapons`, because weight and drag go with it. The tests of the flight model take it off,
+  the numbers of `.dat` files are of a clean aircraft.
+- **Projectiles**: live in `World::projectiles`, find one by its id. What they do is in `World::weapon_events`. Nothing about weapons is
+  random, and nothing may depend on the value of an id, so the same fight ends in the same way. What ground objects fire doesn't hurt
+  their own team, what aircraft fire does. `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the
+  way in one step.
 - **Messages**: `message_show(world, text)` is the only way to tell the player something: a line for some seconds, whatever he looks
   at, and `notice.wav`.
 - **Navigation**: the ground object is the station: `VORRANGE`, `NDBRANGE` and `DISTMESR` of its `.dat`, `ILS` of its `.acp`. Bearings
@@ -421,6 +436,8 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
   ground_objs_update      move ships and vehicles, and who stands on them
   models_handle_collision who touched whom to World::collisions, damage
   aircrafts_handle_crashes damage by the ground
+  projectiles_update      missiles, rounds and bombs fly and hit
+  weapons_update          lock on, fire what the triggers want
   instruments_update      keys of receivers, menu, radar and HUD, strain by g, warnings, old messages
   effects_update          smoke, fire and trails of all that happened, after everybody else
 render_frame
@@ -478,6 +495,8 @@ _animate: _aircraft_mesh_animate has every animation class, and says which STA i
 Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are.
 
 **DAT Keys → Aircraft Fields** (`src/aircraft.cpp`, the comments in the files describe them):
+- `HRDPOINT`, `LOADWEPN`, `INIT*`, `MAXN*`, `*SLOT_`, `GUNPOWER`, `GUNINTVL`, `MACHNGUN`, `SMOKEOIL`, `RADARCRS`... → weapons
+  (`src/loadout.cpp` describes them all)
 - `WEIGHCLN`, `WEIGFUEL`, `WEIGLOAD`, `INITFUEL`, `INITLOAD` → mass
 - `THRMILIT`, `THRAFTBN`, `AFTBURNR`, `THRSTREV`, `TRSTDIR0`, `TRSTDIR1` → jet
 - `PROPELLR`, `PROPEFCY`, `PROPVMIN` → propeller, or `NREALPRP` and the `REALPROP` blocks if they are complete
@@ -685,10 +704,8 @@ OpenGL wrappers (graphics.h):
   stall and pull-up warnings come are guessed.
 - `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
-- Weapons of the player do nothing.
-- `src/weapons_stub.cpp` stands in for the functions of `src/weapons.h` that pilots call: what it fires hits at once. Nothing is loaded
-  in the game, so pilots have nothing to fight with and guns on the ground nothing to aim. Delete it, and its call in
-  `aircrafts_update`, with the first real ones.
+- Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
+  mountains.
 - Pilots don't fly helicopters, don't use catapults and wires, and don't see ground objects in their way when they taxi.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.

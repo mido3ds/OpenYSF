@@ -54,18 +54,6 @@ mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, f
 	return out;
 }
 
-glm::vec3 bomb_impact(const World& world, const Aircraft& self) {
-	auto impact = self.translation;
-	for (int i = 0; i < 3; i++) { // the ground there may be higher than under the aircraft
-		const float height = std::max(world_surface_at(world, {impact.x, self.translation.y, impact.z}).y - self.translation.y, 0.0f);
-		const float sink = self.velocity.y;
-		const float seconds = (-sink + std::sqrt(sink * sink + 2 * GRAVITY * height)) / GRAVITY;
-		impact = self.translation + self.velocity * seconds;
-		impact.y = self.translation.y + height;
-	}
-	return impact;
-}
-
 void radar_draw(const HudPen& pen, const World& world, const Aircraft& self, RadarMode mode, glm::vec2 center, float half) {
 	const float range = self.weapons.radar_range / NAUTICAL_MILE;
 	if (range <= 0) {
@@ -112,8 +100,9 @@ void radar_draw(const HudPen& pen, const World& world, const Aircraft& self, Rad
 		}
 	}
 
-	if (mode == RadarMode::BOMBING && !aircraft_on_ground(self)) {
-		const auto to = bomb_impact(world, self) - self.translation;
+	glm::vec3 impact;
+	if (mode == RadarMode::BOMBING && !aircraft_on_ground(self) && aircraft_bomb_impact(world, self, self.weapons.selected, impact)) {
+		const auto to = impact - self.translation;
 		const float heading = glm::radians(attitude_from_orientation(self.orientation).heading);
 		const auto p = origin + on_dial({}, glm::length(glm::vec2{to.x, to.z}) / NAUTICAL_MILE, heading_of(to) - heading) * scale;
 		if (is_inside(p, size * 2)) {
