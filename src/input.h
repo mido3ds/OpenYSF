@@ -89,7 +89,7 @@ ControlAssignment control_assignment_load(mu::StrView own_path = {});
 // what the manual describes. joystick: the one that flies
 ControlAssignment control_assignment_default(int joystick = 0);
 
-// "F1", "Mouse left", "Joystick 1 button 2". Empty for a key that ctlassign.cfg has no name for, which can't be assigned
+// "F1", "Mouse left", "Joy 1 button 2". Empty for a key that ctlassign.cfg has no name for, which can't be assigned
 mu::Str input_button_name(int device, int code);
 mu::Str input_axis_name(int device, int axis);
 
