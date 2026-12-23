@@ -241,7 +241,7 @@ struct LowestPoint {
 	float depth = -FLT_MAX;
 	glm::vec3 local, pos;
 	glm::vec3 normal; // of the ground there
-	bool at_wall;     // others are in something so steep that it can't be the ground
+	bool at_wall = false; // others are in something so steep that it can't be the ground
 };
 
 // look_for_walls: leave out what is deeper than it can get in one step, unless everything is
@@ -269,6 +269,12 @@ static LowestPoint _lowest_point(const World& world, const Aircraft& self, const
 	return out;
 }
 
+// Nothing of it can touch the ground, so nobody has to look for all of its corners.
+// shortcut: by the ground right under it, wrong next to a cliff steeper than 84 degrees
+static bool _is_high(const Aircraft& self, const GroundSurface& surface) {
+	return aircraft_altitude(self, surface.y) > 10 * self.collision_model.radius;
+}
+
 void aircraft_wreck_advance(World& world, int index) {
 	constexpr float DT = SIM_DT;
 	auto& self = world.aircrafts[index];
@@ -286,7 +292,10 @@ void aircraft_wreck_advance(World& world, int index) {
 		self.orientation = glm::normalize(self.orientation * glm::angleAxis(omega * DT, self.angular_velocity / omega));
 	}
 
-	auto lowest = _lowest_point(world, self, self.crash.points, true);
+	LowestPoint lowest;
+	if (!_is_high(self, world_surface_at(world, self.translation))) {
+		lowest = _lowest_point(world, self, self.crash.points, true);
+	}
 	if (lowest.at_wall) {
 		self.translation = {before.x, self.translation.y, before.z};
 		self.velocity.x = self.velocity.z = 0;
@@ -343,8 +352,7 @@ static void _handle_ground(World& world, int index) {
 	const auto surface = world_surface_at(world, self.translation);
 	const float sink = -glm::dot(velocity, surface.normal);
 
-	// shortcut: too high above the ground right under it to touch anything, wrong next to a cliff steeper than 84 degrees
-	if (aircraft_altitude(self, surface.y) > 10 * self.collision_model.radius) {
+	if (_is_high(self, surface)) {
 		crash.was_on_ground = false;
 		return;
 	}
