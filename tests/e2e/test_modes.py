@@ -276,7 +276,12 @@ class Modes(unittest.TestCase):
                 self.assertEqual(state["scenery"]["name"], "TEST_BASE")
                 game.step(600)
                 self.assertEqual(len(game.state()["aircraft"]), aircraft)
-        for args in (["-endurance", "UFO", "TEST_BASE", 0, 1, 1], ["-intercept", "TEST_JET", "NOWHERE", 0, 0, 0, 0, 1, 0], ["-endurance", "TEST_JET"]):
+        with harness.fixture_game(assets=self.assets, args=["-freeflight", "TEST_JET", "TEST_BASE", "AIR"]) as game:
+            game.step()
+            state = game.state()
+            self.assertEqual((state["scenery"]["name"], state["aircraft"][state["player"]]["name"]), ("TEST_BASE", "TEST_JET"))
+            self.assertLess(state["aircraft"][state["player"]]["position"][1], -700)
+        for args in (["-endurance", "UFO", "TEST_BASE", 0, 1, 1], ["-freeflight", "TEST_JET", "NOWHERE", "AIR"], ["-intercept", "TEST_JET", "NOWHERE", 0, 0, 0, 0, 1, 0], ["-endurance", "TEST_JET"]):
             with self.subTest(args=args), self.assertRaises(harness.GameError):
                 harness.fixture_game(assets=self.assets, args=map(str, args))
 

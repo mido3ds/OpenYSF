@@ -7,6 +7,7 @@ static int _usage() {
 	fmt::print(stderr,
 		"usage: open-ysf [<mission.yfs>] [--assets <dir with YSFLIGHT files>] [--headless [--size <width>x<height>]] [--control]\n"
 		"  <mission.yfs>  fly it, a file or the name of one in assets/mission. `-flyyfs <mission.yfs>` is the same\n"
+		"  -freeflight <aircraft> <scenery> <start position>\n"
 		"  -endurance <aircraft> <scenery> <wingmen 0-2> <their level 1-5> <missiles 0|1>\n"
 		"  -intercept <aircraft> <scenery> <stealth 0|1> <escort 0|1> <heavy bombers 0|1> <bombs 0|1> <enemies 1-5> <wingmen 0-2>\n"
 		"  --headless  hidden window, no sound, draws to a picture of the given size\n"
@@ -24,7 +25,7 @@ static bool _parse_size(const char* str, glm::ivec2& out) {
 
 // how many values come after the ones of these that the manual has, 0 for all others
 static int _mode_values(mu::StrView arg) {
-	return arg == "-endurance" ? 5 : arg == "-intercept" ? 8 : 0;
+	return arg == "-freeflight" ? 3 : arg == "-endurance" ? 5 : arg == "-intercept" ? 8 : 0;
 }
 
 // values that make no sense are the nearest ones that do, see mode_start()
@@ -32,7 +33,9 @@ static void _mode_parse(char* argv[], FlightSetup& setup) {
 	const auto number = [argv](int i) { return atoi(argv[i]); };
 	setup.player.aircraft = argv[1];
 	setup.scenery = argv[2];
-	if (mu::StrView(argv[0]) == "-endurance") {
+	if (mu::StrView(argv[0]) == "-freeflight") {
+		setup.player.start = argv[3];
+	} else if (mu::StrView(argv[0]) == "-endurance") {
 		setup.mode = FlightMode::ENDURANCE;
 		setup.num_wingmen = number(3);
 		setup.wingman_level = number(4);
@@ -104,7 +107,8 @@ int main(int argc, char* argv[]) {
 		world.shell.setup = flight_setup_default(world);
 		world.shell.setup_is_flown = true;
 		_mode_parse(mode_args, world.shell.setup);
-		error = hook_mode_begin(world, world.shell.setup);
+		const auto& setup = world.shell.setup;
+		error = setup.mode == FlightMode::FREE ? flight_setup_begin(world, setup) : hook_mode_begin(world, setup);
 	}
 	if (error.empty()) {
 		error = net_launch(world, multiplayer);

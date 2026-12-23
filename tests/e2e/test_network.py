@@ -62,6 +62,15 @@ class Party(unittest.TestCase):
         others = [aircraft for aircraft in game.state()["aircraft"] if aircraft["is_remote"]]
         return min(others, key=lambda aircraft: far(aircraft, self.own(owner)))
 
+    def test_command_line_of_the_manual(self):
+        server = self.start(args=["-server", "Carl", "TEST_FIELD_TURNED", "-netport", "0"])
+        port = self.net(server)["port"]
+        client = self.start(args=["-client", "Dora", f"127.0.0.1:{port}"])
+        self.games += [server, client]
+        self.wait(lambda: len(self.net(client)["players"]) == 2)
+        self.assertEqual({player["name"] for player in self.net(server)["players"]}, {"Carl", "Dora"})
+        self.assertEqual(client.state()["scenery"]["name"], "TEST_FIELD_TURNED")
+
     def test_fly_and_chat(self):
         self.fly(self.server, 0)
         self.fly(self.anna, 300)

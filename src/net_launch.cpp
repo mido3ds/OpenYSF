@@ -15,7 +15,8 @@ const char* const NET_LAUNCH_USAGE =
 	"  --bind <ip>           address to host at. 127.0.0.1 if not given, where only this computer can join. 0.0.0.0 is for all\n"
 	"  --port <n>            of the server, PORTNUMBER of config/network.cfg if not given\n"
 	"  --name <name>         of the player, DEFAULTUSR of config/network.cfg if not given\n"
-	"  --scenery <name>      to host\n";
+	"  --scenery <name>      to host\n"
+	"  -server <name> [<scenery>], -client <name> <host> and -netport <n> are the same as these\n";
 
 bool net_launch_parse(NetLaunch& self, int argc, char* argv[], int& i) {
 	const mu::StrView arg = argv[i];
@@ -34,6 +35,27 @@ bool net_launch_parse(NetLaunch& self, int argc, char* argv[], int& i) {
 		return false;
 	}
 	const mu::Str value = argv[i + 1];
+	// the next three are those of the manual
+	if (arg == "-server") {
+		self.name = value;
+		if (i + 2 < argc && argv[i + 2][0] != '-') {
+			self.scenery = argv[i + 2];
+			i++;
+		}
+		i++;
+		return begin(NetLaunch::HOST);
+	}
+	if (arg == "-client") {
+		self.name = value;
+		mu::Str host;
+		uint16_t port;
+		if (i + 2 >= argc || !net_host_parse(argv[i + 2], host, port)) {
+			return false;
+		}
+		self.host = argv[i + 2];
+		i += 2;
+		return begin(NetLaunch::JOIN);
+	}
 	if (arg == "--join") {
 		mu::Str host;
 		uint16_t port;
@@ -47,7 +69,7 @@ bool net_launch_parse(NetLaunch& self, int argc, char* argv[], int& i) {
 			return false;
 		}
 		self.bind = value;
-	} else if (arg == "--port") {
+	} else if (arg == "--port" || arg == "-netport") {
 		unsigned port;
 		char rest;
 		if (sscanf(value.c_str(), "%5u%c", &port, &rest) != 1 || port > 65535) {
