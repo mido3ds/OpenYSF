@@ -1,6 +1,8 @@
 # OpenYSF
 A [ysflight](https://ysflight.org/) clone, for learning and fun.
-Aims to be backward compatible with ysflight assets
+It flies the aircraft, sceneries, ground objects and missions of ysflight, and add-ons in the same formats.
+An arcade game: where nobody knows how ysflight does something, it does what is simple and fun.
+[What is different](#what-is-different-from-ysflight) is listed below.
 
 ![screenshot](./screenshot.png)
 
@@ -17,9 +19,10 @@ Or keep them where they are, and tell OpenYSF by one of:
 
 # Build
 Dependencies:
-- cmake 3.21.0
-- C/C++ compiler (MSVC/Clang/GCC)
+- cmake 3.16
+- C++20 compiler. This version was only built by Clang on macOS, see [below](#never-tried)
 - OpenGL 3.3
+- Internet, once: cmake downloads the libraries
 - (Linux) Zenity
 - (only for the end-to-end tests and the MCP server) Python 3.8, its standard library is enough
 
@@ -30,6 +33,8 @@ cmake --build build --target open-ysf -j
 
 ./build/bin/Debug/open-ysf
 ```
+That is a build to work on the code. The fast one is `cmake -S. -Bbuild-release -DCMAKE_BUILD_TYPE=Release`, which ends up in
+`build-release/bin/Release`.
 
 # Keys
 The menus work by mouse, by the arrow keys, Enter and Escape, or by a game controller. "Keys and joysticks" there changes all the
@@ -70,7 +75,6 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 | Backspace | Menu of the autopilot |
 | Enter | Menu of the radio, to tell others what to do |
 | Number keys, Escape | Choose from the menu that is open, close it |
-| 3 | Range of the radar |
 | 9, V | HUD: color, velocity vector |
 | U, M, H, K, J, N, hat of a joystick | Look to the front, back, left, right, up, down, or turn the camera around the aircraft |
 | Mouse wheel | Zoom, each view has its own |
@@ -196,6 +200,29 @@ Build the game, then add this to the configuration of the client (`.mcp.json`, `
 }
 ```
 Both variables are optional: the default is the build of this repo, and the files it was built with.
+
+# What is different from YSFLIGHT
+- YSFLIGHT was never looked into, only its files and its manual. So all that they don't say is a guess: how aircraft handle where the
+  `.dat` files have no number for it, weapons, computer pilots, catapults and wires, the scores, distances and times of the game modes,
+  colors of the HUD, effects, how loud sounds are, and what some menus have.
+- Multiplayer has its own protocol. OpenYSF and YSFLIGHT can't play with each other.
+- A replay is gone when the next flight begins, there is no file for it.
+- No refuelling in the air, no language but English, no pictures in the briefing of a mission, and no map to choose a start from.
+- Shadows are flat, and some options of old graphics cards in `flight.cfg` do nothing.
+- Computers don't fly helicopters.
+- Paths in the `.lst` and `.dat` files must have the right case where the file system cares, as on Linux. Those of YSFLIGHT itself do.
+
+"Known problems" in [AGENTS.md](AGENTS.md#known-problems) goes into details, and [docs/network.md](docs/network.md#what-isnt-there) has
+what is missing in multiplayer.
+
+## Never tried
+The tests of this version ran on one Mac, with a hidden window, no sound and simulated input. What they can't tell about:
+- Linux and Windows. There is code for both, but this version was never compiled there
+- a visible window, full screen, and other graphics cards than that of an Apple computer
+- real joysticks and game controllers
+- how it sounds
+- multiplayer between two computers
+- the same flight in YSFLIGHT and here, side by side
 
 # License
 TODO
