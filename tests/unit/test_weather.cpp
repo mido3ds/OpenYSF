@@ -118,6 +118,20 @@ TEST_SUITE(test_weather_clouds_are_sprites) {
 	mu_test(count(0.5f) > 100);
 	mu_test(count(0.9f) < 3000); // a budget too
 	mu_test(count(1) == 0); // drawn as a whole
+
+	// some have the camera exactly at their height, or above and below
+	for (int y = 1000; y < 1500; y += 2) {
+		world.camera.position = {0, -y, 0};
+		world.camera.target_pos = world.camera.position + world.camera.front;
+		sys::cached_matrices_recalc(world);
+		mu_test(count(0.8f) > 0);
+		for (const auto& sprite : world.canvas.sprites.list) {
+			for (const auto& vertex : sprite.vertices) {
+				mu_test(std::isfinite(glm::dot(vertex.position, vertex.position)));
+			}
+		}
+	}
+
 	world.settings.rendering.solid_clouds = false;
 	mu_test(count(0.5f) == 0);
 }

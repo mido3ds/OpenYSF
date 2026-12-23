@@ -76,11 +76,12 @@ GLuint sprites_texture_new() {
 	const int size = sheet ? 128 : 64; // made up ones are blurry, and take time
 
 	mu::Vec<uint8_t> pixels(size * size * SPRITE_COUNT, 0, mu::memory::tmp());
-	for (int picture = 0; picture < SPRITE_COUNT; picture++) {
+	const auto draw = [&](int picture, bool from_sheet) {
+		int brightest = 0;
 		for (int y = 0; y < size; y++) {
 			for (int x = 0; x < size; x++) {
 				auto& out = pixels[(picture * size + y) * size + x];
-				if (sheet && picture < SPRITE_GLOW) {
+				if (from_sheet) {
 					const bool is_fire = picture >= SPRITE_FIRE;
 					const int column = is_fire ? picture - SPRITE_FIRE : picture, row = is_fire ? SHEET_FIRE_ROW : SHEET_SMOKE_ROW;
 					const int sheet_x = (column * size + x) * sheet->w / (SHEET_TILES * size);
@@ -89,7 +90,15 @@ GLuint sprites_texture_new() {
 				} else {
 					out = 255 * _picture_at(picture, (x + 0.5f) / size, (y + 0.5f) / size);
 				}
+				brightest = std::max(brightest, (int) out);
 			}
+		}
+		return brightest > 0;
+	};
+	for (int picture = 0; picture < SPRITE_COUNT; picture++) {
+		// some decoders read what is missing in a damaged file as black, and nobody would see the smoke
+		if (!(sheet && picture < SPRITE_GLOW) || !draw(picture, true)) {
+			draw(picture, false);
 		}
 	}
 

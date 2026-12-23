@@ -158,7 +158,7 @@ namespace sys {
 						auto right = glm::cross(way, glm::vec3{0, -1, 0});
 						right = glm::length(right) < 0.01f ? glm::vec3{1, 0, 0} : glm::normalize(right);
 						const auto up = glm::cross(right, way);
-						const float height = glm::length(glm::vec2{up.y * puff.half_height, std::sqrt(1 - up.y * up.y) * puff.radius});
+						const float height = glm::length(glm::vec2{up.y * puff.half_height, std::sqrt(std::max(1 - up.y * up.y, 0.0f)) * puff.radius});
 
 						canvas::Sprite sprite { .distance = -glm::dot(center, back) };
 						for (int k = 0; k < 4; k++) {
