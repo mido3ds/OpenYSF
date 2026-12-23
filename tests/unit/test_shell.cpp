@@ -283,6 +283,9 @@ TEST_SUITE(test_shell_begins_game_modes) {
 		test.escape();
 		test.escape();
 		mu_test(test.screen() == ShellScreen::RESULT);
+		mu_test(test.act("Go on flying").empty() && test.screen() == ShellScreen::NONE); // in a vehicle too
+		test.escape();
+		test.escape();
 		mu_test(test.act("Main menu").empty());
 		mu_test(!mode.is_running && world.vehicle.id == 0);
 		_run(world, 1);

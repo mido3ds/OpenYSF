@@ -106,7 +106,9 @@ static void _draw_result(World& world) {
 	_button_for(self, "Main menu", ShellRequest::MAIN_MENU);
 	ui_default_focus();
 	_button_for(self, "Fly again", ShellRequest::RETRY);
-	_button_for(self, "Go on flying", ShellRequest::RESUME, player && !player->damage.destroyed);
+	const int vehicle = vehicle_index(world);
+	const bool can_go_on = vehicle != -1 ? !world.ground_objs[vehicle].damage.destroyed : player && !player->damage.destroyed;
+	_button_for(self, "Go on flying", ShellRequest::RESUME, can_go_on);
 	_button_for(self, "Replay", ShellRequest::REPLAY);
 	_button_to_save(world);
 }
