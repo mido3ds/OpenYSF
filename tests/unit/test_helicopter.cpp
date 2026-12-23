@@ -79,7 +79,7 @@ TEST_SUITE(test_helicopter_flies_forward) {
 	mu_test(_bank(self) > 15 && _bank(self) < 25);
 	const float turned = std::remainder(_heading(self) - heading, 360.0f);
 	mu_test(turned > 20 && turned < 90);
-	mu_test(std::abs(heading_turn(heading_of(self.velocity), heading_of(aircraft_angles(self).front))) < 0.1f);
+	mu_test(std::abs(angle_between(heading_of(self.velocity), heading_of(aircraft_angles(self).front))) < 0.1f);
 
 	self.controls.elevator = self.controls.aileron = 0;
 	sim_advance(world, 90);

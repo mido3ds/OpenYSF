@@ -87,7 +87,7 @@ struct Events {
 	int turret_mouse_dx, turret_mouse_dy;
 	bool respawn; // the player, if it's destroyed
 	bool autopilot_menu, radio_menu;
-	std::optional<int> menu_digit; // 0..9, only while a menu is open, then the key doesn't do what it does otherwise
+	std::optional<int> menu_digit; // 0..9, for the menu that is open, see menu_takes_digit(). Then the key does nothing else
 	bool select_weapon, fire_aam, fire_agm, fire_rocket, drop_bomb, dispense_flare;
 	bool radar_range_cycle, radar_range_up, radar_range_down;
 	bool pause_toggle; // the only one that events_collect() handles itself, because nothing else runs in a pause
@@ -155,7 +155,7 @@ struct Events {
 // A second picture in the corner of the first one, from a camera of its own that has the same player.
 struct SubWindow {
 	bool is_open;
-	bool menu_is_open; // the list of what it can show, which takes the number keys
+	bool menu_is_open; // sub_window_menu()
 	Camera camera;
 	Events events;     // of its camera only
 };
@@ -163,8 +163,15 @@ struct SubWindow {
 // it needs a player
 bool sub_window_is_shown(const World& world);
 
-// false if the menu isn't open or doesn't know the key
-bool sub_window_menu_key(World& world, SDL_Keycode key);
+Menu sub_window_menu();
+
+// Does what Events::menu_digit says if the menu is open. events_collect() calls it, because it works in a pause too.
+void sub_window_menu_choose(World& world);
+
+// of what had `index` in a list that lost its element `removed`, -1 if it was that one
+inline int index_after_removal(int index, int removed) {
+	return index == removed ? -1 : index > removed ? index - 1 : index;
+}
 
 struct Signal {
 	uint16_t _num_listeners, _num_handles;
@@ -394,7 +401,6 @@ namespace sys {
 	void input_free(World& world);
 	void events_collect(World& world);
 	void input_prepare_render(World& world);
-	void sub_window_prepare_render(World& world);
 
 	void audio_init(World& world);
 	void audio_free(World& world);
@@ -421,7 +427,6 @@ namespace sys {
 	void pilots_update(World& world);
 	void gunners_update(World& world);
 	void pilot_menu_update(World& world);
-	void pilot_menu_prepare_render(World& world);
 	void _aircrafts_update_systems(World& world);
 	void _aircrafts_apply_physics(World& world);
 	void _aircrafts_animate(World& world);

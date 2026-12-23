@@ -4,31 +4,15 @@
 
 #include "parser.h"
 
-// ILS -6.5m 30.3m -137m 190deg 5deg 0deg 6000m
-// place, heading, pitch and bank of the beam, and how far away it can be received
-GlideSlope glide_slope_from_dat(const DATMap& dat, const CollisionModel& deck) {
-	GlideSlope self {};
-	const auto acp = datmap_get_str(dat, "CARRIER");
-	if (acp.empty()) {
-		return self;
+GlideSlope glide_slope_from_nav_aid(const NavAid& aid, const CollisionModel& deck) {
+	if (!(aid.ils_range > 0)) {
+		return {};
 	}
-	parser_try(acp, [&] {
-		auto parser = parser_from_file(assets_path(acp), mu::memory::tmp());
-		while (!parser_finished(parser)) {
-			if (parser_accept(parser, "ILS ")) {
-				glm::vec3 rotation {};
-				float range = 0;
-				const auto line = parser_token_str_with(parser, [](char c) { return c != '\n'; }, mu::memory::tmp());
-				if (dat_parse_floats(line, acp, {&self.pos.x, &self.pos.y, &self.pos.z, &rotation.x, &rotation.y, &rotation.z, &range})
-					&& range > 0) {
-					self.pos.y = -self.pos.y; // files have +y up
-					self.dir = glm::mat3(transformation_matrix({}, glm::radians(rotation))) * glm::vec3{0, 0, 1};
-					self.range = range;
-				}
-			}
-			parser_skip_after(parser, '\n');
-		}
-	});
+	GlideSlope self {
+		.pos = aid.ils_pos,
+		.dir = glm::mat3(transformation_matrix({}, aid.ils_angles)) * glm::vec3{0, 0, 1},
+		.range = aid.ils_range,
+	};
 
 	const auto on_deck = [&](const glm::vec3& pos) {
 		constexpr float HEIGHT = 5;
@@ -36,7 +20,7 @@ GlideSlope glide_slope_from_dat(const DATMap& dat, const CollisionModel& deck) {
 		glm::vec3 normal;
 		return collision_model_segment_hit(deck, pos - glm::vec3{0, HEIGHT, 0}, pos + glm::vec3{0, HEIGHT, 0}, t, normal);
 	};
-	if (self.range > 0 && !deck.vertices.empty()) {
+	if (!deck.vertices.empty()) {
 		constexpr float STEP = 5, MAX = 5000;
 		const auto ahead = -normalize_or_zero({self.dir.x, 0, self.dir.z});
 		for (; self.after < MAX && on_deck(self.pos + ahead * (self.after + STEP)); self.after += STEP) {}
