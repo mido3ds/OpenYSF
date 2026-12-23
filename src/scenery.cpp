@@ -305,6 +305,7 @@ namespace sys {
 					.color = primitive.color,
 					.gradient_enabled = primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS,
 					.gradient_color2 = primitive.gradient_color2,
+					.specular = primitive.specular,
 				};
 
 				if (primitive.tex_name.size() > 0 && fld.textures.contains(primitive.tex_name)) {
@@ -326,6 +327,7 @@ namespace sys {
 		// endless, so the ones of subfields don't count
 		canvas_add(world.canvas, canvas::Ground {
 			.color = world.scenery.root_fld.ground_color,
+			.specular = world.scenery.root_fld.ground_specular,
 		});
 
 		for (const Field* fld : all_fields) {

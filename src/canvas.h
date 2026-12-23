@@ -133,6 +133,7 @@ namespace canvas {
 
 	struct Ground {
 		glm::vec3 color;
+		bool specular; // mirrors the sun
 	};
 
 	// 2d picture rendered on ground
@@ -150,6 +151,7 @@ namespace canvas {
 			glm::vec3 color;
 			bool gradient_enabled;
 			glm::vec3 gradient_color2;
+			bool specular;
 
 			GLuint texture_id = 0; // 0 -> none
 		};

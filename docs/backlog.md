@@ -31,7 +31,7 @@ Current v1 physics covers basic takeoff→fly→land with rotational dynamics. v
 | Item | Detail | Blocked By |
 |---|---|---|
 | ~~Terrain textures~~ | **[v3]** TEXMAN/TEX MAIN parsed, multiply-blend shader, TXL/TXC of shapes too. | `v3-spec.md` |
-| SPEC and GNDSPECULAR | Read into `specular` of terrains, shapes and `ground_specular` | Shaders without specular light |
+| ~~SPEC and GNDSPECULAR~~ | Water mirrors the sun. Only terrains don't, SPEC is FALSE in all of them | |
 | Terrain texture noise | RANDOMNOISE is read, unknown what it does | Reverse engineering needed |
 | Water rendering | AreaKind::WATER parsed but no water surface drawn | New render pass needed |
 | Fog tuning | Fog exists but may need tuning for different sceneries | Low priority |

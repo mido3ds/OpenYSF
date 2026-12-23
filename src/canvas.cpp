@@ -204,6 +204,11 @@ static void _program_use(World& world, GLProgram& program) {
 	gl_program_uniform_set(program, "fog_density", atmosphere.fog_density);
 	gl_program_uniform_set(program, "haze_color", atmosphere.haze_color);
 
+	const auto& sun = atmosphere.sun_dir;
+	gl_program_uniform_set(program, "glint_dir", glm::mat3(world.mats.view) * glm::vec3{sun.x, -sun.y, sun.z});
+	// nothing of it where clouds or the night hide the sun
+	gl_program_uniform_set(program, "glint_light", world.settings.rendering.lighting ? atmosphere.sunlight * atmosphere.shadow_strength : glm::vec3{});
+
 	const auto& spots = world.canvas.list_spots;
 	const int count = std::min((int) spots.size(), SPOTS_MAX);
 	glm::vec3 positions[SPOTS_MAX], directions[SPOTS_MAX];
@@ -695,6 +700,7 @@ namespace sys {
 		const GLint primitive_color = glGetUniformLocation(self.program.id, "primitive_color");
 		const GLint gradient_enabled = glGetUniformLocation(self.program.id, "gradient_enabled");
 		const GLint tex_enabled = glGetUniformLocation(self.program.id, "tex_enabled");
+		const GLint specular = glGetUniformLocation(self.program.id, "specular");
 
 		// The primitives of a picture lie on each other, the last one wins.
 		glDepthMask(GL_FALSE);
@@ -714,6 +720,7 @@ namespace sys {
 				glUniform3fv(primitive_color, 2, glm::value_ptr(colors[0]));
 				glUniform1i(gradient_enabled, primitive.gradient_enabled);
 				glUniform1i(tex_enabled, primitive.texture_id != 0);
+				glUniform1i(specular, primitive.specular);
 				glBindTexture(GL_TEXTURE_2D, primitive.texture_id != 0 ? primitive.texture_id : world.canvas.white_texture);
 				glBindVertexArray(primitive.vao);
 				glDrawArrays(primitive.gl_primitive_type, 0, primitive.buf_len);
@@ -1122,6 +1129,7 @@ namespace sys {
 		gl_program_uniform_set(self.program, "haze_density", atmosphere.haze_density);
 		gl_program_uniform_set(self.program, "sky_color", atmosphere.sky_color);
 		gl_program_uniform_set(self.program, "ground_color", self.last_gnd.color);
+		gl_program_uniform_set(self.program, "specular", self.last_gnd.specular);
 		gl_program_uniform_set(self.program, "ground_light",
 			world.settings.rendering.lighting ? atmosphere.ambient + atmosphere.sunlight * -atmosphere.sun_dir.y : glm::vec3{1, 1, 1});
 

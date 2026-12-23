@@ -48,6 +48,12 @@
 		}
 		return min(light, 1.0);
 	}
+
+	// the sun that level water mirrors to the camera. place: in the coordinates of view_position()
+	uniform vec3 glint_dir, glint_light;
+	vec3 glint(vec3 place) {
+		return glint_light * pow(max(dot(normalize(place), glint_dir), 0.0), 30.0); // waves make it wide
+	}
 )GLSL"
 
 constexpr const char* MESHES_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
@@ -197,9 +203,11 @@ constexpr const char* GND_PICS_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	uniform sampler2D color_texture;
 	uniform sampler2D tile_texture;
 	uniform vec3 light;
+	uniform bool specular;
 
 	void main() {
-		vec4 color = vec4(vs_color * (light + spot_light(view_position(vs_clip))), 1.0);
+		vec3 place = view_position(vs_clip);
+		vec4 color = vec4(vs_color * (light + spot_light(place)) + (specular ? glint(place) : vec3(0.0)), 1.0);
 		if (tex_enabled) {
 			color *= texture(color_texture, vs_uv);
 		} else {
@@ -234,6 +242,7 @@ constexpr const char* GROUND_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 
 	uniform vec3 camera_pos;
 	uniform vec3 ground_color, ground_light, sky_color;
+	uniform bool specular;
 	uniform float haze_density;
 	uniform sampler2D tile_texture;
 
@@ -250,7 +259,7 @@ constexpr const char* GROUND_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 		if (t > 0.0) {
 			float d = t * fog_density;
 			vec3 light = ground_light + spot_light(vs_view_ray * (t / length(vs_ray)));
-			out_fragcolor = vec4(mix(haze_color, ground_color * light * tile, exp(-d * d)), 1.0);
+			out_fragcolor = vec4(mix(haze_color, (ground_color * light + (specular ? glint(vs_view_ray) : vec3(0.0))) * tile, exp(-d * d)), 1.0);
 		} else {
 			// the lower the sky the longer the way through the haze
 			float d = HAZE_TOP / max(-dir.y, 0.0001) * haze_density;
