@@ -493,6 +493,30 @@ TEST_SUITE(test_pilot_avoids_other_aircraft) {
 	}
 }
 
+// Two that begin side by side chase the same one, and come nearer and nearer until one of them has to go away.
+TEST_SUITE(test_pilot_avoids_who_chases_the_same) {
+	World world {};
+	airfield_world_init(world);
+	world.aircrafts[0].translation = {0, -1, 100'000};
+	const int target = airfield_add_plane(world, 1, {-8000, -2000, 4000}, 180, 120);
+	pilot_command(world.aircrafts[target], {.task = PilotTask::CIRCLE});
+	world.aircrafts[target].damage.strength = 1e9f;
+	int chasers[2];
+	for (int i = 0; i < 2; i++) {
+		chasers[i] = airfield_add_plane(world, 2, {-8000 + 200 * i, -2000, 0}, 0, 170);
+		airfield_load_gun(world.aircrafts[chasers[i]], 1'000'000);
+		world.aircrafts[chasers[i]].damage.strength = 1e9f; // only a collision takes that much
+		pilot_command(world.aircrafts[chasers[i]], {.task = PilotTask::DOGFIGHT, .target = world.aircrafts[target].id});
+	}
+	float nearest = INFINITY;
+	for (int i = 0; i < 120 / SIM_DT; i++) {
+		sim_advance(world, SIM_DT);
+		mu_assert(!world.aircrafts[chasers[0]].damage.destroyed && !world.aircrafts[chasers[1]].damage.destroyed);
+		nearest = std::min(nearest, glm::distance(world.aircrafts[chasers[0]].translation, world.aircrafts[chasers[1]].translation));
+	}
+	mu_test(nearest > 20); // it was 6 when only what comes fast was avoided
+}
+
 // both fight, low over the ground, and neither may hit it or the other one
 TEST_SUITE(test_pilot_dogfight_low) {
 	World world {};

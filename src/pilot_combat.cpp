@@ -222,24 +222,30 @@ static void _point_nose(Aircraft& self, const FlightState& state, const glm::vec
 
 // Two that fly at each other don't have to die. True if it gets out of the way of the first one that it would hit.
 static bool _avoid_collision(const World& world, Aircraft& self, const FlightState& state) {
-	constexpr float SECONDS = 2.5f, DISTANCE = 45;
-	float soonest = SECONDS;
-	glm::vec3 miss {};
+	constexpr float SECONDS = 2.5f, SECONDS_BESIDE = 6, DISTANCE = 45;
+	float soonest = INFINITY;
+	glm::vec3 miss {}, beside {}; // where it is when it's the nearest, and now if both chase the same one and come together slowly
 	for (const auto& other : world.aircrafts) {
 		const auto way = other.translation - self.translation, velocity = other.velocity - self.velocity;
 		const float time = -glm::dot(way, velocity) / std::max(glm::length2(velocity), 1.0f);
-		if (other.id != self.id && other.visible && time > 0 && time < soonest && glm::length(way + time * velocity) < DISTANCE) {
+		const bool is_beside = other.id != self.pilot.enemy && glm::dot(self.velocity, other.velocity) > 0;
+		if (other.id != self.id && other.visible && time > 0 && time < std::min(soonest, is_beside ? SECONDS_BESIDE : SECONDS)
+			&& glm::length(way + time * velocity) < DISTANCE) {
 			soonest = time;
 			miss = way + time * velocity;
+			beside = is_beside ? way : glm::vec3{};
 		}
 	}
-	if (soonest == SECONDS) {
+	if (soonest == INFINITY) {
 		return false;
 	}
-	// The other one does the same to the other side. To the right if it would hit the middle, as in 14 CFR 91.113.
-	auto away = -(miss - glm::dot(miss, state.air_dir) * state.air_dir);
+	// The other one does the same to the other side. If it would hit the middle, two beside each other go back to where
+	// they come from, and head-on it's to the right, as in 14 CFR 91.113.
+	constexpr float MIDDLE = 5;
+	const auto away_from = [&state](const glm::vec3& way) { return glm::dot(way, state.air_dir) * state.air_dir - way; };
 	const auto right = glm::cross(state.air_dir, glm::vec3{0, -1, 0});
-	away = glm::length(away) > 5 ? away : glm::length(right) > 0.1f ? right : state.up;
+	auto away = glm::length(away_from(miss)) > MIDDLE ? away_from(miss) : away_from(beside);
+	away = glm::length(away) > MIDDLE ? away : glm::length(right) > 0.1f ? right : state.up;
 	pilot_steer(self, state, glm::normalize(away) * _load_limit(self, state) * GRAVITY);
 	pilot_hold_speed(self, state, state.airspeed, false);
 	return true;
