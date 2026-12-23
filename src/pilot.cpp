@@ -95,6 +95,7 @@ void pilot_disengage(Aircraft& self) {
 	auto& controls = self.controls;
 	controls.trim = clamp(controls.trim + controls.elevator, -1.0f, 1.0f);
 	controls.elevator = controls.aileron = controls.rudder = 0;
+	self.weapons.wanted_target = 0; // who flies now chooses by himself
 	self.pilot = pilot_new({});
 }
 
