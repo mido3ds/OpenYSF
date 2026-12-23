@@ -185,6 +185,11 @@ void mission_aircraft_respawned(World& world, ObjectId from, ObjectId to) {
 	}
 }
 
+bool mission_may_respawn(const World& world) {
+	const auto& self = world.mission;
+	return !self.is_running || self.data.can_continue || (world.flight_result.outcome != FlightOutcome::NONE && !self.player_is_lost);
+}
+
 bool mission_supply(World& world, int index) {
 	const auto& self = world.mission;
 	for (size_t i = 0; self.is_running && i < self.crews.size(); i++) {
@@ -632,6 +637,7 @@ static MissionGoalState _judge(const World& world, const MissionGoal& goal, int 
 	mu_unreachable();
 }
 
+// or the end of a flight without goals, which can only be lost
 static void _goals_update(World& world) {
 	auto& self = world.mission;
 	const auto& goals = self.data.goals;
@@ -673,10 +679,11 @@ static void _goals_update(World& world) {
 	}
 
 	const int index = player == -1 ? -1 : world_find_aircraft(world, self.crews[player].id);
-	if (!is_pending(is_not_landing) && !is_pending(_is_landing)) {
+	if (!goals.empty() && !is_pending(is_not_landing) && !is_pending(_is_landing)) {
 		flight_finish(world, FlightOutcome::SUCCESS, {});
 	} else if (player != -1 && (index == -1 || world.aircrafts[index].damage.destroyed) && !self.data.can_continue) {
 		const bool by_weapon = index != -1 && world.aircrafts[index].damage.cause == DamageCause::WEAPON;
+		self.player_is_lost = true;
 		flight_finish(world, FlightOutcome::FAILURE, by_weapon ? "YOU WERE SHOT DOWN" : "YOU CRASHED");
 	} else if (had_to_do && !is_pending(is_not_landing)) {
 		for (const auto& goal : goals) {
@@ -750,8 +757,8 @@ namespace sys {
 				mu::log_warning("mission '{}' has no '{}'", mission.title, goal.tag);
 			}
 		}
-		// a dogfight that says nothing about goals is won like the others
-		if (const int player = player_index(world); mission.goals.empty() && player != -1) {
+		// A dogfight that says nothing about goals is won like the others. A free flight that was saved has no title and still no end.
+		if (const int player = player_index(world); mission.goals.empty() && !mission.title.empty() && player != -1) {
 			const int iff = world.aircrafts[player].iff;
 			for (size_t i = 0; self.data.goals.empty() && i < self.crews.size(); i++) {
 				if (self.crews[i].id != 0 && mission.aircrafts[i].iff != iff) {
@@ -788,7 +795,7 @@ namespace sys {
 
 		constexpr int STEPS = 15; // the goals have time
 		const bool looks_now = (int64_t) std::llround(world.sim.time / SIM_DT) % STEPS == 0;
-		if (looks_now && !self.data.goals.empty() && result.outcome == FlightOutcome::NONE) {
+		if (looks_now && result.outcome == FlightOutcome::NONE) {
 			_goals_update(world);
 		}
 	}

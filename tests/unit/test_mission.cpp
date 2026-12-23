@@ -402,6 +402,16 @@ TEST_SUITE(test_mission_goal_aircraft) {
 	_destroy_aircraft(world, 2);
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
+
+	// but a free flight goes on after it was saved
+	_start(world, mission);
+	mission_end(world);
+	const auto saved = mission_from_world(world);
+	mu_test(saved.goals.empty() && saved.aircrafts.size() == 3);
+	_start(world, saved);
+	_destroy_aircraft(world, 2);
+	sim_advance(world, 1);
+	mu_test(world.mission.data.goals.empty() && world.flight_result.outcome == FlightOutcome::NONE);
 }
 
 // CANCONTI: who may go on hasn't lost yet
@@ -437,13 +447,28 @@ TEST_SUITE(test_mission_player_is_lost) {
 	_destroy_aircraft(world, 0);
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::FAILURE && world.flight_result.reason == "YOU WERE SHOT DOWN");
-	mu_test(!is_offered_another());
+	mu_test(!is_offered_another() && !mission_may_respawn(world));
 
+	// formation flights have no goals and no enemies, but they can be lost too
+	mission.aircrafts.pop_back();
+	mission.goals.clear();
 	_start(world, mission);
-	sim_advance(world, 1);
+	sim_advance(world, 2);
+	mu_test(world.flight_result.outcome == FlightOutcome::NONE);
 	aircraft_damage(world, 0, 1e6f, DamageCause::GROUND, {});
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::FAILURE && world.flight_result.reason == "YOU CRASHED");
+	mu_test(!mission_may_respawn(world));
+
+	// who flies on after it's over isn't left with a wreck
+	_start(world, mission);
+	flight_finish(world, FlightOutcome::SUCCESS, {});
+	_destroy_aircraft(world, 0);
+	sim_advance(world, 1);
+	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && mission_may_respawn(world));
+	world.events.respawn = true;
+	sim_advance(world, 1);
+	mu_test(!world.aircrafts[0].damage.destroyed);
 }
 
 // UNLOADWP takes the weapons, but only files that know IFLR say anything about flares

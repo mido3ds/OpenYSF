@@ -192,6 +192,7 @@ struct MissionRun {
 	double start_time;      // World::sim.time when the flight began, without a mission too
 
 	mu::Vec<MissionGoalState> goals; // of each of Mission::goals
+	bool player_is_lost;             // and the mission with him, see mission_may_respawn()
 	int next_event;                  // index in Mission::events
 	int next_text;                   // of the briefing, line by line
 	double text_time;                // World::sim.time of the next lines
@@ -243,6 +244,9 @@ void mission_rules_apply(const World& world, Aircraft& aircraft);
 
 // "DESTROY ENEMY_CARRIER"
 mu::Str mission_goal_text(const MissionGoal& goal);
+
+// May who lost his aircraft get another one? Without CANCONTI the mission is lost with it, unless it was over before.
+bool mission_may_respawn(const World& world);
 
 // aircraft_respawn() made a new one of it
 void mission_aircraft_respawned(World& world, ObjectId from, ObjectId to);
