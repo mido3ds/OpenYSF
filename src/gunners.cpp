@@ -51,7 +51,7 @@ namespace sys {
 		// not all of them in the same step
 		constexpr int STEPS = LOOK_PERIOD / SIM_DT;
 		const int step = (int) std::llround(world.sim.time / SIM_DT);
-		const auto looks_now = [step](ObjectId id) { return (step + (int) (id % STEPS)) % STEPS == 0; };
+		const auto looks_now = [step](int index) { return (step + index) % STEPS == 0; };
 
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			auto& self = world.aircrafts[i];
@@ -63,7 +63,7 @@ namespace sys {
 				if (turret.by_pilot || turret.weapon.rounds <= 0) {
 					continue;
 				}
-				if (looks_now(self.id)) {
+				if (looks_now(i)) {
 					turret.weapon.target = _find_target(world, turret.weapon, self.translation, self.id, self.iff, false);
 				}
 				if (_is_in_range(world, turret.weapon, self.translation)) {
@@ -85,7 +85,7 @@ namespace sys {
 				if (turret.weapon.rounds <= 0) {
 					continue;
 				}
-				if (looks_now(self.id)) {
+				if (looks_now(i)) {
 					turret.weapon.target = _find_target(world, turret.weapon, self.translation, self.id, self.spawn.iff,
 						!(self.spawn.flags & GROUND_OBJ_TARGETS_ANY));
 				}

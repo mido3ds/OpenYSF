@@ -237,7 +237,8 @@ TEST_SUITE(test_effects_smoke) {
 	_step(world, 10);
 	mu_test(effects_count_trail_points(world) == 0);
 
-	plane.weapons.smoke_on = true;
+	plane.weapons.smoke_oil = 100;
+	world.events.smoke = true;
 	_step(world, 1);
 	mu_test(plane.effects.smoke_trails[0] != 0 && plane.effects.smoke_trails[1] != 0);
 
@@ -250,7 +251,7 @@ TEST_SUITE(test_effects_smoke) {
 		mu_test((plane.effects.smoke_trails[1] != 0) == (expected != 0));
 	}
 
-	plane.weapons.smoke_on = false;
+	world.events.smoke = false;
 	_step(world, 1);
 	mu_test(plane.effects.smoke_trails[0] == 0);
 	mu_test(effects_count_trail_points(world) > 0); // stays in the air
@@ -280,15 +281,9 @@ TEST_SUITE(test_effects_weapons) {
 	// trails follow what flies, and end with it
 	effects_clear(world);
 	for (const auto kind : {WeaponKind::GUN, WeaponKind::AIM9, WeaponKind::B500, WeaponKind::FLR}) {
-		world.projectiles.push_back(Projectile { .kind = kind, .position = {0, -500, 0}, .velocity = {0, 0, 300} });
+		world.projectiles.push_back(Projectile { .id = object_id_next(), .kind = kind, .position = {0, -500, 0}, .velocity = {0, 0, 300}, .speed_max = 300, .range_left = 1e4 });
 	}
-	for (int i = 0; i < 30; i++) {
-		for (auto& projectile : world.projectiles) {
-			projectile.step_start = projectile.position;
-			projectile.position += projectile.velocity * (float) SIM_DT;
-		}
-		_step(world, 1);
-	}
+	_step(world, 30);
 	const auto& projectiles = world.projectiles;
 	mu_test(projectiles[0].trail == 0 && projectiles[2].trail == 0 && projectiles[1].trail != 0 && projectiles[3].trail != 0);
 	mu_test(world.effects.trail_points[projectiles[1].trail % MAX_TRAIL_POINTS].position == projectiles[1].position);

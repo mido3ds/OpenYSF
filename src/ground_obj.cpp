@@ -50,11 +50,12 @@ void ground_obj_load(GroundObj& self) {
 	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
 	ground_obj_load_crash(self);
+	ground_obj_load_weapons(self);
 	self.nav_aid = nav_aid_from_dat(self.dat);
 	self.burning = 0;
 	// NOSHADOW TRUE
 	self.has_shadow = !datmap_get_bool(self.dat, "NOSHADOW", false);
-	self.glide_slope = glide_slope_from_dat(self.dat, self.deck);
+	self.glide_slope = glide_slope_from_nav_aid(self.nav_aid, self.deck);
 	_motion_load(self);
 
 	self.should_be_loaded = false;
@@ -134,8 +135,8 @@ void ground_obj_advance(GroundObj& self, const Scenery& scenery) {
 			speed = motion.speed_max;
 			const auto way = motion.path[motion.path_next] - self.translation;
 			const float distance = glm::length(glm::vec2(way.x, way.z));
-			const float heading = std::atan2(self.angles.front.x, self.angles.front.z);
-			const float turn = std::remainder(std::atan2(way.x, way.z) - heading, RADIANS_MAX);
+			const float heading = heading_of(self.angles.front);
+			const float turn = angle_between(heading, heading_of(way));
 			motion.turn_rate = clamp(turn / DT, -motion.turn_rate_max, motion.turn_rate_max);
 
 			// start to turn before the corner, with the radius that it can
@@ -143,7 +144,7 @@ void ground_obj_advance(GroundObj& self, const Scenery& scenery) {
 			const bool is_last = !motion.path_is_loop && motion.path_next == count - 1;
 			if (!is_last && motion.turn_rate_max > 0) {
 				const auto next = motion.path[(motion.path_next+1) % count] - motion.path[motion.path_next];
-				const float corner = std::abs(std::remainder(std::atan2(next.x, next.z) - std::atan2(way.x, way.z), RADIANS_MAX));
+				const float corner = std::abs(angle_between(heading_of(way), heading_of(next)));
 				reach = std::max(reach, self.speed / motion.turn_rate_max * std::tan(std::min(corner, 2.0f) / 2));
 			}
 			if (is_last) {
@@ -234,6 +235,9 @@ namespace sys {
 				ground_obj_unload(world.ground_objs[i]);
 				world.ground_objs.erase(world.ground_objs.begin()+i);
 				instruments_ground_obj_removed(world.instruments, i);
+				for (auto& aircraft : world.aircrafts) {
+					aircraft.deck = index_after_removal(aircraft.deck, i);
+				}
 				i--;
 			}
 		}

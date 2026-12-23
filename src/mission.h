@@ -201,6 +201,7 @@ struct MissionRun {
 		ObjectId id;             // 0 if it couldn't be placed. A respawned one stays the same crew.
 		glm::vec3 base;          // where it began
 		bool has_flown;
+		bool should_be_supplied; // it has what the .dat file says, not what the mission does
 		int intention;           // index in MissionAircraft::intentions, their number -> it's done with all
 		double intention_time;   // World::sim.time when that began
 		bool has_begun;          // the pilot has an order for it

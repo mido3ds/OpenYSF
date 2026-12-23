@@ -51,11 +51,10 @@ static void _load(const Mission& mission, const MissionLoadout& loadout, Aircraf
 		}
 	}
 	if (!mission.allowed.gun) {
-		weapons.gun_rounds = weapons.counts[(int) WeaponKind::GUN] = 0;
+		weapons.gun_rounds = 0;
 	}
-	if (loadout.smoke_oil) {
-		weapons.smoke_oil = weapons.counts[(int) WeaponKind::SMOKE] = *loadout.smoke_oil;
-	}
+	weapons.smoke_oil = loadout.smoke_oil.value_or(weapons.smoke_oil);
+	aircraft_count_weapons(aircraft);
 	if (loadout.fuel) {
 		float capacity = aircraft.mass.fuel;
 		datmap_get_floats(aircraft.dat, "WEIGFUEL", {&capacity});
@@ -101,9 +100,9 @@ static MissionRun::Crew _place(World& world, const Mission& mission, int index) 
 		return {};
 	}
 	auto& aircraft = aircraft_add(world, it->second);
-	aircraft.iff = data.iff;
-	aircraft.tag = data.tag;
 	aircraft_set_start(aircraft, _start_of(world, data, index));
+	aircraft.iff = data.iff; // not of the start
+	aircraft.tag = data.tag;
 	aircraft_load(aircraft);
 	_load(mission, data.loadout, aircraft);
 	aircraft.pilot.ignores_radio = data.ignores_radio;
@@ -167,6 +166,7 @@ void mission_aircraft_respawned(World& world, ObjectId from, ObjectId to) {
 		if (crew.id == from) {
 			crew.id = to;
 			crew.has_flown = false;
+			crew.should_be_supplied = true; // it isn't loaded yet
 		}
 		if (crew.order.target == from) {
 			crew.order.target = to;
@@ -271,9 +271,7 @@ static bool _fly_formation(World& world, const MissionIntention& self, MissionRu
 	}
 	aircraft.pilot.order.position = crew.order.position = place;
 
-	if (formation.smoke_with_leader && other.weapons.smoke_on && aircraft_select_weapon(aircraft, WeaponKind::SMOKE)) {
-		aircraft.weapons.trigger = true;
-	}
+	aircraft.weapons.trigger_smoke = formation.smoke_with_leader && other.weapons.smoke_on;
 
 	// the next place once it was for some seconds where it should be
 	constexpr float NEAR = 6, SECONDS = 4;
@@ -417,6 +415,10 @@ static void _crew_update(World& world, int i) {
 		return;
 	}
 	auto& aircraft = world.aircrafts[index];
+	if (crew.should_be_supplied) {
+		crew.should_be_supplied = false;
+		_load(mission.data, data.loadout, aircraft);
+	}
 	crew.has_flown = crew.has_flown || (!aircraft_on_ground(aircraft) && aircraft.should_be_parked == false && glm::length(aircraft.velocity) > 20);
 	if (crew.intention >= (int) intentions.size() || aircraft.damage.destroyed || index == player_index(world)) {
 		return;
@@ -477,7 +479,7 @@ static void _controller_update(World& world) {
 	const float before = -glm::dot(way, runway.dir), side = glm::dot(way, right);
 	const float track = heading_of(runway.dir);
 	if (before > NEAR && before < FINAL + TURN && std::abs(side) < 0.1f * before
-		&& std::abs(heading_turn(heading_of(aircraft.velocity), track)) < 0.7f) {
+		&& std::abs(angle_between(heading_of(aircraft.velocity), track)) < 0.7f) {
 		self.is_cleared = true;
 		message_show(world, mu::str_tmpf("CLEARED FOR {} APPROACH {}", approach.type, approach.ils), 15);
 		return;

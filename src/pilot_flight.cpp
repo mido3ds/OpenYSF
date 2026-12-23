@@ -120,7 +120,7 @@ void pilot_follow(Aircraft& self, const FlightState& state, Course course) {
 	constexpr float TURN_GAIN = 0.35f, CLIMB_GAIN = 0.8f; // 1/s, slower than aircraft roll and pitch
 	const float up = clamp(CLIMB_GAIN * (course.climb - state.climb), -0.5f * GRAVITY, std::min(0.5f, load - 1) * GRAVITY);
 	const float side_max = std::tan(bank_max) * (GRAVITY + up);
-	const float side = clamp(state.ground_speed * (TURN_GAIN * heading_turn(state.track, course.track) + course.turn), -side_max, side_max);
+	const float side = clamp(state.ground_speed * (TURN_GAIN * angle_between(state.track, course.track) + course.turn), -side_max, side_max);
 
 	const auto front = heading_dir(state.track);
 	const auto right = glm::vec3{front.z, 0, -front.x};

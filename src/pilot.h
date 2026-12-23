@@ -39,6 +39,7 @@ struct PilotOrder {
 	float altitude;     // metres above y=0, 0 -> what it has now, or what is usual for the task
 	float speed;        // m/s, 0 -> the same
 	float heading;      // radians clockwise from north, as on a compass
+	bool follows_heading_bug; // HEADING: to where the player has turned it, also later, in place of `heading`
 	mu::Str name;
 };
 
@@ -110,6 +111,9 @@ struct Pilot {
 
 Pilot pilot_new(const PilotOrder& order);
 
+// The same order from the beginning, because its aircraft is somewhere else now.
+void pilot_restart(Pilot& self);
+
 // Give it another order, whatever it does now. A landing aircraft goes around, one on the ground takes off when it has to.
 void pilot_command(Aircraft& self, const PilotOrder& order);
 
@@ -170,8 +174,3 @@ float pilot_line_track(const FlightState& state, const glm::vec3& pos, const glm
 // metres, of a turn with that bank
 float pilot_turn_radius(float speed, float bank);
 
-inline float heading_of(const glm::vec3& v) { return std::atan2(v.x, v.z); }
-inline glm::vec3 heading_dir(float heading) { return {std::sin(heading), 0, std::cos(heading)}; }
-
-// the shortest turn from one heading to another, +ve -> to the right
-inline float heading_turn(float from, float to) { return std::remainder(to - from, 6.283185307179586f); }

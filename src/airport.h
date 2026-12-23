@@ -5,12 +5,12 @@
 
 #include "collision_model.h"
 #include "damage.h"
-#include "dat.h"
+#include "nav.h"
 
 struct World;
 
-// Where a glide slope begins, from the ILS line of the .acp file that CARRIER of the .dat names: of ILS boxes next to
-// runways, of ships and of islands. All in the ground object, range is 0 if it has none.
+// Where the glide slope of a NavAid begins: of ILS boxes next to runways, of ships and of islands. All in the ground object,
+// range is 0 if it has none.
 struct GlideSlope {
 	glm::vec3 pos;
 	glm::vec3 dir; // unit, away from the runway and up, to where aircraft come from
@@ -19,7 +19,7 @@ struct GlideSlope {
 };
 
 // deck: see GroundObj::deck
-GlideSlope glide_slope_from_dat(const DATMap& dat, const CollisionModel& deck);
+GlideSlope glide_slope_from_nav_aid(const NavAid& aid, const CollisionModel& deck);
 
 // one direction of a runway or a deck
 struct Runway {
