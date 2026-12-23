@@ -131,8 +131,3 @@ struct WeaponsShown {
 };
 
 WeaponsShown weapons_shown(const World& world, const Aircraft& self);
-
-// Where to aim at, in the world, to hit what flies on like that. Everything in m and m/s. Empty if bullets are too slow.
-// shortcut: bullets fly straight and don't get slower, add their fall when they do fall
-std::optional<glm::vec3> gun_lead(const glm::vec3& gun_pos, const glm::vec3& gun_velocity, float bullet_speed,
-	const glm::vec3& target_pos, const glm::vec3& target_velocity);

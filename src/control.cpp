@@ -199,6 +199,7 @@ static const Property PROPERTIES[] = {
 	{"aircraft.strobe",           1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.strobe = v[0] != 0)},
 	{"aircraft.landing_lights",   1,  0, 1, AIRCRAFT_SETTER(self.controls.lights.landing = v[0] != 0)},
 	{"aircraft.fuel",             1,  0, 1e6, AIRCRAFT_SETTER(self.mass.fuel = v[0])}, // kg
+	{"aircraft.radar_range",      1,  0, 1e6, AIRCRAFT_SETTER(self.weapons.radar_range = v[0])}, // m
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
 	{"aircraft.iff",              1,  0, 3, AIRCRAFT_SETTER(self.iff = v[0])}, // team
 
@@ -361,6 +362,33 @@ constexpr const char* CAMERA_MODES[] = { // same order as CameraMode
 };
 static_assert(std::size(CAMERA_MODES) == (size_t) CameraMode::COUNT);
 
+static void _put_weapon(mu::Str& out, mu::StrView key, WeaponKind kind) {
+	if (kind == WeaponKind::NONE) {
+		_put(out, key, nullptr);
+	} else {
+		_put(out, key, weapon_spec(kind).name);
+	}
+}
+
+// {"aircraft":1}, {"ground":4}, {"projectile":0} or null, by index
+static void _put_target(const World& world, mu::Str& out, mu::StrView key, ObjectId id) {
+	const int aircraft = world_find_aircraft(world, id), ground_obj = world_find_ground_obj(world, id);
+	const int projectile = world_find_projectile(world, id);
+	if (aircraft == -1 && ground_obj == -1 && projectile == -1) {
+		_put(out, key, nullptr);
+		return;
+	}
+	_open(out, key, '{');
+	if (aircraft != -1) {
+		_put(out, "aircraft", aircraft);
+	} else if (ground_obj != -1) {
+		_put(out, "ground", ground_obj);
+	} else {
+		_put(out, "projectile", projectile);
+	}
+	out += '}';
+}
+
 static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "time", world.sim.time);
 	_put(out, "wind", world.wind);
@@ -457,6 +485,38 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "cause", damage_cause_name(aircraft.damage.cause)); // of the last damage
 		out += '}';
 		_put(out, "visible", aircraft.visible);
+		_open(out, "weapons", '{');
+			const auto& weapons = aircraft.weapons;
+			_put_weapon(out, "selected", weapons.selected);
+			_open(out, "counts", '{'); // only what it has, kg for FUEL and SMOKE
+			for (int i = 0; i < WEAPON_KINDS; i++) {
+				if (weapons.counts[i] > 0) {
+					_put(out, weapon_spec((WeaponKind) i).name, weapons.counts[i]);
+				}
+			}
+			out += '}';
+			_put_target(world, out, "locked", weapons.locked_target);
+			_put(out, "radar_range", weapons.radar_range);
+			_put(out, "smoke_on", weapons.smoke_on);
+			_put(out, "locked_on", aircraft_is_locked_on(world, aircraft)); // by somebody else
+			_put(out, "missile_incoming", aircraft_missile_incoming(world, aircraft) != -1);
+			_open(out, "kills", '{');
+				_put(out, "aircraft", weapons.kills.aircraft);
+				_put(out, "ground_objects", weapons.kills.ground_objs);
+			out += '}';
+		out += '}';
+		out += '}';
+	}
+	out += ']';
+
+	_open(out, "projectiles", '[');
+	for (const auto& projectile : world.projectiles) {
+		_open(out, "", '{');
+		_put_weapon(out, "weapon", projectile.kind);
+		_put(out, "position", projectile.position);
+		_put(out, "velocity", projectile.velocity);
+		_put_target(world, out, "shooter", projectile.shooter);
+		_put_target(world, out, "target", projectile.target);
 		out += '}';
 	}
 	out += ']';
@@ -991,6 +1051,53 @@ static const Command COMMANDS[] = {
 				return err;
 			}
 			aircraft_damage(world, index, points, DamageCause::WEAPON, world.aircrafts[index].translation);
+			return {};
+		}},
+
+	{"select-weapon", "<index> <name>", 2, 2, "select a weapon of an aircraft: GUN, AIM9, AIM9X, AIM120, AGM65, RKT, B500, B250, B500HD, FLR, SMOKE, FUEL",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+				return err;
+			}
+			if (!aircraft_select_weapon(world.aircrafts[index], weapon_kind_find(args[1]))) {
+				return mu::str_format("it has no '{}'", args[1]);
+			}
+			return {};
+		}},
+
+	{"load-weapon", "<index> <name> <count> | <index> none", 2, 3, "add weapons as LOADWEPN does, or take off all but the gun. Returns how many had place",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+				return err;
+			}
+			if (args[1] == "none" && args.size() == 2) {
+				aircraft_unload_weapons(world.aircrafts[index]);
+				return {};
+			}
+			double count;
+			if (args.size() != 3) {
+				return "expected a count";
+			}
+			if (auto err = _parse_num(args[2], 0, 1e6, count); !err.empty()) {
+				return err;
+			}
+			_put(out, "loaded", aircraft_load_weapon(world.aircrafts[index], args[1], count));
+			return {};
+		}},
+
+	{"fire", "<index> [name]", 1, 2, "fire or drop one of the selected weapon, or of another one, `fired` is false if it can't now",
+		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
+			int index;
+			if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
+				return err;
+			}
+			const auto kind = args.size() > 1 ? weapon_kind_find(args[1]) : world.aircrafts[index].weapons.selected;
+			if (kind == WeaponKind::NONE) {
+				return args.size() > 1 ? mu::str_format("no weapon '{}'", args[1]) : "nothing is selected";
+			}
+			_put(out, "fired", aircraft_fire_weapon(world, index, kind));
 			return {};
 		}},
 

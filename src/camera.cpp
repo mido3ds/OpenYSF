@@ -93,28 +93,10 @@ static void _mode_set(Camera& self, CameraMode mode, int index = -1) {
 
 // Where a bomb would hit the ground if it was dropped now. False if there is none, or it falls for more than a minute.
 // "There is no bomb-sight for a high-drag bomb."
-// shortcut: the same fall as WeaponSpec describes, but not the same code as the one that moves bombs. Call
-// aircraft_bomb_impact() of weapons.h instead as soon as it's there.
 static bool _bomb_impact(const World& world, const Aircraft& self, glm::vec3& point) {
 	const auto& counts = self.weapons.counts;
 	const auto kind = counts[(int) WeaponKind::B500] > 0 ? WeaponKind::B500 : WeaponKind::B250;
-	if (counts[(int) kind] <= 0) {
-		return false;
-	}
-	constexpr float DT = 0.1f, SECS_MAX = 60;
-	const float terminal_speed = weapon_spec(kind).terminal_speed;
-	auto velocity = self.velocity;
-	point = self.translation;
-	for (float secs = 0; secs < SECS_MAX; secs += DT) {
-		const float ground = world_surface_at(world, point).y;
-		if (point.y >= ground) {
-			point.y = ground;
-			return true;
-		}
-		velocity += (glm::vec3{0, 1, 0} - velocity * glm::length(velocity) / (terminal_speed * terminal_speed)) * (float) GRAVITY * DT;
-		point += velocity * DT;
-	}
-	return false;
+	return counts[(int) kind] > 0 && aircraft_bomb_impact(world, self, kind, point);
 }
 
 static void _cockpit_cycle(const World& world, Camera& self) {
