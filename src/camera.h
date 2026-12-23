@@ -76,6 +76,7 @@ struct Camera {
 	bool enable_rotating_around;
 
 	ObjectId weapon; // Weapon: the projectile that it follows, or followed until it hit something. 0 if there was none yet
+	float weapon_explosion; // m, how far away from it the explosion of that is in the picture and not around the camera
 
 	CameraMode _placed_mode = CameraMode::Orbit; // of the last frame
 	glm::vec3 _fixed_point;  // FixedPoint and VariablePoint: where it stands
