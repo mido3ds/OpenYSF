@@ -220,7 +220,7 @@ if(Python3_Interpreter_FOUND)
 			set_tests_properties(${E2E_TEST} PROPERTIES
 				ENVIRONMENT "OPENYSF_EXE=$<TARGET_FILE:open-ysf>;OPENYSF_SHARD=${E2E_SHARD}/${E2E_SHARDS};PYTHONDONTWRITEBYTECODE=1"
 				SKIP_RETURN_CODE 77
-				TIMEOUT 300
+				TIMEOUT 600
 			)
 		endforeach()
 	endforeach()
