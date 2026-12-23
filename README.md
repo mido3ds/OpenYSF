@@ -96,10 +96,10 @@ Or in the one that the environment variable `OPENYSF_CONFIG_DIR` says. The first
 
 # Missions
 `open-ysf EscortMission.yfs` flies a mission: a file, or the name of one in `<assets>/mission`.
-`-flyyfs EscortMission.yfs` does the same, as in YSFLIGHT.
+`-flyyfs EscortMission.yfs` does the same, as in YSFLIGHT. So do `-endurance` and `-intercept`, `open-ysf --help` has their arguments.
 
 # Replay
-Every flight is recorded in memory. There is no menu to watch it yet, only the command `replay start` of `--control`.
+Every flight is recorded in memory. "Replay" in the menu after a flight shows it, but not while others play with you.
 While it is shown these keys do something else than in a flight:
 
 | Key | Function |
@@ -109,7 +109,7 @@ While it is shown these keys do something else than in a flight:
 | V, B | Forward, faster |
 | Home, End | To the beginning, to the end |
 | F5 | See another aircraft |
-| Escape twice | Go on with the flight |
+| Escape | Back to the menu |
 
 # Tests
 ```sh
@@ -135,6 +135,9 @@ open-ysf --host --bind 0.0.0.0 --name Anna      # others can join you
 open-ysf --join 192.168.0.5 --name Bob          # by your address
 open-ysf --dedicated --bind 0.0.0.0             # a server without a window
 ```
+Or "Network play" in the main menu. "Players" in the menu of Escape lets others join the flight that you are in, also a mission or a game
+mode: they come into your team. There you can send somebody away, too.
+
 Without `--bind` only games on the same computer can join. It is for OpenYSF only, YSFLIGHT talks another language.
 There is no encryption and no password, so play with people you know. [docs/network.md](docs/network.md) has the rest.
 

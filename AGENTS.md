@@ -57,7 +57,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/shell_flight.cpp` | Screens to create flights and to refuel |
 | `src/shell_options.cpp` | Screens of the options and of keys and joysticks, what the user reads for each function of `ctlassign.cfg` |
 | `src/shell_ui.{h,cpp}` | The widgets of all these screens, their look and letters |
-| `src/shell_hooks.{h,cpp}` | What the menus ask of missions, game modes and the network |
+| `src/shell_hooks.{h,cpp}` | What the menus ask of missions, game modes, replays and the network, nothing else connects them |
 | `src/flight_setup.{h,cpp}` | `FlightSetup`: what the user chooses before a flight, `flight_setup_begin` makes a world of it |
 | `src/config.{h,cpp}` | The directory of the user: `settings.cfg`, and what `flight.cfg` and `option.cfg` say to somebody who has none yet |
 | `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race |
@@ -70,7 +70,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
 | `src/mission.{h,cpp}` | `Mission`: read and write `.yfs` files, knows nothing of the world |
 | `src/mission_run.cpp` | `World::mission`: place all of a mission, its crews, events, controller and goals, and make one of the flight as it is now |
-| `src/flight_result.h` | `World::flight_result`: how the flight ended, kills and score |
+| `src/flight_result.{h,cpp}` | `World::flight_result`: how the flight ended, kills and score of missions and game modes |
 | `src/replay.{h,cpp}` | `World::replay`: records every flight in memory and shows it again |
 | `src/network.{h,cpp}` | Multiplayer: the interface for all others, options, chat, names on the picture. Read `docs/network.md` first |
 | `src/net_server.cpp`, `src/net_client.cpp`, `src/net_world.cpp` | Both sides, and what is between messages and the world |
@@ -220,24 +220,27 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   mission gives its orders by `pilot_command()`, and leaves a pilot alone who got another one. What it allows and loads is on
   the aircraft, so nobody has to ask it. It ends when anything else loads a scenery. `mission_from_world()` and `mission_save()`
   save a flight, with a mission or without.
-- **Result**: `World::flight_result` is the only place that says how a flight ended, for menus and other modes too. Who judges it
-  sets `outcome` once.
+- **Result**: `World::flight_result` is the only place that says how a flight ended, for missions and game modes. Who judges it calls
+  `flight_finish(world, outcome, reason)` once, that tells the player and all others in a network game. The menus show it some seconds
+  later. `flight_score()` has the points for kills of both.
 - **Replay**: `replay_record` is the last system of a step. A replay puts the recorded state in the real aircraft and ground
   objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
-  visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end.
+  visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. There is none
+  while others play with this computer, their time goes on.
 - **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
   Pilots don't get out of the way of their own leader.
   `Pilot::skill` (0 to 1) is how much of the allowed g one uses in a fight. `FLY_OVER` passes over a place, `GO_TO` circles there.
 - **Game modes**: `mode_start(world, settings)` checks the settings and returns what is wrong. The next `sim_load` loads the scenery
   again and `sys::mode_load` places everybody. `sys::mode_update` runs after all that damages, and only reads `World::damage_events`
-  to count. Whoever loads another scenery ends the mode. `World::mode` is for reading, `mode_start` with `World::mode.settings`
+  to count. The guns on the ground of the player's own team are silent, else a base wins without him. Whoever loads another scenery ends
+  the mode. `World::mode` is for reading, `mode_start` with `World::mode.settings`
   tries again.
 - **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
   `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
   place of its ground path.
 - **Carriers**: `CarrierGear` is what a ship has, `Aircraft::carrier_pull` what it does to an aircraft now. Full throttle without
   brakes on the catapult is a launch, the hook goes down with the brake. `carrier_pull()` returns an acceleration, only the physics
-  adds it.
+  adds it. Computers that stand on a deck are rolled to a free catapult by `carrier_bring_to_catapult()`, one after the other.
 - **Supply**: `supply_offer(world, aircraft)` is the only rule about who can refuel where. `shell_update` takes `Events::supply` and opens the
   menu, which begins with `supply_usual` (`RELDCMND` of a mission) and gives the aircraft its loads by `supply_take`.
 - **Helicopters**: `Aircraft::rotor.exists` is for `AIRCLASS HELICOPTER`. The throttle asks for a climb and the stick for a lean, so
@@ -262,7 +265,6 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
   one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. Nothing is ever written to the assets directory. What
   Ctrl changes in a flight is only for that one, `quick_settings_end()` takes it back.
-- **Result**: who judges a flight writes `World::flight_result`, and the menus show it some seconds later.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
   and after a key it goes back to the center.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
@@ -354,6 +356,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `sim_advance` it looks for new or removed aircraft, reads the event lists, and compares weather, rules and loadouts. What others say
   happens at the start of a step. New rules that all must share go to `NetEnvironment`, and `NET_VERSION` changes with every message.
   Whatever arrives is hostile until `net_sync` and the server have checked it, never use a name from there as a path.
+  `net_message_show` is `message_show` for all players. Missions and game modes run only at the server, a client sees their aircraft and
+  ground objects, messages and the outcome. `World::settings` of a client are the rules of the server, `net_settings_of_user()` are his own,
+  and only these may be saved.
 - **Views**: `Camera::aircraft` is the player and nothing else, `camera_viewed_aircraft()` is what the picture is about, and
   `camera_shows_hud()` and `camera_eye_in_cockpit()` say what belongs in it. Never compare `Camera::mode` for that. Everything
   that `*_prepare_render` does may happen twice in a frame, the second time with the camera of the sub window in `World::camera`.
@@ -801,10 +806,9 @@ OpenGL wrappers (graphics.h):
   `LOWFUEL`. They are read into fields with a comment that says so.
 - `flight.cfg` and `option.cfg` are only read as long as the user has no `settings.cfg`, and of them what `Settings` has. `ANTIALIAS`, `ZBUFFQUAL`
   and other options of old graphics cards aren't.
-- `shell_hooks.cpp` only says that game modes, races, `.yfs` files, replay and the network aren't there yet.
-- Speeds and lengths of catapults and wires are guessed, and so are distances, times and scores of the game modes. The guns and
-  missiles of a base are silent in modes that defend it, else they win without the player.
-- Computers fly over the hills of a race and pass its gates at any height, up to 500 m beside them.
+- Speeds and lengths of catapults and wires are guessed, and so are distances, times and scores of the game modes. One
+  that ends after some time is won by a player who does nothing, if his base survives.
+- The gates of a race can be passed at any height and up to 500 m beside them, because computers fly over the hills.
 - Regions of friendly tanks, `CANMOVON` and the outside cameras of ground vehicles do nothing. A vehicle drives over all land, and
   its weapon helps to aim.
 - There is no refuelling in the air, no file has anything about it.
@@ -823,9 +827,10 @@ OpenGL wrappers (graphics.h):
 - Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. The pictures of a briefing are read and
   not shown, letters that aren't ASCII are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
   `READINESS`, the numbers of `LANDING_`, `IDANDTAG` and `STARTPOS` mean, they are read, kept and written.
-- Wingmen may touch each other when mountains push the formation up. Computer pilots don't leave carriers, the deck is too short.
-- A replay is only in memory, there is no file format for it in the original files. It has no turrets, and after a jump no smoke until
-  some seconds later.
+- Wingmen may touch each other when mountains push the formation up. Who waits on a ship for
+  its catapult is moved there at once, nobody taxis on a deck.
+- A replay is only in memory, there is no file format for it in the original files. After a jump it has no smoke until some seconds
+  later.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - The menus have one language, and no map to choose a start position from.
