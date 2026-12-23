@@ -284,7 +284,7 @@ static const ScreenInfo SCREENS[] = {
 	{"options",           "Options",               shell_draw_options, {0, 0}, LEFT, true},
 	{"controls",          "Keys and joysticks",    shell_draw_controls, {0, 0}, LEFT, true},
 	{"network",           "Network play",          _draw_network, {0, 0}, LEFT, true},
-	{"pause",             "Pause",                 _draw_pause, {0.34f, 0.18f}, {0.66f, 0.82f}},
+	{"pause",             "Pause",                 _draw_pause, {0.34f, 0.13f}, {0.66f, 0.87f}},
 	{"supply",            "Refuel and reload",     shell_draw_supply, {0, 0}, LEFT, true},
 	{"players",           "Players",               _draw_players, {0, 0}, LEFT, true},
 	{"result",            "Flight over",           _draw_result, {0.28f, 0.03f}, {0.72f, 0.97f}},
