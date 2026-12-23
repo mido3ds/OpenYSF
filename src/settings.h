@@ -4,13 +4,30 @@
 #include <glm/vec3.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
+#include <mu/utils.h>
 
 #include "math.h"
 
+// How good pictures look and how fast they are drawn, see settings_set_graphics()
+enum class GraphicsQuality { FAST, NORMAL, DETAILED };
+
+// To add one that the user can change give it a line in SETTINGS of config.cpp too, and a row in shell_options.cpp
 struct Settings {
 	bool fullscreen = false;
 	bool should_limit_fps = true;
 	int fps_limit = 60;
+	bool remember_window = true;    // where the window is and how big
+	glm::ivec2 window_pos {-1, -1}, window_size {0, 0}; // when the game ended, size 0 if unknown
+	bool window_maximized = true;
+	float ui_scale = 1; // of the menus, they grow with the window too
+	bool sound = true;
+	float volume = 1;   // 0..1
+	bool opening_demo = true; // something flies behind the main menu
+
+	// what the program and the menus begin with. If the user doesn't have it the first one by name is taken.
+	mu::Str default_scenery = "SMALL_MAP", default_start, default_aircraft = "YS-11";
+	bool default_night = false;
+	float default_visibility = 20000; // metres
 	bool custom_aspect_ratio = false;
 	float current_angle_max = DEGREES_MAX;
 	bool handle_collision = true; // without it nothing crashes
@@ -26,7 +43,7 @@ struct Settings {
 	bool overstress = false;
 
 	float brake_coeff = 0.5f; // friction of a braked wheel on a dry runway
-	bool debug_ui = true; // draw the debug windows, force vectors and world axis
+	bool debug_ui = false; // draw the debug windows, force vectors and world axis. Shift and F11 change it
 
 	struct {
 		int samples = 4; // of each pixel for anti-aliasing, 0 turns it off
@@ -37,6 +54,8 @@ struct Settings {
 
 		bool lighting = true;
 		bool shadows = true; // on the ground
+		bool clouds = true;
+		int models = 0; // coarse ones of what is far away, or 1 -> never, 2 -> always. See coarse_model_size()
 		bool solid_clouds = true; // CLOUDTYPE SOLID of config/flight.cfg, else they are flat
 		float smoke_secs = 30; // SMOKETIME, how long the smoke stays that pilots draw in the sky
 		int smoke_steps = 4;   // SMOKESTEP, less makes smooth curves of it, but the budget of trails is gone sooner
@@ -67,6 +86,9 @@ struct Settings {
 	} world_axis;
 };
 
+// anti-aliasing, shadows, clouds and fog together
+void settings_set_graphics(Settings& self, GraphicsQuality quality);
+
 // Aircraft/physics constants
 constexpr float PROPOLLER_MAX_ANGLE_SPEED = 10 * RADIANS_MAX;
 constexpr float AFTERBURNER_THROTTLE_THRESHOLD = 0.80f;
@@ -95,6 +117,9 @@ constexpr float LIGHT_MIN_STRENGTH_NIGHT = 0.7f, LIGHT_MIN_STRENGTH_DAY = 0.0f;
 
 // models smaller than this part of the height of the picture are drawn by their coarse one
 constexpr float COARSE_MODEL_SIZE = 0.05f;
+inline float coarse_model_size(const Settings& self) {
+	return self.rendering.models == 0 ? COARSE_MODEL_SIZE : self.rendering.models == 1 ? 0 : INFINITY;
+}
 // and not at all below this one, which is about half a pixel
 constexpr float TINY_MODEL_SIZE = 0.0007f;
 

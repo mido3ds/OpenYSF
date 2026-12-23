@@ -630,7 +630,7 @@ namespace sys {
 
 		world.aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
 
-		if (const auto* aircraft_template = templates_default(world.aircraft_templates, "YS-11")) {
+		if (const auto* aircraft_template = templates_default(world.aircraft_templates, world.settings.default_aircraft)) {
 			world.camera.aircraft = &aircraft_add(world, *aircraft_template);
 		} else {
 			mu::log_error("no aircraft in '{}'", assets_path("aircraft"));

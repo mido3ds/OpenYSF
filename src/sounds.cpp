@@ -229,6 +229,8 @@ namespace sys {
 	void sounds_update(World& world) {
 		DEF_SYSTEM
 
+		audio_device_volume_set(world.audio_device, world.settings.sound ? world.settings.volume : 0);
+
 		const auto& camera = world.camera;
 		audio_device_listener_set(world.audio_device, AudioListener {
 			.position = camera.position,

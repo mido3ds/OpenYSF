@@ -4,9 +4,8 @@
 #include "world.h"
 
 constexpr auto WND_TITLE        = "OpenYSF";
-constexpr int  WND_INIT_WIDTH   = 1028;
-constexpr int  WND_INIT_HEIGHT  = 680;
-constexpr Uint32 WND_FLAGS      = SDL_WINDOW_RESIZABLE | SDL_WINDOW_MAXIMIZED;
+constexpr glm::ivec2 WND_INIT_SIZE {1028, 680}, WND_MIN_SIZE {320, 240};
+constexpr Uint32 WND_FLAGS      = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
 
 constexpr auto GL_CONTEXT_PROFILE = SDL_GL_CONTEXT_PROFILE_CORE;
 constexpr int  GL_CONTEXT_MAJOR = 3;
@@ -30,6 +29,42 @@ glm::ivec2 window_drawable_size(const World& world) {
 	glm::ivec2 size;
 	SDL_GL_GetDrawableSize(world.sdl_window, &size.x, &size.y);
 	return size;
+}
+
+// is there still a screen where the window was?
+static bool _is_on_a_screen(glm::ivec2 pos, glm::ivec2 size) {
+	const SDL_Rect wnd {pos.x, pos.y, size.x, size.y};
+	for (int i = 0; i < SDL_GetNumVideoDisplays(); i++) {
+		if (SDL_Rect screen; SDL_GetDisplayUsableBounds(i, &screen) == 0 && SDL_HasIntersection(&wnd, &screen)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void window_remember(World& world) {
+	auto& settings = world.settings;
+	const Uint32 flags = SDL_GetWindowFlags(world.sdl_window);
+	if (!settings.remember_window || world.headless || (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED))) {
+		return;
+	}
+	settings.window_maximized = flags & SDL_WINDOW_MAXIMIZED;
+	if (!settings.window_maximized) {
+		SDL_GetWindowPosition(world.sdl_window, &settings.window_pos.x, &settings.window_pos.y);
+		SDL_GetWindowSize(world.sdl_window, &settings.window_size.x, &settings.window_size.y);
+	}
+}
+
+void window_fullscreen_update(World& world) {
+	const bool is_full = SDL_GetWindowFlags(world.sdl_window) & SDL_WINDOW_FULLSCREEN;
+	if (world.headless || is_full == world.settings.fullscreen) {
+		return;
+	}
+	if (SDL_SetWindowFullscreen(world.sdl_window, world.settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0)) {
+		mu::log_error("can't change the window, err: {}", SDL_GetError());
+		world.settings.fullscreen = is_full;
+	}
+	signal_fire(world.signals.wnd_configs_changed);
 }
 
 // Draw to a framebuffer of our own instead of the hidden window: the pixels of a hidden window are undefined,
@@ -64,6 +99,7 @@ namespace sys {
 			SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1"); // don't take the focus
 			SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy"); // unless env SDL_AUDIODRIVER has another one
 		}
+		SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "1"); // sizes in points there too, and all pixels of the screen
 		if (SDL_Init(SDL_INIT_VIDEO) < 0) {
 			_exit_no_opengl(SDL_GetError());
 		}
@@ -71,17 +107,24 @@ namespace sys {
 			mu::log_warning("no sound: {}", SDL_GetError());
 		}
 
+		const auto& settings = world.settings;
+		const bool remembers = settings.remember_window && settings.window_size.x > 0 && settings.window_size.y > 0;
+		const auto size = remembers ? glm::max(settings.window_size, WND_MIN_SIZE) : WND_INIT_SIZE;
+		const bool has_pos = remembers && _is_on_a_screen(settings.window_pos, size);
+		const Uint32 flags = WND_FLAGS | (settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP
+			: settings.window_maximized || !settings.remember_window ? SDL_WINDOW_MAXIMIZED : 0);
 		world.sdl_window = SDL_CreateWindow(
 			WND_TITLE,
-			SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
-			WND_INIT_WIDTH, WND_INIT_HEIGHT,
-			SDL_WINDOW_OPENGL | (world.headless ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN | WND_FLAGS)
+			has_pos ? settings.window_pos.x : SDL_WINDOWPOS_UNDEFINED, has_pos ? settings.window_pos.y : SDL_WINDOWPOS_UNDEFINED,
+			size.x, size.y,
+			SDL_WINDOW_OPENGL | (world.headless ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN | flags)
 		);
 		if (!world.sdl_window) {
 			_exit_no_opengl(SDL_GetError());
 		}
 
 		SDL_SetWindowBordered(world.sdl_window, SDL_TRUE);
+		SDL_SetWindowMinimumSize(world.sdl_window, WND_MIN_SIZE.x, WND_MIN_SIZE.y);
 
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, GL_CONTEXT_PROFILE)) { mu::panic(SDL_GetError()); }
 		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, GL_CONTEXT_MAJOR))  { mu::panic(SDL_GetError()); }

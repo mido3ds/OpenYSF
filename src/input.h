@@ -2,12 +2,14 @@
 
 #include <cmath>
 #include <optional>
+#include <span>
 
 #include <SDL.h>
 
 #include <mu/utils.h>
 
 struct Events;
+struct World;
 
 // Devices of an assignment. 0 to 6 are joysticks, in the order that they were connected.
 constexpr int INPUT_JOYSTICKS = 7;
@@ -76,12 +78,34 @@ struct Input {
 // Arrow keys that have no function become the stick.
 ControlAssignment control_assignment_from_str(mu::StrView str, mu::StrView file_path);
 
-// of the user's YSFLIGHT files, or the default one if there is no such file, or nothing in it
-ControlAssignment control_assignment_load();
+// the same lines again, only comments and what wasn't understood are gone
+mu::Str control_assignment_to_str(const ControlAssignment& self);
+
+// The first of these files that has something in it: own_path (may be empty), ctlassign.cfg of the user's YSFLIGHT files,
+// the default one.
+ControlAssignment control_assignment_load(mu::StrView own_path = {});
+
+// what the manual describes. joystick: the one that flies
+ControlAssignment control_assignment_default(int joystick = 0);
+
+// "F1", "Mouse left", "Joystick 1 button 2". Empty for a key that ctlassign.cfg has no name for, which can't be assigned
+mu::Str input_button_name(int device, int code);
+mu::Str input_axis_name(int device, int axis);
+
+// everything that a key or an axis can do, in the order that menus show them
+std::span<const ButtonFunction> button_functions();
+std::span<const AxisFunction> axis_functions();
 
 // what has the function in ctlassign.cfg, null if nothing does
 const ButtonFunction* button_function_find(mu::StrView name);
 const AxisFunction* axis_function_find(mu::StrView name);
+
+// -1..1, where an axis is now
+float input_axis_value(const Joystick& self, int axis);
+int input_axis_count(const Joystick& self);
+
+// nobody holds a key or button anymore, for when somebody else gets the input
+void input_release_all(World& world);
 
 // value: -1..1, the travel outside of the dead zone still goes from 0 to 1
 float input_axis_with_dead_zone(float value, float dead_zone);

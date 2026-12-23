@@ -112,7 +112,7 @@ namespace sys {
 
 			const float size = canvas_size_on_screen(world,
 				world.mats.projection_rotation * glm::translate(pose.translation - world.camera.position) * rotation, aircraft.initial_aabb);
-			const auto& model = size < COARSE_MODEL_SIZE && !aircraft.coarse_model.meshes.empty() ? aircraft.coarse_model : aircraft.model;
+			const auto& model = size < coarse_model_size(world.settings) && !aircraft.coarse_model.meshes.empty() ? aircraft.coarse_model : aircraft.model;
 
 			glm::mat4 shadow_matrix;
 			float shadow_strength;

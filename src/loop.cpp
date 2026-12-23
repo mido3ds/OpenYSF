@@ -1,4 +1,5 @@
 #include "world.h"
+#include "config.h"
 
 // longest real time to catch up with after a slow frame, otherwise a slow simulation would never finish catching up
 constexpr double MAX_FRAME_SECS = 0.25;
@@ -25,6 +26,10 @@ namespace sys {
 } // namespace sys
 
 void game_init(World& world) {
+	config_load(world);
+	world.environment.night = world.settings.default_night;
+	world.environment.visibility = world.settings.default_visibility;
+
 	sys::sdl_init(world);
 	sys::input_init(world);
 	sys::projection_init(world);
@@ -42,6 +47,11 @@ void game_init(World& world) {
 }
 
 void game_free(World& world) {
+	window_remember(world);
+	if (const auto error = config_save(world); !error.empty()) {
+		mu::log_error("{}", error);
+	}
+
 	sys::ground_objs_free(world);
 	sys::aircrafts_free(world);
 	sys::scenery_free(world);

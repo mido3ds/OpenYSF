@@ -193,7 +193,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		world.scenery_templates = scenery_templates_from_dir(assets_path("scenery"));
-		if (const auto* scenery_template = templates_default(world.scenery_templates, "SMALL_MAP")) {
+		if (const auto* scenery_template = templates_default(world.scenery_templates, world.settings.default_scenery)) {
 			world.scenery = scenery_new(*scenery_template);
 		} else {
 			mu::log_error("no scenery in '{}'", assets_path("scenery"));

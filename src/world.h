@@ -319,6 +319,12 @@ void game_free(World& world);
 // Size of the picture in pixels. Not of the window, which has fewer on high DPI screens and isn't used when headless.
 glm::ivec2 window_drawable_size(const World& world);
 
+// size and place to the settings, for the next start
+void window_remember(World& world);
+
+// what Settings::fullscreen says
+void window_fullscreen_update(World& world);
+
 // Load, place and remove all that is marked to be (should_be_loaded, should_be_removed), takes no simulated time.
 // Every simulation step starts with it.
 void sim_load(World& world);

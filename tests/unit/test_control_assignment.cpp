@@ -122,3 +122,35 @@ TEST_SUITE(test_input_dead_zone) {
 	mu_test(input_axis_with_dead_zone(1, 0.03f) == 1);
 	mu_test(input_axis_with_dead_zone(-1, 0.5f) == -1);
 }
+
+TEST_SUITE(test_control_assignment_to_str) {
+	const auto original = control_assignment_from_str(
+		"KEY SHIFT FLAP\nKEY 4 LANDINGGEAR\nKEY F1 COCKPITVIEW\nKEY WHEELUP VIEWZOOM\nTRG 2 3 FIREWEAPON\nTRG M 1 RADAR\n"
+		"AXS 1 0 AILERON\nAXS M 1 ELEVATOR REV\nAXS 1 2 THROTTLE\nDZAIL2 0.25\nDZELV2 0.1\nDZRUD2 0\nHATSW FALSE\n", "test");
+	const auto str = control_assignment_to_str(original);
+	const auto read = control_assignment_from_str(str, "written");
+	mu_test(control_assignment_to_str(read) == str);
+	mu_test(read.buttons.size() == original.buttons.size());
+	mu_test(read.axes.size() == 3 && read.axes[1].reversed && !read.axes[0].reversed && read.axes[1].device == INPUT_MOUSE);
+	mu_test(read.dead_zone_aileron == 0.25f && read.dead_zone_rudder == 0 && !read.hat_looks_around);
+
+	const auto defaults = control_assignment_to_str(control_assignment_default());
+	mu_test(control_assignment_to_str(control_assignment_from_str(defaults, "written")) == defaults);
+
+	const auto other_joystick = control_assignment_default(2);
+	for (const auto& axis : other_joystick.axes) {
+		mu_test(axis.device == 2 || axis.device == INPUT_MOUSE);
+	}
+}
+
+TEST_SUITE(test_input_names) {
+	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_g) == "G");
+	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_F1) == "F1");
+	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_RSHIFT) == "Shift");
+	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_BACKSPACE) == "Backspace");
+	mu_test(input_button_name(INPUT_KEYBOARD, SDLK_VOLUMEUP).empty()); // the file has no word for it
+	mu_test(input_button_name(INPUT_MOUSE, 0) == "Mouse left");
+	mu_test(input_button_name(INPUT_WHEEL, -1) == "Wheel down");
+	mu_test(input_button_name(1, 0) == "Joystick 2 button 1");
+	mu_test(input_axis_name(0, 2) == "Joystick 1 axis 3");
+}

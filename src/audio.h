@@ -65,6 +65,7 @@ struct AudioMixer {
 	mu::Vec<AudioVoice> voices;
 	AudioListener listener;
 	float limiter = 1; // what everything is multiplied by, less than 1 if it's too loud together
+	float volume = 1;  // after that, 0..1
 };
 
 // next `frames` pairs of left and right, all of them -1..1
@@ -86,6 +87,7 @@ void audio_device_play(AudioDevice& self, const AudioBuffer& audio, const AudioS
 void audio_device_loops_set(AudioDevice& self, const mu::Vec<AudioLoop>& loops);
 
 void audio_device_listener_set(AudioDevice& self, const AudioListener& listener);
+void audio_device_volume_set(AudioDevice& self, float volume);
 
 bool audio_device_is_playing(const AudioDevice& self, const AudioBuffer& audio);
 

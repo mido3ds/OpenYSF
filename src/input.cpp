@@ -2,19 +2,7 @@
 #include <backends/imgui_impl_sdl.h>
 
 #include "world.h"
-
-static void _fullscreen_toggle(World& world) {
-	if (world.headless) {
-		return;
-	}
-	const Uint32 flags = world.settings.fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP;
-	if (SDL_SetWindowFullscreen(world.sdl_window, flags)) {
-		mu::log_error("can't change the window, err: {}", SDL_GetError());
-		return;
-	}
-	world.settings.fullscreen = !world.settings.fullscreen;
-	signal_fire(world.signals.wnd_configs_changed);
-}
+#include "config.h"
 
 ///////////////////////////// buttons /////////////////////////////
 
@@ -46,6 +34,15 @@ static void _button_changed(World& world, int device, int code, bool is_down) {
 			world.events.*function.released = true;
 		}
 	}
+}
+
+void input_release_all(World& world) {
+	for (auto& button : world.input.assignment.buttons) {
+		_button_changed(world, button.device, button.code, false);
+		button.was_pressed = false;
+	}
+	std::fill(std::begin(world.events.keys_down), std::end(world.events.keys_down), false);
+	world.events.camera_flying_rotate_enabled = false;
 }
 
 // what isn't in ctlassign.cfg is ours to use
@@ -90,7 +87,7 @@ constexpr SDL_GameControllerAxis CONTROLLER_AXES[] = {
 	SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, SDL_CONTROLLER_AXIS_TRIGGERLEFT,
 };
 
-static float _axis_value(const Joystick& self, int axis) {
+float input_axis_value(const Joystick& self, int axis) {
 	const auto normalize = [](Sint16 value) { return std::max(value / 32767.0f, -1.0f); };
 	if (self.controller == nullptr) {
 		return normalize(SDL_JoystickGetAxis(self.handle, axis));
@@ -100,7 +97,7 @@ static float _axis_value(const Joystick& self, int axis) {
 	return is_trigger ? 1 - 2 * value : value; // triggers go from 0 to 1
 }
 
-static int _joystick_num_axes(const Joystick& self) {
+int input_axis_count(const Joystick& self) {
 	return self.controller ? (int) std::size(CONTROLLER_AXES) : SDL_JoystickNumAxes(self.handle);
 }
 
@@ -202,10 +199,10 @@ static void _axes_update(World& world) {
 			continue;
 		}
 		const auto& joystick = self.joysticks[axis.device];
-		if (axis.axis >= _joystick_num_axes(joystick)) {
+		if (axis.axis >= input_axis_count(joystick)) {
 			continue;
 		}
-		const float value = _axis_value(joystick, axis.axis) * (axis.reversed ? -1 : 1);
+		const float value = input_axis_value(joystick, axis.axis) * (axis.reversed ? -1 : 1);
 		auto& event = events.*axis.function->event;
 
 		if (axis.function->kind == AxisFunction::STICK) {
@@ -270,7 +267,7 @@ namespace sys {
 	void input_init(World& world) {
 		DEF_SYSTEM
 
-		world.input.assignment = control_assignment_load();
+		world.input.assignment = control_assignment_load(config_path(world, "ctlassign.cfg"));
 
 		// scripts connect their own joysticks
 		if (!world.headless && !world.controlled && SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) < 0) {
@@ -288,8 +285,9 @@ namespace sys {
 		}
 	}
 
-	// World::input.assignment says what the keys do. Only Escape, F11 for full screen, Shift and the key left of 1, which
-	// gives the mouse to the debug windows as long as it's held, are fixed. The last two and F11 only if they have no function.
+	// World::input.assignment says what the keys do. Only Escape, F11 for full screen, with Shift for the debug windows, Shift and
+	// the key left of 1, which gives the mouse to the debug windows as long as it's held, are fixed. The last two and F11 only
+	// if they have no function.
 	// Enter starts again after a crash, whatever it does before.
 	// Everything comes from the event queue, never from SDL_GetKeyboardState() or SDL_GetMouseState(),
 	// so that the control protocol can push the same events as a real keyboard and mouse.
@@ -342,7 +340,9 @@ namespace sys {
 				input.quit_armed = key == SDLK_ESCAPE;
 				self.respawn = self.respawn || key == SDLK_RETURN || key == SDLK_KP_ENTER;
 				if (key == SDLK_F11 && !_key_is_assigned(input, key)) {
-					_fullscreen_toggle(world);
+					auto& option = event.key.keysym.mod & KMOD_SHIFT ? world.settings.debug_ui : world.settings.fullscreen;
+					option = !option;
+					window_fullscreen_update(world);
 				}
 			} else if (event.type == SDL_JOYDEVICEADDED) {
 				_joystick_connect(world, event.jdevice.which);
