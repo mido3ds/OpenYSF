@@ -30,36 +30,6 @@ bool lines_intersect(const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& 
 	return mua >= 0 && mua <= 1 && mub >= 0 && mub <= 1;
 }
 
-bool lines2d_intersect(const glm::vec2& p1, const glm::vec2& p2, const glm::vec2& p3, const glm::vec2& p4) {
-	const glm::vec2 p43 = p4 - p3;
-	if (almost_equal(p43, {0,0})) {
-		return false;
-	}
-
-	const glm::vec2 p21 = p2 - p1;
-	if (almost_equal(p21, {0,0})) {
-		return false;
-	}
-
-	const glm::vec2 p13 = p1 - p3;
-	const double d1343 = glm::dot(p13, p43);
-	const double d4321 = glm::dot(p43, p21);
-	const double d1321 = glm::dot(p13, p21);
-	const double d4343 = glm::dot(p43, p43);
-	const double d2121 = glm::dot(p21, p21);
-
-	const double denom = d2121 * d4343 - d4321 * d4321;
-	if (almost_equal(denom, 0)) {
-		return false;
-	}
-	const double numer = d1343 * d4321 - d1321 * d4343;
-
-	const double mua = numer / denom;
-	const double mub = (d1343 + d4321 * (mua)) / d4343;
-
-	return mua >= 0 && mua <= 1 && mub >= 0 && mub <= 1;
-}
-
 mu::Vec<uint32_t> polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, const mu::Vec<uint32_t>& orig_indices, const glm::vec3& center) {
 	// dbl_indices -> orig_indices -> vertices
 	// vertex = vertices[orig_indices[dbl_indices[i]]]
@@ -271,27 +241,6 @@ void local_euler_angles_rotate(LocalEulerAngles& self, float delta_yaw, float de
 	self.yaw += delta_yaw;
 	self.pitch += delta_pitch;
 	self.roll += delta_roll;
-}
-
-mu::Vec<glm::vec2> line_segments_to_lines(const mu::Vec<glm::vec2>& line_segments) {
-	if (line_segments.size() == 0) {
-		return {};
-	}
-	if (line_segments.size() == 1) {
-		mu::panic("can't be a single point");
-	}
-
-	mu::Vec<glm::vec2> lines;
-	lines.reserve(2 + (line_segments.size() - 2)*2);
-
-	lines.push_back(line_segments.front());
-	for (int i = 1; i < (int) line_segments.size()-1; i++) {
-		lines.push_back(line_segments[i]);
-		lines.push_back(line_segments[i]);
-	}
-	lines.push_back(line_segments.back());
-
-	return lines;
 }
 
 float air_density_at(float altitude) {

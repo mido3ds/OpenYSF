@@ -56,9 +56,8 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 		&& datmap_get_floats(self.dat, "REFAOALD", {&landing_aoa})
 		&& datmap_get_floats(self.dat, "REFTHRLD", {&landing_throttle})) {
 		if (landing_speed <= 0 || landing_aoa <= 0) {
-			// a helicopter, its thrust carries it
-			// shortcut: PROPELLR at PROPVMIN is too weak for that in half of them, so take what carries it at cruise
-			// throttle, model the rotor when helicopters are compared to YSFLIGHT
+			// a helicopter, its thrust carries it. If it's one by AIRCLASS too it has a rotor, see helicopter_load().
+			// shortcut: PROPELLR at PROPVMIN is often too weak for the others, so take what carries them at cruise throttle
 			cl.zero = cl.slope = cd.induced = 0;
 			if (has_cruise) {
 				self.engine.propellers.clear();

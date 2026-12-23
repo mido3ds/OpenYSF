@@ -98,8 +98,6 @@ inline glm::vec3 normalize_or_zero(const glm::vec3& v) {
 // http://paulbourke.net/geometry/pointlineplane/lineline.c
 bool lines_intersect(const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, const glm::vec3& p4);
 
-bool lines2d_intersect(const glm::vec2& p1, const glm::vec2& p2, const glm::vec2& p3, const glm::vec2& p4);
-
 mu::Vec<uint32_t> polygons_to_triangles(const mu::Vec<glm::vec3>& vertices, const mu::Vec<uint32_t>& orig_indices, const glm::vec3& center);
 
 // indices of vertices, 3 for each triangle. Empty if the polygon has no area.
@@ -141,10 +139,6 @@ inline LocalEulerAngles local_euler_angles_from_quat(const glm::quat& q) {
 inline LocalEulerAngles local_euler_angles_from_mat(const glm::mat4& m) {
 	return LocalEulerAngles { .up = -glm::vec3(m[1]), .front = glm::vec3(m[2]) };
 }
-
-// line segments: [0, 1, 2, 3]
-// lines:         [0, 1, 1, 2, 2, 3]
-mu::Vec<glm::vec2> line_segments_to_lines(const mu::Vec<glm::vec2>& line_segments);
 
 constexpr float GRAVITY = 9.80665f; // m/s^2
 

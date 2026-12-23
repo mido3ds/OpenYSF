@@ -389,19 +389,3 @@ TEST_SUITE(test_polygons2d_to_triangles) {
 	const mu::Vec<glm::vec2> bow {{0, 0}, {4, 4}, {4, 0}, {0, 4}};
 	mu_test(polygons2d_to_triangles(bow).size() == 6 || polygons2d_to_triangles(bow).size() == 3);
 }
-
-TEST_SUITE(test_line_segments_to_lines) {
-	mu_test_suite("test_line_segments_to_lines");
-
-	constexpr glm::vec2 P[] = {
-		glm::vec2{-3, 5},
-		glm::vec2{3, 5},
-		glm::vec2{3, -5},
-		glm::vec2{0, 1},
-	};
-
-	mu_test(line_segments_to_lines(mu::Vec<glm::vec2>({})) == mu::Vec<glm::vec2>({}));
-	mu_test(line_segments_to_lines(mu::Vec<glm::vec2>({P[0], P[1]})) == mu::Vec<glm::vec2>({P[0], P[1]}));
-	mu_test(line_segments_to_lines(mu::Vec<glm::vec2>({P[0], P[1], P[2]})) == mu::Vec<glm::vec2>({P[0], P[1], P[1], P[2]}));
-	mu_test(line_segments_to_lines(mu::Vec<glm::vec2>({P[0], P[1], P[2], P[3]})) == mu::Vec<glm::vec2>({P[0], P[1], P[1], P[2], P[2], P[3]}));
-}
