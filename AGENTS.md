@@ -675,7 +675,7 @@ OpenGL wrappers (graphics.h):
   `LOWFUEL`. They are read into fields with a comment that says so.
 - Only the deck and the ILS are read from `.acp` files, arresting wires and catapults do nothing.
 - `flight.cfg` isn't read, `Settings` and `Environment` have the defaults of the shipped one.
-- Helicopters have no rotor model, their thrust lifts them.
+- How helicopters climb, lean and brake is guessed, no `.dat` file describes a rotor.
 - `LOOKOFST` isn't read, nobody knows what it means. The colors of the HUD, how fast g make the pilot black out and how early the
   stall and pull-up warnings come are guessed.
 - `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and

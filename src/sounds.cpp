@@ -38,7 +38,7 @@ static AudioSource _source_at(const glm::vec3& position, const glm::vec3& veloci
 static bool _stall_horn_is_on(const Aircraft& self) {
 	constexpr float WARNING = 0.9f; // of the critical angle, 14 CFR 23.207 wants it at least 5 kt before the stall
 	constexpr float SPEED_MIN = 10; // m/s, a helicopter that hovers has any angle
-	return self.horns.stall && !aircraft_on_ground(self) && aircraft_airspeed(self) > SPEED_MIN
+	return self.horns.stall && !aircraft_on_ground(self) && aircraft_airspeed(self) > SPEED_MIN && !self.rotor.exists
 		&& aircraft_angle_of_attack(self) > WARNING * self.cl_consts.aoa_crit_pos;
 }
 

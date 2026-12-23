@@ -476,6 +476,8 @@ void aircraft_load(Aircraft& self) {
 	// PSTMPWR2 0.8                  #POWER SETTING AT WHICH DIRECT ATTITUDE CONTROL IS FULLY EFFECTIVE
 	self.maneuver.hover_powers = {get("PSTMPWR1", 0), get("PSTMPWR2", 0)};
 
+	helicopter_load(self);
+
 	_aircraft_load_gear(self);
 
 	// COCKPITP  0.0m  1.15m  3.80m  #COCKPIT POSITION

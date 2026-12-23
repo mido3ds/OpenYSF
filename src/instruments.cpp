@@ -295,7 +295,7 @@ namespace sys {
 		// 14 CFR 23.207: early enough to do something against it
 		constexpr float STALL_WARNING = 0.9f; // of the critical angle of attack
 		const float aoa = aircraft_angle_of_attack(aircraft);
-		self.stall = !aircraft_on_ground(aircraft) && aircraft_airspeed(aircraft) > 1
+		self.stall = !aircraft_on_ground(aircraft) && aircraft_airspeed(aircraft) > 1 && !aircraft.rotor.exists
 			&& (aoa > STALL_WARNING * aircraft.cl_consts.aoa_crit_pos || aoa < STALL_WARNING * aircraft.cl_consts.aoa_crit_neg);
 		self.pull_up = ground_is_close_ahead(world, aircraft);
 	}

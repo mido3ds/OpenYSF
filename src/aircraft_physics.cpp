@@ -114,7 +114,8 @@ float aircraft_mass_total(const Aircraft& self) {
 }
 
 float aircraft_load_factor(const Aircraft& self) {
-	const float g = (self.forces.airlift + self.forces.ground) / (aircraft_mass_total(self) * GRAVITY);
+	const float lift = self.rotor.exists ? self.forces.thrust : self.forces.airlift;
+	const float g = (lift + self.forces.ground) / (aircraft_mass_total(self) * GRAVITY);
 	return aircraft_on_ground(self) ? std::max(g, 1.0f) : g;
 }
 
@@ -163,9 +164,25 @@ static void _engine_advance(Aircraft& self) {
 	self.engine.speed_percent += clamp(target - self.engine.speed_percent, -MAX_STEP, MAX_STEP);
 }
 
+// 1 -> it stands on its nozzles as a Harrier does when it lands, and flies as a helicopter: see hover_steer().
+// 0 -> it needs its wings, or the nozzles don't point down.
+static float _hovers(const Aircraft& self) {
+	const auto dir = glm::mix(self.engine.nozzle_dirs[0], self.engine.nozzle_dirs[1], self.controls.nozzle.actual);
+	if (!self.has.nozzle || -normalize_or_zero(dir).y < 0.7f || !(self.forces.weight > 0)) {
+		return 0;
+	}
+	const auto& maneuver = self.maneuver;
+	const float on_thrust = clamp(-aircraft_thrust(self).y / self.forces.weight, 0.0f, 1.0f);
+	return on_thrust * (1 - _ramp(aircraft_airspeed(self), maneuver.speed_min, maneuver.speed_full));
+}
+
 // base_elevation: metres from the sea up to y=0
 static void _forces_update(Aircraft& self, float ground_y, float base_elevation) {
 	const float air_density = air_density_at(base_elevation - self.translation.y);
+	if (self.rotor.exists) {
+		helicopter_forces_update(self, ground_y, air_density);
+		return;
+	}
 	const float speed = aircraft_airspeed(self);
 	const float aoa = aircraft_angle_of_attack(self);
 	const float dynamic_force = self.forces.dynamic = 0.5f * air_density * speed * speed * self.wing_area;
@@ -175,6 +192,9 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation)
 	if (self.engine.reverser_efficiency > 0 && self.forces.thrust > 0) {
 		self.forces.thrust *= 1 - self.controls.reverser.actual * (1 + self.engine.reverser_efficiency);
 	}
+	// shortcut: guessed, so that each throttle has a speed to climb with and a human can hold the height
+	constexpr float NO_THRUST_CLIMB = 40; // m/s
+	self.forces.thrust *= clamp(1 + _hovers(self) * self.velocity.y / NO_THRUST_CLIMB, 0.5f, 1.5f);
 	self.forces.weight  = aircraft_mass_total(self) * GRAVITY;
 	self.forces.airlift = dynamic_force * aircraft_calc_lift_coeff(self, aoa);
 	self.forces.drag    = dynamic_force * aircraft_calc_drag_coeff(self, aoa, speed, aircraft_altitude(self, ground_y));
@@ -285,7 +305,8 @@ static glm::vec2 _aoa_limits(const Aircraft& self) {
 // "CPITMANE corresponds to Spring Constant K, CPITSTAB corresponds to Damper Constant B" say the files, and that
 // "to be critically damped, B=2*sqrt(K)".
 // shortcut: damped at least critically, else most jets swing for seconds, use only B when compared to YSFLIGHT.
-static void _turn(Aircraft& self, const GroundContact& contact) {
+// ground_velocity: m/s of the deck under it, or 0
+static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3& ground_velocity) {
 	constexpr float DT = SIM_DT;
 	const auto& maneuver = self.maneuver;
 	const auto& controls = self.controls;
@@ -340,7 +361,13 @@ static void _turn(Aircraft& self, const GroundContact& contact) {
 	const float pitch_damper = damper(maneuver.pitch_spring, maneuver.pitch_damper);
 	const float yaw_damper   = damper(maneuver.yaw_spring, maneuver.yaw_damper);
 
-	const auto omega_target = hover * glm::vec3{stick_back, controls.rudder, aileron} * maneuver.hover_omega
+	auto hover_omega = glm::vec3{stick_back, controls.rudder, aileron} * maneuver.hover_omega;
+	if (const float hovers = self.rotor.exists ? 1 : _hovers(self); hovers > 0 && !on_ground) {
+		hover_omega = glm::mix(hover_omega, hover_steer(self, {-stick_back, aileron}, controls.rudder, self.velocity - ground_velocity), hovers);
+	} else if (self.rotor.exists) {
+		hover_omega = {}; // on its wheels
+	}
+	const auto omega_target = hover * hover_omega
 		+ effect * glm::vec3{path_omega.x, path_omega.y, aileron * glm::radians(maneuver.roll_input_max)};
 	const float aoa_excess = aoa - clamp(aoa, std::min(c.aoa_crit_neg, -maneuver.pitch_input_max),
 		std::max(c.aoa_crit_pos, maneuver.pitch_input_max));
@@ -392,7 +419,8 @@ namespace sys {
 			_engine_advance(aircraft);
 
 			const auto contact = _ground_contact(aircraft, world);
-			_forces_update(aircraft, world_surface_at(world, aircraft.translation).y, world.scenery.root_fld.base_elevation);
+			const auto surface = world_surface_at(world, aircraft.translation);
+			_forces_update(aircraft, surface.y, world.scenery.root_fld.base_elevation);
 			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
 
 			aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft)
@@ -412,7 +440,8 @@ namespace sys {
 			const auto position = aircraft.translation;
 			const auto orientation = aircraft.orientation;
 			aircraft.translation += (float) SIM_DT * (aircraft.velocity - contact.velocity);
-			_turn(aircraft, contact);
+			_turn(aircraft, contact, surface.deck == -1 ? glm::vec3{}
+				: ground_obj_velocity_at(world.ground_objs[surface.deck], aircraft.translation));
 
 			// friction holds it and the suspension came to rest: stand still, and don't tremble by rounding errors
 			const auto rolling = aircraft.velocity - contact.velocity;

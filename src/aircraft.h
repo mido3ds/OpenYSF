@@ -12,6 +12,7 @@
 #include "instrument_panel.h"
 #include "dat.h"
 #include "effects.h"
+#include "helicopter.h"
 #include "model.h"
 #include "pilot.h"
 #include "propeller.h"
@@ -192,6 +193,8 @@ struct Aircraft {
 		                             // 0 -> it does what is missing from speed_min and speed_full
 		glm::vec2 hover_powers;      // of engine.speed_percent, not below the first, fully above the second
 	} maneuver;
+
+	Rotor rotor; // of a helicopter
 
 	struct {
 		float speed_percent; // 0 -> 1
