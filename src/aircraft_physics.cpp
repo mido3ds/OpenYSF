@@ -391,10 +391,10 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	const float pitch_damper = damper(maneuver.pitch_spring, maneuver.pitch_damper);
 	const float yaw_damper   = damper(maneuver.yaw_spring, maneuver.yaw_damper);
 
-	// shortcut: guessed, by CROLLMAN alone a fighter rolls on for half a turn after the pilot let go of the stick
-	constexpr float ROLL_STOPS = 3; // times as quick with the stick in the middle
-	const float roll_stop = on_ground ? 0 : effect * (1 - glm::smoothstep(0.0f, 0.1f, std::abs(aileron)));
-	const float roll_damper = maneuver.roll_damper * (1 + (ROLL_STOPS - 1) * roll_stop);
+	// shortcut: guessed, by CROLLMAN alone a fighter rolls on for half a turn after the pilot let go of the stick. Only right in the
+	// middle, because pilot_steer() moves the stick as little as it takes, and counts on CROLLMAN for that.
+	constexpr float ROLL_STOPS = 3; // times as quick
+	const float roll_damper = maneuver.roll_damper * (aileron == 0 && !on_ground ? glm::mix(1.0f, ROLL_STOPS, effect) : 1);
 
 	auto hover_omega = glm::vec3{stick_back, controls.rudder, aileron} * maneuver.hover_omega;
 	if (const float hovers = self.rotor.exists ? 1 : _hovers(self); hovers > 0 && !on_ground) {
