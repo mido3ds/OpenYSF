@@ -179,6 +179,11 @@ namespace canvas {
 			glm::vec4 color;
 		};
 
+		// how many of each were there when it began
+		struct Layer {
+			size_t circles, lines, line_strips, filled_arcs, filled_triangles, texts;
+		};
+
 		struct Circle {
 			glm::vec2 center;
 			float radius;
@@ -339,6 +344,7 @@ struct Canvas {
 		mu::Vec<canvas::hud::FilledArc> list_filled_arcs;
 		mu::Vec<canvas::hud::FilledTriangle> list_filled_triangles;
 		mu::Vec<canvas::hud::StrokeText> list_texts;
+		mu::Vec<canvas::hud::Layer> list_layers; // where all but the first begin, see canvas_hud_layer_begin()
 	} hud_geoms;
 };
 
@@ -399,6 +405,15 @@ inline void canvas_add(Canvas& self, canvas::hud::FilledTriangle&& t) {
 
 inline void canvas_add(Canvas& self, canvas::hud::StrokeText&& t) {
 	self.hud_geoms.list_texts.push_back(std::move(t));
+}
+
+// Of one layer lines and texts are above all that is filled. What comes after this is above all that was drawn before.
+inline void canvas_hud_layer_begin(Canvas& self) {
+	auto& geoms = self.hud_geoms;
+	geoms.list_layers.push_back({
+		geoms.list_circles.size(), geoms.list_lines.size(), geoms.list_line_strips.size(),
+		geoms.list_filled_arcs.size(), geoms.list_filled_triangles.size(), geoms.list_texts.size(),
+	});
 }
 
 inline void canvas_add(Canvas& self, canvas::Axis&& a) {

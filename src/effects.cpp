@@ -480,10 +480,14 @@ struct TrailEnd {
 
 static TrailEnd _trail_point_at(const World& world, const TrailPoint& point, double now) {
 	const float age = now - point.born;
+	const float radius = point.radius + point.growth * std::max(age, 0.0f);
+	// both ends are thin, else they look cut off. The newer one is at its source, until that stops.
+	const bool has_ended = point.next == 0 && age > 2 * SIM_DT;
+	const float end = has_ended ? 0 : clamp(point.distance / (6 * radius), 0.0f, 1.0f);
 	return TrailEnd {
 		.position = point.position + (age < 0 ? point.source_velocity : point.air) * age - world.camera.position,
-		.radius = point.radius + point.growth * std::max(age, 0.0f),
-		.alpha = point.color.a * clamp(1 - age / point.life, 0.0f, 1.0f),
+		.radius = radius,
+		.alpha = point.color.a * clamp(1 - age / point.life, 0.0f, 1.0f) * end,
 	};
 }
 

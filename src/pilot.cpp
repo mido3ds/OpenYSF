@@ -72,7 +72,7 @@ void pilot_command(Aircraft& self, const PilotOrder& order) {
 	pilot.is_leaving = false;
 	pilot.enemy = 0;
 	pilot.enemy_time = 0;
-	pilot.look_time = 0;
+	pilot.look_time = pilot.ground_look_time = 0;
 	pilot.goes_around_terrain = false;
 	pilot.climb_needed = 0;
 	pilot.route_next = -1;

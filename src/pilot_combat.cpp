@@ -153,18 +153,23 @@ static float _load_limit(const Aircraft& self, const FlightState& state) {
 // Pull up if the ground comes too near, whatever else it wants. True if it does.
 static bool _stay_above_ground(const World& world, Aircraft& self, const FlightState& state, float margin) {
 	auto& pilot = self.pilot;
-	if (world.sim.time >= pilot.look_time) {
-		pilot.look_time = world.sim.time + 0.25;
+	const float load = std::max(0.7f * std::min(state.load_max, 6.0f), 1.3f);
+	const float airspeed = std::max(state.airspeed, 1.0f);
+	if (world.sim.time >= pilot.ground_look_time) {
+		pilot.ground_look_time = world.sim.time + 0.25;
 		pilot.ground_ahead = pilot.altitude_min > 0 ? pilot.altitude_min - margin : -INFINITY;
 		for (const float seconds : {0, 2, 4, 7}) {
 			const auto pos = self.translation + seconds * self.velocity;
 			pilot.ground_ahead = std::max(pilot.ground_ahead, -scenery_surface_at(world.scenery, pos.x, pos.z).y);
 		}
+		// not into a valley where it can't turn
+		for (int i = 0; i < 8; i++) {
+			const auto pos = self.translation + 1.5f * airspeed * airspeed / (GRAVITY * load) * heading_dir(i * RADIANS_MAX / 8);
+			pilot.ground_ahead = std::max(pilot.ground_ahead, -scenery_surface_at(world.scenery, pos.x, pos.z).y);
+		}
 	}
 	// First it rolls until the wings pull up, and until then they may pull down. Then it's a part of a circle until it flies level.
 	constexpr float REACTION = 0.8f; // seconds
-	const float load = std::max(0.7f * std::min(state.load_max, 6.0f), 1.3f);
-	const float airspeed = std::max(state.airspeed, 1.0f);
 	const float roll = REACTION + 1.3f * _angle(state.up, {0, -1, 0}) / std::max(glm::radians(self.maneuver.roll_input_max), 0.2f);
 	const float turned = std::max(state.up.y, 0.0f) * std::abs(self.forces.airlift) / state.mass / airspeed * roll / 2;
 	const float dive = clamp(std::asin(clamp(-state.climb / airspeed, 0.0f, 1.0f)) + turned, 0.0f, RADIANS_MAX / 4);
@@ -177,10 +182,12 @@ static bool _stay_above_ground(const World& world, Aircraft& self, const FlightS
 	constexpr float STEEP = 0.1f;
 	if (dive < STEEP) {
 		// it only has to climb, and who pulls hard at that gets too slow for it
-		pilot_follow(self, state, {
+		Course course {
 			.track = state.track, .climb = pilot_climb_to(state, pilot.ground_ahead + margin + 100, 1.5f * state.stall_speed),
-			.speed = _corner_speed(self, state), .may_use_afterburner = true,
-		});
+			.speed = _corner_speed(self, state), .bank_max = 1.2f, .may_use_afterburner = true,
+		};
+		pilot_avoid_terrain(world, self, state, course, margin / 2); // around the hills that are too steep for it
+		pilot_follow(self, state, course);
 		return true;
 	}
 	// harder if that isn't enough

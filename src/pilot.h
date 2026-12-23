@@ -109,6 +109,7 @@ struct Pilot {
 	double enemy_time;      // World::sim.time of the next look for a better one
 	bool is_leaving;        // away from the target, to come back for the next pass
 	int bombs_of_pass;      // that it dropped in this one
+	double ground_look_time; // World::sim.time of the next look for ground_ahead
 	float ground_ahead;     // metres above y=0, the highest that it flies over in the next seconds
 	double trigger_time;    // World::sim.time when it may shoot again
 

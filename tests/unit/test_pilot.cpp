@@ -147,6 +147,27 @@ TEST_SUITE(test_pilot_straight_and_circle) {
 	mu_test(!plane.damage.destroyed);
 }
 
+// who hunts somebody over a ridge that is too steep for him goes around it
+TEST_SUITE(test_pilot_fights_near_ridge) {
+	World world {};
+	airfield_world_init(world);
+	airfield_put_in_air(world.aircrafts[0], {15000, -900, 0}, 0, 60);
+	pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE, .position = {15000, 0, 0}, .altitude = 900, .speed = 60});
+	const int hunter = airfield_add_plane(world, 1, {11000, -300, 0}, 90, 60);
+	world.aircrafts[hunter].engine.thrust_mili *= 0.35f;
+	world.aircrafts[hunter].engine.thrust_abrn = world.aircrafts[hunter].engine.thrust_mili;
+	airfield_load_gun(world.aircrafts[hunter], 3000);
+	pilot_command(world.aircrafts[hunter], {.task = PilotTask::DOGFIGHT});
+	float highest = 0;
+	for (int i = 0; i < 300; i++) {
+		sim_advance(world, 1);
+		const auto& pos = world.aircrafts[hunter].translation;
+		highest = std::max(highest, -scenery_surface_at(world.scenery, pos.x, pos.z).y);
+		mu_assert(!world.aircrafts[hunter].damage.destroyed);
+	}
+	mu_test(highest > 50); // it was there
+}
+
 // a ridge is in the way that is higher than it flies
 TEST_SUITE(test_pilot_avoids_terrain) {
 	World world {};

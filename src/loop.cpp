@@ -192,6 +192,13 @@ void render_frame(World& world) {
 	sys::camera_update(world);
 
 	_view_prepare(world);
+	sys::canvas_rendering_begin(world);
+	_view_draw(world);
+	if (sub_window_is_shown(world)) {
+		_sub_window_draw(world); // empties the lists of the canvas
+	}
+
+	// above the sub window too, it is where the HUD has gauges
 	if (!shell_shows_demo(world)) {
 		sys::hud_prepare_render(world);
 		if (!shell_is_open(world.shell)) {
@@ -201,14 +208,8 @@ void render_frame(World& world) {
 		sys::bomb_sight_prepare_render(world);
 	}
 	sys::hud_geoms_demo(world);
-
-	sys::canvas_rendering_begin(world);
-	_view_draw(world);
 	sys::canvas_render_hud_geoms(world);
 	sys::canvas_render_hud_text(world);
-	if (sub_window_is_shown(world)) {
-		_sub_window_draw(world);
-	}
 	sys::canvas_resolve(world);
 
 	sys::imgui_rendering_begin(world);

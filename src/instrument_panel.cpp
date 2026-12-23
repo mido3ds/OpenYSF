@@ -282,9 +282,9 @@ static void _airspeed_draw(const HudPen& pen, const Aircraft& aircraft, const Fl
 			_label(white, mu::str_tmpf("{:.0f}", i * step), c, r * 0.64f, a, r * 0.16f);
 		}
 	}
-	pen_text(white, mu::str_tmpf("{:.0f}", data.airspeed), c + glm::vec2{0, r * 0.2f}, r * 0.18f, PenAlign::CENTER);
-	pen_text(white, panel.shows_mach ? mu::str_tmpf("M{:.2f}", data.mach) : mu::str_tmpf("KT"), c - glm::vec2{0, r * 0.38f}, r * 0.13f, PenAlign::CENTER);
 	_needle(white, c, r * 0.85f, r * 0.04f, angle(data.airspeed));
+	pen_label(white, mu::str_tmpf("{:.0f}", data.airspeed), c + glm::vec2{0, r * 0.2f}, r * 0.18f, PenAlign::CENTER, 1);
+	pen_label(white, panel.shows_mach ? mu::str_tmpf("M{:.2f}", data.mach) : mu::str_tmpf("KT"), c - glm::vec2{0, r * 0.38f}, r * 0.13f, PenAlign::CENTER, 1);
 }
 
 static void _attitude_draw(const HudPen& pen, const FlightData& data, glm::vec2 c, float r) {
@@ -334,10 +334,10 @@ static void _altitude_draw(const HudPen& pen, const FlightData& data, glm::vec2 
 	for (int i = 0; i < 10; i++) {
 		_label(white, mu::str_tmpf("{}", i), c, r * 0.7f, i * RADIANS_MAX / 10, r * 0.2f);
 	}
-	pen_text(white, mu::str_tmpf("{:.0f}", data.altitude), c - glm::vec2{0, r * 0.45f}, r * 0.18f, PenAlign::CENTER);
 	pen_text(white, "ALT", c + glm::vec2{0, r * 0.22f}, r * 0.15f, PenAlign::CENTER);
 	_needle(white, c, r * 0.5f, r * 0.06f, data.altitude / 10000 * RADIANS_MAX);
 	_needle(white, c, r * 0.88f, r * 0.04f, std::fmod(data.altitude, 1000) / 1000 * RADIANS_MAX);
+	pen_label(white, mu::str_tmpf("{:.0f}", data.altitude), c - glm::vec2{0, r * 0.45f}, r * 0.18f, PenAlign::CENTER, 1);
 }
 
 static void _vertical_speed_draw(const HudPen& pen, const FlightData& data, const InstrumentPanel& panel, glm::vec2 c, float r) {

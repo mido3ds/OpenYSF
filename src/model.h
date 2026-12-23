@@ -37,6 +37,7 @@ struct MeshVertex {
 	glm::vec3 normal;  // zero if bright
 	glm::vec2 uv;      // models have no textures
 	float one_sided;   // 1 if there is another face at the same place that is seen from behind, 0 otherwise
+	float layer;       // on how many bigger faces it lies, like a marking on a wing or a dial on a panel
 };
 
 // CLA: class of animation (aircraft or ground object or player controled ground vehicles)

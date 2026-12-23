@@ -45,6 +45,16 @@ class Views(unittest.TestCase):
         self.assertGreater(min(y for _, y in differences), height * 0.6)
         self.assertGreater(len({pixels[y * width + x] for x, y in differences}), 5)  # and there is something in it
 
+        # the HUD is above it, else nobody sees if the gear is out
+        self.press("F1")
+        self.game.set("settings.hud", False)
+        no_hud = self.screenshot("no_hud")[2]
+        self.game.set("settings.hud", True)
+        hud = self.screenshot("hud")[2]
+        corner = [hud[y * width + x] != no_hud[y * width + x] for y in range(height * 2 // 3, height) for x in range(width * 2 // 3, width)]
+        self.assertGreater(sum(corner), 50)
+        self.press("F2")
+
         # Escape closes a menu and doesn't count for quitting, digits work in a pause and on the keypad
         self.press("o", "Escape", "Escape")
         self.assertEqual(self.game.state()["menu"]["rows"], [])

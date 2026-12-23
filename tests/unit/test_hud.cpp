@@ -18,6 +18,7 @@ static void _draw(World& world) {
 	geoms.list_lines.clear();
 	geoms.list_filled_arcs.clear();
 	geoms.list_filled_triangles.clear();
+	geoms.list_layers.clear();
 	sys::camera_update(world);
 	sys::cached_matrices_recalc(world);
 	sys::hud_prepare_render(world);
@@ -185,7 +186,35 @@ TEST_SUITE(test_hud_messages_and_menu) {
 		world.camera.mode = mode;
 		_draw(world);
 		mu_test(_shows(world, "Cleared to land") && _shows(world, "NAV1") && _shows(world, "0 NO STATIONS HERE"));
+
+		// lines and letters of the HUD aren't above the menu
+		const auto& geoms = world.canvas.hud_geoms;
+		mu_assert(!geoms.list_layers.empty());
+		const auto& last = geoms.list_layers.back();
+		mu_test(last.lines == geoms.list_lines.size() && last.line_strips == geoms.list_line_strips.size());
+		mu_test(last.texts < geoms.list_texts.size() && geoms.list_texts[last.texts].text == "NAV1");
 	}
+}
+
+TEST_SUITE(test_hud_warnings) {
+	World world {};
+	auto& plane = _plane(world);
+	_draw(world);
+	mu_test(!_shows(world, "MISSILE"));
+	world.projectiles.push_back(Projectile { .kind = WeaponKind::AIM9, .position = {0, -1000, -2000}, .target = plane.id });
+	_draw(world);
+	mu_test(_shows(world, "MISSILE") && !_shows(world, "STALL"));
+	mu_test(glm::vec3(_find(world, "MISSILE")->color) == glm::vec3(1, 0.2f, 0.2f));
+
+	// all together, and nothing of them where he aims at
+	world.instruments.stall = world.instruments.pull_up = true;
+	_draw(world);
+	const auto *stall = _find(world, "STALL"), *pull_up = _find(world, "PULL UP"), *missile = _find(world, "MISSILE");
+	mu_assert(stall && pull_up && missile);
+	mu_test(stall->p.x + 5 * stall->right.x * STROKE_FONT_ADVANCE < pull_up->p.x);
+	mu_test(pull_up->p.x + 7 * pull_up->right.x * STROKE_FONT_ADVANCE < missile->p.x);
+	mu_test(stall->p.x > 0 && missile->p.x + 7 * missile->right.x * STROKE_FONT_ADVANCE < 1);
+	mu_test(stall->p.y > 0.7f && stall->p.y == missile->p.y);
 }
 
 // the horizon and marks are where they are in the world
@@ -313,6 +342,11 @@ TEST_SUITE(test_hud_where_it_is_shown) {
 		// ISPNLHUD, and "Do not use instrument panel"
 		plane.panel.with_hud = true;
 		mu_test(shown(world, CameraMode::Cockpit).hud && shown(world, CameraMode::Cockpit).panel);
+		// the compass of the HUD would be on the panel, which has its own
+		_draw(world);
+		const auto& texts = world.canvas.hud_geoms.list_texts;
+		mu_test(_shows(world, "BRK OFF") || _shows(world, "BRK ON"));
+		mu_test(std::count_if(texts.begin(), texts.end(), [](const auto& text) { return text.text == "33"; }) == 1);
 		for (int i = 0; i < 3; i++) {
 			mu_test(shown(world, CameraMode::EXCAMERA, i).hud == (plane.excameras[i].inside && plane.excameras[i].has_hud));
 		}
