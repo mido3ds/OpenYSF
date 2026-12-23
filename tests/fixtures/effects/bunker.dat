@@ -1,0 +1,4 @@
+REM a made up building without a shadow, not from YSFLIGHT
+IDENTIFY TEST_BUNKER
+NOSHADOW TRUE
+STRENGTH 5

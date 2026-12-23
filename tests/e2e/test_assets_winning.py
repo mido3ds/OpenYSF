@@ -1,0 +1,61 @@
+"""Missions of the user's own YSFLIGHT files can be won: the autopilot takes off and lands, at an airport and on a ship."""
+import unittest
+
+import harness
+
+MISSIONS = (  # (file, runway, ground objects to destroy)
+    ("IFR_Short_Misawa_to_Hachinohe.yfs", "25-HACHINOHE", None),
+    ("PiratesAttack.yfs", "MAIN_CARRIER", "PIRATE"),
+)
+
+DUELS = ("A6M5vsP51.yfs", "P51vsA6M5.yfs", "SpitfireVsFw190.yfs", "Fw190VsSpitfire.yfs")
+
+
+class Winning(unittest.TestCase):
+    def test_missions(self):
+        for mission, runway, targets in harness.shard(MISSIONS):
+            with self.subTest(mission=mission), harness.original_game(timeout=250) as game:
+                if mission not in game.names("missions"):
+                    self.skipTest(f"no {mission}")
+                game.command("load-mission", mission)
+                game.step()
+                for index, ground_object in enumerate(game.command("ground-objects")["ground_objects"]):
+                    if targets and ground_object["tag"].startswith(targets):
+                        game.command("damage-ground", index, 1e5)
+                player = game.state()["player"]
+                game.command("pilot", player, "circle", "altitude=900")
+                game.step(60 * 60)
+                self.assertLess(game.state()["aircraft"][player]["position"][1], -100)
+                game.command("pilot", player, "land", f"name={runway}")
+                for _ in range(100):
+                    game.step(600)
+                    state = game.state()
+                    if state["result"]["outcome"] != "none":
+                        break
+                self.assertEqual(state["result"]["outcome"], "success", state["mission"]["goals"])
+                self.assertEqual({goal["state"] for goal in state["mission"]["goals"]}, {"done"})
+
+    def test_duels(self):
+        """missions without goals end when nobody is left to shoot down, and the computer can do that with some lives"""
+        outcomes = {}
+        with harness.original_game(timeout=250) as game:
+            for mission in harness.shard([name for name in DUELS if name in game.names("missions")]):
+                game.command("load-mission", mission)
+                game.step()
+                game.command("pilot", game.state()["player"], "dogfight")
+                for _ in range(60):
+                    game.step(600)
+                    state = game.state()
+                    if state["result"]["outcome"] != "none":
+                        break
+                    if state["aircraft"][state["player"]]["damage"]["destroyed"]:
+                        game.key("press", "return")
+                        game.step(2)
+                        game.command("pilot", game.state()["player"], "dogfight")
+                outcomes[mission] = state["result"]["outcome"]
+        # shortcut: a fight ends in another way after any change of the flight model, of 32 the computer won 30
+        self.assertGreaterEqual(list(outcomes.values()).count("success") * 2, len(outcomes), outcomes)
+
+
+if __name__ == "__main__":
+    harness.main()

@@ -1,6 +1,8 @@
 # OpenYSF
 A [ysflight](https://ysflight.org/) clone, for learning and fun.
-Aims to be backward compatible with ysflight assets
+It flies the aircraft, sceneries, ground objects and missions of ysflight, and add-ons in the same formats.
+An arcade game: where nobody knows how ysflight does something, it does what is simple and fun.
+[What is different](#what-is-different-from-ysflight) is listed below.
 
 ![screenshot](./screenshot.png)
 
@@ -10,11 +12,20 @@ OpenYSF uses assets from the original game.
 1. [Download ysflight](https://ysflight.org/download/)
 2. Copy all Ysflight files into `<repo>/assets`, so you end with `<repo>/assets/aircraft` and `<repo>/assets/ground` and so on
 
-# Build Dependencies
-- cmake 3.21.0
-- C/C++ compiler (MSVC/Clang/GCC)
-- OpenGL
-- (Linux) Zenity
+Or keep them where they are, and tell OpenYSF by one of:
+- `open-ysf --assets <dir>`
+- the environment variable `OPENYSF_ASSETS_DIR=<dir>`
+- `cmake -DOPENYSF_ASSETS_DIR=<dir>` when you build
+
+# Build
+Dependencies:
+- cmake 3.16
+- C++20 compiler. This version was built by Clang on macOS and by GCC 13 and Clang 18 on Linux, see [below](#never-tried)
+- OpenGL 3.3
+- Internet, once: cmake downloads the libraries
+- (Linux) Zenity, and the headers of X11, OpenGL and sound. On Ubuntu:
+  `sudo apt install build-essential cmake git zenity libgl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libasound2-dev libpulse-dev`
+- (only for the end-to-end tests and the MCP server) Python 3.8, its standard library is enough
 
 ```sh
 cmake -S. -Bbuild
@@ -23,6 +34,198 @@ cmake --build build --target open-ysf -j
 
 ./build/bin/Debug/open-ysf
 ```
+That is a build to work on the code. The fast one is `cmake -S. -Bbuild-release -DCMAKE_BUILD_TYPE=Release`, which ends up in
+`build-release/bin/Release`.
+
+# Keys
+The menus work by mouse, by the arrow keys, Enter and Escape, or by a game controller. "Keys and joysticks" there changes all the
+keys below, and saves them for you. Until you do that, `config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and
+joysticks do, as far as OpenYSF has the function. Without that file they are the default ones of the manual of YSFLIGHT:
+
+| Key | Function |
+|-----|----------|
+| Arrow keys, mouse, axes 1 and 2 of a joystick | Stick. It stays where the mouse moved it, a yellow dot shows where |
+| E, `,` | Sensitivity of the stick: up, cycle |
+| Z, C, X, axis 4 of a joystick | Rudder left, right, center |
+| Q, A, axis 3 of a joystick | Throttle up, down |
+| Tab | Afterburner |
+| G | Landing gear |
+| B | Brakes and spoilers, and the hook that catches the wires of a carrier: brake before you touch the deck |
+| F, W, S | Flaps: toggle, up a step, down a step |
+| Insert, Delete, T | Trim: nose down, nose up, as the stick is now. Until you use them, the aircraft goes on as it flies when you let go of the stick |
+| Space | Fire or drop what is selected |
+| 2 | Next weapon |
+| 3 | Range of the radar |
+| 4 | Flare |
+| 1 | Bomb bay |
+| ; | Doors |
+| I | Lights |
+| . | Thrust reverser |
+| Page Up, Page Down | Thrust vector: to cruise, to vertical |
+| F1 | Cockpit, then the other cameras of the aircraft, then the bomb sight if it has bombs |
+| F2 | Outside: behind the aircraft, from a fixed point, from points ahead of it |
+| F3, Shift+F3 | From another aircraft to yours: next, previous |
+| F4 | Behind the missile, rocket or bomb that you fired last |
+| F7 | Around the aircraft: turn with it, or don't |
+| F8, Shift+F8 | Control towers and ILS: next, previous |
+| F9, Shift+F9 | Which aircraft F3, F7 and F8 are about: next, previous |
+| F10 | Fly the camera: the stick turns it, Space moves it forward, 2 back |
+| O | Menu of a second picture in the corner |
+| L | Menu of radio stations: NAV1, NAV2, ADF, and the heading bug |
+| 7, 8 | OBS of NAV1 or NAV2, or the heading bug: left, right |
+| Backspace | Menu of the autopilot |
+| Enter | Menu of the radio, to tell others what to do |
+| Number keys, Escape | Choose from the menu that is open, close it |
+| 9, V | HUD: color, velocity vector |
+| U, M, H, K, J, N, hat of a joystick | Look to the front, back, left, right, up, down, or turn the camera around the aircraft |
+| Mouse wheel | Zoom, each view has its own |
+| Mouse, if a joystick is the stick | Gun turret |
+| Pause | Pause |
+| Escape | Pause and open the menu, once more ends the flight |
+| Home | Fuel and weapons, when the aircraft stands on the ground |
+| Ctrl | Quick configuration: graphics and HUD, for this flight only |
+| Enter, after a crash | Start again |
+| F12 | Write to the other players: Enter sends it, Escape doesn't. Shows who they are, too |
+
+A game controller works like a joystick: left stick, right trigger for the throttle, right stick for the rudder, and D-pad as the hat.
+
+Not in YSFLIGHT: Enter after a crash. F11 toggles full screen, Shift+F11 the debug windows, and the mouse is free for these as long as the key left of 1 is held.
+The last three only if `ctlassign.cfg` gives them no function.
+
+# Your files
+Options, keys and flights that you save are in a directory of your own, never in that of YSFLIGHT:
+- Windows: `%LOCALAPPDATA%\openysf`
+- macOS and Linux: `$XDG_CONFIG_HOME/openysf` or `~/.config/openysf`
+
+Or in the one that the environment variable `OPENYSF_CONFIG_DIR` says. The first time options come from `config/flight.cfg` and `config/option.cfg` of your YSFLIGHT files.
+
+# Missions
+`open-ysf EscortMission.yfs` flies a mission: a file, or the name of one in `<assets>/mission`.
+`-flyyfs EscortMission.yfs` does the same, as in YSFLIGHT. So do `-freeflight`, `-endurance` and
+`-intercept`, `open-ysf --help` has their arguments.
+
+# Replay
+Every flight is recorded in memory. "Replay" in the menu after a flight shows it, but not while others play with you.
+While it is shown these keys do something else than in a flight:
+
+| Key | Function |
+|-----|----------|
+| C, D | Play, pause |
+| X, Z | Rewind, faster |
+| V, B | Forward, faster |
+| Home, End | To the beginning, to the end |
+| F5 | See another aircraft |
+| Escape | Back to the menu |
+
+# Tests
+```sh
+cmake --build build -j
+ctest --test-dir build -j4
+
+# only some of the unit tests
+./build/bin/Debug/open-ysf-tests parser
+
+# one file of the end-to-end tests
+python3 tests/e2e/test_commands.py
+```
+- `tests/unit` tests the code without a window.
+- `tests/e2e` starts the real game with a hidden window and controls it.
+
+Both have their own made up data in `tests/fixtures`. Tests that need the original game files are skipped when the files are missing.
+
+The hidden window still needs OpenGL. On a Linux machine without a display install `xvfb` and `libgl1-mesa-dri` and run `xvfb-run ctest --test-dir build`.
+
+# Multiplayer
+```sh
+open-ysf --host --bind 0.0.0.0 --name Anna      # others can join you
+open-ysf --join 192.168.0.5 --name Bob          # by your address
+open-ysf --dedicated --bind 0.0.0.0             # a server without a window
+```
+`-server Anna SMALL_MAP`, `-client Bob 192.168.0.5` and `-netport 7915` of YSFLIGHT work too, such a server also needs `--bind` for others.
+Or "Network play" in the main menu, where you choose your team and where to begin. "Players" in the menu of Escape lets others join the flight that you are in, also a mission or a game
+mode: they come into your team. There you can send somebody away, too.
+
+Without `--bind` only games on the same computer can join. It is for OpenYSF only, YSFLIGHT talks another language.
+There is no encryption and no password, so play with people you know. [docs/network.md](docs/network.md) has the rest.
+
+# Control the game from a script
+`open-ysf --control` obeys commands from stdin, one per line, and prints one line of JSON for each. The log goes to stderr.
+Simulated time only advances by the command `step`, so the same commands always give the same result.
+
+- `--headless` hides the window and makes no sound
+- `--size 640x480` is the size of the pictures of a headless game
+
+```sh
+$ ./build/bin/Debug/open-ysf --headless --control
+load-scenery HAWAII
+{"ok":true}
+key down Q
+{"ok":true}
+step 120
+{"ok":true,"time":2.0166666666666644}
+screenshot hawaii.png
+{"ok":true,"path":"hawaii.png","width":1028,"height":680}
+fly
+{"ok":false,"error":"unknown command 'fly', see `help`"}
+```
+`help` lists all the commands, and `python3 tools/openysf_client.py` prints them in a readable way.
+The same file is a small Python client:
+
+```python
+from openysf_client import Game
+
+with Game() as game:
+    game.key("press", "G")
+    game.step(60)
+    print(game.state()["aircraft"][0]["controls"]["gear"])
+```
+
+# MCP server
+`tools/mcp/server.py` is a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio, that lets an AI assistant
+start the game, fly it, and look at it. It needs Python 3.8 and nothing else.
+Its tools are `start`, `stop`, `command`, `step`, `state`, `press_key` and `screenshot`.
+
+Build the game, then add this to the configuration of the client (`.mcp.json`, `claude_desktop_config.json`, ...):
+```json
+{
+  "mcpServers": {
+    "openysf": {
+      "command": "python3",
+      "args": ["/path/to/OpenYSF/tools/mcp/server.py"],
+      "env": {
+        "OPENYSF_EXE": "/path/to/OpenYSF/build/bin/Debug/open-ysf",
+        "OPENYSF_ASSETS_DIR": "/path/to/ysflight"
+      }
+    }
+  }
+}
+```
+Both variables are optional: the default is the build of this repo, and the files it was built with.
+
+# What is different from YSFLIGHT
+- YSFLIGHT was never looked into, only its files and its manual. So all that they don't say is a guess: how aircraft handle where the
+  `.dat` files have no number for it, weapons, computer pilots, catapults and wires, the scores, distances and times of the game modes,
+  colors of the HUD, effects, how loud sounds are, and what some menus have.
+- Multiplayer has its own protocol. OpenYSF and YSFLIGHT can't play with each other.
+- A replay is gone when the next flight begins, there is no file for it.
+- No refuelling in the air, no language but English, no pictures in the briefing of a mission, and no map to choose a start from.
+- Shadows are flat, and some options of old graphics cards in `flight.cfg` do nothing.
+- Computers don't fly helicopters.
+- Paths in the `.lst` and `.dat` files must have the right case where the file system cares, as on Linux. Those of YSFLIGHT itself do.
+
+"Known problems" in [AGENTS.md](AGENTS.md#known-problems) goes into details, and [docs/network.md](docs/network.md#what-isnt-there) has
+what is missing in multiplayer.
+
+## Never tried
+The tests of this version ran on one Mac, and on Ubuntu 24.04 (arm64) in a virtual machine of it, with a hidden window, no sound and
+simulated input. What they can't tell about:
+- Windows. There is code for it, but this version was never compiled there
+- Linux on a real computer, on x86-64 or with Wayland
+- a visible window, full screen, and other graphics cards than that of an Apple computer. On Linux Mesa drew without any
+- real joysticks and game controllers
+- how it sounds
+- multiplayer between two computers
+- the same flight in YSFLIGHT and here, side by side
 
 # License
 TODO

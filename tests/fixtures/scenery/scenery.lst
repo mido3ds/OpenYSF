@@ -1,0 +1,3 @@
+TEST_FIELD scenery/field.fld scenery/starts.stp
+TEST_FIELD_AIR "scenery/field.fld" "scenery/air.stp" "" AIRRACE
+TEST_FIELD_TURNED scenery/turned.fld scenery/turned.stp

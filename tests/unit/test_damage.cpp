@@ -1,0 +1,427 @@
+#include <limits>
+
+#include "tests/fixtures.h"
+#include "tests/test.h"
+
+// The plane of tests/fixtures/crash far from everything: wheels 1 m under it, belly 0.5 m, tail 6 m behind it,
+// wings of 5 m, STRENGTH 20.
+static Aircraft& _plane(World& world) {
+	fixture_world_init(world);
+	auto& aircraft_template = world.aircrafts[0].aircraft_template;
+	aircraft_template.dat = fixture_path("crash/plane.dat");
+	aircraft_template.collision = fixture_path("crash/body.srf");
+	world.camera.aircraft = nullptr; // nobody holds the stick, so it stays where a test puts it
+	sim_advance(world, SIM_DT);
+	world.ground_objs[0].should_be_removed = true;
+
+	auto& plane = world.aircrafts[0];
+	mu_test(plane.damage.strength == 20);
+	mu_test(plane.damage.taken == 0);
+	plane.translation = {0, -1, 500};
+	return plane;
+}
+
+// what remains of it after it comes to the ground like that. Attitude: degrees of heading, pitch, bank.
+static Damage _land(World& world, glm::vec3 velocity, glm::vec3 attitude = {0, 0, 0}, float gear = 1) {
+	auto& plane = _plane(world);
+	plane.controls.gear = {gear, gear};
+	plane.orientation = glm::quat_cast(transformation_matrix({}, glm::radians(attitude)));
+	plane.velocity = velocity;
+	plane.translation.y = -1.02f - 1.5f * velocity.y * (float) SIM_DT; // wheels touch in the second step
+	plane.controls.wheel_brake = false;
+	plane.crash.was_on_ground = false;
+	for (int i = 0; i < 120 && !plane.damage.destroyed && !plane.crash.was_on_ground; i++) {
+		plane.orientation = glm::quat_cast(transformation_matrix({}, glm::radians(attitude)));
+		plane.angular_velocity = {};
+		sim_advance(world, SIM_DT);
+	}
+	mu_test(plane.crash.was_on_ground);
+	return plane.damage;
+}
+
+TEST_SUITE(test_damage_adds_up_to_strength) {
+	World world {};
+	auto& plane = _plane(world);
+	const auto nan = std::numeric_limits<float>::quiet_NaN();
+
+	aircraft_damage(world, 0, 0, DamageCause::WEAPON, {});
+	aircraft_damage(world, 0, -5, DamageCause::WEAPON, {});
+	aircraft_damage(world, 0, nan, DamageCause::WEAPON, {});
+	mu_test(plane.damage.taken == 0 && plane.damage.cause == DamageCause::NONE);
+	mu_test(world.damage_events.empty());
+
+	aircraft_damage(world, 0, 12, DamageCause::WEAPON, {1, 2, 3});
+	mu_test(plane.damage.taken == 12 && !plane.damage.destroyed);
+	mu_test(world.damage_events.size() == 1);
+	mu_test(world.damage_events[0].kind == DamageEventKind::HIT);
+	mu_test(world.damage_events[0].position == glm::vec3(1, 2, 3));
+
+	aircraft_damage(world, 0, 8, DamageCause::AIRCRAFT, {});
+	mu_test(plane.damage.destroyed);
+	mu_test(world.damage_events.size() == 2);
+	mu_test(world.damage_events[1].kind == DamageEventKind::DESTROYED);
+
+	// it only dies once
+	aircraft_damage(world, 0, 100, DamageCause::WEAPON, {});
+	mu_test(world.damage_events.size() == 2);
+	mu_test(plane.damage.cause == DamageCause::AIRCRAFT);
+}
+
+TEST_SUITE(test_damage_of_ground_objects) {
+	World world {};
+	fixture_world_init(world);
+	world.ground_obj_templates["TEST_TANK"].dat = fixture_path("crash/wall.dat");
+	sim_advance(world, SIM_DT);
+	auto& wall = world.ground_objs[0];
+	wall.speed = 10;
+	mu_test(wall.damage.strength == 5 && wall.min_damage == 1);
+
+	// as a gun on a bridge
+	for (int i = 0; i < 100; i++) {
+		ground_obj_damage(world, 0, 1, DamageCause::WEAPON, {});
+	}
+	mu_test(wall.damage.taken == 0);
+
+	ground_obj_damage(world, 0, 3, DamageCause::WEAPON, {});
+	mu_test(!wall.damage.destroyed);
+	ground_obj_damage(world, 0, 3, DamageCause::WEAPON, {});
+	mu_test(wall.damage.destroyed);
+	mu_test(world.damage_events.size() == 2);
+	mu_test(!world.damage_events[1].is_aircraft && world.damage_events[1].kind == DamageEventKind::DESTROYED);
+
+	const auto place = wall.translation;
+	wall.speed = 10;
+	sim_advance(world, 1);
+	mu_test(wall.translation == place);
+}
+
+TEST_SUITE(test_damage_events_of_one_advance) {
+	World world {};
+	_plane(world);
+	aircraft_damage(world, 0, 1, DamageCause::WEAPON, {});
+	mu_test(world.damage_events.size() == 1);
+	sim_advance(world, SIM_DT / 100); // no step at all, but a new frame
+	mu_test(world.damage_events.size() == 1); // whoever reads them after sim_advance() didn't see it yet
+	sim_advance(world, SIM_DT / 100);
+	mu_test(world.damage_events.empty());
+}
+
+TEST_SUITE(test_crash_sink_rate) {
+	World soft {}, hard {}, harder {}, fatal {};
+	mu_test(_land(soft, {0, 2, 60}).taken == 0);
+
+	const auto damage = _land(hard, {0, 6.5f, 60});
+	mu_test(damage.taken > 1 && damage.taken < 15);
+	mu_test(!damage.destroyed && damage.cause == DamageCause::HARD_LANDING);
+	mu_test(_land(harder, {0, 8, 60}).taken > damage.taken);
+
+	mu_test(_land(fatal, {0, 15, 60}).destroyed);
+
+	// only once, not as long as it rolls
+	sim_advance(hard, 5);
+	mu_test(hard.aircrafts[0].damage.taken == damage.taken);
+}
+
+TEST_SUITE(test_crash_without_gear) {
+	World flying {}, slow {}, fixed {}, folding {};
+	const auto damage = _land(flying, {0, 1, 60}, {0, 0, 0}, 0);
+	mu_test(damage.destroyed && damage.cause == DamageCause::GEAR_UP);
+	mu_test(_land(folding, {0, 1, 60}, {0, 0, 0}, 0.2f).destroyed);
+
+	// only if wheels would have helped
+	for (const auto& [velocity, attitude] : {std::pair{glm::vec3{0, 80, 100}, glm::vec3{0, -35, 0}}, {{0, 2, 60}, {0, 0, 180}}, {{0, 2, 60}, {0, 0, 60}}}) {
+		World world {};
+		const auto damage = _land(world, velocity, attitude, 0);
+		mu_test(damage.destroyed && damage.cause == DamageCause::GROUND);
+	}
+
+	// as if someone folds the gear while it is parked
+	mu_test(_land(slow, {0, 0, 0}, {0, 0, 0}, 0).destroyed == false);
+
+	// its .dat says that it can't
+	auto& plane = _plane(fixed);
+	plane.has.retractable_gear = false;
+	plane.controls.gear.command = 0;
+	plane.velocity = {0, 0, 60};
+	sim_advance(fixed, 1);
+	mu_test(plane.damage.taken == 0);
+}
+
+TEST_SUITE(test_crash_tail_strike) {
+	World allowed {}, strict {}, flat {}, falling {};
+	mu_test(_land(allowed, {0, 1, 60}, {0, 20, 0}).taken == 0); // the option is on, as in the original
+
+	strict.settings.no_tail_strike = false;
+	const auto damage = _land(strict, {0, 1, 60}, {0, 20, 0});
+	mu_test(damage.destroyed && damage.cause == DamageCause::TAIL_STRIKE);
+
+	flat.settings.no_tail_strike = false;
+	mu_test(_land(flat, {0, 1, 60}, {0, 3, 0}).taken == 0); // the tail is still above the ground
+
+	// the option doesn't make a rocket of it
+	mu_test(_land(falling, {0, 60, 0}, {0, 60, 0}).destroyed);
+}
+
+TEST_SUITE(test_crash_body) {
+	for (const auto attitude : {glm::vec3{0, 0, 40}, {0, 0, -40}, {0, -30, 0}, {0, 0, 180}, {30, 10, 50}}) {
+		World fast {}, off {};
+		const auto damage = _land(fast, {0, 1, 60}, attitude);
+		mu_test(damage.destroyed && damage.cause == DamageCause::GROUND);
+
+		off.settings.handle_collision = false;
+		_plane(off);
+		off.aircrafts[0].orientation = glm::quat_cast(transformation_matrix({}, glm::radians(attitude)));
+		off.aircrafts[0].velocity = {0, 1, 60};
+		sim_advance(off, 1);
+		mu_test(off.aircrafts[0].damage.taken == 0);
+	}
+}
+
+// 11 m in a step, so the ground is passed between two of them
+TEST_SUITE(test_crash_dive) {
+	World world {};
+	auto& plane = _plane(world);
+	plane.translation = {0, -300, 0};
+	plane.orientation = glm::quat_cast(transformation_matrix({}, {0, glm::radians(-90.0f), 0}));
+	plane.velocity = {0, 330, 0};
+	sim_advance(world, 2);
+	mu_test(plane.damage.destroyed);
+	mu_test(plane.translation.y <= 0 && plane.translation.y > -10);
+	sim_advance(world, 10); // doesn't stay on its nose
+	mu_test(plane.velocity == glm::vec3(0, 0, 0));
+	mu_test(aircraft_angles(plane).up.y < -0.99f);
+}
+
+TEST_SUITE(test_crash_no_landing) {
+	const auto roll = [](World& world, bool anywhere, AreaKind area, float speed) {
+		auto& plane = _plane(world);
+		world.settings.can_land_anywhere = anywhere;
+		world.scenery.root_fld.default_area = area;
+		plane.controls.wheel_brake = false;
+		plane.velocity = {0, 0, speed};
+		sim_advance(world, 0.1);
+		return plane.damage;
+	};
+	World land {}, water {}, no_area {}, anywhere {}, standing {}, runway {}, beside {};
+	mu_test(roll(land, false, AreaKind::LAND, 60).taken == 0);
+	mu_test(roll(water, false, AreaKind::WATER, 60).destroyed);
+	mu_test(water.aircrafts[0].damage.cause == DamageCause::NO_LANDING);
+	mu_test(roll(no_area, false, AreaKind::NOAREA, 60).destroyed);
+	mu_test(roll(anywhere, true, AreaKind::WATER, 60).taken == 0);
+	mu_test(roll(standing, false, AreaKind::WATER, 0).taken == 0);
+
+	// a runway from west to east at 0,500, whatever is around it
+	const auto add_runway = [](World& world, glm::vec3 position) {
+		fixture_world_init(world);
+		sim_load(world);
+		world.scenery.root_fld.regions.push_back(FieldRegion {
+			.min = {-1000, -30}, .max = {1000, 30},
+			.transformation = transformation_matrix(position, {glm::radians(90.0f), 0, 0}), .id = FieldID::RUNWAY,
+		});
+		world.scenery.root_fld.should_be_transformed = true;
+		world.scenery.root_fld.default_area = AreaKind::WATER;
+		world.settings.can_land_anywhere = false;
+		world.ground_objs[0].should_be_removed = true;
+		world.aircrafts[0].translation = {0, -1, 500};
+		world.aircrafts[0].velocity = {0, 0, 60};
+		sim_advance(world, 0.1);
+		return world.aircrafts[0].damage.destroyed;
+	};
+	mu_test(add_runway(runway, {0, 0, 0}) == false);
+	mu_test(add_runway(beside, {40, 0, 0}));
+}
+
+TEST_SUITE(test_crash_overstress) {
+	const auto pull = [](World& world, bool overstress, float speed) {
+		world.settings.overstress = overstress;
+		auto& plane = _plane(world);
+		plane.translation.y = -1000;
+		plane.velocity = {0, 0, speed};
+		plane.controls.gear = {0, 0};
+		plane.controls.elevator = -1;
+		sim_advance(world, 1);
+		return plane.damage;
+	};
+	World off {}, slow {}, fast {}, too_fast {};
+	mu_test(pull(off, false, 300).taken == 0);
+	mu_test(pull(slow, true, 60).taken == 0);
+	mu_test(pull(fast, true, 300).taken == 0); // no pilot pulls that much
+
+	// but something else can turn it so fast
+	const auto turned = [](World& world, bool overstress) {
+		world.settings.overstress = overstress;
+		auto& plane = world.aircrafts[0];
+		plane.velocity = {0, 0, 300};
+		plane.orientation = glm::angleAxis(glm::radians(15.0f), glm::vec3{1, 0, 0});
+		sim_advance(world, SIM_DT);
+		return plane.damage;
+	};
+	mu_test(turned(off, false).taken == 0);
+	const auto damage = turned(fast, true);
+	mu_test(damage.destroyed && damage.cause == DamageCause::OVERSTRESS);
+
+	// UTILITY: 4.4 g, and half more until it breaks
+	mu_test(almost_equal(fast.aircrafts[0].crash.load_max, 6.6f));
+	mu_test(almost_equal(fast.aircrafts[0].crash.load_min, -2.64f));
+
+	// a wing without any lift in a dive
+	too_fast.settings.overstress = true;
+	auto& plane = _plane(too_fast);
+	plane.translation.y = -5000;
+	plane.velocity = {0, 0, 200};
+	plane.crash.speed_max = 170 / 0.9f;
+	sys::aircrafts_handle_crashes(too_fast);
+	mu_test(plane.damage.destroyed);
+
+	// it's the air that breaks it, not the ground that goes by
+	World tail_wind {}, head_wind {};
+	const auto fly = [](World& world, float wind) {
+		world.settings.overstress = true;
+		world.wind = {0, 0, wind};
+		auto& plane = _plane(world);
+		plane.translation.y = -5000;
+		plane.velocity = {0, 0, 200};
+		plane.crash.speed_max = 210;
+		sim_advance(world, SIM_DT);
+		return plane.damage.destroyed;
+	};
+	mu_test(fly(tail_wind, 30) == false);
+	mu_test(fly(head_wind, -30));
+
+	// wheels carry a firm landing, not the wings
+	World landing {};
+	landing.settings.overstress = true;
+	mu_test(_land(landing, {0, 4.5f, 60}).taken == 0);
+	mu_test(aircraft_load_factor(landing.aircrafts[0]) > landing.aircrafts[0].crash.load_max);
+}
+
+TEST_SUITE(test_damage_events_in_a_pause) {
+	World world {};
+	_plane(world);
+	world.sim.paused = true;
+	aircraft_damage(world, 0, 5, DamageCause::WEAPON, {});
+	sim_advance(world, SIM_DT);
+	mu_test(world.damage_events.size() == 1);
+	sim_advance(world, SIM_DT);
+	mu_test(world.damage_events.empty());
+}
+
+TEST_SUITE(test_wreck_falls_and_stays) {
+	World world {};
+	auto& plane = _plane(world);
+	plane.translation = {0, -400, 0};
+	plane.velocity = {0, 0, 150};
+	plane.controls.throttle = plane.engine.speed_percent = 1;
+	sim_advance(world, SIM_DT);
+	aircraft_damage(world, 0, 1000, DamageCause::WEAPON, plane.translation);
+	mu_test(plane.engine.speed_percent == 0 && plane.engine.cutoff);
+
+	int destroyed = 0, landed = 0;
+	for (int i = 0; i < 60 * 60; i++) {
+		plane.controls.throttle = 1; // nobody can start it again
+		sim_advance(world, SIM_DT);
+		for (const auto& event : world.damage_events) {
+			if (event.kind == DamageEventKind::DESTROYED) {
+				destroyed++;
+				continue;
+			}
+			mu_test(event.kind == DamageEventKind::WRECK_LANDED);
+			mu_test(event.position.y > -1 && event.position.y < 2);
+			mu_test(event.velocity.y > 40);
+			landed++;
+		}
+	}
+	mu_test(destroyed == 1 && landed == 1);
+	mu_test(plane.velocity == glm::vec3(0, 0, 0));
+	mu_test(plane.translation.z > 300 && plane.translation.z < 3000);
+	mu_test(plane.engine.speed_percent == 0);
+
+	// it lies on the ground, not in it
+	float lowest = -1000;
+	for (const auto& v : plane.collision_model.vertices) {
+		lowest = std::max(lowest, (aircraft_transformation(plane) * glm::vec4(v, 1)).y);
+	}
+	mu_test(std::abs(lowest) < 0.2f);
+	mu_test(std::isfinite(plane.current_aabb.min.x));
+}
+
+// whatever way it hits the ground it lies on its belly or its back in the end, and slides the less the steeper it came
+TEST_SUITE(test_wreck_falls_over) {
+	float slid[2];
+	int i = 0;
+	for (const auto degrees : {glm::vec3{0, -60, 0}, {0, -20, 0}, {0, 0, 70}, {0, 10, 170}, {30, 80, 0}}) {
+		World world {};
+		auto& plane = _plane(world);
+		plane.translation = {0, -100, 0};
+		plane.orientation = glm::quat_cast(transformation_matrix({}, glm::radians(degrees)));
+		plane.controls.gear = {0, 0};
+		plane.velocity = i < 2 ? aircraft_angles(plane).front * 100.0f : glm::vec3{0, 30, 50};
+		glm::vec3 hit {};
+		for (int step = 0; step < 60 * 40; step++) {
+			sim_advance(world, SIM_DT);
+			if (plane.damage.destroyed && hit == glm::vec3{}) {
+				hit = plane.translation;
+			}
+		}
+		mu_test(plane.damage.destroyed);
+		mu_test(plane.velocity == glm::vec3(0, 0, 0) && plane.angular_velocity == glm::vec3(0, 0, 0));
+		mu_test(std::abs(aircraft_angles(plane).up.y) > 0.99f);
+		mu_test((aircraft_angles(plane).up.y > 0) == (degrees.z == 170));
+		if (i < 2) {
+			slid[i++] = glm::distance(plane.translation, hit);
+		}
+	}
+	mu_test(slid[0] < 10);
+	mu_test(slid[1] > 100 && slid[1] < 1000);
+}
+
+TEST_SUITE(test_respawn) {
+	World world {};
+	auto& plane = _plane(world);
+	world.camera.aircraft = &plane;
+	aircraft_add(world, plane.aircraft_template);
+	sim_load(world);
+	auto& player = world.aircrafts[0];
+	const float fuel = player.mass.fuel;
+
+	player.translation = {0, -300, 0};
+	player.orientation = glm::quat_cast(transformation_matrix({}, {0, glm::radians(-90.0f), 0}));
+	player.velocity = {0, 200, 0};
+	player.mass.fuel = 1;
+	sim_advance(world, 5);
+	mu_test(player.damage.destroyed);
+
+	player.iff = 2;
+	aircraft_respawn(world, 0);
+	mu_test(player.iff == 2);
+	// a frame may come before the next step
+	sys::camera_update(world);
+	sys::cached_matrices_recalc(world);
+	mu_test(world.camera.position != world.camera.target_pos);
+	mu_test(glm::distance(world.camera.target_pos, player.translation) < 1);
+	mu_test(std::isfinite(world.mats.projection_rotation[0][0]) && std::isfinite(world.mats.view[0][0]));
+
+	sim_advance(world, 1);
+	mu_test(world.aircrafts.size() == 2);
+	mu_test(player_index(world) == 0);
+	mu_test(player.damage.destroyed == false && player.damage.taken == 0);
+	mu_test(player.damage.strength == 20);
+	mu_test(player.mass.fuel > fuel - 5);
+	mu_test(glm::length(player.translation - glm::vec3(0, -1, 0)) < 0.5f); // PARKED of starts.stp
+	mu_test(player.velocity == glm::vec3(0, 0, 0));
+	mu_test(aircraft_angles(player).front.z > 0.99f);
+
+	// also the ones that never had a start
+	mu_test(world.aircrafts[1].has_start == false);
+	aircraft_respawn(world, 1);
+	sim_load(world);
+	mu_test(world.aircrafts[1].has_start);
+
+	// a start alone repairs too
+	aircraft_damage(world, 0, 100, DamageCause::WEAPON, {});
+	aircraft_set_start(player, world.scenery.start_infos[0]);
+	player.controls.throttle = 1;
+	sim_advance(world, 1);
+	mu_test(player.damage.destroyed == false);
+	mu_test(player.engine.speed_percent > 0);
+}

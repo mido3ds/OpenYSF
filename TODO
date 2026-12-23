@@ -1,62 +1,15 @@
-- ground objects:
-	- heathrow: totally broken ground objects rotations
-	- heathrow: STATION has incorrect AABB (always intersects with everything)
-- mac: fix change line width
-- render terrain texture
-
-- what to do with StartInfo::speed if it's always calculated/overwritten?
-- tornado.dnm/f1.dnm: strobe lights and landing-gears not in their expected positions
-- viggen.dnm: right wheel doesn't rotate right
-- cessna172r has a hidden beacon
-- f1(?) has one beacon on right but not on left
-- concorde.dnm loading is slow
-- concorde.dnm has flickering triangles
-- render ZL: create texture image instead of rwlight.png (similar to https://ysflightsim.fandom.com/wiki/SRF_Files)
-- which ground to render if multiple fields?
-- Scenery
-	- small.fld bugs:
-		- biggest pic doesn't render/(tesselat?) correctly (from left side)
-	- at end of FLD, what is PLT vs PC2? they both refer to Pict2 (!)
-	- terrmesh sides colors (what does it do? see: BOT/RIG/LEF)
-	- aomori.fld:
-		- what is BASEELV?
-		- what is MAGVAR?
-		- what is CANRESUME?
-		- what is APL?
-		- read TEXMAN
-		- read TXL/TXC
-		- render texture
-		- what is AOB?
-		- read AIRROUTE
-		- failed to tesselate
-	- what is DST in heathrow.fld pictures ?
-- what's PAX in dnmver 2?
-- what are GE and ZE in hurricane.dnm?
-- what are GL in cessna172r.dnm?
-- what do if REL DEP not in dnm?
-- fix render land texture (now it's half-assed)
-- use coll.dnm files
-- figure out how to IPO the landing gear (angles in general), no it's not slerp or lerp
-- animate landing gear transition in real time (no alpha)
-- axis
+- try what README.md lists under "Never tried", Windows first
+- fix the alignment of the arena in mu
+- a license
+- compare to YSFLIGHT: `grep -rn "shortcut:.*YSFLIGHT" src` has what to look at
+- flight model
+	-? spin after a stall
+	-? torque and P-factor of propellers
+	-? damage of single systems: engine, gear, flaps
+- debug windows
 	- show axis labels
 	-? select mesh/object
-	-? move selected (translation of axis)
-	-? rotate selected
-- all rotations as quaternions
--? AABB for each mesh
--? AABB -> OBB
--? view normals (geometry shader)
--? strict integers tokenization
-
-- optimization:
-	- use smaller kinds of opengl primitives (i.e. strip/fan)
-
-- audio:
-    - mixing anything with propoller isn't loud enough
-    - don't use SDL_MixAudioFormat (why :D)
-    - what to do with multiple playbacks of same sound? (ignore new? increase volume unlimited? increase volume within limit? ??)
-    - use silence.wav to get correct silence value dynamically?
-
-- parser:
-    -? read from disk
+	-? move and rotate what is selected
+	-? view normals (geometry shader)
+- graphics
+	-? reflections in the water

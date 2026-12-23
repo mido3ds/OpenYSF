@@ -1,0 +1,328 @@
+"""The menus as a player uses them: by keys and mouse, and what they write to the directory of the user."""
+import shutil
+import socket
+import tempfile
+import unittest
+from pathlib import Path
+
+import harness
+
+
+class Menus(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.config = Path(directory.name) / "config"
+
+    def game(self, **kwargs):
+        game = harness.fixture_game(env={"OPENYSF_CONFIG_DIR": str(self.config)}, **kwargs)
+        self.addCleanup(game.close)
+        return game
+
+    def press(self, game, *keys):
+        for key in keys:
+            game.key("press", key)
+            game.step(2)  # a menu reacts in the frame after the key
+
+    def screen(self, game):
+        return game.menu()["screen"]
+
+    def focus(self, game):
+        return next((w["label"] for w in game.menu()["widgets"] if w["focused"]), None)
+
+    def go_to(self, game, label):
+        for key in ["Up"] * 20 + ["Down"] * 20:
+            if self.focus(game) == label:
+                return
+            self.press(game, key)
+        self.fail(f"the arrows don't lead to {label}")
+
+    def value(self, game, label):
+        return next(w["value"] for w in game.menu()["widgets"] if w["label"] == label)
+
+    def test_a_flight_by_keyboard(self):
+        game = self.game()
+        self.assertEqual(self.screen(game), "none")  # scripts begin in the flight
+        self.assertEqual(game.menu("open", "main")["screen"], "main")
+        game.step(2)
+        self.assertEqual(game.state()["scenery"]["name"], "TEST_FIELD")
+        self.assertEqual(self.focus(game), "Fly now")
+
+        # the arrows go through the buttons, Enter presses one, and Escape goes back
+        self.press(game, "Down")
+        self.assertEqual(self.focus(game), "Create new flight")
+        self.press(game, "Return")
+        self.assertEqual(self.screen(game), "new-flight")
+        self.press(game, "Escape")
+        self.assertEqual(self.screen(game), "main")
+
+        self.press(game, "Return")  # Fly now
+        self.assertEqual(self.screen(game), "none")
+        state = game.state()
+        self.assertEqual(len(state["aircraft"]), 1)
+        self.assertEqual(state["player"], 0)
+
+        # a pause: nothing moves, and the keys are for the menu
+        gear = state["aircraft"][0]["controls"]["gear"]["command"]
+        self.press(game, "Escape")
+        self.assertEqual(self.screen(game), "pause")
+        before = game.state()["time"]
+        self.press(game, "G")
+        game.step(30)
+        state = game.state()
+        self.assertEqual(state["time"], before)
+        self.assertEqual(state["aircraft"][0]["controls"]["gear"]["command"], gear)
+        self.assertEqual(self.focus(game), "Resume")
+        self.press(game, "Space")  # it presses too
+        self.assertEqual(self.screen(game), "none")
+        game.step(30)
+        self.assertGreater(game.state()["time"], before)
+
+        # Escape, Escape, Escape leads out of the flight
+        self.press(game, "Escape", "Escape")
+        self.assertEqual(self.screen(game), "result")
+        self.press(game, "Escape")
+        self.assertEqual(self.screen(game), "main")
+        self.press(game, "Up")  # around the list
+        self.assertEqual(self.focus(game), "Exit")
+        game.key("press", "Return")
+        game.step(1)
+        game.raw("step 1")  # it ends in the frame after that
+        self.assertEqual(game.process.wait(20), 0)
+
+    def test_sliders_and_lists_by_keyboard(self):
+        game = self.game()
+        game.menu("open", "options")
+        game.menu("press", "Sound")
+        game.step(2)
+        self.go_to(game, "Volume")
+        before = float(self.value(game, "Volume"))
+        self.press(game, "Left", "Left")
+        self.assertEqual(self.focus(game), "Volume")
+        self.assertLess(float(self.value(game, "Volume")), before)
+
+        game.menu("press", "Graphics")
+        game.step(2)
+        self.go_to(game, "Anti-aliasing")
+        self.press(game, "Return", "Escape")  # opens the list, and Escape only closes that one
+        self.assertEqual(self.screen(game), "options")
+        shown = self.value(game, "Anti-aliasing")
+        self.press(game, "Right")
+        self.assertNotEqual(self.value(game, "Anti-aliasing"), shown)
+
+    def test_typing(self):
+        game = self.game()
+        game.menu("open", "network")
+        self.assertFalse(next(w["enabled"] for w in game.menu()["widgets"] if w["label"] == "Join"))
+        game.menu("set", "Address of the server", "127.0.0.1")
+        self.assertTrue(next(w["enabled"] for w in game.menu()["widgets"] if w["label"] == "Join"))
+        with self.assertRaises(harness.CommandError):
+            game.menu("set", "Address of the server", "x" * 1000)
+        with self.assertRaises(harness.CommandError):
+            game.menu("set", "Port", 70000)
+
+    def test_mouse(self):
+        game = self.game(size=(1080, 720))
+        game.menu("open", "main")
+        game.step(2)
+        x, y = 170, 145  # the second button
+        game.command("mouse", "move", x, y)
+        game.step(2)
+        game.command("mouse", "down", "left")
+        game.step(2)
+        game.command("mouse", "up", "left")
+        game.step(2)
+        self.assertEqual(self.screen(game), "new-flight")
+
+    def test_menus_are_in_the_picture(self):
+        game = self.game()
+        pictures = [self.config.parent / name for name in ("flight.png", "menu.png", "after.png")]
+        game.step(2)
+        game.screenshot(pictures[0])
+        self.press(game, "Escape")  # does nothing without menus
+        game.menu("open", "pause")
+        game.screenshot(pictures[1])
+        game.menu("press", "Resume")
+        game.screenshot(pictures[2])
+        self.assertGreater(harness.difference(pictures[0], pictures[1]), 0.15)
+        self.assertLess(harness.difference(pictures[0], pictures[2]), 0.02)
+
+    def test_options_stay(self):
+        game = self.game()
+        game.menu("open", "options")
+        game.menu("press", "Game")
+        game.menu("set", "Land anywhere", "true")
+        game.menu("press", "Back")
+        self.assertEqual(self.screen(game), "pause")
+        self.assertIn("land_anywhere true", (self.config / "settings.cfg").read_text())
+        self.assertEqual(game.close(), 0)
+
+        game = self.game()
+        game.menu("open", "options")
+        game.menu("press", "Game")
+        self.assertEqual(self.value(game, "Land anywhere"), "true")
+
+    def test_keys_stay(self):
+        def gear(game):
+            return game.state()["aircraft"][0]["controls"]["gear"]["command"]
+
+        game = self.game()
+        game.menu("open", "controls")
+        game.menu("press", "Devices")
+        game.menu("press", "Landing gear")
+        self.press(game, "J")
+        self.assertIn("J", self.value(game, "Landing gear").split(", "))
+        game.menu("press", "Clear Flaps")
+        game.menu("press", "Save")
+        game.menu("press", "Resume")
+        before = gear(game)
+        self.press(game, "J")
+        self.assertNotEqual(gear(game), before)
+        self.assertTrue((self.config / "ctlassign.cfg").exists())
+        self.assertEqual(game.close(), 0)
+
+        game = self.game()
+        before = gear(game)
+        self.press(game, "J")
+        self.assertNotEqual(gear(game), before)
+
+    def test_joystick(self):
+        game = self.game()
+        game.command("joystick", "connect")
+        game.step(2)
+        game.menu("open", "controls")
+        game.menu("press", "Weapons")
+        game.menu("press", "Flare")
+        game.command("joystick", "button", 6, "press")
+        game.step(2)
+        self.assertIn("Joy 1 button 7", self.value(game, "Flare"))
+
+        game.menu("press", "Axes")
+        game.menu("press", "Flaps")
+        game.command("joystick", "axis", 5, 0.2)  # it isn't still
+        game.step(2)
+        self.assertEqual(self.value(game, "Flaps"), "move an axis...")
+        game.command("joystick", "axis", 5, 1)
+        game.step(2)
+        self.assertEqual(self.value(game, "Flaps"), "Joy 1 axis 6")
+        game.menu("set", "Flaps reversed", "true")
+        self.assertEqual(self.value(game, "Flaps"), "Joy 1 axis 6 reversed")
+        game.menu("press", "Save")
+        game.menu("press", "Resume")
+        game.step(2)  # where a lever is in the beginning doesn't matter
+        for value, flap in ((-1, 1), (1, 0)):  # the other way around
+            game.command("joystick", "axis", 5, value)
+            game.step(2)
+            self.assertEqual(game.state()["aircraft"][0]["controls"]["flap"]["command"], flap)
+
+        game.menu("open", "controls")
+        game.menu("press", "Joysticks")
+        game.menu("press", "Default, but another joystick flies")
+        game.command("joystick", "axis", 0, 1)
+        game.step(2)
+        game.menu("press", "Axes")
+        self.assertEqual(self.value(game, "Aileron"), "Joy 1 axis 1")
+        self.assertEqual(self.value(game, "Flaps"), "-")
+
+    def test_supply_and_quick_configuration(self):
+        assets = self.config.parent / "assets"
+        shutil.copytree(harness.FIXTURES, assets)
+        shutil.copy(assets / "modes/ground_modes.lst", assets / "ground")
+        game = self.game(assets=assets)
+        self.press(game, "Left Ctrl")
+        self.assertEqual(game.state()["menu"]["title"], "QUICK CONFIG")
+        self.press(game, "0")
+        self.assertEqual(game.state()["menu"]["rows"], [])
+
+        game.menu("open", "new-flight")
+        game.menu("set", "Field", "TEST_FIELD_AIR")
+        game.menu("press", "Loading")
+        game.menu("set", "Fuel", 10)
+        game.menu("press", "Fly")
+        self.press(game, "Home")
+        self.assertEqual(self.screen(game), "none")  # not in the air
+
+        game.menu("open", "new-flight")
+        game.menu("set", "Field", "TEST_FIELD")
+        game.menu("press", "Fly")
+        game.step(60)
+        self.assertAlmostEqual(game.state()["aircraft"][0]["fuel"], 200, delta=5)
+        self.press(game, "Home")
+        self.assertEqual(self.screen(game), "none")  # nobody is there who has some
+        self.assertIn("Stop near a supply truck", " ".join(game.state()["instruments"]["messages"]))
+        game.command("spawn-ground", "TEST_FUEL_TRUCK", 15, 0, 0)
+        game.step()
+        self.press(game, "Home")
+        self.assertEqual(self.screen(game), "supply")
+        self.assertEqual(self.value(game, "Fuel"), "100")
+        game.menu("press", "OK")
+        self.assertEqual(self.screen(game), "none")
+        self.assertAlmostEqual(game.state()["aircraft"][0]["fuel"], 2000, delta=5)
+
+    def test_network_game(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        host, guest = self.game(), self.game()
+        for game, name in ((host, "Host"), (guest, "Anna")):
+            game.menu("open", "network")
+            game.menu("set", "Your name", name)
+            game.menu("set", "Port", port)
+        host.menu("press", "Host")
+        host.step(2)
+        self.assertEqual((self.screen(host), host.state()["network"]["role"]), ("none", "server"))
+        guest.menu("set", "Address of the server", "127.0.0.1")
+        guest.menu("press", "Join")
+
+        def wait(done):
+            for _ in range(600):
+                if done():
+                    return
+                host.step(1)
+                guest.step(1)
+            self.fail((host.state()["network"], guest.state()["network"], guest.menu()))
+
+        wait(lambda: self.screen(guest) == "none" and all(len(game.state()["aircraft"]) == 2 for game in (host, guest)))
+        state = guest.state()
+        self.assertEqual((state["network"]["role"], state["camera"]["mode"]), ("client", "cockpit"))
+        self.assertEqual(state["aircraft"][state["player"]]["pilot"]["task"], "none")  # not the one that flew behind the menu
+
+        # the clock goes on behind a menu
+        self.press(guest, "Escape")
+        time = guest.state()["time"]
+        guest.menu("press", "Players")
+        guest.step(30)
+        self.assertGreater(guest.state()["time"], time)
+        labels = [widget["label"] for widget in guest.menu()["widgets"]]
+        self.assertIn("Host", labels)
+        self.assertNotIn("Send Host away", labels)
+
+        self.press(host, "Escape")
+        host.menu("press", "Players")
+        host.step(2)
+        host.menu("press", "Send Anna away")
+        wait(lambda: guest.state()["network"]["role"] == "none" and len(host.state()["aircraft"]) == 1)
+
+    def test_wrong_commands(self):
+        game = self.game()
+        for args in (["open"], ["open", "nothing"], ["open", "none"], ["press", "Fly now"], ["what"], ["set", "Volume"], ["show", "x"]):
+            with self.subTest(args=args), self.assertRaises(harness.CommandError):
+                game.menu(*args)
+        game.menu("open", "main")
+        with self.assertRaises(harness.CommandError):
+            game.menu("press", "Nothing")
+        with self.assertRaises(harness.CommandError):
+            game.menu("open", "pause")  # of which flight?
+        game.step()
+
+    def test_flights_of_the_user_are_listed(self):
+        flights = self.config / "flights"
+        flights.mkdir(parents=True)
+        (flights / "mine.yfs").write_text("YFSVERSI 20141101\n")
+        (flights / "notes.txt").write_text("nothing")
+        game = self.game()
+        widgets = {w["label"]: w for w in game.menu("open", "open")["widgets"]}
+        self.assertEqual(widgets["Flight"]["value"], "My flights/mine.yfs")
+
+
+harness.main()

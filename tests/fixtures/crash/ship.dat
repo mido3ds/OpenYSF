@@ -1,0 +1,6 @@
+REM a made up ship with a deck, not from YSFLIGHT
+IDENTIFY TEST_SHIP
+STRENGTH 100
+MINIDAMG 1
+HTRADIUS 200m
+CARRIER crash/ship.acp

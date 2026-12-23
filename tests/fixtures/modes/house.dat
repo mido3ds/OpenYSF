@@ -1,0 +1,4 @@
+REM a made up house, not from YSFLIGHT
+IDENTIFY TEST_HOUSE
+STRENGTH 5
+HTRADIUS 10m

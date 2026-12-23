@@ -1,0 +1,313 @@
+#include "tests/airfield.h"
+#include "tests/test.h"
+
+// The player flies in circles behind another one and shoots at it.
+static void _flight_init(World& world) {
+	airfield_world_init(world);
+	airfield_put_in_air(world.aircrafts[0], {0, -1500, 0}, 0, 150);
+	airfield_add_plane(world, 1, {200, -1500, 900}, 30, 140);
+	pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE});
+	pilot_command(world.aircrafts[1], {.task = PilotTask::HEADING, .heading = 1});
+	airfield_load_gun(world.aircrafts[0], 1000);
+	replay_clear(world); // begin now
+}
+
+struct Moment {
+	double time;
+	glm::vec3 positions[2], ship;
+	glm::quat orientations[2];
+	float elevator;
+	size_t projectiles;
+};
+
+static Moment _moment_of(const World& world) {
+	Moment out {.time = world.sim.time, .elevator = world.aircrafts[0].controls.elevator, .projectiles = world.projectiles.size()};
+	for (int i = 0; i < 2; i++) {
+		out.positions[i] = world.aircrafts[i].translation;
+		out.orientations[i] = world.aircrafts[i].orientation;
+	}
+	for (const auto& ground_obj : world.ground_objs) {
+		if (ground_obj.ground_obj_template.short_name == "TEST_SHIP") {
+			out.ship = ground_obj.translation;
+		}
+	}
+	return out;
+}
+
+static mu::Vec<Moment> _fly(World& world, double seconds) {
+	mu::Vec<Moment> moments;
+	for (int i = 0; i < std::lround(seconds / SIM_DT); i++) {
+		world.aircrafts[0].weapons.trigger_gun = i > 60 && i < 120;
+		sim_advance(world, SIM_DT);
+		moments.push_back(_moment_of(world));
+	}
+	return moments;
+}
+
+static bool _is_same(const Moment& a, const Moment& b) {
+	bool same = std::abs(a.time - b.time) < SIM_DT / 2 && glm::distance(a.ship, b.ship) < 0.05f;
+	for (int i = 0; i < 2; i++) {
+		same = same && glm::distance(a.positions[i], b.positions[i]) < 0.1f && std::abs(glm::dot(a.orientations[i], b.orientations[i])) > 0.9999f;
+	}
+	return same;
+}
+
+TEST_SUITE(test_replay_shows_the_same_flight) {
+	World world {};
+	mu_test(!replay_start(world)); // nothing to show yet
+	_flight_init(world);
+	const auto moments = _fly(world, 10);
+	size_t bullets = 0;
+	for (const auto& moment : moments) {
+		bullets = std::max(bullets, moment.projectiles);
+	}
+	mu_test(bullets > 5);
+
+	mu_test(replay_start(world));
+	mu_test(!replay_start(world));
+	mu_test(world.replay.time == world.replay.begin && world.replay.end - world.replay.begin > 9.9);
+	mu_test(_is_same(_moment_of(world), moments[0]));
+	size_t bullets_again = 0, shown = 0;
+	for (const auto& moment : moments) {
+		if (moment.time > world.sim.time + SIM_DT / 2) {
+			sim_advance(world, SIM_DT);
+			shown++;
+			mu_test(_is_same(_moment_of(world), moment));
+			mu_test(std::abs(world.aircrafts[0].controls.elevator - moment.elevator) < 0.5f);
+			bullets_again = std::max(bullets_again, world.projectiles.size());
+		}
+	}
+	mu_test(shown > 590);
+	mu_test(bullets_again >= bullets - 5); // one that flies less than 0.05 s may be missing
+	sim_advance(world, 1);
+	mu_test(world.replay.speed == 0 && _is_same(_moment_of(world), moments.back())); // waits at the end
+}
+
+TEST_SUITE(test_replay_goes_on_where_the_flight_was) {
+	const auto fly = [](bool replays) {
+		World world {};
+		_flight_init(world);
+		_fly(world, 5);
+		if (replays) {
+			mu_test(replay_start(world));
+			sim_advance(world, 2);
+			replay_command(world, ReplayCommand::REWIND);
+			sim_advance(world, 0.5);
+			replay_stop(world);
+			mu_test(!world.replay.is_on);
+		}
+		_fly(world, 5);
+		return _moment_of(world);
+	};
+	const auto with = fly(true), without = fly(false);
+	mu_test(with.time == without.time && with.projectiles == without.projectiles);
+	mu_test(with.positions[0] == without.positions[0] && with.positions[1] == without.positions[1]); // exactly
+	mu_test(with.orientations[0] == without.orientations[0] && with.elevator == without.elevator && with.ship == without.ship);
+}
+
+TEST_SUITE(test_replay_keys) {
+	World world {};
+	_flight_init(world);
+	mu_test(!replay_takes_key(world, SDLK_z)); // they do something else in a flight
+	const auto moments = _fly(world, 20);
+	mu_test(replay_start(world));
+	auto& replay = world.replay;
+	const auto press = [&](SDL_Keycode key, double seconds) {
+		const double before = replay.time;
+		mu_test(replay_takes_key(world, key));
+		sim_advance(world, seconds);
+		return replay.time - before;
+	};
+
+	mu_test(std::abs(press(SDLK_c, 1) - 1) < 0.02);
+	mu_test(press(SDLK_d, 1) == 0);
+	const double forward = press(SDLK_v, 1), fast_forward = press(SDLK_b, 0.5);
+	mu_test(forward > 1.5 && fast_forward / 0.5 > 1.5 * forward);
+	const double back = press(SDLK_x, 0.5), fast_back = press(SDLK_z, 0.5);
+	mu_test(back < -0.4 && fast_back < 1.5 * back);
+
+	press(SDLK_END, 0.5);
+	mu_test(replay.time == replay.end && _is_same(_moment_of(world), moments.back()));
+	press(SDLK_HOME, 0.5);
+	mu_test(replay.time == replay.begin && _is_same(_moment_of(world), moments[0]));
+	press(SDLK_x, 0.5); // not before the begin
+	mu_test(replay.time == replay.begin);
+
+	mu_test(player_index(world) == 0);
+	press(SDLK_F5, 0.1);
+	mu_test(player_index(world) == 1);
+	press(SDLK_c, 0.1);
+	mu_test(player_index(world) == 1);
+	press(SDLK_F5, 0.1);
+	mu_test(player_index(world) == 0);
+	mu_test(!replay_takes_key(world, SDLK_F1)); // views are chosen as always
+	mu_test(replay_takes_key(world, SDLK_RETURN));
+	press(SDLK_F5, 0.1);
+	replay_stop(world);
+	mu_test(player_index(world) == 0);
+}
+
+TEST_SUITE(test_replay_shows_a_crash_and_the_next_try) {
+	World world {};
+	_flight_init(world);
+	_fly(world, 3);
+	const auto first = world.aircrafts[0].id;
+	aircraft_damage(world, 0, 1e6f, DamageCause::WEAPON, world.aircrafts[0].translation);
+	_fly(world, 3);
+	aircraft_respawn(world, 0);
+	const auto second = world.aircrafts[0].id;
+	_fly(world, 3);
+	mu_test(world.aircrafts.size() == 2);
+
+	mu_test(replay_start(world));
+	mu_test(world.aircrafts.size() == 3 && world.camera.aircraft->id == first && !world.camera.aircraft->damage.destroyed);
+	mu_test(!world.aircrafts[world_find_aircraft(world, second)].visible);
+	bool destroyed = false, exploded = false;
+	for (int i = 0; i < 5 * 60; i++) {
+		sim_advance(world, SIM_DT);
+		for (const auto& event : world.damage_events) {
+			destroyed = destroyed || (event.kind == DamageEventKind::DESTROYED && event.is_aircraft && world.aircrafts[event.index].id == first);
+		}
+		exploded = exploded || effects_count_particles(world) > 0;
+	}
+	mu_test(destroyed && exploded && world.camera.aircraft->id == first && world.camera.aircraft->damage.destroyed);
+	replay_command(world, ReplayCommand::REWIND);
+	sim_advance(world, 2);
+	mu_test(!world.camera.aircraft->damage.destroyed); // whole again
+	replay_command(world, ReplayCommand::PLAY);
+	sim_advance(world, 7);
+	mu_test(world.camera.aircraft->id == second && !world.aircrafts[world_find_aircraft(world, first)].visible);
+
+	replay_stop(world);
+	sim_advance(world, SIM_DT);
+	mu_test(world.aircrafts.size() == 2 && world.aircrafts[0].id == second && player_index(world) == 0);
+	mu_test(effects_count_particles(world) == 0);
+}
+
+TEST_SUITE(test_replay_forgets_the_begin) {
+	World world {};
+	_flight_init(world);
+	world.replay.bytes_max = 200'000;
+	const auto moments = _fly(world, 60);
+	const auto& replay = world.replay;
+	mu_test(replay.bytes <= replay.bytes_max);
+	mu_test(replay.begin > moments[0].time + 5 && replay.end - replay.begin > 5);
+	mu_test(replay_start(world));
+	for (const auto& moment : moments) {
+		if (moment.time > replay.begin + SIM_DT / 2) {
+			sim_advance(world, SIM_DT);
+			mu_test(_is_same(_moment_of(world), moment));
+		}
+	}
+}
+
+TEST_SUITE(test_replay_ends_when_another_flight_begins) {
+	World world {};
+	_flight_init(world);
+	_fly(world, 2);
+	mu_test(replay_start(world));
+	world.scenery.should_be_loaded = true;
+	sim_advance(world, 2 * SIM_DT);
+	mu_test(!world.replay.is_on && world.replay.end - world.replay.begin < 0.1);
+}
+
+TEST_SUITE(test_replay_of_turrets_and_vehicles) {
+	World world {};
+	_flight_init(world);
+	auto& tank = world.ground_objs[0];
+	tank.turrets.resize(1);
+	auto& turret = world.aircrafts[0].turrets.emplace_back();
+	const auto player = world.camera.aircraft->id;
+	double time_in_tank = 0;
+	for (int i = 0; i < 240; i++) { // both turn, and after 2 s the player gets into the tank
+		tank.turrets[0].actual = turret.actual = {i / 240.0f, 0};
+		tank.turrets[0].weapon.rounds = 240 - i;
+		if (i == 120) {
+			world.vehicle = {.id = tank.id, .aim = {1, 0.5f}};
+			world.camera.aircraft = nullptr;
+			time_in_tank = world.sim.time;
+		}
+		if (i == 200) {
+			world.vehicle.throttle = 0.7f;
+			world.vehicle.brake = true;
+		}
+		sim_advance(world, SIM_DT);
+	}
+	const float angle = world.aircrafts[0].turrets[0].actual.x, tank_angle = world.ground_objs[0].turrets[0].actual.x;
+
+	mu_test(replay_start(world));
+	mu_test(world.vehicle.id == 0 && world.camera.aircraft->id == player);
+	mu_test(world.aircrafts[0].turrets[0].actual.x < 0.05f && world.ground_objs[0].turrets[0].actual.x < 0.05f);
+	sim_advance(world, time_in_tank - world.sim.time + 1);
+	mu_test(world.vehicle.id == world.ground_objs[0].id && world.vehicle.aim.x == 1 && world.camera.aircraft == nullptr);
+	mu_test(world.ground_objs[0].turrets[0].actual.x > 0.6f);
+	mu_test(world.ground_objs[0].turrets[0].weapon.rounds < 100 && world.ground_objs[0].turrets[0].weapon.rounds > 30);
+	mu_test(world.vehicle.throttle == 0 && !world.vehicle.brake); // not yet
+	sim_advance(world, 0.6);
+	mu_test(world.vehicle.throttle == 0.7f && world.vehicle.brake);
+
+	replay_command(world, ReplayCommand::REWIND);
+	sim_advance(world, 3);
+	mu_test(world.vehicle.id == 0 && world.camera.aircraft != nullptr);
+	replay_stop(world);
+	mu_test(world.vehicle.id == world.ground_objs[0].id && world.camera.aircraft == nullptr);
+	mu_test(world.aircrafts[0].turrets[0].actual.x == angle && world.ground_objs[0].turrets[0].actual.x == tank_angle);
+}
+
+// Of the ground objects it shows those that were there: tanks come later, and the scenery of another wave or `remove-ground`
+// takes some away. What the player reads belongs to the end of the flight.
+TEST_SUITE(test_replay_of_ground_objects_that_come_and_go) {
+	World world {};
+	_flight_init(world);
+	const size_t count = world.ground_objs.size();
+	const auto gone_id = world.ground_objs[0].id;
+	const auto gone_at = world.ground_objs[0].translation;
+	const auto gone_spawn = world.ground_objs[0].spawn;
+	message_show(world, "HELLO");
+	const auto ship_of = [&world](int aircraft) { // whose deck it stands on
+		const int deck = world.aircrafts[aircraft].deck;
+		return deck == -1 ? mu::Str() : world.ground_objs[deck].ground_obj_template.short_name;
+	};
+	for (const auto& ground_obj : world.ground_objs) {
+		if (ground_obj.ground_obj_template.short_name == "TEST_SHIP") {
+			auto& parked = world.aircrafts[1];
+			pilot_disengage(parked);
+			parked.controls = {.wheel_brake = true, .gear = {1, 1}};
+			parked.translation = ground_obj.translation + glm::vec3{-15, -20 - parked.landing_gear.rest_height, 20};
+			parked.orientation = {1, 0, 0, 0};
+			parked.velocity = ground_obj.angles.front * ground_obj.speed;
+			parked.should_be_parked = true;
+		}
+	}
+	sim_advance(world, 1);
+	mu_test(ship_of(1) == "TEST_SHIP");
+
+	world.ground_objs[0].should_be_removed = true;
+	sim_advance(world, 1);
+	auto& late = world.ground_objs.emplace_back(ground_obj_new(world.ground_objs[0].ground_obj_template, transformation_matrix({50, 0, 50}, {})));
+	const auto late_id = late.id;
+	sim_advance(world, 1);
+	mu_test(world.ground_objs.size() == count && world_find_ground_obj(world, gone_id) == -1);
+	const auto is_shown = [&world](ObjectId id) {
+		const int index = world_find_ground_obj(world, id);
+		return index != -1 && world.ground_objs[index].visible;
+	};
+
+	mu_test(replay_start(world));
+	mu_test(world.instruments.messages.empty());
+	mu_test(is_shown(gone_id) && !is_shown(late_id));
+	const auto& again = world.ground_objs[world_find_ground_obj(world, gone_id)];
+	mu_test(ship_of(1) == "TEST_SHIP"); // which has another index now
+	mu_test(again.translation == gone_at && again.spawn.tag == gone_spawn.tag && again.spawn.iff == gone_spawn.iff);
+	sim_advance(world, 1.5);
+	mu_test(!is_shown(gone_id) && !is_shown(late_id));
+	sim_advance(world, 1);
+	mu_test(!is_shown(gone_id) && is_shown(late_id));
+	replay_command(world, ReplayCommand::TO_BEGIN);
+	mu_test(is_shown(gone_id) && !is_shown(late_id));
+
+	replay_stop(world);
+	mu_test(is_shown(late_id) && !is_shown(gone_id) && world.instruments.messages.size() == 1);
+	sim_advance(world, SIM_DT);
+	mu_test(world.ground_objs.size() == count && world_find_ground_obj(world, gone_id) == -1);
+}

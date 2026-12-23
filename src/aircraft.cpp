@@ -1,11 +1,632 @@
+#include <algorithm>
+
 #include "world.h"
+
+Aircraft aircraft_new(AircraftTemplate aircraft_template) {
+	return Aircraft {
+		.id = object_id_next(),
+		.aircraft_template = aircraft_template,
+		.should_be_loaded = true,
+		.should_be_parked = true,
+	};
+}
+
+// "ClZero,CdZero is fixed by Cruising condition" and "ClSlope,CdConst is fixed by Landing condition" say the files.
+// At both, lift is the weight and drag is the thrust. Values that no wing can have for that are ignored.
+// shortcut: a full tank, and swept wings at cruise, and wings, flaps and gear out at landing, change when compared to YSFLIGHT
+static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
+	auto& cl = self.cl_consts;
+	auto& cd = self.cd_consts;
+	const float weight = mass * GRAVITY;
+
+	// helicopters have about 50, because their WINGAREA is 1 m^2, and floats overflow with much more than this
+	constexpr float CL_MAX = 1000;
+	const auto can_carry = [&](float dynamic_force) {
+		if (weight / dynamic_force < CL_MAX) { // false for NaN too
+			return true;
+		}
+		mu::log_warning("'{}' can't fly at its reference speeds and altitudes, ignore them", self.aircraft_template.dat);
+		return false;
+	};
+
+	// REFVCRUS 470km/h              #CRUISING SPEED
+	// REFACRUS 18000ft              #CRUISING ALTITUDE
+	// REFTCRUS 0.85                 #CRUISING THROTTLE SETTING
+	float cruise_speed = 0, cruise_altitude = 0, cruise_throttle = 0;
+	cl.zero = 0.2f;
+	cd.zero = 0.03f;
+	bool has_cruise = datmap_get_floats(self.dat, "REFVCRUS", {&cruise_speed}) && cruise_speed > 0
+		&& datmap_get_floats(self.dat, "REFACRUS", {&cruise_altitude})
+		&& datmap_get_floats(self.dat, "REFTCRUS", {&cruise_throttle}) && cruise_throttle > 0;
+	const float air_density = air_density_at(cruise_altitude);
+	const float dynamic_force = 0.5f * air_density * cruise_speed * cruise_speed * self.wing_area;
+	has_cruise = has_cruise && can_carry(dynamic_force);
+	if (has_cruise) {
+		cl.zero = weight / dynamic_force;
+		cd.zero = aircraft_calc_thrust(self, cruise_throttle, false, cruise_speed, air_density) / dynamic_force;
+	}
+
+	// REFVLAND 100kt                #LANDING SPEED
+	// REFAOALD 5deg                 #LANDING AOA
+	// REFTHRLD 0.8                  #LANDING THROTTLE SETTING
+	float landing_speed = 0, landing_aoa = 0, landing_throttle = 0;
+	cl.slope = 0.08f;
+	cd.induced = 0.0004f;
+	if (datmap_get_floats(self.dat, "REFVLAND", {&landing_speed})
+		&& datmap_get_floats(self.dat, "REFAOALD", {&landing_aoa})
+		&& datmap_get_floats(self.dat, "REFTHRLD", {&landing_throttle})) {
+		if (landing_speed <= 0 || landing_aoa <= 0) {
+			// a helicopter, its thrust carries it. If it's one by AIRCLASS too it has a rotor, see helicopter_load().
+			// shortcut: PROPELLR at PROPVMIN is often too weak for the others, so take what carries them at cruise throttle
+			cl.zero = cl.slope = cd.induced = 0;
+			if (has_cruise) {
+				self.engine.propellers.clear();
+				self.engine.propeller_power = 0;
+				self.engine.thrust_mili = weight / cruise_throttle;
+			}
+			return;
+		}
+		const float air_density = air_density_at(0);
+		const float dynamic_force = 0.5f * air_density * landing_speed * landing_speed * self.wing_area;
+		if (!can_carry(dynamic_force)) {
+			return;
+		}
+		const float landing_cl = weight / dynamic_force / (1 + cl.by_flap + cl.by_variable_wing);
+		const float landing_cd = aircraft_calc_thrust(self, landing_throttle, false, landing_speed, air_density)
+			/ dynamic_force / (1 + cd.by_flap + cd.by_gear + cd.by_variable_wing);
+		cl.slope = std::max((landing_cl - cl.zero) / landing_aoa, 0.0f);
+		cd.induced = std::max((landing_cd - cd.zero) / (landing_aoa * landing_aoa), 0.0f);
+	}
+
+	// CRITSPED 400km/h              #CRITICAL SPEED
+	// MAXSPEED 480km/h              #MAXIMUM SPEED
+	// Where the engine at full power would be able to go faster than MAXSPEED, or not reach it, waves of shocked air
+	// make the difference. They start at CRITSPED, or after the cruise if the engine is too weak to get there.
+	cd.wave_speed_from = cd.wave_speed_to = 0;
+	float speed_crit = 0, speed_max = 0;
+	datmap_get_floats(self.dat, "CRITSPED", {&speed_crit});
+	if (has_cruise && datmap_get_floats(self.dat, "MAXSPEED", {&speed_max}) && speed_max > 0) {
+		const float to = std::max(speed_max, cruise_speed * 1.02f); // F-117A cruises at its maximum, but not at full power
+		const float dynamic_force = 0.5f * air_density_at(cruise_altitude) * to * to * self.wing_area;
+		const float max_cd = aircraft_calc_thrust(self, 1, self.engine.thrust_abrn > 0, to, air_density_at(cruise_altitude))
+			/ dynamic_force;
+		const auto reaches = [&](float speed) { return speed < to && cd.zero * speed * speed < max_cd * to * to; };
+		const float from = speed_crit > cruise_speed && reaches(speed_crit) ? speed_crit : cruise_speed;
+		// shortcut: the engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for their MAXSPEED, so they
+		// never get there
+		if (reaches(from)) {
+			cd.wave_speed_from = from;
+			cd.wave_speed_to = to;
+			cd.wave_max = max_cd;
+		}
+	}
+}
+
+// Where the wheels are, and how an aircraft stands on them.
+static void _aircraft_load_gear(Aircraft& self) {
+	auto& gear = self.landing_gear;
+
+	// LEFTGEAR -4.5m -1.90m -0.82m  #LEFT LANDING GEAR POSITION
+	// RIGHGEAR  4.5m -1.90m -0.82m  #RIGHT LANDING GEAR POSITION
+	// WHELGEAR  0.0m -1.87m  8.67m  #WHEEL POSITION
+	auto& [left, right, third, end, middle] = gear.wheels;
+	bool ok = true;
+	for (const auto& [key, wheel] : {std::pair{"LEFTGEAR", &left}, {"RIGHGEAR", &right}, {"WHELGEAR", &third}}) {
+		ok = datmap_get_floats(self.dat, key, {&wheel->x, &wheel->y, &wheel->z}) && ok;
+		wheel->y = -wheel->y; // files have +y up
+	}
+	const float wheels_distance = std::abs(third.z - (left.z + right.z) / 2);
+	const float size = std::max({glm::length(left), glm::length(right), glm::length(third)});
+	if (!ok || right.x - left.x < 0.2f || wheels_distance < 0.2f || size > 100
+		|| std::abs(third.y - (left.y + right.y) / 2) > wheels_distance) {
+		mu::log_warning("'{}' has no wheels that it could stand on, use others", self.aircraft_template.dat);
+		left  = {-2, 1, -1};
+		right = { 2, 1, -1};
+		third = { 0, 1,  4};
+	}
+	const auto main = (left + right) / 2.0f;
+	gear.wheelbase = std::abs(third.z - main.z);
+
+	// All wheels touch the ground. A long nose wheel or a short tail wheel lifts the nose.
+	gear.rest_pitch = std::atan((third.y - main.y) / (third.z - main.z));
+	const float sin = std::sin(gear.rest_pitch), cos = std::cos(gear.rest_pitch);
+	gear.rest_height = main.y * cos - main.z * sin;
+	const auto ahead = [&](const glm::vec3& pos) { return pos.z * cos + pos.y * sin; }; // along the ground
+
+	// shortcut: the end without a wheel touches the ground by a guessed angle, use the collision model when it matters.
+	// An aircraft with a nose wheel has to be able to land by REFAOALD, one with a tail wheel rolls level.
+	float landing_aoa = 0;
+	datmap_get_floats(self.dat, "REFAOALD", {&landing_aoa});
+	const bool has_nose_wheel = third.z > main.z;
+	const float end_angle = has_nose_wheel ? glm::radians(clamp(landing_aoa, 10.0f, 20.0f) + 3)
+		: gear.rest_pitch + glm::radians(10.0f);
+	const float to_end = has_nose_wheel ? -gear.wheelbase : gear.wheelbase;
+	end = main + glm::vec3{0, to_end * std::tan(gear.rest_pitch + (has_nose_wheel ? end_angle : -end_angle)), to_end};
+
+	// If the mass center was in {0,0,0} A300 would fall on its tail, and F-16 would be too heavy on its nose to take off.
+	// The third wheel usually carries 8% to 15% (Raymer, Aircraft Design), so move the mass center to where it does, and
+	// so far to the front that the aircraft doesn't fall on its tail when it lands.
+	float third_load = clamp((0 - ahead(main)) / (ahead(third) - ahead(main)), 0.08f, 0.15f);
+	if (has_nose_wheel) {
+		third_load = std::max(third_load, std::min(gear.rest_height * std::tan(end_angle) / gear.wheelbase, 0.3f));
+	}
+	gear.mass_center = {0, 0, glm::mix(ahead(main), ahead(third), third_load) / cos};
+	const float right_load = (-third_load * third.x - (1 - third_load) * left.x) / (right.x - left.x);
+	gear.loads[0] = clamp(1 - third_load - right_load, 0.0f, 1.0f);
+	gear.loads[1] = clamp(right_load, 0.0f, 1.0f);
+	gear.loads[2] = gear.loads[3] = third_load;
+	middle = gear.mass_center;
+	gear.loads[4] = 1;
+
+	// Usual radii of gyration are 0.38 of half of the length, and 0.25 of half of the span (Raymer, Aircraft Design).
+	// Not less than what lets the suspension swing at the same speed in all directions, that is stable by SIM_DT.
+	// HTRADIUS 16.0m                #OUTSIDE SPHERE RADIUS
+	float radius = 2 * gear.wheelbase; // about what the files have
+	datmap_get_floats(self.dat, "HTRADIUS", {&radius});
+	gear.pitch_inertia = std::pow(0.38f * radius, 2.0f);
+	gear.roll_inertia = std::pow(0.25f * radius, 2.0f);
+	float pitch_min = 0, roll_min = 0;
+	for (int i = 0; i < 4; i++) {
+		pitch_min += gear.loads[i] * std::pow(gear.wheels[i].z - gear.mass_center.z, 2.0f);
+		roll_min += gear.loads[i] * std::pow(gear.wheels[i].x, 2.0f);
+	}
+	gear.pitch_inertia = std::max(gear.pitch_inertia, pitch_min);
+	gear.roll_inertia = std::max(gear.roll_inertia, roll_min);
+
+	// TIREFRIC 0.09                 #TIRE FRICTION COEFFICIENT
+	self.friction_coeff = 0.032f;
+	datmap_get_floats(self.dat, "TIREFRIC", {&self.friction_coeff});
+
+	// REFLNRWY 1500m                #RUNWAY REQUIRED TO STOP
+	// Brakes that stop from the landing speed in that distance, without the help of anything else: v^2 = 2*a*s
+	float runway = 0, landing_speed = 0;
+	self.brake_coeff = 0;
+	if (datmap_get_floats(self.dat, "REFLNRWY", {&runway}) && datmap_get_floats(self.dat, "REFVLAND", {&landing_speed})
+		&& runway > 1 && landing_speed > 0) {
+		self.brake_coeff = landing_speed * landing_speed / (2 * runway * GRAVITY);
+	}
+}
+
+// NMTURRET 1                    #NUMBER OF TURRETS
+// TURRETPO 0 0m -0.7m 2.8m 0deg 0deg 0deg  #TURRET POSITION, same as POS of its mesh
+// TURRETPT 0 -40deg 0deg 0deg   #TURRET PITCH MIN MAX NEUTRAL
+// TURRETHD 0 -80deg 80deg 0deg  #TURRET HEADING MIN MAX NEUTRAL
+// TURRETNM 0 GUN                #MESH THAT TURNS, or two of them: TURRETNH for heading and TURRETNP for pitch
+// TURRETCT 0 PILOT              #WHO CONTROLS IT, PILOT or GUNNER
+// TURRETAM 0 3000               #AMMO
+// TURRETIV 0 0.05sec            #SHOOTING INTERVAL
+// TURRETPW 0 2                  #POWER OF EACH ROUND
+// TURRETRG 0 1500m              #RANGE
+// TURRETWP 0 AIM120             #WHAT IT FIRES, a gun without it
+// TURRETAR 0                    #ANTI AIR CAPABLE
+// TURRETGD 0                    #ANTI GROUND CAPABLE
+mu::Vec<Turret> turrets_from_dat(const DATMap& dat) {
+	mu::Vec<Turret> self;
+
+	float count = 0;
+	datmap_get_floats(dat, "NMTURRET", {&count});
+	constexpr int MAX = 64;
+	if (count >= 0 && count <= MAX) {
+		self.resize((size_t) count);
+	} else {
+		mu::log_warning("ignore {} turrets", count);
+	}
+
+	for (const auto& line : dat.lines) {
+		if (!line.key.starts_with("TURRET")) {
+			continue;
+		}
+		char* rest;
+		const long index = strtol(line.value.c_str(), &rest, 10);
+		while (*rest == ' ') {
+			rest++;
+		}
+		if (rest == line.value.c_str() || index < 0 || index >= (long) self.size()) {
+			mu::log_warning("no turret for '{} {}', ignore it", line.key, line.value);
+			continue;
+		}
+
+		auto& turret = self[index];
+		if (line.key == "TURRETHD" || line.key == "TURRETPT") {
+			const int axis = line.key == "TURRETHD" ? 0 : 1;
+			glm::vec3 degrees {};
+			if (dat_parse_floats(rest, line.key, {&degrees[0], &degrees[1], &degrees[2]}) && degrees[0] <= degrees[1]) {
+				turret.min[axis] = glm::radians(degrees[0]);
+				turret.max[axis] = glm::radians(degrees[1]);
+				turret.neutral[axis] = turret.command[axis] = turret.actual[axis] = glm::radians(clamp(degrees[2], degrees[0], degrees[1]));
+			} else {
+				mu::log_warning("ignore '{} {}'", line.key, line.value);
+			}
+		} else if (line.key == "TURRETNM") {
+			turret.heading_mesh = turret.pitch_mesh = rest;
+		} else if (line.key == "TURRETNH") {
+			turret.heading_mesh = rest;
+		} else if (line.key == "TURRETNP") {
+			turret.pitch_mesh = rest;
+		} else if (line.key == "TURRETCT") {
+			turret.by_pilot = mu::StrView(rest) == "PILOT";
+		} else {
+			turret_weapon_parse(turret.weapon, line.key, rest);
+		}
+	}
+	return self;
+}
+
+// what the aircraft has, and how its controls are before the pilot touches them
+static void _aircraft_load_controls(Aircraft& self) {
+	const auto& dat = self.dat;
+	auto& controls = self.controls;
+	const auto get = [&dat](const char* key, float fallback) {
+		datmap_get_floats(dat, key, {&fallback});
+		return clamp(fallback, 0.0f, 1.0f);
+	};
+	const auto set_device = [](ControlDevice& device, float value) { device = {value, value}; };
+
+	// RETRGEAR TRUE                 #RETRACTABLE GEAR
+	self.has.retractable_gear = datmap_get_bool(dat, "RETRGEAR", true);
+	// HASSPOIL TRUE                 #HAS SPOILER
+	self.has.spoiler = datmap_get_bool(dat, "HASSPOIL", true);
+	// VARGEOMW FALSE                #HAS VARIABLE GEOMETRY WING, few files without it move wings by CTLATVGW
+	self.has.variable_wing = datmap_get_bool(dat, "VARGEOMW", false);
+	// TRSTVCTR TRUE                 #THRUST VECTORING
+	// VRGMNOSE TRUE                 #VARIABLE GEOMETRY NOSE, the same keys move it
+	self.has.nozzle = datmap_get_bool(dat, "TRSTVCTR", false) || datmap_get_bool(dat, "VRGMNOSE", false);
+	// THRSTREV 0.2                  #EFFICIENCY OF THRUST REVERSER
+	self.has.reverser = dat.map.contains("THRSTREV");
+	// BOMINBAY TRUE                 #BOMBS ARE IN A BAY
+	self.has.bomb_bay = datmap_get_bool(dat, "BOMINBAY", false);
+
+	// CTLLDGEA TRUE                 #LANDING GEAR IS OUT
+	// CTLTHROT 0.0                  #THROTTLE
+	if (!self.has_start) {
+		if (dat.map.contains("CTLLDGEA")) {
+			set_device(controls.gear, datmap_get_bool(dat, "CTLLDGEA", true));
+		}
+		if (dat.map.contains("CTLTHROT")) {
+			controls.throttle = self.engine.speed_percent = get("CTLTHROT", 0);
+		}
+	}
+	if (!self.has.retractable_gear) {
+		set_device(controls.gear, 1);
+	}
+	// CTLABRNR FALSE                #AFTERBURNER
+	controls.afterburner = datmap_get_bool(dat, "CTLABRNR", controls.afterburner);
+	// CTLBRAKE FALSE                #BRAKE
+	controls.wheel_brake = datmap_get_bool(dat, "CTLBRAKE", controls.wheel_brake);
+	// CTLSPOIL 0.0                  #SPOILER
+	set_device(controls.spoiler, get("CTLSPOIL", controls.spoiler.command));
+	// CTLIFLAP 0.0                  #FLAPS
+	set_device(controls.flap, get("CTLIFLAP", controls.flap.command));
+	// CTLINVGW 1.0                  #VARIABLE GEOMETRY WING
+	set_device(controls.variable_wing, get("CTLINVGW", 0));
+	// CTLATVGW TRUE                 #AUTO VARIABLE GEOMETRY WING
+	self.auto_variable_wing = datmap_get_bool(dat, "CTLATVGW", false);
+
+	// FLAPPOSI 0.4                  #FLAP POSITION 2
+	// shortcut: guessed steps for the files without it, all but one, change when compared to YSFLIGHT
+	self.flap_positions.clear();
+	for (const auto& value : datmap_get_all(dat, "FLAPPOSI")) {
+		float position;
+		if (dat_parse_floats(value, "FLAPPOSI", {&position})) {
+			self.flap_positions.push_back(clamp(position, 0.0f, 1.0f));
+		}
+	}
+	if (self.flap_positions.empty()) {
+		self.flap_positions = {0, 0.25f, 0.5f, 0.75f, 1};
+	}
+	std::sort(self.flap_positions.begin(), self.flap_positions.end());
+
+	self.turrets = turrets_from_dat(dat);
+}
+
+void aircraft_load(Aircraft& self) {
+	self.model = model_from_dnm_file(self.aircraft_template.dnm);
+
+	for (auto& mesh : self.model.meshes) {
+		mesh_load_to_gpu(mesh);
+	}
+
+	const auto& cockpit = self.aircraft_template.cockpit;
+	self.cockpit_model = cockpit.empty() ? Model {} : model_from_srf_file(cockpit);
+	for (auto& mesh : self.cockpit_model.meshes) {
+		mesh_load_to_gpu(mesh);
+	}
+
+	self.coarse_model = {}; // the aircraft may have been another one with it
+	if (!self.aircraft_template.coarse.empty()) {
+		const auto& coarse = self.aircraft_template.coarse;
+		self.coarse_model = coarse.ends_with(".srf") ? model_from_srf_file(coarse) : model_from_dnm_file(coarse);
+		for (auto& mesh : self.coarse_model.meshes) {
+			mesh_load_to_gpu(mesh);
+		}
+	}
+
+	self.has_propellers = self.has_afterburner = self.has_low_throttle_mesh = self.has_high_throttle_mesh = false;
+	meshes_foreach(self.model.meshes, [&self](Mesh& mesh) {
+		switch (mesh.animation_type) {
+		case AnimationClass::AIRCRAFT_SPINNER_PROPELLER:
+		case AnimationClass::AIRCRAFT_SPINNER_PROPELLER_Z:
+			self.has_propellers = true;
+			break;
+		case AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT:
+			self.has_afterburner = true;
+			break;
+		case AnimationClass::AIRCRAFT_HIGH_THROTTLE:
+			self.has_high_throttle_mesh = true;
+			break;
+		case AnimationClass::AIRCRAFT_LOW_THROTTLE:
+			self.has_low_throttle_mesh = true;
+			break;
+		default:
+			break;
+		}
+
+		return true;
+	});
+
+	self.initial_aabb = aabb_from_meshes(self.model.meshes);
+	if (self.initial_aabb.min.x > self.initial_aabb.max.x) { // no model, but there is something that cameras look at and rounds hit
+		self.initial_aabb = AABB { .min = {-1, -1, -1}, .max = {1, 1, 1} };
+	}
+	self.current_aabb = self.initial_aabb;
+
+	self.dat = datmap_from_dat_file(self.aircraft_template.dat);
+
+	const auto get = [&self](const char* key, float fallback) {
+		datmap_get_floats(self.dat, key, {&fallback});
+		return fallback;
+	};
+
+	// mass
+	// WEIGHCLN 19.0t                #WEIGHT CLEAN
+	self.mass.clean = std::max(get("WEIGHCLN", 15000), 1.0f);
+	// WEIGFUEL  5.0t                #WEIGHT OF FUEL
+	// INITFUEL 75%                  #INITIAL FUEL
+	const float fuel_max = get("WEIGFUEL", 5000);
+	self.mass.fuel = fuel_max * get("INITFUEL", 1);
+	// see aircraft_load_weapons() for the load
+
+	// engine
+	// THRMILIT  7.4t                #THRUST AT MILITARY POWER
+	self.engine.thrust_mili = get("THRMILIT", 5000) * GRAVITY;
+	// AFTBURNR TRUE                 #HAVE AFTERBURNER?
+	// THRAFTBN  12.0t               #THRUST WITH AFTERBURNER
+	self.engine.thrust_abrn = datmap_get_bool(self.dat, "AFTBURNR", false) ? get("THRAFTBN", 0) * GRAVITY : 0;
+	// PROPELLR 6120HP               #PROPELLER ENGINE
+	// PROPEFCY 0.65
+	self.engine.propeller_power = get("PROPELLR", 0) * get("PROPEFCY", 1);
+	// PROPVMIN 20m/s                #Minimum speed that T=P/V becomes valid
+	self.engine.propeller_min_speed = std::max(get("PROPVMIN", 60), 1.0f);
+	self.engine.propeller_landing_speed = get("REFVLAND", 0);
+	self.engine.propellers = propellers_from_dat(self.dat);
+	// THRSTREV 0.2                  #EFFICIENCY OF THRUST REVERSER
+	self.engine.reverser_efficiency = get("THRSTREV", 0);
+	// TRSTDIR0 0.0m 0.0m 1.0m       #Thrust vector 0
+	// TRSTDIR1 0.0m 1.0m 0.0m       #Thrust vector 1
+	for (int i = 0; i < 2; i++) {
+		auto& dir = self.engine.nozzle_dirs[i] = {0, 0, 1};
+		datmap_get_floats(self.dat, i == 0 ? "TRSTDIR0" : "TRSTDIR1", {&dir.x, &dir.y, &dir.z});
+		dir.y = -dir.y; // files have +y up
+	}
+
+	// FUELMILI  0.45kg               # FUEL CONSUMPTION at military power
+	self.engine.fuel_mili = get("FUELMILI", 0.45f);
+	// FUELABRN  6.5kg                # FUEL CONSUMPTION additional with afterburner
+	self.engine.fuel_abrn = get("FUELABRN", 0);
+
+	// WINGAREA 91m^2                #WING AREA
+	self.wing_area = std::max(get("WINGAREA", 91), 0.1f);
+	// VAPORPO1 15.9m  0.43m -1.72m  #VAPOR POSITION (Wings Spread)
+	// It comes from the tips of the wings, except in CESSNA172R.
+	glm::vec3 vapor {};
+	datmap_get_floats(self.dat, "VAPORPO1", {&vapor.x, &vapor.y, &vapor.z});
+	self.half_span = std::abs(vapor.x) > 0.5f * std::sqrt(self.wing_area) ? std::abs(vapor.x) : get("HTRADIUS", 0);
+
+	// CRITAOAP  20deg               #CRITICAL AOA POSITIVE
+	self.cl_consts.aoa_crit_pos = get("CRITAOAP", 20);
+	// CRITAOAM -15deg               #CRITICAL AOA NEGATIVE
+	self.cl_consts.aoa_crit_neg = get("CRITAOAM", -15);
+	// MAXCDAOA 40deg                #AOA at which Cd becomes the largest
+	// FLATCLR1 3deg                 #Cl stays the same this angle beyond critical AOA (plus side)
+	// FLATCLR2 3deg                 #Cl stays the same this angle beyond critical AOA (minus side)
+	// CLDECAY1 15deg                #After flat Cl range, Cl decays to zero in this range of angle (plus side)
+	// CLDECAY2 10deg                #After flat Cl range, Cl decays to zero in this range of angle (minus side)
+	// Only F-22A has them, the others get the same.
+	self.cd_consts.aoa_max = get("MAXCDAOA", 40);
+	self.cl_consts.flat_pos = get("FLATCLR1", 3);
+	self.cl_consts.flat_neg = get("FLATCLR2", 3);
+	self.cl_consts.decay_pos = get("CLDECAY1", 15);
+	self.cl_consts.decay_neg = get("CLDECAY2", 10);
+	// CLVARGEO 0.0                  #EFFECT OF VARIABLE GEOMETRY WING FOR Cl
+	self.cl_consts.by_variable_wing = get("CLVARGEO", 0);
+	// CDVARGEO 0.0                  #EFFECT OF VARIABLE GEOMETRY WING FOR Cd
+	self.cd_consts.by_variable_wing = get("CDVARGEO", 0);
+	// CLBYFLAP 0.1                  #EFFECT OF FLAP FOR Cl
+	self.cl_consts.by_flap = get("CLBYFLAP", 0);
+	// CDBYFLAP 0.2                  #EFFECT OF FLAP FOR Cd
+	self.cd_consts.by_flap = get("CDBYFLAP", 0);
+	// CDBYGEAR 0.5                  #EFFECT OF GEAR FOR Cd
+	self.cd_consts.by_gear = get("CDBYGEAR", 0);
+	// CDSPOILR 2.0                  #EFFECT OF SPOILER FOR Cd
+	self.cd_consts.by_spoiler = get("CDSPOILR", 0);
+	_aircraft_fit_coeffs(self, self.mass.clean + fuel_max);
+
+	_aircraft_load_controls(self);
+	// VGWSPED1 40kt
+	// VGWSPED2 150kt
+	// shortcut: guessed speeds, only 4 files have them, change when compared to YSFLIGHT
+	self.variable_wing_speeds = {get("VGWSPED1", 150), get("VGWSPED2", 250)};
+
+	// MXIPTAOA 20.0deg              #MAX INPUT AOA
+	self.maneuver.pitch_input_max = get("MXIPTAOA", 20);
+	// MXIPTSSA 5.0deg               #MAX INPUT SSA
+	self.maneuver.yaw_input_max = get("MXIPTSSA", 5);
+	// MXIPTROL 60.0deg              #MAX INPUT ROLL
+	self.maneuver.roll_input_max = get("MXIPTROL", 60);
+	// MANESPD1 40kt                 #MINIMUM MANEUVABLE SPEED
+	self.maneuver.speed_min = get("MANESPD1", 30);
+	// MANESPD2 80kt                 #FULLY MANEUVABLE SPEED
+	self.maneuver.speed_full = get("MANESPD2", 40);
+	// CPITMANE 4.0                  #PITCH MANEUVERBILITY CONSTANT
+	self.maneuver.pitch_spring = std::max(get("CPITMANE", 5), 0.0f);
+	// CPITSTAB 12.0                 #PITCH STABILITY CONSTANT
+	self.maneuver.pitch_damper = get("CPITSTAB", 3);
+	// CYAWMANE 5.0                  #YAW MANEUVABILITY CONSTANT
+	self.maneuver.yaw_spring = std::max(get("CYAWMANE", 5), 0.0f);
+	// CYAWSTAB 3.0                  #YAW STABILITY CONSTANT
+	self.maneuver.yaw_damper = get("CYAWSTAB", 3);
+	// CROLLMAN 1.5                  #ROLL MANEUVABILITY CONSTANT
+	self.maneuver.roll_damper = get("CROLLMAN", 3);
+	// PSTMPTCH 40deg                #Post-Stall Maneuver VPitch
+	// PSTMYAW_ 30deg                #Post-Stall Maneuver VYaw
+	// PSTMROLL 80deg                #Post-Stall Maneuver VRoll
+	self.maneuver.hover_omega = glm::radians(glm::vec3{get("PSTMPTCH", 0), get("PSTMYAW_", 0), get("PSTMROLL", 0)});
+
+	// PSTMSPD1 100kt                #MAXIMUM SPEED POST-STALL ATTITUDE CONTROL IS FULLY EFFECTIVE
+	// PSTMSPD2 180kt                #SPEED AT WHICH POST-STALL ATTITUDE CONTROL IS INEFFECTIVE
+	self.maneuver.hover_speeds = {get("PSTMSPD1", 0), get("PSTMSPD2", 0)};
+	// PSTMPWR1 0.2                  #MINIMUM REQUIRED POWER SETTING FOR DIRECT ATTITUDE CONTROL
+	// PSTMPWR2 0.8                  #POWER SETTING AT WHICH DIRECT ATTITUDE CONTROL IS FULLY EFFECTIVE
+	self.maneuver.hover_powers = {get("PSTMPWR1", 0), get("PSTMPWR2", 0)};
+
+	helicopter_load(self);
+
+	// ARRESTER 0.0m -1.88m -8.71m   #ARRESTER POSITION
+	self.hook = {};
+	datmap_get_floats(self.dat, "ARRESTER", {&self.hook.x, &self.hook.y, &self.hook.z});
+	self.hook.y = -self.hook.y; // files have +y up
+
+	_aircraft_load_gear(self);
+
+	// COCKPITP  0.0m  1.15m  3.80m  #COCKPIT POSITION
+	self.cockpit_pos = {0, 1, 1};
+	datmap_get_floats(self.dat, "COCKPITP", {&self.cockpit_pos.x, &self.cockpit_pos.y, &self.cockpit_pos.z});
+	self.cockpit_pos.y = -self.cockpit_pos.y; // files have +y up
+
+	// COCKPITA 0deg -3deg 0deg    #COCKPIT NEUTRAL VIEW DIRECTION
+	self.cockpit_angles = {0, 0, 0};
+	datmap_get_floats(self.dat, "COCKPITA", {&self.cockpit_angles.x, &self.cockpit_angles.y, &self.cockpit_angles.z});
+	self.cockpit_angles = glm::radians(self.cockpit_angles);
+
+	// SCRNCNTR 0.0 0.3, only aircraft with much to see below the horizon have it
+	self.screen_center = {0, 0};
+	datmap_get_floats(self.dat, "SCRNCNTR", {&self.screen_center.x, &self.screen_center.y});
+	self.screen_center = glm::clamp(self.screen_center, -1.0f, 1.0f);
+
+	// INITZOOM 1.7, only cessna172r.dat has it
+	self.initial_zoom = 1;
+	datmap_get_floats(self.dat, "INITZOOM", {&self.initial_zoom});
+	self.initial_zoom = glm::clamp(self.initial_zoom, 0.1f, 10.0f);
+
+	self.excameras = datmap_get_excameras(self.dat);
+	self.panel = instrument_panel_from_dat(self.dat);
+
+	// STALHORN TRUE                 #STALL WARNING HORN
+	self.horns.stall = datmap_get_bool(self.dat, "STALHORN", true);
+	// GEARHORN FALSE                #NO LANDING-GEAR WARNING HORN (for low-altitude aerobatics)
+	self.horns.gear = datmap_get_bool(self.dat, "GEARHORN", true);
+	self.horns.landing_speed = get("REFVLAND", 0);
+
+	aircraft_load_weapons(self);
+
+	aircraft_load_crash(self);
+	aircraft_load_effects(self);
+
+	self.should_be_loaded = false;
+}
+
+LocalEulerAngles aircraft_angles(const Aircraft& self) {
+	return local_euler_angles_from_quat(self.orientation);
+}
+
+glm::mat4 aircraft_transformation(const Aircraft& self) {
+	return local_euler_angles_matrix(aircraft_angles(self), self.translation);
+}
+
+void aircraft_unload(Aircraft& self) {
+	for (auto& mesh : self.model.meshes) {
+		mesh_unload_from_gpu(mesh);
+	}
+	for (auto& mesh : self.cockpit_model.meshes) {
+		mesh_unload_from_gpu(mesh);
+	}
+	for (auto& mesh : self.coarse_model.meshes) {
+		mesh_unload_from_gpu(mesh);
+	}
+}
+
+void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
+	if (self.has_start && self.start.iff != -1 && self.start.iff == self.iff) {
+		self.iff = self.own_iff; // it was only the team of the last start
+	}
+	if (start_info.iff != -1) {
+		self.own_iff = self.iff;
+		self.iff = start_info.iff;
+	}
+	self.start = start_info;
+	pilot_restart(self.pilot);
+	self.deck = -1;
+	self.deck_velocity = {};
+	self.carrier_pull = {};
+	self.has_start = true;
+	self.damage.taken = 0;
+	self.damage.destroyed = false;
+	self.damage.cause = DamageCause::NONE;
+
+	self.translation = start_info.position;
+	self.orientation = glm::quat_cast(transformation_matrix({}, start_info.attitude));
+	const bool gear_is_out = start_info.landing_gear_is_out || !self.has.retractable_gear;
+	self.controls.gear.command = self.controls.gear.actual = gear_is_out ? 1.0f : 0.0f;
+	self.controls.throttle = start_info.throttle;
+	self.engine.speed_percent = start_info.throttle;
+	self.velocity = aircraft_angles(self).front * start_info.speed;
+	self.step_start = {self.translation, self.velocity, self.orientation}; // nobody sees it on the way there
+	self.angular_velocity = {};
+	self.forces.ground = 0;
+	self.heard = {};
+	self.should_be_parked = start_info.landing_gear_is_out && start_info.speed == 0;
+	self.should_be_trimmed = !self.should_be_parked;
+	self.controls.trim = 0;
+	self.trims_itself = true;
+}
+
+void aircraft_park(Aircraft& self, const GroundSurface& ground) {
+	const auto front = aircraft_angles(self).front;
+	const auto level_front = normalize_or_zero(front - ground.normal * glm::dot(front, ground.normal));
+	if (level_front == glm::vec3{0, 0, 0}) {
+		return; // stands on its nose
+	}
+	const auto level = local_euler_angles_matrix(LocalEulerAngles { .up = ground.normal, .front = level_front }, {});
+	self.orientation = glm::normalize(glm::quat_cast(level) * glm::angleAxis(self.landing_gear.rest_pitch, glm::vec3{1, 0, 0}));
+	self.translation.y = ground.y + self.landing_gear.rest_height / ground.normal.y; // normal.y is negative
+	self.velocity = self.angular_velocity = {};
+	self.forces.ground = aircraft_mass_total(self) * GRAVITY;
+}
+
+Aircraft& aircraft_add(World& world, const AircraftTemplate& aircraft_template) {
+	const int tracked_index = player_index(world);
+	world.aircrafts.push_back(aircraft_new(aircraft_template)); // may move all of them
+	if (tracked_index != -1) {
+		world.camera.aircraft = &world.aircrafts[tracked_index];
+	}
+	return world.aircrafts.back();
+}
+
+int player_index(const World& world) {
+	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+		if (world.camera.aircraft == &world.aircrafts[i]) {
+			return i;
+		}
+	}
+	return -1;
+}
 
 namespace sys {
 
 	void _aircrafts_reload(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			if (world.aircrafts[i].should_be_loaded) {
 				aircraft_unload(world.aircrafts[i]);
 				aircraft_load(world.aircrafts[i]);
@@ -17,20 +638,10 @@ namespace sys {
 	void _aircrafts_remove(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.aircrafts.size(); i++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			if (world.aircrafts[i].should_be_removed) {
-				if (world.aircrafts[i].audio_playback_id != 0) {
-					audio_device_stop_by_id(world.audio_device, world.aircrafts[i].audio_playback_id);
-					world.aircrafts[i].audio_playback_id = 0;
-				}
-
-				int tracked_model_index = -1;
-				for (int j = 0; j < world.aircrafts.size(); j++) {
-					if (world.camera.aircraft == &world.aircrafts[j]) {
-						tracked_model_index = j;
-						break;
-					}
-				}
+				const int tracked_model_index = player_index(world);
+				camera_aircraft_removed(world, i);
 
 				aircraft_unload(world.aircrafts[i]);
 				world.aircrafts.erase(world.aircrafts.begin()+i);
@@ -46,829 +657,114 @@ namespace sys {
 		}
 	}
 
-	void _aircrafts_update_cl_function(World& world) {
-		DEF_SYSTEM
-
-		for (auto& aircraft : world.aircrafts) {
-			if (aircraft.cl_consts.quad_funcs_dirty) {
-				aircraft.cl_consts.quad_funcs_dirty = false;
-				aircraft.cl_consts.quad_neg = quad_func_new(
-					{aircraft.cl_consts.aoa_crit_neg, linear_func_eval(aircraft.cl_consts.linear, aircraft.cl_consts.aoa_crit_neg)},
-					{-100, 2}
-				);
-				aircraft.cl_consts.quad_pos = quad_func_new(
-					{aircraft.cl_consts.aoa_crit_pos, linear_func_eval(aircraft.cl_consts.linear, aircraft.cl_consts.aoa_crit_pos)},
-					{100, -2}
-				);
-			}
-		}
-	}
-
 	void aircrafts_init(World& world) {
 		DEF_SYSTEM
 
 		signal_listen(world.signals.scenery_loaded);
 
-		world.aircraft_templates = aircraft_templates_from_dir(ASSETS_DIR "/aircraft");
+		world.aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
 
-		auto ys11 = aircraft_new(world.aircraft_templates["YS-11"]);
-		world.aircrafts.push_back(ys11);
-
-		world.camera.aircraft = &world.aircrafts[0];
+		if (const auto* aircraft_template = templates_default(world.aircraft_templates, world.settings.default_aircraft)) {
+			world.camera.aircraft = &aircraft_add(world, *aircraft_template);
+		} else {
+			mu::log_error("no aircraft in '{}'", assets_path("aircraft"));
+		}
 	}
 
 	void aircrafts_free(World& world) {
 		DEF_SYSTEM
 
 		for (auto& aircraft : world.aircrafts) {
-			if (aircraft.audio_playback_id != 0) {
-				audio_device_stop_by_id(world.audio_device, aircraft.audio_playback_id);
-				aircraft.audio_playback_id = 0;
-			}
 			aircraft_unload(aircraft);
 		}
 	}
 
-	// allow user control over camera tracked aircraft
-	void _aircrafts_apply_user_controls(World& world) {
+	void aircrafts_load(World& world) {
 		DEF_SYSTEM
 
-		if (world.camera.aircraft == nullptr) {
+		if (const int player = player_index(world); world.events.respawn && mission_may_respawn(world) && player != -1 && world.aircrafts[player].damage.destroyed) {
+			world.events.respawn = false;
+			world.events.radio_menu = false; // it has the same key
+			aircraft_respawn(world, player);
+		}
+
+		if (signal_handle(world.signals.scenery_loaded)) {
+			for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+				if (world.aircrafts[i].is_traffic) {
+					continue; // airports_load() removes it
+				}
+				if (i < (int) world.scenery.start_infos.size()) {
+					aircraft_set_start(world.aircrafts[i], world.scenery.start_infos[i]);
+				} else {
+					mu::log_warning("'{}' has no start position for aircraft {}, leave it where it is", world.scenery.scenery_template.name, i);
+				}
+			}
+		}
+
+		_aircrafts_reload(world);
+		_aircrafts_remove(world);
+	}
+
+	// A start on a ship is where the ship is now.
+	// P CARRIER "CARRIER_01" -4.22m 31.50m 15.71m -137.00deg 0.00deg 0.00deg
+	// Its heading isn't what the aircraft is turned to on the ship: all files have the sum of both headings, of the ship as the
+	// scenery places it and of the aircraft. C ATTITUDE and the places on the deck tell that.
+	static void _go_to_carrier(const World& world, Aircraft& self) {
+		if (!self.has_start || self.start.carrier.empty()) {
 			return;
 		}
-		auto& self = *world.camera.aircraft;
-
-		if (world.events.mouse_plane_control_enabled) {
-			self.elevator_perc += -world.events.mouse_dy * MOUSE_SENSITIVITY;
-			self.elevator_perc -= glm::sign(self.elevator_perc) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-			if (std::abs(self.elevator_perc) <= 0.1f) {
-				self.elevator_perc = 0;
+		for (const auto& ground_obj : world.ground_objs) {
+			if (ground_obj.spawn.tag == self.start.carrier) {
+				const auto attitude = self.start.carrier_attitude + glm::vec3{2 * ground_obj.first_heading, 0, 0};
+				const auto pose = local_euler_angles_matrix(ground_obj.angles, ground_obj.translation)
+					* transformation_matrix(self.start.carrier_position, attitude);
+				self.translation = glm::vec3(pose[3]);
+				self.orientation = glm::quat_cast(glm::mat3(pose));
+				return;
 			}
-			self.elevator_perc = glm::clamp(self.elevator_perc, -1.0f, 1.0f);
-
-			self.right_aileron_perc += world.events.mouse_dx * MOUSE_SENSITIVITY;
-			self.right_aileron_perc -= glm::sign(self.right_aileron_perc) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-			if (std::abs(self.right_aileron_perc) <= 0.1f) {
-				self.right_aileron_perc = 0;
-			}
-			self.right_aileron_perc = glm::clamp(self.right_aileron_perc, -1.0f, 1.0f);
-		} else {
-			if (world.events.stick_front) {
-				self.elevator_perc += CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-			} else if (world.events.stick_back) {
-				self.elevator_perc -= CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-			} else {
-				self.elevator_perc -= glm::sign(self.elevator_perc) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-				if (std::abs(self.elevator_perc) <= 0.1f) {
-					self.elevator_perc = 0;
-				}
-			}
-			self.elevator_perc = glm::clamp(self.elevator_perc, -1.0f, 1.0f);
-
-			if (world.events.stick_right) {
-				self.right_aileron_perc += CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-			} else if (world.events.stick_left) {
-				self.right_aileron_perc -= CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-			} else {
-				self.right_aileron_perc -= glm::sign(self.right_aileron_perc) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-				if (std::abs(self.right_aileron_perc) <= 0.1f) {
-					self.right_aileron_perc = 0;
-				}
-			}
-			self.right_aileron_perc = glm::clamp(self.right_aileron_perc, -1.0f, 1.0f);
-		}
-
-		if (world.events.rudder_right) {
-			self.rudder_perc += CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-		} else if (world.events.rudder_left) {
-			self.rudder_perc -= CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-		} else {
-			self.rudder_perc -= glm::sign(self.rudder_perc) * CTRL_SURFACE_SPEED * world.loop_timer.delta_time;
-			if (std::abs(self.rudder_perc) <= 0.1f) {
-				self.rudder_perc = 0;
-			}
-		}
-		self.rudder_perc = glm::clamp(self.rudder_perc, -1.0f, 1.0f);
-
-		TEXT_OVERLAY("elevator = {}%", int(self.elevator_perc * 100));
-		TEXT_OVERLAY("aileron = {}%", int(self.right_aileron_perc * 100));
-		TEXT_OVERLAY("rudder = {}%", int(self.rudder_perc * 100));
-		TEXT_OVERLAY("fuel = {:.1f}t", self.mass.fuel);
-		float eff_burn = self.engine.fuel_mili + (self.engine.burner_enabled ? self.engine.fuel_abrn : 0);
-		TEXT_OVERLAY("burn = {:.2f}kg/s", (self.engine.cutoff ? 0.0f : eff_burn * self.engine.speed_percent));
-
-
-
-		if (world.events.afterburner_toggle) {
-			self.engine.burner_enabled = ! self.engine.burner_enabled;
-		}
-		if (self.engine.burner_enabled && self.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
-			self.throttle = AFTERBURNER_THROTTLE_THRESHOLD;
-		}
-
-		if (world.events.throttle_increase) {
-			self.throttle += THROTTLE_SPEED * world.loop_timer.delta_time;
-		}
-		if (world.events.throttle_decrease) {
-			self.throttle -= THROTTLE_SPEED * world.loop_timer.delta_time;
-		}
-
-		if (world.events.brake) {
-			self.braking = !self.braking;
-		}
-
-		if (world.events.landing_gear_toggle) {
-			self.landing_gear_alpha = self.landing_gear_alpha > 0.5f ? 0.0f : 1.0f;
 		}
 	}
 
-	void _aircrafts_apply_physics(World& world) {
+	void aircrafts_park(World& world) {
 		DEF_SYSTEM
 
-		for (int i = 0; i < world.aircrafts.size(); i++) {
-			Aircraft& aircraft = world.aircrafts[i];
-
-			if (!aircraft.visible) {
-				continue;
-			}
-
-			// anti coll lights
-			aircraft.anti_coll_lights.time_left_secs -= world.loop_timer.delta_time;
-			if (aircraft.anti_coll_lights.time_left_secs < 0) {
-				aircraft.anti_coll_lights.time_left_secs = ANTI_COLL_LIGHT_PERIOD;
-				aircraft.anti_coll_lights.visible = ! aircraft.anti_coll_lights.visible;
-			}
-
-			// engine
-			aircraft.throttle = clamp(aircraft.throttle, 0.0f, 1.0f);
-			if (aircraft.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
-				aircraft.engine.burner_enabled = false;
-			}
-
-			if (!aircraft.engine.cutoff) {
-				if (aircraft.engine.speed_percent < aircraft.throttle) {
-					aircraft.engine.speed_percent += world.loop_timer.delta_time / ENGINE_PROPELLERS_RESISTENCE;
-					aircraft.engine.speed_percent = clamp(aircraft.engine.speed_percent, 0.0f, aircraft.throttle);
-				} else if (aircraft.engine.speed_percent > aircraft.throttle) {
-					aircraft.engine.speed_percent -= world.loop_timer.delta_time / ENGINE_PROPELLERS_RESISTENCE;
-					aircraft.engine.speed_percent = clamp(aircraft.engine.speed_percent, aircraft.throttle, 1.0f);
-				}
-			}
-
-			// reset cutoff if fuel was replenished (e.g. via debug UI)
-			if (aircraft.mass.fuel > 0.0f && aircraft.engine.cutoff) {
-				aircraft.engine.cutoff = false;
-			}
-
-			// fuel consumption: burn proportional to engine speed
-			if (aircraft.mass.fuel > 0.0f) {
-				float effective_rate = aircraft.engine.fuel_mili + (aircraft.engine.burner_enabled ? aircraft.engine.fuel_abrn : 0);
-				float fuel_burn_tons = effective_rate * aircraft.engine.speed_percent
-										* (float)world.loop_timer.delta_time / 1000.0f;
-				aircraft.mass.fuel = std::max(aircraft.mass.fuel - fuel_burn_tons, 0.0f);
-			}
-
-			// engine cutoff when fuel is empty
-			if (aircraft.mass.fuel <= 1e-6f) {
-				aircraft.mass.fuel = 0.0f;
-				aircraft.engine.cutoff = true;
-			}
-
-			// decay engine speed when cutoff
-			if (aircraft.engine.cutoff && aircraft.engine.speed_percent > 0) {
-				aircraft.engine.speed_percent -= (float)world.loop_timer.delta_time / ENGINE_PROPELLERS_RESISTENCE;
-				aircraft.engine.speed_percent = std::max(aircraft.engine.speed_percent, 0.0f);
-			}
-
-			// engine sound — runs for every aircraft, not just tracked
-			int audio_index = aircraft.engine.speed_percent * 9;
-
-			AudioBuffer* audio;
-			if (aircraft.has_propellers) {
-				audio = &world.audio_buffers.at(mu::str_tmpf("prop{}", audio_index));
-			} else if (aircraft.engine.burner_enabled && aircraft.has_afterburner) {
-				audio = &world.audio_buffers.at("burner");
-			} else {
-				audio = &world.audio_buffers.at(mu::str_tmpf("engine{}", audio_index));
-			}
-
-			if (aircraft.engine_sound != audio) {
-				if (aircraft.audio_playback_id != 0) {
-					audio_device_stop_by_id(world.audio_device, aircraft.audio_playback_id);
-				}
-				aircraft.engine_sound = audio;
-				aircraft.audio_playback_id = audio_device_play_looped(world.audio_device, *aircraft.engine_sound);
-				audio_device_set_gain(world.audio_device, aircraft.audio_playback_id, 0.0f);
-			}
-
-			if (aircraft.engine.cutoff || aircraft.mass.fuel <= 0) {
-				if (aircraft.audio_playback_id != 0) {
-					audio_device_stop_by_id(world.audio_device, aircraft.audio_playback_id);
-					aircraft.audio_playback_id = 0;
-					aircraft.engine_sound = nullptr;
-				}
-			}
-
-			// air density, https://en.wikipedia.org/wiki/Density_of_air#Dry_air, https://www.mide.com/air-pressure-at-altitude-calculator
-			double air_density = 0; {
-				constexpr double BOT_PRESSURE = 101325.00; // Pa
-				constexpr double TOP_PRESSURE = 12044.57;  // Pa
-				constexpr double TOP_ALT = 15000.0; // m
-				constexpr double AIR_TEMP = 15.0 + 273.15; // kelvin
-
-				double altitude_meters = std::abs(aircraft.translation.y);
-				double alt_percent = altitude_meters/TOP_ALT;
-				double air_pressure = alt_percent * TOP_PRESSURE + (1-alt_percent) * BOT_PRESSURE;
-				air_density =  air_pressure / (287.0 * AIR_TEMP);
-			}
-
-			// front v
-			float vel_sq = pow(glm::length(aircraft.velocity), 2);
-
-			// forces
-			{
-				auto engine_power_hp = aircraft.engine.cutoff ? 0.0f
-					: aircraft.engine.speed_percent * aircraft.engine.max_power + (1-aircraft.engine.speed_percent) * aircraft.engine.idle_power;
-				auto engine_power_j_s = engine_power_hp * 745.69;
-				aircraft.forces.thrust = engine_power_j_s * aircraft.thrust_multiplier;
-			}
-
-			aircraft.forces.weight = aircraft_mass_total(aircraft) * 9.86f;
-
-			float aoa = aircraft_angle_of_attack(aircraft);
-
-			// https://www.grc.nasa.gov/www/k-12/VirtualAero/BottleRocket/airplane/drageq.html
-			aircraft.forces.drag =
-				aircraft_calc_drag_coeff(aircraft, aoa) *
-				air_density *
-				vel_sq *
-				(0.05 * aircraft.wing_area);
-
-			// https://www.grc.nasa.gov/www/k-12/VirtualAero/BottleRocket/airplane/lifteq.html
-			aircraft.forces.airlift =
-				aircraft_calc_lift_coeff(aircraft, aoa) *
-				air_density *
-				vel_sq *
-				aircraft.wing_area;
-
-			// elevator deflection → lift contribution (tail downforce)
-			aircraft.forces.airlift += aircraft.elevator_perc * ELEVATOR_LIFT_SCALE
-				* (float)air_density * vel_sq;
-
-			// ground proximity factor: 1 on ground (y=-1), 0 at 1m above (y=-2)
-			float ground_factor = glm::clamp(aircraft.translation.y + 2.0f, 0.0f, 1.0f);
-
-			if (ground_factor > 0.0f) {
-				aircraft.forces.weight = 0;
-			}
-
-			// rotation — proportional tracking controller through SI-corrected torque pipeline
-			{
-				// SI-corrected inverse inertia (code stores in g·m² — ×1000 for kg·m²)
-				glm::mat3 I_inv_kg(0.0f);
-				bool has_inertia = !glm::all(glm::equal(aircraft.inertia_tensor_inv[0], glm::vec3(0.0f)));
-				if (has_inertia) I_inv_kg = aircraft.inertia_tensor_inv * 1000.0f;
-
-				float vel = glm::length(aircraft.velocity);
-				float v_ratio = glm::clamp((vel * vel) / (aircraft.max_velocity * aircraft.max_velocity), 0.0f, 1.0f);
-				float dt = (float)world.loop_timer.delta_time;
-
-				// desired angular velocity from control surfaces (old kinematic formula, preserved feel)
-				glm::vec3 desired_omega{0.0f};
-				desired_omega.x = -aircraft.elevator_perc * ELEVATOR_EFFICIENCY * v_ratio;
-				desired_omega.y =  aircraft.rudder_perc * RUDDER_EFFICIENCY * v_ratio;
-				desired_omega.z =  aircraft.right_aileron_perc * ROLL_EFFICIENCY * v_ratio;
-				desired_omega.y += aircraft.right_aileron_perc * ADVERSE_YAW_COEFF * v_ratio;
-
-				// Proportional controller: torque = I · K · (ω_desired - ω)
-				// → α = I⁻¹ · torque = K · error (inertia cancels, pure first-order response)
-				constexpr float CTRL_BANDWIDTH = 6.0f;   // ~0.17s time constant, matches previous lag
-				glm::vec3 omega_err = desired_omega - aircraft.angular_velocity;
-
-				aircraft.torque = glm::vec3{0.0f};
-				if (has_inertia) {
-					if (I_inv_kg[0][0] > 0) aircraft.torque.x = omega_err.x * CTRL_BANDWIDTH / I_inv_kg[0][0];
-					if (I_inv_kg[1][1] > 0) aircraft.torque.y = omega_err.y * CTRL_BANDWIDTH / I_inv_kg[1][1];
-					if (I_inv_kg[2][2] > 0) aircraft.torque.z = omega_err.z * CTRL_BANDWIDTH / I_inv_kg[2][2];
-				}
-
-				// External torques (SI N·m with thrust-fudge compensation)
-				if (!glm::all(glm::equal(aircraft.thrust_offset, glm::vec3(0.0f)))) {
-					// ponytail: thrust_multiplier=500 fudges thrust ~5700×; scale by 1e-4 for real N·m
-					aircraft.torque += glm::cross(aircraft.thrust_offset,
-						glm::vec3{0.0f, 0.0f, aircraft.forces.thrust}) * 1e-4f;
-				}
-
-				// integrate angular velocity through corrected inertia
-				if (has_inertia) {
-					aircraft.angular_velocity += (I_inv_kg * aircraft.torque) * dt;
-				}
-
-				// GROUND OVERRIDE (direct ω control, before quaternion integration)
-				if (aircraft_on_ground(aircraft)) {
-					aircraft.angular_velocity.x = 0.0f;
-					aircraft.angular_velocity.z = 0.0f;
-					float wheel_angle = aircraft.rudder_perc * MAX_WHEEL_STEER_ANGLE;
-					aircraft.angular_velocity.y = +(vel * std::tan(wheel_angle)) / aircraft.wheelbase;
-				}
-
-				// integrate orientation from local angular velocity (post-multiply)
-				float omega_mag = glm::length(aircraft.angular_velocity);
-				if (omega_mag > 0.0001f) {
-					glm::vec3 omega_axis = aircraft.angular_velocity / omega_mag;
-					float angle = omega_mag * dt;
-					aircraft.orientation = glm::normalize(aircraft.orientation * glm::angleAxis(angle, omega_axis));
-				}
-			}
-
-			// translation
-			{
-				aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft);
-
-				glm::vec3 accel_dir = glm::normalize(aircraft.acceleration);
-				float accel_mag = glm::length(aircraft.acceleration);
-				aircraft.velocity += accel_mag * accel_dir;
-
-				glm::vec3 vel_dir = glm::normalize(aircraft.velocity);
-				float vel_mag = glm::length(aircraft.velocity);
-				aircraft.velocity = std::min(vel_mag, aircraft.max_velocity) * vel_dir;
-
-				// GROUND EFFECTS: friction + brake as velocity damping
-				if (ground_factor > 0.0f && vel_mag > 0.01f) {
-					float mass = aircraft_mass_total(aircraft);
-					// airlift is in Newtons; weight is zeroed on ground, so recompute full weight here
-					float normal_force = std::max(mass * 9.86f - aircraft.forces.airlift, 0.0f);
-
-					// rolling friction opposes horizontal velocity
-					float hor_vel_sq = aircraft.velocity.x * aircraft.velocity.x + aircraft.velocity.z * aircraft.velocity.z;
-					if (hor_vel_sq > 0.0001f) {
-						float hor_vel = std::sqrt(hor_vel_sq);
-						// ponytail: no dt — physics velocity integration doesn't multiply other forces by dt
-						float friction_decel = aircraft.friction_coeff * normal_force / mass * ground_factor;
-						float friction_dv = std::min(friction_decel, hor_vel);
-						glm::vec2 hor_dir = glm::normalize(glm::vec2(aircraft.velocity.x, aircraft.velocity.z));
-						aircraft.velocity.x -= hor_dir.x * friction_dv;
-						aircraft.velocity.z -= hor_dir.y * friction_dv;
+		// files put starts somewhere near the ground, whatever the size of the aircraft
+		constexpr float NEAR = 1;
+		for (auto& aircraft : world.aircrafts) {
+			if (aircraft.should_be_parked) {
+				aircraft.should_be_parked = false;
+				_go_to_carrier(world, aircraft);
+				const auto ground = world_surface_at(world, aircraft.translation);
+				if (aircraft_altitude(aircraft, ground.y) < aircraft.landing_gear.rest_height + NEAR) {
+					aircraft_park(aircraft, ground);
+					aircraft.deck = ground.deck;
+					if (ground.deck != -1) {
+						aircraft.controls.wheel_brake = true; // else the wind blows it off as soon as the ship is fast
+						aircraft.velocity = aircraft.deck_velocity
+							= ground_obj_velocity_at(world.ground_objs[ground.deck], aircraft.translation);
 					}
-
-					// brake opposes total velocity
-					if (aircraft.braking) {
-						// ponytail: no dt — matches thrust/everything else
-						float brake_decel = world.settings.brake_coeff * normal_force / mass * ground_factor;
-						float brake_dv = std::min(brake_decel, vel_mag);
-						aircraft.velocity -= glm::normalize(aircraft.velocity) * brake_dv;
-					}
+				} else {
+					aircraft.should_be_trimmed = aircraft.has_start;
 				}
 			}
-
-			aircraft.translation += (float)world.loop_timer.delta_time * aircraft.velocity;
-
-			// soft push toward ground when proximity active
-			if (ground_factor > 0.0f) {
-				float ground_y = -1.0f;
-				aircraft.translation.y += (ground_y - aircraft.translation.y)
-										* ground_factor * (float)world.loop_timer.delta_time * 5.0f;
+			if (aircraft.should_be_trimmed) {
+				aircraft.should_be_trimmed = false;
+				aircraft.wind = world.wind; // without the gusts, they are over soon
+				aircraft_begin_in_the_air(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 			}
-			aircraft.translation.y = std::min(aircraft.translation.y, -1.0f);
-
-			// transform AABB (estimate new AABB after rotation)
-			const auto model_transformation = local_euler_angles_matrix(aircraft_angles(aircraft), aircraft.translation);
-			{
-				// translate AABB
-				aircraft.current_aabb.min = aircraft.translation;
-				aircraft.current_aabb.max = aircraft.translation;
-
-				// new rotated AABB (no translation)
-				const auto model_rotation = glm::mat3(model_transformation);
-				const auto rotated_min = model_rotation * aircraft.initial_aabb.min;
-				const auto rotated_max = model_rotation * aircraft.initial_aabb.max;
-				const AABB rotated_aabb {
-					.min = glm::min(rotated_min, rotated_max),
-					.max = glm::max(rotated_min, rotated_max),
-				};
-
-				// for all three axes
-				for (int i = 0; i < 3; i++) {
-					// form extent by summing smaller and larger terms respectively
-					for (int j = 0; j < 3; j++) {
-						const float e = model_rotation[j][i] * rotated_aabb.min[j];
-						const float f = model_rotation[j][i] * rotated_aabb.max[j];
-						if (e < f) {
-							aircraft.current_aabb.min[i] += e;
-							aircraft.current_aabb.max[i] += f;
-						} else {
-							aircraft.current_aabb.min[i] += f;
-							aircraft.current_aabb.max[i] += e;
-						}
-					}
-				}
-			}
-
-			for (auto& mesh : aircraft.model.meshes) {
-				mesh.transformation = model_transformation;
-			}
-
-			meshes_foreach(aircraft.model.meshes, [&](Mesh& mesh) {
-				if (mesh.animation_type == AnimationClass::AIRCRAFT_LANDING_GEAR && mesh.animation_states.size() > 1) {
-					// ignore 3rd STA, it should always be 0 (TODO are they always 0??)
-					const AnimationState& state_up   = mesh.animation_states[0];
-					const AnimationState& state_down = mesh.animation_states[1];
-					const auto& alpha = aircraft.landing_gear_alpha;
-
-					mesh.translation = mesh.initial_state.translation + state_down.translation * (1-alpha) +  state_up.translation * alpha;
-					mesh.rotation = glm::eulerAngles(glm::slerp(glm::quat(mesh.initial_state.rotation), glm::quat(state_up.rotation), alpha));// ???
-
-					float visibilty = (float) state_down.visible * (1-alpha) + (float) state_up.visible * alpha;
-					mesh.visible = visibilty > 0.05;
-				}
-
-				if (mesh.visible == false) {
-					return false;
-				}
-
-				if (mesh.animation_type == AnimationClass::AIRCRAFT_SPINNER_PROPELLER) {
-					mesh.rotation.x += aircraft.engine.speed_percent * PROPOLLER_MAX_ANGLE_SPEED * world.loop_timer.delta_time;
-				}
-				if (mesh.animation_type == AnimationClass::AIRCRAFT_SPINNER_PROPELLER_Z) {
-					mesh.rotation.z += aircraft.engine.speed_percent * PROPOLLER_MAX_ANGLE_SPEED * world.loop_timer.delta_time;
-				}
-
-				// apply mesh transformation
-				mesh.transformation = glm::translate(mesh.transformation, mesh.translation);
-				mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[2], glm::vec3{0, 0, 1});
-				mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[1], glm::vec3{1, 0, 0});
-				mesh.transformation = glm::rotate(mesh.transformation, mesh.rotation[0], glm::vec3{0, -1, 0});
-
-				// push children
-				for (auto& child : mesh.children) {
-					child.transformation = mesh.transformation;
-				}
-
-				return true;
-			});
 		}
 	}
 
 	void aircrafts_update(World& world) {
 		DEF_SYSTEM
 
-		if (signal_handle(world.signals.scenery_loaded)) {
-			for (int i = 0; i < world.aircrafts.size(); i++) {
-				aircraft_set_start(world.aircrafts[i], world.scenery.start_infos[i]);
-			}
-		}
-
-		_aircrafts_reload(world);
-		_aircrafts_remove(world);
-		_aircrafts_update_cl_function(world);
 		_aircrafts_apply_user_controls(world);
+		pilot_menu_update(world);
+		pilots_update(world);
+		gunners_update(world);
+		_aircrafts_update_systems(world);
 		_aircrafts_apply_physics(world);
-
-		// distance-based audio gain
-		constexpr float MAX_AUDIBLE_DIST = 5000.0f;
-		for (int i = 0; i < world.aircrafts.size(); i++) {
-			Aircraft& aircraft = world.aircrafts[i];
-			if (aircraft.audio_playback_id == 0) continue;
-			float dist = glm::distance(world.camera.position, aircraft.translation);
-			float gain = 1.0f - glm::clamp(dist / MAX_AUDIBLE_DIST, 0.0f, 1.0f);
-			audio_device_set_gain(world.audio_device, aircraft.audio_playback_id, gain);
-		}
+		_aircrafts_animate(world);
 	}
 
-	void aircrafts_prepare_render(World& world) {
-		DEF_SYSTEM
-
-		for (int i = 0; i < world.aircrafts.size(); i++) {
-			Aircraft& aircraft = world.aircrafts[i];
-
-			if (!aircraft.visible) {
-				continue;
-			}
-
-			if (aircraft.render_axes) {
-				auto ang = aircraft_angles(aircraft);
-				canvas_add(world.canvas, canvas::Vector {
-					.label = "front",
-					.p = aircraft.translation,
-					.dir = ang.front,
-					.len = 35.0f,
-					.color = glm::vec4{1,0,0,0.3}
-				});
-				canvas_add(world.canvas, canvas::Vector {
-					.label = "right",
-					.p = aircraft.translation,
-					.dir = glm::normalize(glm::cross(ang.front, ang.up)),
-					.len = 20.0f,
-					.color = glm::vec4{0,1,0,0.3}
-				});
-				canvas_add(world.canvas, canvas::Vector {
-					.label = "up",
-					.p = aircraft.translation,
-					.dir = ang.up,
-					.len = 10.0f,
-					.color = glm::vec4{0,0,1,0.3}
-				});
-			}
-
-			if (aircraft.render_total_force) {
-				auto total = aircraft_forces_total(aircraft);
-				auto total_mag = glm::length(total);
-				canvas_add(world.canvas, canvas::Vector {
-					.label = mu::str_tmpf("total={}", total_mag),
-					.p = aircraft.translation,
-					.dir = glm::normalize(total),
-					.len = std::min(total_mag, 15.0f),
-					.color = glm::vec4{1,1,0,0.3}
-				});
-			}
-
-			if (world.camera.mode == CameraMode::Cockpit) {
-				glm::quat rot = aircraft.orientation * glm::quat(glm::radians(world.settings.rendering.cockpit_rotation_offset));
-				glm::vec3 pos = world.camera.position + world.camera.front * world.settings.rendering.cockpit_forward_offset;
-				glm::mat4 model = glm::translate(glm::mat4{1.0f}, pos)
-								* glm::mat4_cast(rot);
-				glm::mat4 pvm = world.mats.projection_view * model;
-				glm::mat3 model_normal = glm::transpose(glm::inverse(glm::mat3(model)));
-				meshes_foreach(aircraft.cockpit_model.meshes, [&](Mesh& mesh) {
-					canvas_add(world.canvas, canvas::Cockpit{
-						.vao = mesh.gl_buf.vao,
-						.buf_len = mesh.gl_buf.len,
-						.projection_view_model = pvm,
-						.model_normal = model_normal,
-					});
-					return true;
-				});
-			} else {
-				meshes_foreach(aircraft.model.meshes, [&](const Mesh& mesh) {
-					if (!mesh.visible) {
-						return false;
-					}
-
-					const bool enable_high_throttle = almost_equal(aircraft.throttle, 1.0f);
-					if (mesh.animation_type == AnimationClass::AIRCRAFT_HIGH_THROTTLE && enable_high_throttle == false) {
-						return false;
-					}
-					if (mesh.animation_type == AnimationClass::AIRCRAFT_LOW_THROTTLE && enable_high_throttle && aircraft.has_high_throttle_mesh) {
-						return false;
-					}
-
-					if (mesh.animation_type == AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT) {
-						if (aircraft.engine.burner_enabled == false) {
-							return false;
-						}
-
-						if (aircraft.throttle < AFTERBURNER_THROTTLE_THRESHOLD) {
-							return false;
-						}
-					}
-
-					if (mesh.render_cnt_axis) {
-						canvas_add(world.canvas, canvas::Axis { mesh.transformation * glm::translate(mesh.cnt) });
-					}
-
-					if (mesh.render_pos_axis) {
-						canvas_add(world.canvas, canvas::Axis { mesh.transformation });
-					}
-
-					canvas_add(world.canvas, canvas::Mesh {
-						.vao = mesh.gl_buf.vao,
-						.buf_len = mesh.gl_buf.len,
-						.projection_view_model = world.mats.projection_view * mesh.transformation,
-						.model_normal = glm::transpose(glm::inverse(glm::mat3(mesh.transformation)))
-					});
-
-					// ZL
-					if (mesh.animation_type != AnimationClass::AIRCRAFT_ANTI_COLLISION_LIGHTS || aircraft.anti_coll_lights.visible) {
-						for (size_t zlid : mesh.zls) {
-							const Face& face = mesh.faces[zlid];
-							canvas_add(world.canvas, canvas::ZLPoint {
-								.center = mesh.transformation * glm::vec4{face.center.x, face.center.y, face.center.z, 1.0f},
-								.color = face.color
-							});
-						}
-					}
-
-					return true;
-				});
-			}
-
-			if (world.camera.aircraft == &aircraft && world.settings.hud.enabled && world.camera.mode != CameraMode::Tower) {
-				float airspeed_kt = glm::length(aircraft.velocity) * 1.94384f;
-				float altitude_ft = (- aircraft.translation.y + 1.0f) * 3.28084f;
-
-				canvas_add(world.canvas, canvas::hud::Text {
-					.text = mu::str_tmpf("SPD {:0.2f} kt", airspeed_kt),
-					.p = {0.02f, 0.95f},
-					.scale = 0.5f,
-					.color = {1,1,1,0.8f}
-				});
-				canvas_add(world.canvas, canvas::hud::Text {
-					.text = mu::str_tmpf("ALT {:3.2f} ft", altitude_ft),
-					.p = {0.02f, 0.90f},
-					.scale = 0.5f,
-					.color = {1,1,1,0.8f}
-				});
-				canvas_add(world.canvas, canvas::hud::Text {
-					.text = mu::str_tmpf("THR {:0.0f}%", aircraft.throttle * 100.0f),
-					.p = {0.02f, 0.85f},
-					.scale = 0.5f,
-					.color = {1,1,1,0.8f}
-				});
-				canvas_add(world.canvas, canvas::hud::Text {
-					.text = mu::str_tmpf("GEAR {}", aircraft.landing_gear_alpha > 0.5f ? "UP" : "DOWN"),
-					.p = {0.02f, 0.80f},
-					.scale = 0.5f,
-					.color = {1,1,1,0.8f}
-				});
-				if (aircraft.braking) {
-					canvas_add(world.canvas, canvas::hud::Text {
-						.text = mu::str_tmpf("BRK"),
-						.p = {0.02f, 0.75f},
-						.scale = 0.5f,
-						.color = {1,0.2f,0.2f,0.8f}
-					});
-				}
-
-				// AoA indicator — vertical strip gauge
-				{
-					auto& aoa_st = world.settings.hud.aoa;
-					float aoa = aircraft_angle_of_attack(aircraft);
-					float aoa_min = -5.0f, aoa_max = 25.0f;
-					float bar_x = aoa_st.position.x;
-					float bar_top = aoa_st.position.y + aoa_st.height * 0.5f;
-					float bar_bot = aoa_st.position.y - aoa_st.height * 0.5f;
-					float bar_h = aoa_st.height;
-					auto aoa_y = [&](float deg) { return bar_bot + bar_h * (deg - aoa_min) / (aoa_max - aoa_min); };
-
-					float aoa_labels[] = {-5.0f, 0.0f, 10.0f, 20.0f, 25.0f};
-					for (float deg : aoa_labels) {
-						float y = aoa_y(deg);
-						bool major = (deg == 0.0f || deg == 10.0f || deg == 20.0f);
-						float tick_w = major ? 0.012f : 0.007f;
-						canvas_add(world.canvas, canvas::hud::Line{
-							.p0 = {bar_x - tick_w, y},
-							.p1 = {bar_x + tick_w, y},
-							.color = aoa_st.tick_color,
-						});
-						if (major) {
-							canvas_add(world.canvas, canvas::hud::Text{
-								.text = mu::str_tmpf("{:.0f}", deg),
-								.p = {bar_x + 0.014f, y - 0.01f},
-								.scale = 0.3f,
-								.color = aoa_st.label_color,
-							});
-						}
-					}
-
-					float clamped_aoa = glm::clamp(aoa, aoa_min, aoa_max);
-					float iy = aoa_y(clamped_aoa);
-					float tri_h = 0.012f;
-					float tx = bar_x + aoa_st.indicator_offset.x;
-					float ty = iy + aoa_st.indicator_offset.y;
-					canvas_add(world.canvas, canvas::hud::FilledTriangle{
-						.p0 = {tx, ty},
-						.p1 = {tx + tri_h, ty + tri_h * 0.6f},
-						.p2 = {tx + tri_h, ty - tri_h * 0.6f},
-						.color = aoa_st.indicator_color,
-					});
-				}
-
-				// Heading indicator (compass rose)
-				auto ang = aircraft_angles(aircraft);
-				float heading_rad = std::atan2(ang.front.x, ang.front.z);
-				if (heading_rad < 0) heading_rad += RADIANS_MAX;
-
-				auto& hdg = world.settings.hud.heading;
-
-				canvas_add(world.canvas, canvas::hud::Circle{hdg.position, hdg.radius, hdg.color});
-
-				for (int i = 0; i < 36; i++) {
-					float tick_compass_rad = (i * 10.0f) / 360.0f * RADIANS_MAX;
-					float screen_angle = -RADIANS_MAX/4 + tick_compass_rad - heading_rad;
-					bool major = (i % 3 == 0);
-					float inner = major ? hdg.radius * 0.78f : hdg.radius * 0.88f;
-					glm::vec2 dir = {std::cos(screen_angle), std::sin(screen_angle)};
-					canvas_add(world.canvas, canvas::hud::Line{
-						.p0 = hdg.position + dir * inner,
-						.p1 = hdg.position + dir * hdg.radius,
-						.color = hdg.color,
-					});
-				}
-
-				const char* card_names[] = {"N", "E", "S", "W"};
-				for (int c = 0; c < 4; c++) {
-					float card_compass_rad = (c * 90.0f) / 360.0f * RADIANS_MAX;
-					float screen_angle = -RADIANS_MAX/4 + card_compass_rad - heading_rad;
-					glm::vec2 lp = hdg.position + glm::vec2{std::cos(screen_angle), std::sin(screen_angle)} * (hdg.radius * 0.68f);
-					canvas_add(world.canvas, canvas::hud::Text{
-						.text = mu::str_tmpf("{}", card_names[c]),
-						.p = lp - glm::vec2{0.012f, 0.018f},
-						.scale = 0.4f,
-						.color = {1,0,0,0.9f},
-					});
-				}
-
-				float heading_deg = heading_rad / RADIANS_MAX * 360.0f;
-				canvas_add(world.canvas, canvas::hud::Text{
-					.text = mu::str_tmpf("{:03.0f}", heading_deg),
-					.p = {hdg.position.x - 0.02f, hdg.position.y - hdg.radius - 0.03f},
-					.scale = 0.4f,
-					.color = hdg.color,
-				});
-
-				// VSI (Vertical Speed Indicator)
-				float vsi_ftmin = -aircraft.velocity.y * 196.8504f;
-				auto& vsi = world.settings.hud.vsi;
-
-				canvas_add(world.canvas, canvas::hud::FilledArc{
-					.center = vsi.position, .radius = vsi.radius,
-					.start_angle = 3*RADIANS_MAX/8, .end_angle = 5*RADIANS_MAX/8,
-					.color = vsi.arc_color,
-				});
-
-				for (int t = 0; t <= 12; t++) {
-					float val = (t - 6) * 1.0f;
-					float angle = RADIANS_MAX/2 - val / 6.0f * RADIANS_MAX/8;
-					bool major = (val == 0 || val == 6 || val == -6);
-					float inner = major ? vsi.radius * 0.78f : vsi.radius * 0.88f;
-					glm::vec2 dir = {std::cos(angle), std::sin(angle)};
-					canvas_add(world.canvas, canvas::hud::Line{
-						.p0 = vsi.position + dir * inner,
-						.p1 = vsi.position + dir * vsi.radius,
-						.color = vsi.color,
-					});
-					if (val != 0) {
-						canvas_add(world.canvas, canvas::hud::Text{
-							.text = mu::str_tmpf("{:.0f}", std::abs(val)),
-							.p = vsi.position + dir * (vsi.radius * 0.65f) - glm::vec2{0.01f, 0.012f},
-							.scale = 0.3f,
-							.color = vsi.color,
-						});
-					}
-				}
-
-				float vsi_angle = RADIANS_MAX/2 - glm::clamp(vsi_ftmin, -6000.0f, 6000.0f) / 6000.0f * RADIANS_MAX/8;
-				glm::vec2 needle_dir = {std::cos(vsi_angle), std::sin(vsi_angle)};
-				canvas_add(world.canvas, canvas::hud::Line{
-					.p0 = vsi.position - needle_dir * 0.008f,
-					.p1 = vsi.position + needle_dir * vsi.radius * 0.85f,
-					.color = {1,0.8f,0.2f,0.9f},
-				});
-				canvas_add(world.canvas, canvas::hud::Circle{vsi.position, 0.008f, {1,0.8f,0.2f,0.9f}});
-
-				// ADI (Artificial Horizon)
-				{
-					auto ang = aircraft_angles(aircraft);
-
-					float pitch_rad = std::asin(glm::clamp(-ang.front.y, -1.0f, 1.0f));
-					float pitch_deg = pitch_rad / RADIANS_MAX * 360.0f;
-
-					glm::vec3 world_up = {0,-1,0};
-					glm::vec3 right_dir = glm::normalize(glm::cross(ang.front, world_up));
-					glm::vec3 vert_dir = glm::normalize(glm::cross(right_dir, ang.front));
-					float roll_rad = std::atan2(glm::dot(ang.up, right_dir), glm::dot(ang.up, vert_dir));
-
-					auto& adi = world.settings.hud.adi;
-
-					canvas_add(world.canvas, canvas::hud::FilledArc{adi.position, adi.radius, roll_rad, roll_rad + RADIANS_MAX/2, adi.ground_color});
-					canvas_add(world.canvas, canvas::hud::FilledArc{adi.position, adi.radius, roll_rad + RADIANS_MAX/2, roll_rad, adi.sky_color});
-
-					float pitch_scale = adi.radius * 0.85f / 30.0f;
-					float horizon_off = -pitch_deg * pitch_scale;
-					glm::vec2 up_dir = {-std::sin(roll_rad), std::cos(roll_rad)};
-					glm::vec2 h_dir = {std::cos(roll_rad), std::sin(roll_rad)};
-					glm::vec2 h_center = adi.position + up_dir * glm::clamp(horizon_off, -adi.radius, adi.radius);
-					canvas_add(world.canvas, canvas::hud::Line{
-						.p0 = h_center - h_dir * (adi.radius * 0.95f),
-						.p1 = h_center + h_dir * (adi.radius * 0.95f),
-						.color = adi.color,
-					});
-
-					for (int rel = -25; rel <= 25; rel += 5) {
-						if (rel == 0) continue;
-						float off = -(pitch_deg - rel) * pitch_scale;
-						if (std::abs(off) > adi.radius * 1.1f) continue;
-						glm::vec2 lc = adi.position + up_dir * off;
-						bool is_10 = (std::abs(rel) % 10 == 0);
-						float hl = is_10 ? adi.radius * 0.35f : adi.radius * 0.20f;
-						canvas_add(world.canvas, canvas::hud::Line{
-							.p0 = lc - h_dir * hl,
-							.p1 = lc + h_dir * hl,
-							.color = adi.color,
-						});
-					}
-
-					glm::vec2 ct = adi.position + up_dir * (adi.radius + 0.012f);
-					float cs = 0.012f;
-					canvas_add(world.canvas, canvas::hud::FilledTriangle{
-						.p0 = ct,
-						.p1 = ct - up_dir * cs + h_dir * cs * 0.7f,
-						.p2 = ct - up_dir * cs - h_dir * cs * 0.7f,
-						.color = {1,0.6f,0,0.9f},
-					});
-					canvas_add(world.canvas, canvas::hud::Circle{adi.position, adi.radius, adi.color});
-				}
-			}
-		}
-	}
-}
+} // namespace sys

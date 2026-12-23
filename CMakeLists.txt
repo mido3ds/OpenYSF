@@ -6,6 +6,7 @@ if(APPLE)
 endif()
 
 option(OPENYSF_PEDANTIC_BUILD "Enable pedantic warnings during build" OFF)
+set(OPENYSF_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets" CACHE PATH "Default directory of the user's YSFLIGHT files, override at runtime by --assets or env OPENYSF_ASSETS_DIR")
 
 if (CMAKE_BUILD_TYPE STREQUAL "")
 	set(CMAKE_BUILD_TYPE Debug)
@@ -26,6 +27,9 @@ set(CMAKE_BUILD_RPATH "$ORIGIN")
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+
+# the pinned SDL2, freetype and others declare a minimum that CMake >= 4 refuses
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 include(CPM)
 CPMAddPackage(
@@ -82,6 +86,7 @@ CPMAddPackage(
 )
 
 find_package(OpenGL REQUIRED)
+find_package(Threads REQUIRED)
 
 # glad
 add_library(_glad STATIC extern/glad/src/glad.c extern/glad/include/glad/glad.h)
@@ -123,24 +128,19 @@ add_library(_implot
 target_include_directories(_implot PUBLIC extern/implot-0.16)
 target_link_libraries(_implot PRIVATE _imgui)
 
-# open-ysf
-add_executable(open-ysf
-    src/main.cpp
-    src/camera.cpp
-    src/aircraft.cpp
-    src/ground_obj.cpp
-    src/scenery.cpp
-    src/canvas.cpp
-    src/parser.h
-    src/math.h
-    src/graphics.h
-    src/imgui.h
-    src/audio.h
-    src/assets.h
+# game code, everything but main(). Globbed so that adding a file doesn't touch this one
+file(GLOB OPENYSF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
+list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
+add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES})
+
+# a bad index stops a debug build, and any test, instead of reading what is there (libc++ and libstdc++, MSVC does it by itself)
+target_compile_definitions(open-ysf-lib PUBLIC
+	$<$<CONFIG:Debug>:_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST>
+	$<$<CONFIG:Debug>:_GLIBCXX_ASSERTIONS>
 )
 
-target_link_libraries(open-ysf
-	PRIVATE
+target_link_libraries(open-ysf-lib
+	PUBLIC
 		mido3ds::mu
 		SDL2::SDL2
 		SDL2_image::SDL2_image
@@ -152,19 +152,16 @@ target_link_libraries(open-ysf
 		_implot
 		portable_file_dialogs
 		$<$<PLATFORM_ID:Windows>:dbghelp>
+		$<$<PLATFORM_ID:Windows>:ws2_32>
+		Threads::Threads
 		${CMAKE_DL_LIBS}
 )
 
-set_property(TARGET open-ysf
-	PROPERTY
-		CXX_STANDARD 20
-		CMAKE_CXX_STANDARD_REQUIRED YES
-		CMAKE_CXX_EXTENSIONS NO
-)
-
-target_compile_definitions(open-ysf
+target_compile_definitions(open-ysf-lib
 	PRIVATE
-		ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
+		OPENYSF_ASSETS_DIR="${OPENYSF_ASSETS_DIR}"
+		OPENYSF_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf"
+	PUBLIC
 		$<$<PLATFORM_ID:Windows>:UNICODE;_UNICODE>
 		$<$<PLATFORM_ID:Windows>:OS_WINDOWS=1>
 		$<$<PLATFORM_ID:Linux>:OS_LINUX=1>
@@ -177,10 +174,74 @@ target_compile_definitions(open-ysf
 		$<$<CONFIG:DEBUG>:DEBUG>
 )
 
+# open-ysf
+add_executable(open-ysf src/main.cpp)
+target_link_libraries(open-ysf PRIVATE open-ysf-lib)
+
+# open-ysf-tests, run them by: ctest --test-dir build -j
+file(GLOB OPENYSF_TESTS_SOURCES CONFIGURE_DEPENDS tests/*.cpp tests/*.h tests/unit/*.cpp)
+add_executable(open-ysf-tests ${OPENYSF_TESTS_SOURCES})
+target_link_libraries(open-ysf-tests PRIVATE open-ysf-lib)
+# not src/ itself, its math.h would hide the standard one
+target_include_directories(open-ysf-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(open-ysf-tests PRIVATE OPENYSF_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+target_compile_options(open-ysf-tests PRIVATE -UNDEBUG) # mu_assert() of the tests must check in a Release build too
+
+# the executable lists its own suites, one ctest test for each
+enable_testing()
+add_custom_command(TARGET open-ysf-tests POST_BUILD
+	COMMAND open-ysf-tests --ctest ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-suites.cmake
+	BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-suites.cmake
+)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-ctest.cmake "include(\"${CMAKE_CURRENT_BINARY_DIR}/open-ysf-suites.cmake\" OPTIONAL)\n")
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_BINARY_DIR}/open-ysf-ctest.cmake)
+
+# end-to-end tests, each file drives the real game in its own ctest test
+find_package(Python3 3.8 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+	set(E2E_SHARDS_test_assets_aircraft 4) # takes long, runs as that many tests at once
+	set(E2E_SHARDS_test_assets_crash 2)
+	set(E2E_SHARDS_test_assets_missions 6)
+	set(E2E_SHARDS_test_assets_winning 2)
+	file(GLOB E2E_FILES CONFIGURE_DEPENDS tests/e2e/test_*.py)
+	foreach(E2E_FILE ${E2E_FILES})
+		get_filename_component(E2E_NAME ${E2E_FILE} NAME_WE)
+		set(E2E_SHARDS 1)
+		if(DEFINED E2E_SHARDS_${E2E_NAME})
+			set(E2E_SHARDS ${E2E_SHARDS_${E2E_NAME}})
+		endif()
+		math(EXPR E2E_LAST "${E2E_SHARDS} - 1")
+		foreach(E2E_SHARD RANGE ${E2E_LAST})
+			set(E2E_TEST e2e_${E2E_NAME})
+			if(E2E_SHARDS GREATER 1)
+				string(APPEND E2E_TEST _${E2E_SHARD})
+			endif()
+			add_test(NAME ${E2E_TEST} COMMAND ${Python3_EXECUTABLE} ${E2E_FILE})
+			set_tests_properties(${E2E_TEST} PROPERTIES
+				ENVIRONMENT "OPENYSF_EXE=$<TARGET_FILE:open-ysf>;OPENYSF_SHARD=${E2E_SHARD}/${E2E_SHARDS};PYTHONDONTWRITEBYTECODE=1"
+				SKIP_RETURN_CODE 77
+				TIMEOUT 600
+			)
+		endforeach()
+	endforeach()
+else()
+	message(WARNING "no Python 3, the end-to-end tests of tests/e2e are left out")
+endif()
+
+set_property(TARGET open-ysf-lib open-ysf open-ysf-tests
+	PROPERTY
+		CXX_STANDARD 20
+		CMAKE_CXX_STANDARD_REQUIRED YES
+		CMAKE_CXX_EXTENSIONS NO
+)
+
 if (${OPENYSF_PEDANTIC_BUILD})
-	target_compile_options(open-ysf
-		PRIVATE
-			$<$<CXX_COMPILER_ID:MSVC>:/W4 /NODEFAULTLIB:library>
-			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types>
+	# what isn't given a value is zero, that's how the code is written
+	target_compile_options(open-ysf-lib
+		PUBLIC
+			$<$<CXX_COMPILER_ID:MSVC>:/W4>
+			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types -Wno-missing-field-initializers>
 	)
+	# only our own code has to be without warnings
+	target_include_directories(open-ysf-lib SYSTEM PUBLIC $<TARGET_PROPERTY:mu,INTERFACE_INCLUDE_DIRECTORIES>)
 endif()
