@@ -50,7 +50,7 @@ static void _hold(World& world) {
 	pilot_command(_player(world), {.task = PilotTask::CIRCLE, .altitude = 1500, .speed = 150});
 }
 
-TEST_SUITE(test_mode_free_flight) {
+TEST_SUITE_TWICE(test_mode_free_flight) {
 	World world {};
 	_start(world, {.kind = ModeKind::FREE_FLIGHT});
 	auto& self = _player(world);
@@ -67,7 +67,7 @@ TEST_SUITE(test_mode_free_flight) {
 	mu_test(world.flight_result.score > 0 && world.flight_result.time > 20);
 }
 
-TEST_SUITE(test_mode_crash) {
+TEST_SUITE_TWICE(test_mode_crash) {
 	World world {};
 	_start(world, {.kind = ModeKind::FREE_FLIGHT, .start = "AIR"});
 	mu_test(!aircraft_on_ground(_player(world)));
@@ -90,7 +90,7 @@ TEST_SUITE(test_mode_crash) {
 	mu_test(!world.mode.is_running);
 }
 
-TEST_SUITE(test_mode_air_combat) {
+TEST_SUITE_TWICE(test_mode_air_combat) {
 	World world {};
 	_start(world, {.kind = ModeKind::AIR_COMBAT, .opponents = 3, .wingmen = 2, .wingman_level = 5, .opponent_level = 1});
 	mu_test(world.aircrafts.size() == 6 && mode_opponents_left(world) == 3);
@@ -118,7 +118,7 @@ TEST_SUITE(test_mode_air_combat) {
 }
 
 // all by computers, against one that shoots back and one that only circles
-TEST_SUITE(test_mode_air_combat_fight) {
+TEST_SUITE_TWICE(test_mode_air_combat_fight) {
 	for (const int rounds : {5000, 0}) {
 		World world {};
 		_start(world, {.kind = ModeKind::AIR_COMBAT, .opponent_level = 1});
@@ -132,7 +132,7 @@ TEST_SUITE(test_mode_air_combat_fight) {
 	}
 }
 
-TEST_SUITE(test_mode_endurance) {
+TEST_SUITE_TWICE(test_mode_endurance) {
 	World world {};
 	_start(world, {.kind = ModeKind::ENDURANCE, .opponents = 2, .minutes = 1});
 	_hold(world);
@@ -159,7 +159,7 @@ TEST_SUITE(test_mode_endurance) {
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 3);
 }
 
-TEST_SUITE(test_mode_intercept) {
+TEST_SUITE_TWICE(test_mode_intercept) {
 	World world {};
 	_start(world, {.kind = ModeKind::INTERCEPT, .opponents = 2, .attackers = {.bombs = true, .escort = true}, .waves = 2});
 	mu_test(aircraft_on_ground(_player(world)));
@@ -183,7 +183,7 @@ TEST_SUITE(test_mode_intercept) {
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 8);
 }
 
-TEST_SUITE(test_mode_intercept_ends) {
+TEST_SUITE_TWICE(test_mode_intercept_ends) {
 	World world {};
 	_start(world, {.kind = ModeKind::INTERCEPT});
 	const auto facilities = world.mode.facilities;
@@ -226,7 +226,7 @@ TEST_SUITE(test_mode_intercept_ends) {
 	}
 }
 
-TEST_SUITE(test_mode_close_air_support) {
+TEST_SUITE_TWICE(test_mode_close_air_support) {
 	World world {};
 	_start(world, {.kind = ModeKind::CLOSE_AIR_SUPPORT, .opponents = 2, .waves = 1});
 	_hold(world);
@@ -246,7 +246,7 @@ TEST_SUITE(test_mode_close_air_support) {
 }
 
 // sceneries of islands and of nothing but water
-TEST_SUITE(test_modes_need_land) {
+TEST_SUITE_TWICE(test_modes_need_land) {
 	const auto start = [](World& world, ModeKind kind, const char* scenery) {
 		_init(world);
 		world.scenery_templates["TEST_SEA"] = {.name = "TEST_SEA", .fld = fixture_path("scenery/hills.fld"), .stp = fixture_path("modes/base.stp")};
@@ -270,7 +270,7 @@ TEST_SUITE(test_modes_need_land) {
 }
 
 // some islands are ground objects with a deck, and what stands there isn't inside of the hill
-TEST_SUITE(test_vehicle_is_placed_on_top) {
+TEST_SUITE_TWICE(test_vehicle_is_placed_on_top) {
 	World world {};
 	_start(world, {.kind = ModeKind::FREE_FLIGHT});
 	const auto near = glm::vec3{-9000 - 120, 0, 0}; // the first place that it tries is the carrier
@@ -284,7 +284,7 @@ TEST_SUITE(test_vehicle_is_placed_on_top) {
 	mu_test(world.ground_objs.size() == count);
 }
 
-TEST_SUITE(test_mode_ground_to_air) {
+TEST_SUITE_TWICE(test_mode_ground_to_air) {
 	World world {};
 	_start(world, {.kind = ModeKind::GROUND_TO_AIR, .opponents = 2, .waves = 1});
 	mu_test(world.camera.aircraft == nullptr && world.aircrafts.empty());
@@ -327,7 +327,7 @@ TEST_SUITE(test_mode_ground_to_air) {
 }
 
 // the computer flies for the player, straight to the next gate
-TEST_SUITE(test_mode_race) {
+TEST_SUITE_TWICE(test_mode_race) {
 	World world {};
 	_start(world, {.kind = ModeKind::RACE, .start = "AIR", .opponents = 1, .laps = 2});
 	const auto& race = world.mode.race;
@@ -352,7 +352,7 @@ TEST_SUITE(test_mode_race) {
 	mu_test(race.racers[1].passed > 5); // the computer knows the way too
 }
 
-TEST_SUITE(test_race_gate) {
+TEST_SUITE_TWICE(test_race_gate) {
 	World world {};
 	_start(world, {.kind = ModeKind::RACE, .start = "AIR", .opponents = 0});
 	auto& race = world.mode.race;
@@ -373,7 +373,7 @@ TEST_SUITE(test_race_gate) {
 	mu_test(!world_segment_hit(world, {0, -1, 4400}, {0, -1, 4600}, -1, hit));
 }
 
-TEST_SUITE(test_mode_refused) {
+TEST_SUITE_TWICE(test_mode_refused) {
 	World world {};
 	_init(world);
 	sim_advance(world, SIM_DT);

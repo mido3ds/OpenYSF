@@ -6,7 +6,7 @@
 // What play-testing of all missions and game modes found. Each of these made fights unfair, or flew aircraft into the ground.
 
 // A gunner doesn't hold his gun still: bursts that spread around the target, with pauses.
-TEST_SUITE(test_fight_gunner_spreads) {
+TEST_SUITE_TWICE(test_fight_gunner_spreads) {
 	World world {};
 	weapons_world_init(world);
 	weapons_add(world, "gunship.dat", {0, -3000, 0}, 0, 200);
@@ -33,7 +33,7 @@ TEST_SUITE(test_fight_gunner_spreads) {
 }
 
 // who flies head-on at something with turrets shoots it down, and doesn't slow down in front of them
-TEST_SUITE(test_fight_bomber_head_on) {
+TEST_SUITE_TWICE(test_fight_bomber_head_on) {
 	World world {};
 	weapons_world_init(world);
 	auto& bomber = weapons_add(world, "bomber.dat", {0, -3000, 5000}, 1, 100, 180);
@@ -53,7 +53,7 @@ TEST_SUITE(test_fight_bomber_head_on) {
 }
 
 // Missiles at a ship from below what its launchers can point at, as many as it takes, and away before its guns reach it.
-TEST_SUITE(test_fight_ship) {
+TEST_SUITE_TWICE(test_fight_ship) {
 	World world {};
 	weapons_world_init(world);
 	weapons_add_ground(world, "ship.dat", {0, 0, 15000}, 1).can_be_target = true;
@@ -79,7 +79,7 @@ TEST_SUITE(test_fight_ship) {
 	mu_test(highest < 6);
 }
 
-TEST_SUITE(test_fight_two_targets) {
+TEST_SUITE_TWICE(test_fight_two_targets) {
 	World world {};
 	weapons_world_init(world);
 	weapons_add_ground(world, "ship.dat", {0, 0, 9000}, 1).can_be_target = true;
@@ -93,7 +93,7 @@ TEST_SUITE(test_fight_two_targets) {
 }
 
 // a new order in a dive, as after a fight
-TEST_SUITE(test_fight_dive_ends) {
+TEST_SUITE_TWICE(test_fight_dive_ends) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -112,7 +112,7 @@ TEST_SUITE(test_fight_dive_ends) {
 }
 
 // Faster than its thrust can keep it isn't a reason to go down, only slow is one.
-TEST_SUITE(test_fight_fast_and_level) {
+TEST_SUITE_TWICE(test_fight_fast_and_level) {
 	const FlightState fast { .airspeed = 400, .altitude = 100, .ground_speed = 400, .stall_speed = 45, .excess = -0.2f };
 	mu_test(pilot_climb_to(fast, 1000, 390) >= 0);
 	mu_test(pilot_climb_to(fast, 1000, 250) > 5);
@@ -122,7 +122,7 @@ TEST_SUITE(test_fight_fast_and_level) {
 }
 
 // Who comes down fast to a leader who is low has to level off before he is at the margin, 60 m are 2 s then.
-TEST_SUITE(test_fight_levels_off_in_time) {
+TEST_SUITE_TWICE(test_fight_levels_off_in_time) {
 	World world {};
 	airfield_world_init(world);
 	auto& self = world.aircrafts[0];
@@ -141,7 +141,7 @@ TEST_SUITE(test_fight_levels_off_in_time) {
 
 // The formations of the missions have few metres between the wings. All find their place while the leader circles, and
 // nobody touches anybody.
-TEST_SUITE(test_fight_formation_in_turn) {
+TEST_SUITE_TWICE(test_fight_formation_in_turn) {
 	World world {};
 	airfield_world_init(world);
 	airfield_put_in_air(world.aircrafts[0], {-8000, -1500, -9000}, 0, 150);
@@ -168,7 +168,7 @@ TEST_SUITE(test_fight_formation_in_turn) {
 }
 
 // beside each other after a take off, and their ways cross
-TEST_SUITE(test_fight_ways_cross) {
+TEST_SUITE_TWICE(test_fight_ways_cross) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -184,7 +184,7 @@ TEST_SUITE(test_fight_ways_cross) {
 	mu_test(nearest > 15 && world.aircrafts[a].damage.taken == 0);
 }
 
-TEST_SUITE(test_fight_friends_do_not_count) {
+TEST_SUITE_TWICE(test_fight_friends_do_not_count) {
 	World world {};
 	weapons_world_init(world);
 	for (int iff = 0; iff < 2; iff++) {
@@ -204,7 +204,7 @@ TEST_SUITE(test_fight_friends_do_not_count) {
 }
 
 // "F" is the key of the player, but the autopilot that fights for him has to press it
-TEST_SUITE(test_fight_autopilot_dispenses_flares) {
+TEST_SUITE_TWICE(test_fight_autopilot_dispenses_flares) {
 	for (const bool fights : {false, true}) {
 		World world {};
 		weapons_world_init(world);

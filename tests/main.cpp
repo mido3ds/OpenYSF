@@ -12,6 +12,7 @@ constexpr int EXIT_SKIPPED = 77; // the same convention as automake and ctest's 
 struct TestSuite {
 	const char* name;
 	void (*fn)();
+	bool is_realistic;
 };
 
 // function static, because suites register before main() in any order
@@ -23,8 +24,8 @@ static mu::Vec<TestSuite>& _suites() {
 const char* test_skip_reason = nullptr;
 bool test_is_realistic = false;
 
-int test_register(const char* name, void (*fn)()) {
-	_suites().push_back(TestSuite { .name = name, .fn = fn });
+int test_register(const char* name, void (*fn)(), bool is_realistic) {
+	_suites().push_back(TestSuite { .name = name, .fn = fn, .is_realistic = is_realistic });
 	return 0;
 }
 
@@ -67,6 +68,7 @@ int main(int argc, char* argv[]) {
 		test_skip_reason = nullptr;
 		assets_dir_set(assets_dir); // suites with fixtures change it
 		realism_dir_set(realism);
+		test_is_realistic = suite.is_realistic;
 		SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", "", 1); // the options of the user stay out of the tests
 		suite.fn();
 		if (test_skip_reason) {

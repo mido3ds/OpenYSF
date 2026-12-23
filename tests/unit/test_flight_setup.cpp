@@ -30,7 +30,7 @@ static FlightSetup _combat() {
 	return setup;
 }
 
-TEST_SUITE(test_flight_setup_combat) {
+TEST_SUITE_TWICE(test_flight_setup_combat) {
 	World world {};
 	_world_init(world);
 	world.scenery_templates["TEST_FIELD"].stp = fixture_path("scenery/air.stp");
@@ -73,7 +73,7 @@ TEST_SUITE(test_flight_setup_combat) {
 	mu_test(world.aircrafts.size() == 4);
 }
 
-TEST_SUITE(test_flight_setup_parked) {
+TEST_SUITE_TWICE(test_flight_setup_parked) {
 	World world {};
 	_world_init(world);
 	auto setup = _combat();
@@ -92,7 +92,7 @@ TEST_SUITE(test_flight_setup_parked) {
 	}
 }
 
-TEST_SUITE(test_flight_setup_wrong_names) {
+TEST_SUITE_TWICE(test_flight_setup_wrong_names) {
 	World world {};
 	_world_init(world);
 	auto setup = _combat();
@@ -123,7 +123,7 @@ TEST_SUITE(test_flight_setup_wrong_names) {
 	mu_test(world.aircraft_templates.contains(usual.player.aircraft));
 }
 
-TEST_SUITE(test_flight_loadout) {
+TEST_SUITE_TWICE(test_flight_loadout) {
 	auto self = aircraft_new(_fighter_template());
 	aircraft_load(self, test_is_realistic);
 	mu_defer(aircraft_unload(self));
@@ -164,7 +164,7 @@ TEST_SUITE(test_flight_loadout) {
 	mu_test(std::abs(self.mass.fuel - 2 * half) < 1);
 }
 
-TEST_SUITE(test_flight_loadout_without_places) {
+TEST_SUITE_TWICE(test_flight_loadout_without_places) {
 	assets_dir_set(OPENYSF_FIXTURES_DIR);
 	auto self = aircraft_new({.short_name = "TEST_PLANE", .dat = fixture_path("aircraft/plane.dat"), .dnm = fixture_path("aircraft/plane.dnm")});
 	aircraft_load(self, test_is_realistic);
@@ -178,7 +178,7 @@ TEST_SUITE(test_flight_loadout_without_places) {
 	mu_test(self.mass.fuel == 2000);
 }
 
-TEST_SUITE(test_flight_conditions) {
+TEST_SUITE_TWICE(test_flight_conditions) {
 	World world {};
 	flight_conditions_apply(world, {.hour = 21.5f, .wind_from = 270, .wind_speed = 20, .visibility = 3000, .clouds = 2, .turbulence = 4});
 	mu_test(world.environment.hour == 21.5f);
@@ -199,7 +199,7 @@ TEST_SUITE(test_flight_conditions) {
 	mu_test(flight_conditions_of(world).wind_from == 0);
 }
 
-TEST_SUITE(test_flight_formations) {
+TEST_SUITE_TWICE(test_flight_formations) {
 	for (const auto formation : {FlightFormation::NONE, FlightFormation::DIAMOND, FlightFormation::DELTA}) {
 		for (int i = 0; i < FLIGHT_WINGMEN_MAX; i++) {
 			const auto place = flight_formation_place(formation, i);
@@ -212,7 +212,7 @@ TEST_SUITE(test_flight_formations) {
 	}
 }
 
-TEST_SUITE(test_flight_demo) {
+TEST_SUITE_TWICE(test_flight_demo) {
 	World world {};
 	_world_init(world);
 	flight_demo_begin(world, "TEST_FIGHTER", 2);

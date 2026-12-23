@@ -1,6 +1,6 @@
 # Realistic flight
 
-Status: specification of 2026-12-24, nothing of it is written yet.
+Status: specification of 2026-12-24. Step 1 of the *Order of the work* is written, so both flights are still the same.
 
 Aircraft shall fly as the real ones do, and still be flown with a keyboard and a mouse. Two things are in the way. Many numbers of
 the original `.dat` files are far from real: an F-15C can fly at full dry power for 4.8 hours. And a lot of what real air does to an

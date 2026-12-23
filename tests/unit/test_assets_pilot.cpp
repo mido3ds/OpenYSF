@@ -13,7 +13,7 @@ static void _init(World& world) {
 }
 
 // All kinds: small, big, slow roll, weak brakes, and ones that barely get slower on the way down.
-TEST_SUITE(test_assets_pilot_lands) {
+TEST_SUITE_TWICE(test_assets_pilot_lands) {
 	TEST_NEEDS_ASSETS()
 
 	for (const auto* name : {"CESSNA_172R", "B747", "B777", "CONCORDE", "F-15C_EAGLE", "F-1", "KFIR", "G4M_TYPE1BOMBER", "A6M5_ZERO"}) {
@@ -38,7 +38,7 @@ TEST_SUITE(test_assets_pilot_lands) {
 
 // At its landing speed a P-51 needs almost all of its power. Whoever takes off slower than that flies, but never climbs. The nose
 // of the last two points down as long as they stand on their wheels.
-TEST_SUITE(test_assets_pilot_climbs_after_take_off) {
+TEST_SUITE_TWICE(test_assets_pilot_climbs_after_take_off) {
 	TEST_NEEDS_ASSETS()
 
 	for (const auto* name : {"P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "ALPHAJET", "AMX"}) {
@@ -57,7 +57,7 @@ TEST_SUITE(test_assets_pilot_climbs_after_take_off) {
 	}
 }
 
-TEST_SUITE(test_assets_pilot_dogfight) {
+TEST_SUITE_TWICE(test_assets_pilot_dogfight) {
 	TEST_NEEDS_ASSETS()
 
 	for (const auto& [a, b] : {std::pair{"F-15C_EAGLE", "MIG-23_FLOGGER"}, {"F-86_BLUEIMPULSE", "MIG-15_FAGOT"}, {"B-52_STRATOFORTRESS", "MIG-21_FISHBED"}}) {
@@ -84,7 +84,7 @@ TEST_SUITE(test_assets_pilot_dogfight) {
 }
 
 // weak engines and steep hills
-TEST_SUITE(test_assets_pilot_dogfight_in_hills) {
+TEST_SUITE_TWICE(test_assets_pilot_dogfight_in_hills) {
 	TEST_NEEDS_ASSETS()
 
 	const auto sceneries = scenery_templates_from_dir(assets_path("scenery"));
@@ -116,7 +116,7 @@ TEST_SUITE(test_assets_pilot_dogfight_in_hills) {
 }
 
 // what the scenery sends to fly around lives, and moves
-TEST_SUITE(test_assets_pilot_traffic) {
+TEST_SUITE_TWICE(test_assets_pilot_traffic) {
 	TEST_NEEDS_ASSETS()
 
 	World world {};

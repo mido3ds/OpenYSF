@@ -29,7 +29,7 @@ static float _above_ground(const World& world, const Aircraft& self) {
 	return aircraft_altitude(self, scenery_surface_at(world.scenery, self.translation.x, self.translation.z).y);
 }
 
-TEST_SUITE(test_terrain_parked_on_slope) {
+TEST_SUITE_TWICE(test_terrain_parked_on_slope) {
 	World world {};
 	auto& self = _in_hills(world, {-950, -5.5f, 100});
 	sim_advance(world, SIM_DT);
@@ -55,7 +55,7 @@ TEST_SUITE(test_terrain_parked_on_slope) {
 	mu_test(self.damage.taken == 0);
 }
 
-TEST_SUITE(test_terrain_rolls_up_the_slope) {
+TEST_SUITE_TWICE(test_terrain_rolls_up_the_slope) {
 	World world {};
 	auto& self = _in_hills(world, {-1040, -1, 100}, {25, 0, 0});
 	self.controls.wheel_brake = false;
@@ -68,7 +68,7 @@ TEST_SUITE(test_terrain_rolls_up_the_slope) {
 	mu_test(self.damage.taken == 0);
 }
 
-TEST_SUITE(test_terrain_landing_on_plateau) {
+TEST_SUITE_TWICE(test_terrain_landing_on_plateau) {
 	World good {}, hill {};
 	auto& self = _in_hills(good, {1100, -82, 500}, {60, 2, 0});
 	sim_advance(good, 15);
@@ -95,7 +95,7 @@ TEST_SUITE(test_terrain_landing_on_plateau) {
 }
 
 // 60 degrees up to the east from x=0, as mountains are
-TEST_SUITE(test_terrain_wreck_stays_below_the_summit) {
+TEST_SUITE_TWICE(test_terrain_wreck_stays_below_the_summit) {
 	World world {};
 	auto& self = _in_hills(world, {-100, -300, 3000}, {200, 0, 0});
 	auto mountain = std::move(world.scenery.root_fld.terr_meshes[0]); // the slope of the file, 100 x 200 m
@@ -121,7 +121,7 @@ TEST_SUITE(test_terrain_wreck_stays_below_the_summit) {
 }
 
 // BASEELV: y=0 is that high above the sea
-TEST_SUITE(test_terrain_base_elevation) {
+TEST_SUITE_TWICE(test_terrain_base_elevation) {
 	const auto drag = [](float altitude, float base_elevation) {
 		World world {};
 		auto& self = _in_hills(world, {0, -altitude, 0}, {150, 0, 0});

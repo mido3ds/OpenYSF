@@ -26,7 +26,7 @@ static void _climb_to(World& world, Aircraft& self, float height) {
 }
 
 // the throttle climbs and sinks, and what the pilot leaves alone hovers
-TEST_SUITE(test_helicopter_hover) {
+TEST_SUITE_TWICE(test_helicopter_hover) {
 	World world {};
 	auto& self = _helicopter(world);
 	mu_test(self.rotor.exists && self.rotor.hover_throttle == 0.8f);
@@ -58,7 +58,7 @@ TEST_SUITE(test_helicopter_hover) {
 }
 
 // A tap of the throttle key is a tenth of its way. Tapped down after a climb it finds the place where it holds its height.
-TEST_SUITE(test_helicopter_hovers_by_taps) {
+TEST_SUITE_TWICE(test_helicopter_hovers_by_taps) {
 	for (float throttle = 1; throttle > 0.9f; throttle -= 0.01f) {
 		World world {};
 		auto& self = _helicopter(world);
@@ -74,7 +74,7 @@ TEST_SUITE(test_helicopter_hovers_by_taps) {
 }
 
 // at MAXSPEED with the stick at its end, a turn takes the nose with it, and it stops by itself
-TEST_SUITE(test_helicopter_flies_forward) {
+TEST_SUITE_TWICE(test_helicopter_flies_forward) {
 	World world {};
 	auto& self = _helicopter(world);
 	_climb_to(world, self, 100);
@@ -112,7 +112,7 @@ TEST_SUITE(test_helicopter_flies_forward) {
 	mu_test(glm::dot(self.velocity, self.orientation * glm::vec3{1, 0, 0}) > 5);
 }
 
-TEST_SUITE(test_helicopter_pedals) {
+TEST_SUITE_TWICE(test_helicopter_pedals) {
 	World world {};
 	auto& self = _helicopter(world);
 	_climb_to(world, self, 50);
@@ -128,7 +128,7 @@ TEST_SUITE(test_helicopter_pedals) {
 }
 
 // without fuel it comes down
-TEST_SUITE(test_helicopter_without_fuel) {
+TEST_SUITE_TWICE(test_helicopter_without_fuel) {
 	World world {};
 	auto& self = _helicopter(world);
 	_climb_to(world, self, 100);
@@ -141,7 +141,7 @@ TEST_SUITE(test_helicopter_without_fuel) {
 }
 
 // it hovers over the ship that it took off from, and lands on it again
-TEST_SUITE(test_helicopter_follows_ship) {
+TEST_SUITE_TWICE(test_helicopter_follows_ship) {
 	World world {};
 	airfield_world_init(world);
 	world.camera.aircraft = nullptr;
@@ -174,7 +174,7 @@ TEST_SUITE(test_helicopter_follows_ship) {
 }
 
 // all of the original ones take off, reach MAXSPEED, stop and land
-TEST_SUITE(test_assets_helicopter) {
+TEST_SUITE_TWICE(test_assets_helicopter) {
 	TEST_NEEDS_ASSETS();
 	int count = 0;
 	for (const auto& [name, aircraft_template] : aircraft_templates_from_dir(assets_path("aircraft"))) {

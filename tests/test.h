@@ -9,11 +9,18 @@
 
 // A suite is one function full of mu_test(). A failing mu_test() ends the process,
 // so ctest runs every suite in its own process.
-int test_register(const char* name, void (*fn)());
+int test_register(const char* name, void (*fn)(), bool is_realistic = false);
 
 #define TEST_SUITE(name) \
 	static void name(); \
 	static const int _registered_##name = test_register(#name, name); \
+	static void name()
+
+// Two suites, <name> and <name>_realistic: the flight of before has to pass it, and the realistic one too
+#define TEST_SUITE_TWICE(name) \
+	static void name(); \
+	static const int _registered_##name = test_register(#name, name), \
+		_registered_realistic_##name = test_register(#name "_realistic", name, true); \
 	static void name()
 
 // Settings::realistic_flight of the worlds that a suite makes. fixture_world_init() gives it to them, others have to do it.

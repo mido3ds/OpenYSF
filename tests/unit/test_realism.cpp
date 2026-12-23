@@ -109,6 +109,14 @@ static bool _is_original(const AircraftTemplate& self) {
 	return _is_same(aircraft_dat(self, true), datmap_from_dat_file(self.dat));
 }
 
+// without this the second runs of all suites that are registered twice would prove nothing
+TEST_SUITE_TWICE(test_realism_runs_twice) {
+	World world {};
+	fixture_world_init(world);
+	sim_advance(world, SIM_DT);
+	mu_test(world.is_realistic == test_is_realistic && world.aircrafts[0].is_realistic == test_is_realistic);
+}
+
 TEST_SUITE(test_realism_files_laid_over) {
 	LogCounter logs;
 	realism_dir_set(fixture_path("realism"));

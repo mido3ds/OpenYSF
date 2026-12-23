@@ -212,7 +212,7 @@ static bool _is_somewhere(const World& world) {
 }
 
 // everything of a flight but the window: a player who does this and that, a computer who fights him, a tank, and a frame
-TEST_SUITE(test_fuzz_flights) {
+TEST_SUITE_TWICE(test_fuzz_flights) {
 	Fuzz fuzz;
 	const FuzzTemplates templates(fuzz);
 	const auto others = fuzz.files_with({".acp", ".ist"});
@@ -288,7 +288,7 @@ TEST_SUITE(test_fuzz_flights) {
 	}
 }
 
-TEST_SUITE(test_fuzz_missions) {
+TEST_SUITE_TWICE(test_fuzz_missions) {
 	Fuzz fuzz;
 	const FuzzTemplates templates(fuzz);
 	for (const auto& file : fuzz.files_with({".yfs"})) {

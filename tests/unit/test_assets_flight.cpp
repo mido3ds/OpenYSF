@@ -104,7 +104,7 @@ static float _error_percent(float value, float reference) {
 	return (value / reference - 1) * 100;
 }
 
-TEST_SUITE(test_assets_flight_cruise) {
+TEST_SUITE_TWICE(test_assets_flight_cruise) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		_put_in_air(self, ref.cruise_altitude, ref.cruise_speed * 0.9f);
@@ -130,7 +130,7 @@ TEST_SUITE(test_assets_flight_cruise) {
 	});
 }
 
-TEST_SUITE(test_assets_flight_top_speed) {
+TEST_SUITE_TWICE(test_assets_flight_top_speed) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		_put_in_air(self, ref.cruise_altitude, ref.max_speed * 0.9f);
@@ -149,7 +149,7 @@ TEST_SUITE(test_assets_flight_top_speed) {
 	});
 }
 
-TEST_SUITE(test_assets_flight_approach) {
+TEST_SUITE_TWICE(test_assets_flight_approach) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		_put_in_air(self, 300, ref.landing_speed);
@@ -174,7 +174,7 @@ TEST_SUITE(test_assets_flight_approach) {
 	});
 }
 
-TEST_SUITE(test_assets_flight_landing) {
+TEST_SUITE_TWICE(test_assets_flight_landing) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		// sinks by 1 m/s, main wheels are 0.5 m above the ground
@@ -215,7 +215,7 @@ TEST_SUITE(test_assets_flight_landing) {
 	});
 }
 
-TEST_SUITE(test_assets_flight_take_off) {
+TEST_SUITE_TWICE(test_assets_flight_take_off) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		// stands still without brakes and with idle engine
@@ -248,7 +248,7 @@ TEST_SUITE(test_assets_flight_take_off) {
 
 // The stick is held half back from the beginning. With a tail wheel that keeps the tail down, and the wings of SPITFIRE
 // and HURRICANE make too much drag then, so pilots push the stick first.
-TEST_SUITE(test_assets_flight_take_off_by_trim) {
+TEST_SUITE_TWICE(test_assets_flight_take_off_by_trim) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		if (self.landing_gear.wheels[2].z < self.landing_gear.wheels[0].z) {
@@ -270,7 +270,7 @@ TEST_SUITE(test_assets_flight_take_off_by_trim) {
 	});
 }
 
-TEST_SUITE(test_assets_flight_stall) {
+TEST_SUITE_TWICE(test_assets_flight_stall) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		const float crit = self.cl_consts.aoa_crit_pos;
@@ -303,7 +303,7 @@ TEST_SUITE(test_assets_flight_stall) {
 }
 
 // aircraft_load() ignores the ones that nothing can fly with, but these fly, helicopters too
-TEST_SUITE(test_assets_flight_reference_values_are_used) {
+TEST_SUITE_TWICE(test_assets_flight_reference_values_are_used) {
 	TEST_NEEDS_ASSETS();
 	struct Log : LogCounter {
 		int ignored = 0;
@@ -325,7 +325,7 @@ TEST_SUITE(test_assets_flight_reference_values_are_used) {
 }
 
 // CATEGORY says how many g the wings hold, and the stick alone can't ask for more
-TEST_SUITE(test_assets_flight_g_limit) {
+TEST_SUITE_TWICE(test_assets_flight_g_limit) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		const float allowed = self.crash.load_max / LOAD_BREAKS;
@@ -351,7 +351,7 @@ TEST_SUITE(test_assets_flight_g_limit) {
 }
 
 // Straight up with the nozzles down and nobody at the stick.
-TEST_SUITE(test_assets_flight_vertical_take_off) {
+TEST_SUITE_TWICE(test_assets_flight_vertical_take_off) {
 	TEST_NEEDS_ASSETS();
 	int count = 0;
 	_for_each_aircraft([&](World& world, Aircraft& self, const Reference&) {
@@ -381,7 +381,7 @@ TEST_SUITE(test_assets_flight_vertical_take_off) {
 }
 
 // The starts in the air of the shipped sceneries, and the player doesn't touch the stick
-TEST_SUITE(test_assets_flight_hands_off) {
+TEST_SUITE_TWICE(test_assets_flight_hands_off) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		constexpr float ALTITUDE = 3300;
