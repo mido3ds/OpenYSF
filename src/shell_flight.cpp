@@ -215,43 +215,65 @@ static mu::Vec<mu::Str> _vehicle_names(const World& world) {
 	return names;
 }
 
-// what the command line of the manual has for these: Airplane Field Stealth Escort HeavyBomber Bomb NEnemy NWingmen
+// what the command line of the manual has for these: Airplane Field Stealth Escort HeavyBomber Bomb NEnemy NWingmen WingmenLvl
 void shell_draw_mode_setup(World& world) {
 	auto& self = world.shell;
 	auto& setup = self.setup;
 	auto& ui = self.ui;
-	constexpr int WINGMEN_MAX = 2;
+	constexpr int WINGMEN_MAX = 2, LEVEL_MAX = 5, LAPS_MAX = 10;
+	const auto mode = setup.mode;
+	const bool waves = mode == FlightMode::INTERCEPT || mode == FlightMode::GROUND_TO_AIR;
 	if (!self.error.empty()) {
 		ui_note(ui, self.error, true);
 	}
-	switch (setup.mode) {
+	switch (mode) {
 	case FlightMode::ENDURANCE:         ui_note(ui, "Enemies come one after the other. How many do you shoot down in 15 minutes?"); break;
-	case FlightMode::INTERCEPT:         ui_note(ui, "Bombers are on their way. Protect your base for 15 minutes."); break;
+	case FlightMode::INTERCEPT:         ui_note(ui, "Bombers are on their way. Take off and protect your base."); break;
 	case FlightMode::CLOSE_AIR_SUPPORT: ui_note(ui, "Tanks drive to your base. Stop them."); break;
 	case FlightMode::GROUND_TO_AIR:     ui_note(ui, "Protect the base from the ground, by an anti-aircraft vehicle."); break;
+	case FlightMode::RACE:              ui_note(ui, "Through all the gates, faster than the others."); break;
 	default: break;
 	}
 	ui_gap(ui);
-	if (ui_choice(ui, "Field", setup.scenery, shell_scenery_names(world))) {
+
+	auto fields = shell_scenery_names(world);
+	if (mode == FlightMode::RACE) {
+		std::erase_if(fields, [&world](const mu::Str& name) { return !world.scenery_templates.at(name).is_airrace; });
+		if (!fields.empty() && std::find(fields.begin(), fields.end(), setup.scenery) == fields.end()) {
+			setup.scenery = fields[0];
+			_field_changed(self);
+		}
+	}
+	if (ui_choice(ui, "Field", setup.scenery, fields)) {
 		_field_changed(self);
 	}
-	if (setup.mode == FlightMode::GROUND_TO_AIR) {
+	if (mode == FlightMode::GROUND_TO_AIR) {
 		if (self.vehicles.empty()) {
 			self.vehicles = _vehicle_names(world);
 			setup.vehicle = self.vehicles.empty() ? mu::Str() : self.vehicles[0];
 		}
 		ui_choice(ui, "Vehicle", setup.vehicle, self.vehicles);
-	} else {
-		if (ui_choice(ui, "Aircraft", setup.player.aircraft, shell_aircraft_names(world))) {
-			setup.player.loadout = {};
-		}
-		ui_number(ui, "Wingmen", setup.num_wingmen, 0, WINGMEN_MAX, "%d");
+	} else if (ui_choice(ui, "Aircraft", setup.player.aircraft, shell_aircraft_names(world))) {
+		setup.player.loadout = {};
 	}
-	if (setup.mode == FlightMode::ENDURANCE) {
+
+	if (mode == FlightMode::RACE) {
+		ui_number(ui, "Others in the race", setup.num_enemies, 1, FLIGHT_ENEMIES_MAX, "%d");
+		ui_number(ui, "Laps", setup.laps, 1, LAPS_MAX, "%d");
+	} else {
+		if (mode != FlightMode::GROUND_TO_AIR) {
+			ui_number(ui, "Wingmen", setup.num_wingmen, 0, WINGMEN_MAX, "%d");
+			ui_number(ui, "Level of wingmen", setup.wingman_level, 1, LEVEL_MAX, "%d", setup.num_wingmen > 0);
+		}
+		ui_number(ui, "Enemies at once", setup.num_enemies, 1, FLIGHT_ENEMIES_MAX, "%d");
+	}
+	if (mode != FlightMode::CLOSE_AIR_SUPPORT) { // tanks have none
+		ui_number(ui, mode == FlightMode::RACE ? "Level of the others" : "Level of enemies", setup.enemy_level, 1, LEVEL_MAX, "%d");
+	}
+	if (mode == FlightMode::ENDURANCE) {
 		ui_toggle(ui, "Use missiles", setup.missiles);
 	}
-	if (setup.mode == FlightMode::INTERCEPT || setup.mode == FlightMode::GROUND_TO_AIR) {
-		ui_number(ui, "Enemies at once", setup.num_enemies, 1, FLIGHT_ENEMIES_MAX, "%d");
+	if (waves) {
 		ui_toggle(ui, "Stealth aircraft", setup.stealth);
 		ui_toggle(ui, "Fighter escort", setup.escort);
 		ui_toggle(ui, "Heavy bombers", setup.heavy_bombers);

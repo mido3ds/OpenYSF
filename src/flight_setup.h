@@ -12,7 +12,7 @@ struct Aircraft;
 
 constexpr int FLIGHT_WINGMEN_MAX = 5, FLIGHT_ENEMIES_MAX = 5;
 
-enum class FlightMode { FREE, COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, COUNT };
+enum class FlightMode { FREE, COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, RACE, COUNT };
 
 enum class FlightFormation { NONE, DIAMOND, DELTA, COUNT };
 
@@ -58,7 +58,9 @@ struct FlightSetup {
 	FlightConditions conditions;
 
 	// of the other modes, as the command line of the manual has them
-	int num_wingmen = 1, num_enemies = 3;
+	int num_wingmen = 1, num_enemies = 3; // enemies at once, or who races with the player
+	int wingman_level = 3, enemy_level = 3; // 1 to 5
+	int laps = 2;
 	bool stealth = true, escort = true, heavy_bombers = false, bombs = true;
 	mu::Str vehicle; // GroundObjTemplate::short_name
 };

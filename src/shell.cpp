@@ -40,6 +40,7 @@ static void _draw_main(World& world) {
 	_button_to(world, "Intercept mission", ShellScreen::INTERCEPT);
 	_button_to(world, "Close air support", ShellScreen::CLOSE_AIR_SUPPORT);
 	_button_to(world, "Ground-to-air defense", ShellScreen::GROUND_TO_AIR);
+	_button_to(world, "Air race", ShellScreen::AIR_RACE);
 	_button_to(world, "Open flight", ShellScreen::OPEN);
 	_button_to(world, "Network play", ShellScreen::NETWORK);
 	_button_to(world, "Options", ShellScreen::OPTIONS);
@@ -184,14 +185,17 @@ static void _draw_network(World& world) {
 	ui_number(self.ui, "Port", form.port, 1, 65535, "%d");
 	ui_heading(self.ui, "Join a game");
 	ui_text(self.ui, "Address of the server", form.host, 200);
-	_button_for(self, "Join", ShellRequest::JOIN, !form.host.empty() && !form.user_name.empty(), 160);
+	_button_for(self, "Join", ShellRequest::JOIN, !self.is_joining && !form.host.empty() && !form.user_name.empty(), 160);
+	if (self.is_joining) {
+		ui_note(self.ui, "Waiting for the server");
+	}
 	ui_heading(self.ui, "Host a game");
 	if (ui_choice(self.ui, "Field", self.setup.scenery, shell_scenery_names(world))) {
 		self.setup.player.start.clear();
 	}
 	ui_toggle(self.ui, "Others can join", form.others_can_join);
 	ui_note(self.ui, "Nothing listens on the network before you host a game. Without this option only programs on this computer reach it.");
-	_button_for(self, "Host", ShellRequest::HOST, !form.user_name.empty(), 160);
+	_button_for(self, "Host", ShellRequest::HOST, !self.is_joining && !form.user_name.empty(), 160);
 	ui_footer(self.ui);
 	if (ui_button(self.ui, "Back", true, 160)) {
 		shell_back(world);
@@ -217,6 +221,7 @@ static const ScreenInfo SCREENS[] = {
 	{"intercept",         "Intercept mission",     shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"close-air-support", "Close air support",     shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"ground-to-air",     "Ground-to-air defense", shell_draw_mode_setup, {0, 0}, LEFT, true},
+	{"air-race",          "Air race",              shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"open",              "Open flight",           _draw_open, {0, 0}, LEFT, true},
 	{"save",              "Save flight",           _draw_save, {0, 0}, LEFT, true},
 	{"options",           "Options",               shell_draw_options, {0, 0}, LEFT, true},
@@ -268,6 +273,7 @@ static void _enable(World& world) {
 
 static void _prepare(World& world, ShellScreen screen) {
 	auto& self = world.shell;
+	const bool was_race = self.setup.mode == FlightMode::RACE;
 	switch (screen) {
 	case ShellScreen::MAIN: case ShellScreen::NEW_FLIGHT:
 		self.setup.mode = FlightMode::FREE;
@@ -277,6 +283,7 @@ static void _prepare(World& world, ShellScreen screen) {
 	case ShellScreen::INTERCEPT:         self.setup.mode = FlightMode::INTERCEPT; break;
 	case ShellScreen::CLOSE_AIR_SUPPORT: self.setup.mode = FlightMode::CLOSE_AIR_SUPPORT; break;
 	case ShellScreen::GROUND_TO_AIR:     self.setup.mode = FlightMode::GROUND_TO_AIR; break;
+	case ShellScreen::AIR_RACE:          self.setup.mode = FlightMode::RACE; break;
 	case ShellScreen::OPEN:
 		self.files.clear();
 		_add_files(self.files, assets_path("mission"), "");
@@ -300,6 +307,10 @@ static void _prepare(World& world, ShellScreen screen) {
 		quick_settings_end(world);
 		break;
 	default: break;
+	}
+	if (was_race && self.setup.mode != FlightMode::RACE) { // its field has little for the others
+		self.setup.scenery = flight_setup_default(world).scenery;
+		self.setup.player.start = world.settings.default_start;
 	}
 }
 
@@ -328,7 +339,7 @@ void shell_open(World& world, ShellScreen screen) {
 	self.ui.search.clear();
 	_prepare(world, screen);
 	if (self.in_flight) {
-		world.sim.paused = true;
+		world.sim.paused = !hook_network_state(world).plays;
 	}
 }
 
@@ -347,6 +358,10 @@ void shell_back(World& world) {
 	case ShellScreen::RESULT: self.request = ShellRequest::MAIN_MENU; break;
 	case ShellScreen::SUPPLY: self.request = ShellRequest::RESUME; break;
 	default:
+		if (self.is_joining) {
+			self.is_joining = false;
+			hook_flight_end(world);
+		}
 		if (self.screen == ShellScreen::OPTIONS) {
 			self.error = config_save(world);
 			if (!self.error.empty()) {
@@ -394,11 +409,21 @@ static mu::Str _retry(World& world) {
 static void _remember_as_default(World& world) {
 	const auto& setup = world.shell.setup;
 	auto& settings = world.settings;
-	settings.default_scenery = setup.scenery;
-	settings.default_start = setup.player.start;
+	if (setup.mode != FlightMode::RACE) {
+		settings.default_scenery = setup.scenery;
+		settings.default_start = setup.player.start;
+	}
 	settings.default_aircraft = setup.player.aircraft;
 	settings.default_night = setup.conditions.night;
 	settings.default_visibility = setup.conditions.visibility;
+}
+
+static void _network_flight_began(World& world) {
+	auto& self = world.shell;
+	self.is_joining = false;
+	self.setup_is_flown = false;
+	self.opened_path.clear();
+	_flight_began(world);
 }
 
 static void _request_handle(World& world, ShellRequest request) {
@@ -437,13 +462,18 @@ static void _request_handle(World& world, ShellRequest request) {
 			_close(world);
 		}
 		break;
-	case ShellRequest::HOST: case ShellRequest::JOIN:
-		self.error = request == ShellRequest::HOST ? hook_network_host(world, self.network) : hook_network_join(world, self.network);
+	case ShellRequest::HOST:
+		self.setup.mode = FlightMode::FREE;
+		self.error = _fly_setup(world);
+		self.demo_is_there = false;
+		self.error = self.error.empty() ? hook_network_host(world, self.network) : self.error;
 		if (self.error.empty()) {
-			self.setup_is_flown = false;
-			self.opened_path.clear();
-			_flight_began(world);
+			_network_flight_began(world);
 		}
+		break;
+	case ShellRequest::JOIN:
+		self.error = hook_network_join(world, self.network);
+		self.is_joining = self.error.empty();
 		break;
 	case ShellRequest::RESUME:
 		_close(world);
@@ -454,6 +484,7 @@ static void _request_handle(World& world, ShellRequest request) {
 		shell_open(world, ShellScreen::RESULT);
 		break;
 	case ShellRequest::MAIN_MENU:
+		hook_flight_end(world);
 		self.in_flight = false;
 		quick_settings_end(world);
 		world.flight_result = {};
@@ -522,6 +553,14 @@ void shell_update(World& world) {
 
 	if (!self.enabled) {
 		return;
+	}
+	if (self.is_joining) {
+		if (const auto state = hook_network_state(world); state.plays) {
+			_network_flight_began(world);
+		} else if (!state.joins) {
+			self.is_joining = false;
+			self.error = state.error;
+		}
 	}
 	if (!self.in_flight) {
 		_demo_update(world);

@@ -20,6 +20,8 @@ mu::Str hook_replay_begin(World&) {
 	return "There is no recording of this flight"; // the recorder of the missions
 }
 
+void hook_flight_end(World&) {} // mission_end(), mode_end() and net_leave()
+
 SupplyHook hook_supply(const World& world) {
 	// shortcut: anywhere on the ground, the game modes know about supply trucks and carriers
 	constexpr float STANDS_STILL = 1; // m/s
@@ -39,4 +41,8 @@ mu::Str hook_network_host(World&, const NetworkForm&) {
 
 mu::Str hook_network_join(World&, const NetworkForm&) {
 	return "Network play isn't in the game yet"; // net_join()
+}
+
+NetworkState hook_network_state(const World&) {
+	return {}; // Network::role and Network::error
 }

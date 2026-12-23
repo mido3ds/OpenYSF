@@ -19,7 +19,7 @@
 // control.cpp and the tests call them by the names in SCREENS
 enum class ShellScreen {
 	NONE, // the flight
-	MAIN, NEW_FLIGHT, AIR_COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, OPEN, SAVE, OPTIONS, CONTROLS, NETWORK,
+	MAIN, NEW_FLIGHT, AIR_COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, AIR_RACE, OPEN, SAVE, OPTIONS, CONTROLS, NETWORK,
 	PAUSE, SUPPLY, RESULT, // in a flight
 	COUNT
 };
@@ -63,6 +63,7 @@ struct Shell {
 	mu::Str file_name;    // to save
 	mu::Vec<mu::Str> files;
 	NetworkForm network;
+	bool is_joining;      // until hook_network_state() has an answer
 
 	ControlAssignment assignment; // that the user is changing
 	ShellCapture capture;

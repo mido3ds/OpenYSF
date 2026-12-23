@@ -220,11 +220,26 @@ TEST_SUITE(test_shell_without_other_lanes) {
 	// what isn't there says so, and the menu stays
 	ShellTest test;
 	shell_begin(test.world);
-	for (const auto screen : {ShellScreen::ENDURANCE, ShellScreen::INTERCEPT, ShellScreen::CLOSE_AIR_SUPPORT, ShellScreen::GROUND_TO_AIR}) {
-		shell_open(test.world, screen);
+	auto& world = test.world;
+	world.scenery_templates["TEST_RACE"] = world.scenery_templates["TEST_FIELD"];
+	world.scenery_templates["TEST_RACE"].name = "TEST_RACE";
+	world.scenery_templates["TEST_RACE"].is_airrace = true;
+	for (const auto screen : {ShellScreen::ENDURANCE, ShellScreen::INTERCEPT, ShellScreen::CLOSE_AIR_SUPPORT, ShellScreen::AIR_RACE, ShellScreen::GROUND_TO_AIR}) {
+		shell_open(world, screen);
+		test.frame();
+		mu_test(test.widget("Field")->value == (screen == ShellScreen::AIR_RACE ? "TEST_RACE" : "TEST_FIELD"));
 		test.act("Fly");
-		mu_test(test.screen() == ShellScreen::NONE || !test.world.shell.error.empty());
+		mu_test(test.screen() == ShellScreen::NONE || !world.shell.error.empty());
 	}
+	for (const char* button : {"Join", "Host"}) {
+		shell_open(world, ShellScreen::MAIN);
+		shell_open(world, ShellScreen::NETWORK);
+		test.act("Address of the server", "127.0.0.1");
+		test.act(button);
+		mu_test(test.screen() == ShellScreen::NONE || !world.shell.error.empty() || world.shell.is_joining);
+	}
+	test.frame();
+	mu_test(test.screen() == ShellScreen::NONE || shell_shows_demo(world));
 }
 
 TEST_SUITE(test_shell_result_opens_by_itself) {

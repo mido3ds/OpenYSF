@@ -722,7 +722,8 @@ OpenGL wrappers (graphics.h):
 - Only the deck and the ILS are read from `.acp` files, arresting wires and catapults do nothing.
 - `flight.cfg` and `option.cfg` are only read as long as the user has no `settings.cfg`, and of them what `Settings` has. `ANTIALIAS`, `ZBUFFQUAL`
   and other options of old graphics cards aren't.
-- `shell_hooks.cpp` only says that game modes, `.yfs` files, replay and the network aren't there yet.
+- `shell_hooks.cpp` only says that game modes, races, `.yfs` files, replay and the network aren't there yet, and gives fuel and weapons
+  anywhere on the ground.
 - Helicopters have no rotor model, their thrust lifts them.
 - `LOOKOFST` isn't read, nobody knows what it means. The colors of the HUD, how fast g make the pilot black out and how early the
   stall and pull-up warnings come are guessed.

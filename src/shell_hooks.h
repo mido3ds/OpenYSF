@@ -8,13 +8,16 @@ struct World;
 // What menus ask of missions, game modes and the network. Each one returns what went wrong, for the user to read, or an empty
 // string. Screens only call these, so that everything that a branch has to connect is in shell_hooks.cpp.
 
-// ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT and GROUND_TO_AIR
+// all but FREE and COMBAT
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup);
 
 mu::Str hook_flight_open(World& world, mu::StrView yfs_path); // the world is that flight then
 mu::Str hook_flight_save(World& world, mu::StrView yfs_path);
 
 mu::Str hook_replay_begin(World& world); // of the flight that has just ended
+
+// The user leaves to the main menu: nobody has to judge what flies there, and the network game ends.
+void hook_flight_end(World& world);
 
 // What the player can get where he is, some trucks have only fuel.
 struct SupplyHook {
@@ -29,5 +32,12 @@ struct NetworkForm {
 	int port = 7915;        // PORTNUMBER of network.cfg
 	bool others_can_join;   // other computers too, else only this one
 };
-mu::Str hook_network_host(World& world, const NetworkForm& form);
-mu::Str hook_network_join(World& world, const NetworkForm& form);
+mu::Str hook_network_host(World& world, const NetworkForm& form); // others can join the flight that has just begun
+mu::Str hook_network_join(World& world, const NetworkForm& form); // begins to ask, hook_network_state() tells what comes of it
+
+struct NetworkState {
+	bool joins;    // the server hasn't answered yet
+	bool plays;    // nobody can pause then
+	mu::Str error; // why it ended
+};
+NetworkState hook_network_state(const World& world);
