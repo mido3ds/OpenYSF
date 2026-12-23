@@ -253,7 +253,9 @@ namespace sys {
 			}
 
 			const auto from = local_euler_angles_matrix(gro.angles, gro.translation);
-			if (!gro.damage.destroyed) {
+			if (!gro.damage.destroyed && gro.id == world.vehicle.id) {
+				vehicle_advance(world, gro);
+			} else if (!gro.damage.destroyed) {
 				ground_obj_advance(gro, world.scenery);
 			}
 
@@ -307,7 +309,7 @@ namespace sys {
 		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			GroundObj& gro = world.ground_objs[i];
 
-			if (!gro.visible) {
+			if (!gro.visible || (gro.id == world.vehicle.id && world.camera.mode == CameraMode::Cockpit)) { // seen from the inside
 				continue;
 			}
 

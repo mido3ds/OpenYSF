@@ -66,6 +66,7 @@ static void _sim_step(World& world) {
 	sim_load(world);
 	sys::collisions_begin_step(world);
 	sys::aircrafts_update(world);
+	sys::vehicle_update(world);
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
 	sys::aircrafts_handle_crashes(world);

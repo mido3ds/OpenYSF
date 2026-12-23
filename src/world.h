@@ -25,6 +25,7 @@
 #include "airport.h"
 #include "pilot.h"
 #include "audio.h"
+#include "vehicle.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
 struct ImGuiWindowLogger : public mu::ILogger {
@@ -293,6 +294,7 @@ struct World {
 	Environment environment;
 	Instruments instruments; // of the player
 	FlightResult flight_result;
+	Vehicle vehicle; // that the user drives in place of an aircraft
 
 	mu::Vec<Collision> collisions; // of the last simulation step
 	Effects effects;
@@ -442,6 +444,7 @@ namespace sys {
 	void weapons_prepare_render(World& world);
 	void weapons_free(World& world);
 
+	void vehicle_update(World& world);
 	void supply_update(World& world);
 	void instruments_update(World& world);
 	void hud_prepare_render(World& world);

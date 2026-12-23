@@ -75,7 +75,7 @@ namespace sys {
 
 		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			auto& self = world.ground_objs[i];
-			if (self.turrets.empty() || self.damage.destroyed || !self.visible) {
+			if (self.turrets.empty() || self.damage.destroyed || !self.visible || self.id == world.vehicle.id) {
 				continue;
 			}
 			for (int t = 0; t < (int) self.turrets.size(); t++) {

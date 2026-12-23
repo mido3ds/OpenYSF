@@ -383,6 +383,20 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "time", world.flight_result.time);
 	out += '}';
 
+	if (const int index = vehicle_index(world); index != -1) {
+		const auto& vehicle = world.vehicle;
+		_open(out, "vehicle", '{');
+			_put(out, "ground_obj", index);
+			_put(out, "position", world.ground_objs[index].translation);
+			_put(out, "speed", world.ground_objs[index].speed);
+			_put(out, "throttle", vehicle.throttle);
+			_put(out, "brake", vehicle.brake);
+			_put(out, "reverse", vehicle.reverse);
+			_put(out, "weapon", vehicle.selected == WeaponKind::NONE ? "none" : weapon_spec(vehicle.selected).name);
+			_put(out, "aim", vehicle_aim(world));
+		out += '}';
+	}
+
 	const auto menu = menu_shown(world);
 	_open(out, "menu", '{');
 		_put(out, "title", menu.title);
@@ -850,6 +864,18 @@ static const Command COMMANDS[] = {
 
 	{"pilot", "<index> none|circle|straight|heading|go-to|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
 		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target)", _cmd_pilot},
+	{"vehicle", "<index>|none", 1, 1, "drive a ground object with the keys in place of an aircraft",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			if (args[0] == "none") {
+				vehicle_leave(world);
+				return {};
+			}
+			int index;
+			if (auto err = _parse_index(args[0], world.ground_objs.size(), index); !err.empty()) {
+				return err;
+			}
+			return vehicle_enter(world, index) ? "" : "nobody can drive this";
+		}},
 	{"ground-objects", "", 0, 0, "all ground objects of the world, in the order of their indices", _cmd_ground},
 	{"runways", "", 0, 0, "all runways, both directions of each, and decks where they are now", _cmd_runways},
 
