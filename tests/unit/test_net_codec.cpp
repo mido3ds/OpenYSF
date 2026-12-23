@@ -178,7 +178,7 @@ struct Pipe {
 			auto stream = net_stream_reader(packet.bytes.data() + 5, packet.bytes.size() - 5); // after magic and kind
 			net_channel_receive(packet.to_b ? b : a, now, stream, [&](NetMessage kind, NetStream& content) {
 				others += kind != NetMessage::CHAT;
-				NetChat chat;
+				NetChat chat {};
 				net_sync(content, chat);
 				got.push_back(chat.text);
 			});
@@ -227,7 +227,7 @@ TEST_SUITE(test_net_channel_ignores_strangers_and_garbage) {
 		auto stream = net_stream_reader(bytes.data() + 5, bytes.size() - 5);
 		net_channel_receive(b, 1, stream, [&](NetMessage, NetStream& content) {
 			messages++;
-			NetAircraft aircraft;
+			NetAircraft aircraft {};
 			net_sync(content, aircraft);
 		});
 		return messages;
