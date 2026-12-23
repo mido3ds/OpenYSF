@@ -155,7 +155,6 @@ int net_dedicated_run(World& world, const NetLaunch& self) {
 		}
 		sim_advance(world, world.loop_timer.delta_time);
 		sys::network_update(world);
-		world.imgui_window_logger.logs.clear(); // nobody opens that window
 		memory_reset_tmp();
 	}
 	net_leave(world);

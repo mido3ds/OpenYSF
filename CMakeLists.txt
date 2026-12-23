@@ -185,6 +185,7 @@ target_link_libraries(open-ysf-tests PRIVATE open-ysf-lib)
 # not src/ itself, its math.h would hide the standard one
 target_include_directories(open-ysf-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(open-ysf-tests PRIVATE OPENYSF_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+target_compile_options(open-ysf-tests PRIVATE -UNDEBUG) # mu_assert() of the tests must check in a Release build too
 
 # the executable lists its own suites, one ctest test for each
 enable_testing()
@@ -235,9 +236,12 @@ set_property(TARGET open-ysf-lib open-ysf open-ysf-tests
 )
 
 if (${OPENYSF_PEDANTIC_BUILD})
+	# what isn't given a value is zero, that's how the code is written
 	target_compile_options(open-ysf-lib
 		PUBLIC
-			$<$<CXX_COMPILER_ID:MSVC>:/W4 /NODEFAULTLIB:library>
-			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types>
+			$<$<CXX_COMPILER_ID:MSVC>:/W4>
+			$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -pedantic -Wno-nested-anon-types -Wno-missing-field-initializers>
 	)
+	# only our own code has to be without warnings
+	target_include_directories(open-ysf-lib SYSTEM PUBLIC $<TARGET_PROPERTY:mu,INTERFACE_INCLUDE_DIRECTORIES>)
 endif()

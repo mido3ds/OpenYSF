@@ -81,8 +81,8 @@ static mu::Vec<int> _faces_layers(const Mesh& self) {
 			flat.min = glm::min(flat.min, glm::min(a, glm::min(b, c)));
 			flat.max = glm::max(flat.max, glm::max(a, glm::max(b, c)));
 		}
-		if (flat.area > 0 && std::isfinite(flat.area)) {
-			flat.center /= flat.area;
+		flat.center /= flat.area;
+		if (flat.area > 0 && std::isfinite(flat.center.z)) {
 			flat.normal = glm::normalize(flat.normal);
 			flats.push_back(flat);
 		}
@@ -499,13 +499,17 @@ void _model_adjust_after_loading(Model& self) {
 }
 
 // move the mesh out of the map, and its children with it
-static Mesh _mesh_take(mu::Map<mu::Str, Mesh>& meshes, const mu::Map<mu::Str, mu::Vec<mu::Str>>& children_names_of, const mu::Str& name) {
+static Mesh _mesh_take(mu::Map<mu::Str, Mesh>& meshes, const mu::Map<mu::Str, mu::Vec<mu::Str>>& children_names_of,
+	const mu::Str& name, int depth = 0) {
+	constexpr int MAX_DEPTH = 100; // the stack isn't endless, and no model needs more than a few
 	Mesh mesh = std::move(meshes.at(name));
 	meshes.erase(name);
 
 	for (const auto& child_name : children_names_of.at(name)) {
-		if (meshes.contains(child_name)) {
-			mesh.children.push_back(_mesh_take(meshes, children_names_of, child_name));
+		if (depth == MAX_DEPTH) {
+			mu::log_warning("SURF {}: child {} is too deep, it becomes a mesh of its own", name, child_name);
+		} else if (meshes.contains(child_name)) {
+			mesh.children.push_back(_mesh_take(meshes, children_names_of, child_name, depth+1));
 		} else if (child_name != name) {
 			mu::log_warning("SURF {}: child {} doesn't exist, or belongs to another one", name, child_name);
 		}
@@ -715,10 +719,10 @@ Model _model_from_dnm_str(Parser& parser) {
 			model.meshes.push_back(_mesh_take(meshes, children_names_of, name));
 		}
 	}
-	// what remains are circles
+	// what remains are circles, or too deep
 	for (const auto& name : names) {
 		if (meshes.contains(name)) {
-			mu::log_warning("SURF {} is a child of its own child", name);
+			mu::log_warning("SURF {} is a child of its own child, or too deep", name);
 			model.meshes.push_back(_mesh_take(meshes, children_names_of, name));
 		}
 	}

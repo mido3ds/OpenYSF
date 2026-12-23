@@ -15,8 +15,8 @@ const T* templates_default(const mu::Map<mu::Str, T>& templates, const mu::Str& 
 // paths of files of one single aircraft
 struct AircraftTemplate {
 	mu::Str short_name; // a4.dat -> a4
-	mu::Str dat, dnm, collision, cockpit;
-	mu::Str coarse; // optional
+	mu::Str dat, dnm;
+	mu::Str collision, cockpit, coarse; // optional, may be empty
 };
 
 void _aircraft_templates_from_lst_file(mu::StrView lst_file_path, mu::Map<mu::Str, AircraftTemplate>& aircraft_templates);
@@ -35,12 +35,12 @@ void _scenery_templates_from_lst_file(mu::StrView file_abs_path, mu::Map<mu::Str
 
 mu::Map<mu::Str, SceneryTemplate> scenery_templates_from_dir(mu::StrView dir_abs_path);
 
-// paths of files of one single scenery
+// paths of files of one single ground object
 struct GroundObjTemplate {
 	mu::Str short_name; // ground/castle.dat -> castle
 	mu::Str dat;
 	mu::Str main; // either .srf or .dnm for model
-	mu::Str coll_srf, cockpit_srf, coarse_srf; // optional
+	mu::Str coll_srf, cockpit_srf, coarse_srf; // optional, may be empty
 };
 
 void _ground_obj_templates_from_lst_file(mu::StrView file_abs_path, mu::Map<mu::Str, GroundObjTemplate>& map);

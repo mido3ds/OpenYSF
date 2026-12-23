@@ -114,9 +114,7 @@ namespace sys {
 			ImGui::Checkbox("Wrapped", &world.imgui_window_logger.wrapped);
 			ImGui::SameLine();
 			if (ImGui::Button("Clear")) {
-				world.imgui_window_logger.logs.clear();
-				arena_reset(world.imgui_window_logger._arena);
-				world.imgui_window_logger.last_scrolled_line = 0;
+				world.imgui_window_logger.clear();
 			}
 
 			if (ImGui::BeginChild("logs child", {}, false, world.imgui_window_logger.wrapped? 0:ImGuiWindowFlags_HorizontalScrollbar)) {

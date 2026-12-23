@@ -49,14 +49,13 @@ mu::Str config_write_file(mu::StrView path, mu::StrView content) {
 }
 
 mu::Str config_read_file(mu::StrView path) {
-	const mu::Str path_str(path);
 	std::error_code err;
-	if (path.empty() || !std::filesystem::is_regular_file(path_str.c_str(), err)) {
+	if (path.empty() || !std::filesystem::exists(std::filesystem::path(path), err)) {
 		return {};
 	}
 	try {
-		return mu::file_content_str(path_str.c_str());
-	} catch (const std::exception& e) { // nobody may read it
+		return file_read(path);
+	} catch (const ParserError& e) {
 		mu::log_warning("{}", e.what());
 		return {};
 	}

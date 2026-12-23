@@ -350,7 +350,7 @@ static void _place_at_weapon(const World& world, Camera& self) {
 static void _place_at_bomb_sight(const World& world, Camera& self) {
 	const auto& aircraft = *self.aircraft;
 	const auto pose = aircraft_pose_shown(world, aircraft);
-	const float belly = std::max(aircraft.initial_aabb.max.y, 0.0f); // the box of an empty model isn't finite
+	const float belly = std::max(aircraft.initial_aabb.max.y, 0.0f);
 	self.position = pose.translation + pose.orientation * glm::vec3{0, belly, 0};
 	_bomb_impact(world, aircraft, self.target_pos);
 	self.up = pose.orientation * glm::normalize(glm::vec3{0, -1, 1});

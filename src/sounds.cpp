@@ -68,7 +68,7 @@ static void _aircraft_loops(const World& world, int index, mu::Vec<AudioLoop>& l
 
 	if (!self.engine.cutoff && self.mass.fuel > 0) {
 		constexpr float ENGINE_GAIN = 0.5f, PROPELLER_GAIN = 0.4f, BURNER_GAIN = 0.4f;
-		const int step = glm::clamp(self.engine.speed_percent, 0.0f, 1.0f) * 9;
+		const int step = self.engine.speed_percent > 0 ? std::min(self.engine.speed_percent, 1.0f) * 9 : 0; // 0 for NaN too
 		const auto source = [&](float gain, float near) { return _source_at(self.translation, self.velocity, gain, near); };
 		if (self.has_propellers) {
 			add(LoopKind::ENGINE, mu::str_tmpf("prop{}", step), source(PROPELLER_GAIN, 50));
@@ -183,8 +183,7 @@ namespace sys {
 		auto& buffers = world.audio_buffers;
 		buffers["wind"] = audio_buffer_wind();
 		buffers["motor"] = audio_buffer_motor();
-		auto file_paths = mu::dir_list_files_with(assets_path("sound"), [](const auto& s) { return s.ends_with(".wav"); });
-		for (const auto& file_path : file_paths) {
+		for (const auto& file_path : dir_files(assets_path("sound"), "", ".wav")) {
 			auto base = mu::file_get_base_name(file_path);
 			base.remove_suffix(mu::StrView(".wav").length());
 

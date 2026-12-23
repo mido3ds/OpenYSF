@@ -240,3 +240,13 @@ void net_sync(NetStream& s, mu::Vec<NetPlayer>& v);
 void net_sync(NetStream& s, NetChat& v);
 void net_sync(NetStream& s, NetGroundPose& v);
 void net_sync(NetStream& s, NetGroundObj& v);
+
+// Calls handle(message) if it was fine. Whatever makes no sense is counted by the channel.
+template<typename T, typename F>
+void net_read(NetStream& stream, F handle) {
+	T message {};
+	net_sync(stream, message);
+	if (!stream.failed) {
+		handle(message);
+	}
+}

@@ -1,6 +1,6 @@
 #include "world.h"
-
-#include <filesystem>
+#include "config.h"
+#include "parser.h"
 
 ///////////////////////////// functions /////////////////////////////
 
@@ -436,20 +436,7 @@ ControlAssignment control_assignment_from_str(mu::StrView str, mu::StrView file_
 		str.remove_prefix(std::min(end + 1, str.size()));
 		line_number++;
 
-		mu::Vec<mu::Str> words;
-		bool in_word = false;
-		for (const char c : line) {
-			if (isspace((unsigned char) c)) {
-				in_word = false;
-			} else {
-				if (!in_word) {
-					words.emplace_back();
-				}
-				words.back() += c;
-				in_word = true;
-			}
-		}
-
+		const auto words = words_of_line(line);
 		if (words.empty() || words[0] == "REM") {
 			continue;
 		}
@@ -533,12 +520,12 @@ std::span<const AxisFunction> axis_functions() { return AXIS_FUNCTIONS; }
 
 ControlAssignment control_assignment_load(mu::StrView own_path) {
 	const auto ysflight_path = assets_path("config/ctlassign.cfg");
-	std::error_code err;
-	for (const mu::Str path : {mu::Str(own_path), ysflight_path}) {
-		if (path.empty() || !std::filesystem::is_regular_file(path.c_str(), err)) {
+	for (const auto& path : {mu::Str(own_path), ysflight_path}) {
+		const auto str = config_read_file(path);
+		if (str.empty()) {
 			continue;
 		}
-		auto self = control_assignment_from_str(mu::file_content_str(path.c_str()), path);
+		auto self = control_assignment_from_str(str, path);
 		if (self.buttons.size() > 4) { // more than the arrow keys
 			mu::log_info("keys and joystick as in '{}'", path);
 			return self;

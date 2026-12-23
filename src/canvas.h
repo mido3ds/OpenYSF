@@ -157,10 +157,6 @@ namespace canvas {
 		};
 
 		mu::Vec<Primitive> list_primitives;
-
-		// Lies on a terrain, which is drawn later and mustn't cover it, but mountains in front of it do.
-		// The others lie on the endless ground, and have to be added first.
-		bool is_elevated = false;
 	};
 
 	// heads up display, 2d shapes that sticks to window

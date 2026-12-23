@@ -114,10 +114,18 @@ Targets: open-ysf-lib (static, src/ without main.cpp), open-ysf, open-ysf-tests
 New files in src/, tests/ and tests/unit/ are found by a glob, no need to edit CMakeLists.txt.
 
 Build:
-  cmake -S. -Bbuild
+  cmake -S. -Bbuild                        # Debug, others by -DCMAKE_BUILD_TYPE=Release, in a directory of their own
   cmake --build build -j
   ./build/bin/Debug/open-ysf [--assets <dir>] [--headless [--size <w>x<h>]] [--control] [--host | --join <host> | --dedicated]
   ctest --test-dir build -j4
+```
+
+`-DOPENYSF_PEDANTIC_BUILD=ON` shows warnings of our own code, there should be none. Sanitizers, with the check of alignment off because of
+the arena of mu (see Known problems), about 3 times slower:
+```
+FLAGS="-fsanitize=address,undefined -fno-sanitize=alignment -fno-omit-frame-pointer"
+cmake -S. -Bbuild-san -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$FLAGS"
+UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build-san -j4
 ```
 
 The YSFLIGHT files are found by `--assets`, then the environment variable `OPENYSF_ASSETS_DIR`, then the
@@ -155,6 +163,11 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   finds missions in. `test_assets_missions` flies all original ones for a minute, saves them and loads them again, and
   `test_assets_winning` lets the autopilot win two of them.
 - What is on the HUD is in `tests/unit/test_hud.cpp`: `canvas.hud_geoms.list_texts` and `list_lines`, no window needed.
+- `tests/unit/test_fuzz.cpp` loads, flies and draws the fixtures with random mistakes in them, and `test_net_codec` and
+  `test_network_survives_garbage` do that with packets. `OPENYSF_FUZZ=50` makes 50 times as many, `OPENYSF_FUZZ_SEED=2` others, and
+  `OPENYSF_FUZZ_DIR=<assets>` takes a copy of the original files. Run them with sanitizers after a change of a parser:
+  `OPENYSF_FUZZ=50 open-ysf-tests test_fuzz`. A crash leaves the files that made it in a temporary directory.
+- `mu_assert()` does nothing in a Release build, but it does in tests.
 - Never commit an original file, or a part or a screenshot of one.
 
 ## Control protocol
@@ -377,7 +390,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Views**: `Camera::aircraft` is the player and nothing else, `camera_viewed_aircraft()` is what the picture is about, and
   `camera_shows_hud()` and `camera_eye_in_cockpit()` say what belongs in it. Never compare `Camera::mode` for that. Everything
   that `*_prepare_render` does may happen twice in a frame, the second time with the camera of the sub window in `World::camera`.
-- **Files of the user**: a malformed one logs a warning and is skipped, at most the object that needs it is missing.
+- **Files of the user**: a malformed one logs a warning and is skipped, at most the object that needs it is missing. Read them by
+  `file_read()`, `parser_from_file()` and `dir_files()` inside `parser_try()`, because `mu::file_content_str()` and
+  `mu::dir_list_files_with()` end the program when they can't read something. Numbers may be anything that a float can be: physics stops an
+  aircraft whose place isn't finite (`Aircraft::is_lost`), and a loop that counts by a number of a file needs an end.
   `assets_missing_message()` lists the few files that the program can't start without.
 
 ## Architecture
@@ -399,7 +415,7 @@ struct World {
   // Template maps (loaded from *.lst files in assets/)
   mu::Map<Str, AircraftTemplate>           // from air*.lst (dat, dnm, collision, cockpit)
   mu::Map<Str, SceneryTemplate>           // from sce*.lst (fld, stp, yfs)
-  mu::Map<Str, GroundObjTemplate>         // from gro*.lst (dat, main_srf/dnm)
+  mu::Map<Str, GroundObjTemplate>         // from gro*.lst (dat, main .srf or .dnm)
 
   AudioDevice
   mu::Map<Str, AudioBuffer>               // "engine2" → AudioBuffer
@@ -408,8 +424,11 @@ struct World {
   mu::Vec<Aircraft>                        // active aircraft instances
   mu::Vec<GroundObj>                       // active ground objects
   Scenery scenery                          // current loaded scenery
+  Airports airports                        // runways, their ILS, decks, ways to taxi
+  mu::Vec<Projectile> projectiles          // rounds, missiles, bombs and flares in the air
   mu::Vec<Collision> collisions            // of the last simulation step
   mu::Vec<DamageEvent> damage_events       // read them after each sim_advance
+  mu::Vec<WeaponEvent> weapon_events       // same
   Effects effects                          // particles and points of trails, in rings
 
   Camera                                   // see Camera System
@@ -421,10 +440,14 @@ struct World {
   Events                                   // input (keyboard/mouse/scripts)
   Instruments                              // stations, OBS, warnings, messages of the player
   MissionRun mission                       // the .yfs file that is flown, and how far it is
+  ModeRun mode                             // the game mode that goes on, if any
+  Vehicle vehicle                          // that the user drives in place of an aircraft
+  Network network                          // multiplayer
   FlightResult flight_result
   Replay replay                            // recording of this flight
+  Shell shell                              // menus around the flight
   Settings                                 // fullscreen, fps limit, rendering options
-  Environment { night, visibility, clouds, turbulence }
+  Environment { night, visibility, clouds, turbulence }, vec3 wind
 
   Canvas                                   // deferred render command buffer (arena-allocated)
   mu::Str screenshot_path                  // render_frame saves the frame there
@@ -450,7 +473,7 @@ GroundObjTemplate {                       // from gro*.lst
 
 Model { mu::Vec<Mesh> meshes }           // DNM: hierarchical mesh tree
 Mesh {                                    // SRF/DNM mesh node
-  FieldID id, AnimationClass anim_type
+  FieldID id, AnimationClass animation_type
   mu::Vec<glm::vec3> vertices
   mu::Vec<Face> faces
   mu::Vec<uint64_t> gfs, zls, zzs
@@ -472,11 +495,11 @@ TerrMesh {                                // Terrain mesh from .fld
   Vec<Vec<float>> nodes_height            // [z][x] height grid
   Vec<Vec<Block>> blocks                  // RIGHT/LEFT orientation + 2 face colors
   Gradient { enabled, bottom_y/top_y, colors }
-  vec4 side_colors[4], vec3 translation/rotation
+  vec4 top/bottom/right/left_side_color, vec3 translation/rotation
 }
 
 Picture2D {                               // 2D primitives on ground
-  mu::Vec<Primitive2D> primitives         // POINTS/LINES/TRIANGLES/QUAD_STRIPS/GRADATION/APPROACH_LIGHTS/
+  mu::Vec<Primitive2D> primitives         // POINTS/LINES/TRIANGLES/QUAD_STRIPS/GRADATION/APPROACH_LIGHTS...
   vec3 translation, rotation
 }
 
@@ -561,7 +584,7 @@ render_frame
   projection_update, camera_update, cached_matrices_recalc
   scenery/aircrafts/ground_objs/collisions/effects/clouds _prepare_render, canvas_render_*
   the same again from cached_matrices_recalc on for the sub window, if it's open
-  hud, network and bomb_sight _prepare_render, above both pictures
+  hud, network and bomb sight _prepare_render, above both pictures
   imgui windows and shell_draw, swap, reset tmp memory
 sounds_update           loops and events to the mixer, as they are heard at the camera
 ```
@@ -683,7 +706,7 @@ canvas_rendering_end          save the screenshot, swap, arena_reset
 - `canvas_size_on_screen()` is 0 for what is outside of the picture or lost in the fog. Below `COARSE_MODEL_SIZE` the coarse model
   is drawn, below `TINY_MODEL_SIZE` nothing.
 - By night the `SPOTS_MAX` nearest landing lights (CLA 33 and 34) shine on terrain, models and the ground (`spot_light()`).
-- Lamps (CLA 30-34) that are off keep their faces without light and lose their sprite, see `_lights_are_on()`.
+- Lamps (CLA 30-34) that are off keep their faces without light and lose their sprite, see `mesh_animate_switch()`.
 
 ### Canvas Struct
 ```
@@ -815,7 +838,8 @@ OpenGL wrappers (graphics.h):
 
 ## Known problems
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
-  It needs a fix in mu.
+  It needs a fix in mu, until then sanitizers leave out the check of alignment.
+- What was never tried with this version (Linux, Windows, a visible window, real joysticks, two computers...) is listed in `README.md`.
 - Shadows fall on one plane, the ground under the aircraft or the ground object. They don't bend over the edge of a hill.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
   ground, clouds have no shadows, and wrecks are the same model, burnt and crushed.

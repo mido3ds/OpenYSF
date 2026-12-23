@@ -52,19 +52,11 @@ struct SysMon {
 		self.latency_micros_min = std::min(self.latency_micros, self.latency_micros_min);
 	}
 
-	#ifndef __FUNCTION_NAME__
-		#ifdef WIN32   // WINDOWS
-			#define __FUNCTION_NAME__   __FUNCTION__
-		#else          // OTHER
-			#define __FUNCTION_NAME__   __func__
-		#endif
-	#endif
-
 	#define DEF_SYSTEM																					\
-		static const auto __sysmon_index = _sysmon_register_system(__FUNCTION_NAME__);					\
+		static const auto __sysmon_index = _sysmon_register_system(__func__);							\
 		if (_sysmon_at(world.sysmon, __sysmon_index).enabled == false) { return; }						\
 		const auto __sysmon_start = std::chrono::high_resolution_clock::now();							\
 		mu_defer(_sysinfo_update(_sysmon_at(world.sysmon, __sysmon_index), __sysmon_start));
 #else
-	#define DEF_SYSTEM
+	#define DEF_SYSTEM (void) world;
 #endif

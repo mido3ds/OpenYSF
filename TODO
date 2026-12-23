@@ -1,16 +1,15 @@
-- axis
+- try what README.md lists under "Never tried", Linux and Windows first
+- fix the alignment of the arena in mu
+- a license
+- compare to YSFLIGHT: `grep -rn "shortcut:.*YSFLIGHT" src` has what to look at
+- flight model
+	-? spin after a stall
+	-? torque and P-factor of propellers
+	-? damage of single systems: engine, gear, flaps
+- debug windows
 	- show axis labels
 	-? select mesh/object
-	-? move selected (translation of axis)
-	-? rotate selected
-- all rotations as quaternions
--? AABB for each mesh
--? AABB -> OBB
--? view normals (geometry shader)
--? strict integers tokenization
-
-- optimization:
-	- use smaller kinds of opengl primitives (i.e. strip/fan)
-
-- parser:
-    -? read from disk
+	-? move and rotate what is selected
+	-? view normals (geometry shader)
+- graphics
+	-? reflections in the water

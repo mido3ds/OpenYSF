@@ -99,6 +99,7 @@ struct Aircraft {
 	Pilot pilot; // the computer that flies it, if any
 	bool is_traffic; // came with the scenery and goes with it
 	bool is_remote;  // another computer simulates it, see network.h
+	bool is_lost;    // its files have numbers that nobody can calculate with, it stands still
 
 	AircraftTemplate aircraft_template;
 	Model model;

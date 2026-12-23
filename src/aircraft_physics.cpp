@@ -431,6 +431,23 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	}
 }
 
+// Files may have numbers that floats overflow with. Then it stands still, because NaN spreads to whatever is near it.
+static void _stop_if_lost(Aircraft& self, const glm::vec3& previous_translation, const glm::quat& previous_orientation) {
+	constexpr float SPEED_MAX = 1e5; // m/s, nothing gets near that
+	if (glm::length(self.velocity) < SPEED_MAX && glm::length(self.translation) < INFINITY // false for NaN too
+		&& glm::length(self.angular_velocity) < INFINITY && glm::length(self.orientation) < INFINITY) {
+		return;
+	}
+	if (!self.is_lost) {
+		mu::log_warning("nothing can fly with the numbers of '{}', it stands still", self.aircraft_template.dat);
+		self.is_lost = true;
+	}
+	self.translation = previous_translation;
+	self.orientation = previous_orientation;
+	self.velocity = self.acceleration = self.angular_velocity = {};
+	self.forces = {};
+}
+
 namespace sys {
 
 	void _aircrafts_apply_physics(World& world) {
@@ -457,6 +474,8 @@ namespace sys {
 			_controls_advance(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 			_engine_advance(aircraft);
 
+			const auto start = aircraft.translation;
+			const auto start_orientation = aircraft.orientation;
 			const auto contact = _ground_contact(aircraft, world);
 			const auto surface = world_surface_at(world, aircraft.translation);
 			_forces_update(aircraft, surface.y, world.scenery.root_fld.base_elevation);
@@ -492,6 +511,7 @@ namespace sys {
 				aircraft.translation = position;
 				aircraft.orientation = orientation;
 			}
+			_stop_if_lost(aircraft, start, start_orientation);
 
 			aircraft.current_aabb = aabb_transform(aircraft.initial_aabb, aircraft_transformation(aircraft));
 		}

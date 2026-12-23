@@ -279,6 +279,7 @@ static void _forget(Replay& self) {
 			const auto next = std::upper_bound(frames.begin(), frames.end(), self.begin, [](double t, const auto& frame) { return t < frame.time; });
 			if (next - frames.begin() > 1) {
 				frames.erase(frames.begin(), next - 1);
+				frames.shrink_to_fit(); // else the memory stays
 			}
 			self.bytes += sizeof(track) + frames.size() * sizeof(frames[0]);
 		}

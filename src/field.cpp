@@ -568,8 +568,10 @@ static AirRoute::Point _air_route_point_from_line(Parser& parser) {
 			self.label = parser_token_str(parser);
 		} else if (parser_accept(parser, "ALT:")) {
 			self.altitude = _parse_quantity(parser);
+		} else if (const auto word = parser_token_str(parser, mu::memory::tmp()); !word.empty()) {
+			_warn(parser, mu::str_tmpf("skip unknown '{}'", word));
 		} else {
-			_warn(parser, mu::str_tmpf("skip unknown '{}'", parser_token_str(parser, mu::memory::tmp())));
+			parser.pos++; // a tab
 		}
 	}
 	return self;

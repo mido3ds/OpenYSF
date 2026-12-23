@@ -107,6 +107,12 @@ namespace sys {
 			mu::log_warning("no sound: {}", SDL_GetError());
 		}
 
+		// before the window, some systems choose its pixels by them
+		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, GL_CONTEXT_PROFILE)) { mu::panic("{}", SDL_GetError()); }
+		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, GL_CONTEXT_MAJOR))  { mu::panic("{}", SDL_GetError()); }
+		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, GL_CONTEXT_MINOR))  { mu::panic("{}", SDL_GetError()); }
+		if (SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, GL_DOUBLE_BUFFER))           { mu::panic("{}", SDL_GetError()); }
+
 		const auto& settings = world.settings;
 		const bool remembers = settings.remember_window && settings.window_size.x > 0 && settings.window_size.y > 0;
 		const auto size = remembers ? glm::max(settings.window_size, WND_MIN_SIZE) : WND_INIT_SIZE;
@@ -125,11 +131,6 @@ namespace sys {
 
 		SDL_SetWindowBordered(world.sdl_window, SDL_TRUE);
 		SDL_SetWindowMinimumSize(world.sdl_window, WND_MIN_SIZE.x, WND_MIN_SIZE.y);
-
-		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, GL_CONTEXT_PROFILE)) { mu::panic(SDL_GetError()); }
-		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, GL_CONTEXT_MAJOR))  { mu::panic(SDL_GetError()); }
-		if (SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, GL_CONTEXT_MINOR))  { mu::panic(SDL_GetError()); }
-		if (SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, GL_DOUBLE_BUFFER))           { mu::panic(SDL_GetError()); }
 
 		world.sdl_gl_context = SDL_GL_CreateContext(world.sdl_window);
 		if (!world.sdl_gl_context) {
