@@ -382,6 +382,10 @@ namespace sys {
 				aircraft_wreck_advance(world, &aircraft - world.aircrafts.data());
 				continue;
 			}
+			if (aircraft.is_remote) {
+				net_aircraft_advance(world, aircraft);
+				continue;
+			}
 
 			aircraft.wind = wind_at(world, aircraft.translation);
 			if (aircraft.auto_variable_wing) {

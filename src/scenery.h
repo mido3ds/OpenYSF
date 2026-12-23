@@ -43,6 +43,7 @@ struct Scenery {
 	SceneryGround ground;
 
 	bool should_be_loaded;
+	int loads; // how often scenery_load() replaced everything
 };
 
 Scenery scenery_new(const SceneryTemplate& scenery_template);

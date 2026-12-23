@@ -242,6 +242,9 @@ static const Property PROPERTIES[] = {
 	{"settings.no_tail_strike",   1,  0, 1, WORLD_SETTER(world.settings.no_tail_strike = v[0] != 0)},
 	{"settings.can_land_anywhere", 1, 0, 1, WORLD_SETTER(world.settings.can_land_anywhere = v[0] != 0)},
 	{"settings.traffic",          1,  0, 1, WORLD_SETTER(world.settings.traffic = v[0] != 0)}, // from the next load-scenery on
+	{"network.loss",              1,  0, 1, WORLD_SETTER(world.network.link.loss = v[0])},   // part of the packets that this side sends
+	{"network.latency",           1,  0, 10, WORLD_SETTER(world.network.link.latency = v[0])}, // seconds, same
+	{"network.jitter",            1,  0, 10, WORLD_SETTER(world.network.link.jitter = v[0])},  // seconds, same
 	{"settings.overstress",       1,  0, 1, WORLD_SETTER(world.settings.overstress = v[0] != 0)},
 };
 
@@ -370,6 +373,35 @@ constexpr const char* CAMERA_MODES[] = { // same order as CameraMode
 };
 static_assert(std::size(CAMERA_MODES) == (size_t) CameraMode::COUNT);
 
+static void _put_network(mu::Str& out, const Network& network) {
+	constexpr const char* ROLES[] {"none", "server", "joining", "client"};
+	_open(out, "network", '{');
+	_put(out, "role", ROLES[(int) network.role]);
+	_put(out, "error", network.error);
+	_put(out, "port", net_is_server(network) ? network.options.port : network.client.address.port);
+	_put(out, "player", network.player);
+	_open(out, "players", '[');
+	for (const auto& player : network.players) {
+		_open(out, "", '{');
+		_put(out, "id", player.id);
+		_put(out, "name", player.name);
+		_put(out, "iff", player.iff);
+		_put(out, "flies", player.aircraft != 0);
+		_put(out, "ping", player.ping);
+		_put(out, "kills", player.kills);
+		_put(out, "deaths", player.deaths);
+		out += '}';
+	}
+	out += ']';
+	_open(out, "chat", '[');
+	for (const auto& line : network.chat.log) {
+		_put(out, "", line);
+	}
+	out += ']';
+	_put(out, "chat_line", network.chat.is_open ? mu::StrView(network.chat.line) : mu::StrView());
+	out += '}';
+}
+
 static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "time", world.sim.time);
 	_put(out, "wind", world.wind);
@@ -394,6 +426,8 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "message", world.sim.time < world.pilot_menu.message_until ? mu::StrView(world.pilot_menu.message) : mu::StrView());
 	out += '}';
 
+	_put_network(out, world.network);
+
 	_open(out, "aircraft", '[');
 	for (const auto& aircraft : world.aircrafts) {
 		const auto& controls = aircraft.controls;
@@ -404,6 +438,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "name", aircraft.aircraft_template.short_name);
 		_put(out, "iff", aircraft.iff);
 		_put(out, "is_traffic", aircraft.is_traffic);
+		_put(out, "is_remote", aircraft.is_remote);
 		_open(out, "pilot", '{');
 			_put(out, "task", pilot_task_name(aircraft.pilot.order.task)); // none if it's a human
 			_put(out, "phase", pilot_phase_name(aircraft.pilot.phase));
@@ -521,6 +556,7 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 	for (int i = 0; i < (int) count; i++) {
 		sys::events_collect(world);
 		sim_advance(world, dt);
+		sys::network_update(world);
 		if (world.headless) {
 			sys::camera_update(world);
 			memory_reset_tmp();
@@ -731,6 +767,69 @@ static mu::Str _cmd_joystick(World&, const Args& args, mu::Str&) {
 	return {};
 }
 
+static mu::Str _cmd_net(World& world, const Args& args, mu::Str& out) {
+	const auto& what = args[0];
+	auto& network = world.network;
+	const bool plays = net_is_server(network) || net_is_client(network);
+	mu::Str error;
+	if (what == "host" || what == "join") {
+		NetOptions options;
+		for (int i = 1; i < (int) args.size(); i++) {
+			const auto equals = args[i].find('=');
+			const auto key = args[i].substr(0, equals), value = equals == mu::Str::npos ? "" : args[i].substr(equals + 1);
+			double port;
+			if (equals == mu::Str::npos && what == "join" && i == 1) {
+				options.host = args[i];
+			} else if (key == "name") {
+				options.name = value;
+			} else if (key == "bind") {
+				options.bind = value;
+			} else if (key == "port" && _parse_num(value, 0, 65535, port).empty()) {
+				options.port = port;
+			} else {
+				return mu::str_format("'{}' isn't name=<name>, bind=<ip> or port=<0..65535>", args[i]);
+			}
+		}
+		error = what == "host" ? net_host(world, options) : net_join(world, options);
+	} else if (what == "leave") {
+		net_leave(world);
+	} else if (what == "chat" && args.size() == 2) {
+		if (!plays) {
+			return "nobody is there";
+		}
+		net_chat_send(world, args[1]);
+	} else if ((what == "kick" || what == "lock") && args.size() >= 2) {
+		double number;
+		if (error = _parse_num(args[1], 0, 255, number); !error.empty()) {
+			return error;
+		}
+		if (!net_is_server(network)) {
+			return "only the server can do that";
+		}
+		if (what == "lock") {
+			net_lock(world, number != 0);
+		} else if (!net_kick(world, number)) {
+			return mu::str_format("no player {} that could go", number);
+		}
+	} else if (what != "status") {
+		return "expected host, join <host>, leave, chat <text>, kick <player>, lock 0|1 or status";
+	}
+	_put_network(out, network);
+	return error;
+}
+
+static mu::Str _cmd_text(World&, const Args& args, mu::Str&) {
+	for (size_t i = 0; i < args[0].size(); i++) {
+		SDL_Event event {};
+		event.type = SDL_TEXTINPUT;
+		event.text.text[0] = args[0][i];
+		if (auto err = _event_push(event); !err.empty()) {
+			return err;
+		}
+	}
+	return {};
+}
+
 static mu::Str _cmd_pilot(World& world, const Args& args, mu::Str&) {
 	int index;
 	if (auto err = _parse_index(args[0], world.aircrafts.size(), index); !err.empty()) {
@@ -844,6 +943,7 @@ static const Command COMMANDS[] = {
 	{"state", "", 0, 0, "everything about the world now. SI units, degrees, +y is down", _cmd_state},
 	{"step", "<n> [dt]", 1, 2, "run n frames of dt seconds each, 1/60 if not given", _cmd_step},
 	{"key", "down|up|press <name>", 2, 5, "keyboard, seen by the next step. press is down and up in one frame", _cmd_key},
+	{"text", "<text>", 1, 1, "what somebody types, seen by the next step. For the chat, which opens by its key (F12)", _cmd_text},
 	{"mouse", "move <dx> <dy> | down|up|press left|middle|right | wheel up|down", 2, 3, "mouse, seen by the next step", _cmd_mouse},
 	{"joystick", "connect [controller] | disconnect | axis <n> <value> | button <n> down|up|press | hat <x> <y>", 1, 3,
 		"a virtual joystick or game controller, seen by the next step", _cmd_joystick},
@@ -851,6 +951,8 @@ static const Command COMMANDS[] = {
 
 	{"pilot", "<index> none|circle|straight|heading|go-to|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
 		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target)", _cmd_pilot},
+	{"net", "host [port=<n>] [bind=<ip>] [name=<name>] | join <host[:port]> [name=<name>] | leave | chat <text> | kick <player> | lock 0|1 | status", 1, 4,
+		"multiplayer, returns the same as `network` of `state`. Port 0 is any free one, the address is 127.0.0.1 if not given", _cmd_net},
 	{"ground-objects", "", 0, 0, "all ground objects of the world, in the order of their indices", _cmd_ground},
 	{"runways", "", 0, 0, "all runways, both directions of each, and decks where they are now", _cmd_runways},
 

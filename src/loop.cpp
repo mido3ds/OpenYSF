@@ -42,6 +42,7 @@ void game_init(World& world) {
 }
 
 void game_free(World& world) {
+	net_leave(world);
 	sys::ground_objs_free(world);
 	sys::aircrafts_free(world);
 	sys::scenery_free(world);
@@ -163,6 +164,7 @@ void render_frame(World& world) {
 	sys::input_prepare_render(world);
 	sys::sub_window_prepare_render(world);
 	sys::pilot_menu_prepare_render(world);
+	sys::network_prepare_render(world);
 	sys::bomb_sight_prepare_render(world);
 	sys::hud_geoms_demo(world);
 

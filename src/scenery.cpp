@@ -59,6 +59,7 @@ void scenery_load(Scenery& self) {
 
 	self.start_infos = start_info_from_stp_file(self.scenery_template.stp);
 	self.should_be_loaded = false;
+	self.loads++;
 }
 
 void scenery_unload(Scenery& self) {

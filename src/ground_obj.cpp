@@ -268,13 +268,16 @@ namespace sys {
 				gob.should_be_removed = true;
 			}
 
+			int scenery_index = 0; // counts those without a template too, the others may have it
 			for (const Field* field : field_list_recursively(world.scenery.root_fld, mu::memory::tmp())) {
 				for (const auto& gob : field->gobs) {
+					const int index = scenery_index++;
 					auto tmpl_it = world.ground_obj_templates.find(gob.name);
 					if (tmpl_it != world.ground_obj_templates.end()) {
 						world.ground_objs.push_back(ground_obj_new(
 							tmpl_it->second, field->transformation * transformation_matrix(gob.pos, gob.rotation)));
 						world.ground_objs.back().spawn = gob;
+						world.ground_objs.back().scenery_index = index;
 						_motion_set_path(world.ground_objs.back(), world.scenery);
 					} else {
 						mu::log_error("tryed to load {} but didn't find it in ground_obj_templates, ignore it", gob.name);

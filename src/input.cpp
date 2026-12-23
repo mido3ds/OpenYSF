@@ -306,6 +306,9 @@ namespace sys {
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
 			ImGui_ImplSDL2_ProcessEvent(&event);
+			if (net_chat_event(world, event)) {
+				continue;
+			}
 
 			if (event.type == SDL_MOUSEMOTION) {
 				self.mouse_pos = {event.motion.x, event.motion.y};
@@ -387,6 +390,11 @@ namespace sys {
 		const bool mouse_is_free = is_down(SDL_SCANCODE_GRAVE) && !_key_is_assigned(input, SDLK_BACKQUOTE);
 		if (!mouse_is_free) {
 			_mouse_moved(world, mouse_motion);
+		}
+
+		if (self.chat) {
+			self.chat = false;
+			net_chat_open(world);
 		}
 
 		if (self.pause_toggle) {

@@ -1,0 +1,451 @@
+#include <random>
+
+#include "src/memory.h"
+#include "tests/airfield.h"
+#include "tests/test.h"
+
+// A server and clients in one process, each with its own World, on the loopback of this computer.
+struct Party {
+	World server {}, a {}, b {};
+	mu::Vec<World*> all;
+
+	static void init_world(World& world) {
+		airfield_world_init(world);
+		world.scenery_templates["TEST_AIRFIELD"] = world.scenery.scenery_template;
+	}
+
+	Party(int clients = 2) {
+		init_world(server);
+		NetOptions options { .name = "Host", .port = 0 };
+		mu_test(net_host(server, options).empty());
+		all = {&server};
+		if (clients > 0) { init_world(a); join(a, "Anna"); }
+		if (clients > 1) { init_world(b); join(b, "Bob"); }
+	}
+	~Party() {
+		for (auto* world : all) {
+			net_leave(*world);
+		}
+	}
+
+	void join(World& world, const char* name) {
+		NetOptions options { .name = name, .host = "127.0.0.1", .port = server.network.options.port };
+		mu_test(net_join(world, options).empty());
+		all.push_back(&world);
+		wait([&] { return net_is_client(world.network) && world.network.client.net_id != 0; });
+	}
+
+	void frame() {
+		for (auto* world : all) {
+			world->loop_timer.delta_time = SIM_DT;
+			sim_advance(*world, SIM_DT);
+			sys::network_update(*world);
+		}
+		memory_reset_tmp();
+	}
+	void run(double secs) {
+		for (int i = 0; i < secs / SIM_DT; i++) {
+			frame();
+		}
+	}
+	// packets need real time, even here
+	void wait(const std::function<bool()>& done, double secs = 15) {
+		for (int i = 0; i < secs / SIM_DT && !done(); i++) {
+			frame();
+			time_delay_millis(1);
+		}
+		mu_test(done());
+	}
+};
+
+static Aircraft& _own(World& world) { return *world.camera.aircraft; }
+
+// the aircraft of a player, as it is in another world
+static Aircraft& _seen(World& world, const char* name) {
+	for (const auto& player : world.network.players) {
+		if (player.name == name) {
+			const auto* puppet = net_puppet_find(world.network, player.aircraft);
+			mu_test(puppet != nullptr);
+			return world.aircrafts[world_find_aircraft(world, puppet->aircraft)];
+		}
+	}
+	mu_test(!"there is no such player");
+	return world.aircrafts[0];
+}
+
+static void _fly(World& world, glm::vec3 position, float heading, float speed) {
+	airfield_put_in_air(_own(world), position, heading, speed);
+}
+
+static bool _has_line(const World& world, mu::StrView text) {
+	for (const auto& line : world.network.chat.log) {
+		if (line.find(text) != mu::Str::npos) {
+			return true;
+		}
+	}
+	return false;
+}
+
+TEST_SUITE(test_network_is_off_by_default) {
+	World world {};
+	airfield_world_init(world);
+	for (int i = 0; i < 10; i++) {
+		sim_advance(world, SIM_DT);
+		sys::network_update(world);
+	}
+	mu_test(world.network.role == NetRole::NONE);
+	mu_test(world.network.link.socket.handle == -1);
+	mu_test(NetOptions {}.bind == "127.0.0.1");
+	mu_test(!net_host(world, NetOptions { .bind = "somewhere" }).empty());
+	mu_test(world.network.role == NetRole::NONE);
+}
+
+TEST_SUITE(test_network_players_see_each_other_fly) {
+	Party party;
+	_fly(party.server, {0, -1000, 0}, 0, 100);
+	_fly(party.a, {500, -1000, 0}, 0, 100);
+	_fly(party.b, {-500, -1000, 0}, 0, 100);
+	party.wait([&] { return party.a.network.players.size() == 3 && party.b.network.players.size() == 3; });
+	party.run(2);
+
+	for (auto* world : party.all) {
+		mu_test(world->aircrafts.size() == 3);
+		for (const auto* name : {"Host", "Anna", "Bob"}) {
+			auto& flown = _own(name[0] == 'H' ? party.server : name[0] == 'A' ? party.a : party.b);
+			if (&flown == &_own(*world)) {
+				continue;
+			}
+			const auto& seen = _seen(*world, name);
+			mu_test(seen.is_remote && !seen.damage.destroyed);
+			// 100 m/s, and the clocks of all three differ by a part of a frame
+			mu_test(glm::distance(seen.translation, flown.translation) < 10);
+			mu_test(glm::distance(seen.velocity, flown.velocity) < 5);
+			mu_test(std::abs(glm::dot(seen.orientation, flown.orientation)) > 0.99f);
+		}
+	}
+
+	// no steps bigger than what it flies in one
+	auto& seen = _seen(party.b, "Anna");
+	auto last = seen.translation;
+	float longest = 0, shortest = 1000;
+	for (int i = 0; i < 120; i++) {
+		party.frame();
+		const float way = glm::distance(seen.translation, last);
+		longest = std::max(longest, way);
+		shortest = std::min(shortest, way);
+		last = seen.translation;
+	}
+	mu_test(longest < 3 && shortest > 0.8f); // 1.67 m
+
+	// devices
+	_own(party.a).controls.gear.command = 1;
+	party.run(8);
+	mu_test(_seen(party.b, "Anna").controls.gear.actual > 0.9f);
+}
+
+TEST_SUITE(test_network_survives_loss_and_latency) {
+	Party party;
+	for (auto* world : party.all) {
+		world->network.link.loss = 0.15f;
+		world->network.link.latency = 0.08f;
+		world->network.link.jitter = 0.04f;
+	}
+	_fly(party.server, {0, -1000, 0}, 0, 100);
+	_fly(party.a, {500, -1000, 0}, 0, 100);
+	_fly(party.b, {-500, -1000, 0}, 0, 100);
+	party.run(4);
+	_own(party.a).controls.aileron = 0.3f; // a turn, that nobody can guess
+	for (int i = 0; i < 120; i++) {
+		_own(party.a).controls.aileron = i < 30 ? 0.3f : 0;
+		party.frame();
+	}
+	mu_test(glm::distance(_seen(party.b, "Anna").translation, _own(party.a).translation) < 25);
+	for (int i = 0; i < 10; i++) {
+		net_chat_send(party.a, mu::str_format("line {}", i));
+		party.run(1);
+	}
+	party.run(2);
+	mu_test(_has_line(party.b, "Anna: line 0") && _has_line(party.b, "Anna: line 9") && _has_line(party.server, "Anna: line 9"));
+	mu_test(net_is_client(party.a.network) && net_is_client(party.b.network) && party.server.network.server.peers.size() == 2);
+}
+
+TEST_SUITE(test_network_chat) {
+	Party party;
+	net_chat_send(party.a, "hello all");
+	net_chat_send(party.server, "  hi\x01 Anna ");
+	net_chat_send(party.b, " \n ");
+	party.run(1);
+	for (auto* world : party.all) {
+		mu_test(_has_line(*world, "Anna: hello all") && _has_line(*world, "Host: hi Anna"));
+		mu_test(!_has_line(*world, "Bob: "));
+	}
+	// nobody can flood the others
+	for (int i = 0; i < 50; i++) {
+		net_chat_send(party.a, mu::str_format("spam {}", i));
+	}
+	party.run(1);
+	mu_test(_has_line(party.b, "spam 0") && !_has_line(party.b, "spam 20"));
+}
+
+TEST_SUITE(test_network_server_decides_damage) {
+	Party party;
+	_fly(party.a, {500, -1000, 0}, 0, 100);
+	_fly(party.b, {-500, -1000, 0}, 0, 100);
+	party.run(1);
+	const auto find = [](World& world, const Aircraft& self) { return (int) (&self - world.aircrafts.data()); };
+
+	// a client can't hit others or itself with weapons
+	aircraft_damage(party.b, find(party.b, _seen(party.b, "Anna")), 100, DamageCause::WEAPON, {});
+	aircraft_damage(party.b, find(party.b, _own(party.b)), 100, DamageCause::WEAPON, {});
+	ground_obj_damage(party.b, 0, 1000, DamageCause::WEAPON, {});
+	party.run(1);
+	mu_test(_own(party.a).damage.taken == 0 && _own(party.b).damage.taken == 0 && party.b.ground_objs[0].damage.taken == 0);
+
+	// the server can, and all see it
+	const auto bob = party.server.network.server.peers[1].player;
+	const auto attacker = net_player_find(party.server, bob)->aircraft;
+	aircraft_damage(party.server, find(party.server, _seen(party.server, "Anna")), 4, DamageCause::WEAPON, {}, attacker);
+	ground_obj_damage(party.server, 0, 1, DamageCause::WEAPON, {}, attacker);
+	party.run(0.5);
+	mu_test(_own(party.a).damage.taken == 4 && _seen(party.b, "Anna").damage.taken == 4);
+	mu_test(party.b.ground_objs[0].damage.taken == 1 && party.a.ground_objs[0].damage.taken == 1);
+	mu_test(party.a.ground_objs[0].damage.destroyed == party.server.ground_objs[0].damage.destroyed);
+
+	aircraft_damage(party.server, find(party.server, _seen(party.server, "Anna")), 100, DamageCause::WEAPON, {}, attacker);
+	party.run(1.5);
+	mu_test(_own(party.a).damage.destroyed && _seen(party.b, "Anna").damage.destroyed);
+	for (auto* world : party.all) {
+		mu_test(net_player_find(*world, bob)->kills == 1 && net_player_find(*world, bob)->deaths == 0);
+		mu_test(net_player_find(*world, party.a.network.player)->deaths == 1);
+	}
+
+	// again, whole
+	party.a.events.respawn = true;
+	party.run(2);
+	mu_test(!_own(party.a).damage.destroyed && !_seen(party.b, "Anna").damage.destroyed && !_seen(party.server, "Anna").damage.destroyed);
+	mu_test(party.b.aircrafts.size() == 3);
+
+	// who crashes says so himself, once
+	aircraft_damage(party.a, find(party.a, _own(party.a)), 3, DamageCause::GROUND, {});
+	party.run(1);
+	for (auto* world : {&party.server, &party.b}) {
+		mu_test(_seen(*world, "Anna").damage.taken == 3);
+	}
+	mu_test(_own(party.a).damage.taken == 3);
+}
+
+TEST_SUITE(test_network_rules_and_weather_of_the_server) {
+	Party party(1);
+	party.server.environment.night = true;
+	party.server.environment.visibility = 3000;
+	party.server.wind = {5, 0, -3};
+	party.server.settings.mid_air_collision = false;
+	party.run(0.5);
+	mu_test(party.a.environment.night && party.a.environment.visibility == 3000 && party.a.wind == glm::vec3(5, 0, -3));
+	mu_test(!party.a.settings.mid_air_collision);
+
+	net_leave(party.a);
+	mu_test(!party.a.environment.night && party.a.settings.mid_air_collision && party.a.network.players.empty());
+	party.run(0.5);
+	mu_test(party.server.network.server.peers.empty() && party.server.aircrafts.size() == 1);
+	mu_test(_has_line(party.server, "Anna left"));
+}
+
+TEST_SUITE(test_network_who_can_join) {
+	Party party(1);
+	const auto try_join = [&](NetOptions options) {
+		World world {};
+		Party::init_world(world);
+		options.host = "127.0.0.1";
+		options.port = party.server.network.options.port;
+		mu_test(net_join(world, options).empty());
+		party.all.push_back(&world);
+		party.wait([&] { return world.network.role != NetRole::JOINING; });
+		party.all.pop_back();
+		const auto result = world.network.role == NetRole::CLIENT ? world.network.players.empty() ? mu::Str() : world.network.options.name : world.network.error;
+		net_leave(world);
+		party.run(0.2);
+		return result;
+	};
+	net_lock(party.server, true);
+	mu_test(try_join({}) == "it is locked");
+	net_lock(party.server, false);
+	party.server.network.options.same_address_max = 1;
+	mu_test(try_join({}) == "too many players from your address");
+	party.server.network.options.same_address_max = 0;
+
+	// the same name twice
+	Party::init_world(party.b);
+	party.join(party.b, "Anna");
+	party.wait([&] { return party.a.network.players.size() == 3; });
+	mu_test(party.a.network.players[1].name == "Anna" && party.a.network.players[2].name == "Anna(2)");
+
+	mu_test(!net_kick(party.server, 9));
+	mu_test(net_kick(party.server, party.b.network.player, "bad manners"));
+	party.wait([&] { return party.b.network.role == NetRole::NONE; });
+	mu_test(party.b.network.error == "bad manners");
+	mu_test(party.b.aircrafts.size() <= 3 && net_is_client(party.a.network));
+}
+
+TEST_SUITE(test_network_timeouts) {
+	World world {};
+	airfield_world_init(world);
+	mu_test(net_join(world, NetOptions { .host = "127.0.0.1:1" }).empty()); // nobody is there
+	for (int i = 0; i < 11 / SIM_DT && world.network.role != NetRole::NONE; i++) {
+		sim_advance(world, SIM_DT);
+		world.loop_timer.delta_time = SIM_DT;
+		sys::network_update(world);
+	}
+	mu_test(world.network.role == NetRole::NONE && world.network.error == "no answer");
+
+	// one that dies without a word
+	Party party;
+	party.a.network.link.loss = 1;
+	party.run(NET_TIMEOUT + 1);
+	mu_test(party.server.network.server.peers.size() == 1 && _has_line(party.b, "Anna left: no connection"));
+	mu_test(party.server.aircrafts.size() == 2 && party.b.aircrafts.size() == 2);
+	net_server_leave(party.server, "closed");
+	party.wait([&] { return party.b.network.role == NetRole::NONE; });
+	party.frame();
+	mu_test(party.b.network.error == "closed" && party.b.aircrafts.size() == 1);
+}
+
+TEST_SUITE(test_network_other_scenery) {
+	Party party;
+	party.server.scenery_templates["TEST_FIELD"].name = "TEST_FIELD";
+	party.server.scenery.scenery_template = party.server.scenery_templates["TEST_FIELD"];
+	party.server.scenery.should_be_loaded = true;
+	party.run(1);
+	party.wait([&] { return party.a.aircrafts.size() == 3 && party.b.aircrafts.size() == 3; });
+	mu_test(party.a.scenery.scenery_template.name == "TEST_FIELD" && net_is_client(party.a.network));
+	mu_test(net_scenery_hash(party.a) == net_scenery_hash(party.server));
+
+	// one that Anna doesn't have
+	party.server.scenery_templates["OTHER"] = party.server.scenery_templates["TEST_FIELD"];
+	party.server.scenery_templates["OTHER"].name = "OTHER";
+	party.b.scenery_templates["OTHER"] = party.server.scenery_templates["OTHER"];
+	party.server.scenery.scenery_template = party.server.scenery_templates["OTHER"];
+	party.server.scenery.should_be_loaded = true;
+	party.wait([&] { return party.a.network.role == NetRole::NONE; });
+	mu_test(party.a.network.error == "you don't have its scenery 'OTHER'");
+	mu_test(net_is_client(party.b.network));
+}
+
+TEST_SUITE(test_network_survives_garbage) {
+	Party party(1);
+	NetSocket stranger;
+	mu_test(net_socket_open(stranger, {NET_IP_LOOPBACK, 0}).empty());
+	mu_defer(net_socket_close(stranger));
+	const auto client = party.server.network.server.peers[0];
+	const NetAddress to_server {NET_IP_LOOPBACK, party.server.network.options.port};
+	std::mt19937 random(1);
+
+	for (int i = 0; i < 20000; i++) {
+		// from a stranger to the server
+		mu::Vec<uint8_t> packet;
+		auto stream = net_stream_writer(packet);
+		uint32_t magic = NET_MAGIC;
+		uint8_t kind = 1 + random() % 6;
+		net_sync(stream, magic);
+		net_sync(stream, kind);
+		for (int k = random() % 400; k > 0; k--) {
+			packet.push_back(random());
+		}
+		net_socket_send(stranger, to_server, packet.data(), packet.size());
+
+		// as if it came from the one who knows the session, to both sides
+		const auto hostile = [&](World& world, NetChannel& channel, const NetAddress& from) {
+			mu::Vec<uint8_t> bytes;
+			auto out = net_stream_writer(bytes);
+			uint32_t number = channel.last_packet_in + 1, confirmed = 0, first = channel.last_id_in + 1;
+			double time = channel.peer_time, echo = -1, sim_time = channel.peer_sim_time;
+			uint8_t count = 1, message = 1 + random() % 16;
+			net_sync(out, channel.session);
+			net_sync(out, number);
+			net_sync(out, time);
+			net_sync(out, echo);
+			net_sync(out, sim_time);
+			net_sync(out, confirmed);
+			net_sync(out, first);
+			net_sync(out, count);
+			uint16_t size = random() % 200;
+			net_sync(out, message);
+			net_sync(out, size);
+			const bool small = random() % 2; // small numbers are more often something that exists
+			for (int k = 0; k < size; k++) {
+				bytes.push_back(small ? random() % 3 : random());
+			}
+			auto in = net_stream_reader(bytes.data(), bytes.size());
+			(net_is_server(world.network) ? net_server_receive : net_client_receive)(world, from, NetPacketKind::DATA, in);
+			channel.malformed = 0;
+		};
+		if (!party.server.network.server.peers.empty()) {
+			auto& peer = party.server.network.server.peers[0];
+			hostile(party.server, peer.channel, client.address);
+			peer.leaves.clear();
+		}
+		if (net_is_client(party.a.network)) {
+			hostile(party.a, party.a.network.client.channel, to_server);
+			party.a.network.client.leaves.clear();
+		}
+		if (i % 20 == 0) {
+			party.frame();
+		}
+	}
+	mu_test(net_is_server(party.server.network));
+	mu_test(party.server.network.server.peers.size() <= 1); // no stranger came in
+	bool finite = true;
+	for (const auto& aircraft : party.server.aircrafts) {
+		finite = finite && glm::length(aircraft.translation) < 1e9f;
+	}
+	mu_test(finite);
+	mu_test(!party.server.aircrafts[0].damage.destroyed); // nobody can do that by a message
+}
+
+TEST_SUITE(test_network_refuses_another_version) {
+	Party party(0);
+	NetSocket socket;
+	mu_test(net_socket_open(socket, {NET_IP_LOOPBACK, 0}).empty());
+	mu_defer(net_socket_close(socket));
+	mu::Vec<uint8_t> packet;
+	auto stream = net_stream_writer(packet);
+	uint32_t magic = NET_MAGIC;
+	auto kind = (uint8_t) NetPacketKind::HELLO;
+	uint16_t version = NET_VERSION + 1;
+	uint64_t salt = 5;
+	net_sync(stream, magic);
+	net_sync(stream, kind);
+	net_sync(stream, version);
+	net_sync(stream, salt);
+	const auto ask = [&](size_t size) {
+		packet.resize(size);
+		net_socket_send(socket, {NET_IP_LOOPBACK, party.server.network.options.port}, packet.data(), packet.size());
+		for (int i = 0; i < 10; i++) {
+			party.frame();
+			time_delay_millis(1);
+		}
+		uint8_t data[NET_PACKET_MAX];
+		NetAddress from;
+		const size_t answer = net_socket_receive(socket, from, data, sizeof(data));
+		mu_test(answer <= size); // no amplification
+		return answer == 0 ? 0 : (int) data[4];
+	};
+	mu_test(ask(100) == 0); // too short to be worth an answer
+	mu_test(ask(300) == (int) NetPacketKind::DENY);
+}
+
+TEST_SUITE(test_network_scenery_hash_and_state) {
+	World world {};
+	airfield_world_init(world);
+	const auto hash = net_scenery_hash(world);
+	mu_test(hash == net_scenery_hash(world));
+	world.scenery.root_fld.gobs.push_back({ .name = "OTHER" });
+	mu_test(hash != net_scenery_hash(world));
+
+	NetAircraftState state { .time = 10, .velocity = {0, 0, 100}, .acceleration = {10, 0, 0} };
+	mu_test(glm::distance(net_state_at(state, 10).position, {0, 0, 0}) < 0.001f);
+	mu_test(glm::distance(net_state_at(state, 10.2).position, {0.2f, 0, 20}) < 0.01f);
+	mu_test(net_state_at(state, 1e9).position.z <= 301); // a lost connection doesn't send it to the moon
+	state.angular_velocity = {0, 1, 0};
+	mu_test((net_state_at(state, 10.1).orientation * glm::vec3{0, 0, 1}).x > 0.05f);
+}

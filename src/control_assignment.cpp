@@ -112,7 +112,7 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"OPENSUBWINDOWMENU", &Events::sub_window_menu,       ButtonFunction::ONCE_CAMERA},
 	{"OPENSUPPLYDLG"},
 	{"INFLIGHTCFG"},
-	{"INFLTMESSAGE"},
+	{"INFLTMESSAGE",      &Events::chat,                  ButtonFunction::ONCE},
 };
 
 // shortcut: nobody documents which end of a lever is which, a lever that is pulled back brakes and extends here.

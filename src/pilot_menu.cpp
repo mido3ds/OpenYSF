@@ -33,7 +33,7 @@ static mu::Vec<int> _receivers(const World& world, int player) {
 	mu::Vec<int> all;
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 		const auto& other = world.aircrafts[i];
-		if (i != player && other.iff == world.aircrafts[player].iff && !other.pilot.ignores_radio && pilot_why_not(world, other, PilotTask::NONE).empty()) {
+		if (i != player && !other.is_remote && other.iff == world.aircrafts[player].iff && !other.pilot.ignores_radio && pilot_why_not(world, other, PilotTask::NONE).empty()) {
 			all.push_back(i);
 		}
 	}

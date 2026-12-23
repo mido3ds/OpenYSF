@@ -54,7 +54,7 @@ namespace sys {
 
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 			auto& self = world.aircrafts[i];
-			if (self.damage.destroyed || !self.visible) {
+			if (self.damage.destroyed || !self.visible || self.is_remote) {
 				continue;
 			}
 			for (int t = 0; t < (int) self.turrets.size(); t++) {
@@ -73,7 +73,7 @@ namespace sys {
 			}
 		}
 
-		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
+		for (int i = 0; i < (int) world.ground_objs.size() && !net_is_client(world.network); i++) {
 			auto& self = world.ground_objs[i];
 			if (self.turrets.empty() || self.damage.destroyed || !self.visible) {
 				continue;
