@@ -23,7 +23,7 @@ static void _traffic_spawn(World& world) {
 			aircraft.orientation = glm::quat_cast(glm::mat3(m));
 			aircraft.velocity = aircraft_angles(aircraft).front * spawn.speed;
 			aircraft.step_start = {aircraft.translation, aircraft.velocity, aircraft.orientation};
-			aircraft_load(aircraft);
+			aircraft_load(aircraft, world.is_realistic);
 			float capacity = aircraft.mass.fuel;
 			datmap_get_floats(aircraft.dat, "WEIGFUEL", {&capacity});
 			aircraft.mass.fuel = capacity * clamp(spawn.fuel, 0.0f, 1.0f);

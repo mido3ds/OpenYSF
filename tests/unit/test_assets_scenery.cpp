@@ -12,6 +12,7 @@ static void _foreach_scenery(Function f) {
 	mu_test(!templates.empty());
 	for (const auto& [name, scenery_template] : templates) {
 		World world {};
+		world.settings.realistic_flight = test_is_realistic;
 		signal_listen(world.signals.scenery_loaded);
 		world.scenery = scenery_new(scenery_template);
 		sys::scenery_update(world);

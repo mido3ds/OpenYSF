@@ -319,7 +319,8 @@ static void _aircraft_load_controls(Aircraft& self) {
 	self.turrets = turrets_from_dat(dat);
 }
 
-void aircraft_load(Aircraft& self) {
+void aircraft_load(Aircraft& self, bool is_realistic) {
+	self.is_realistic = is_realistic;
 	self.model = model_from_dnm_file(self.aircraft_template.dnm);
 
 	for (auto& mesh : self.model.meshes) {
@@ -627,10 +628,12 @@ namespace sys {
 		DEF_SYSTEM
 
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
-			if (world.aircrafts[i].should_be_loaded) {
-				aircraft_unload(world.aircrafts[i]);
-				aircraft_load(world.aircrafts[i]);
-				mu::log_debug("loaded '{}'", world.aircrafts[i].aircraft_template.short_name);
+			auto& self = world.aircrafts[i];
+			const bool is_of_other_flight = self.is_realistic != world.is_realistic && !self.should_be_removed;
+			if (self.should_be_loaded || is_of_other_flight) {
+				aircraft_unload(self);
+				aircraft_load(self, world.is_realistic);
+				mu::log_debug("loaded '{}'", self.aircraft_template.short_name);
 			}
 		}
 	}

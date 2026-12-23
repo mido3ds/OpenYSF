@@ -16,6 +16,9 @@ int test_register(const char* name, void (*fn)());
 	static const int _registered_##name = test_register(#name, name); \
 	static void name()
 
+// Settings::realistic_flight of the worlds that a suite makes. fixture_world_init() gives it to them, others have to do it.
+extern bool test_is_realistic;
+
 extern const char* test_skip_reason;
 
 // leave the suite and report it as skipped, never as passed

@@ -550,6 +550,33 @@ TEST_SUITE(test_rules_of_a_server_are_not_saved) {
 	network.role = NetRole::NONE;
 }
 
+TEST_SUITE(test_shell_realistic_flight) {
+	ShellTest test;
+	auto& world = test.world;
+	const auto shows_note = [&] {
+		const auto* note = test.widget("note");
+		return note && note->value.find("next flight") != mu::Str::npos;
+	};
+	shell_open(world, ShellScreen::OPTIONS);
+	test.act("Game");
+	test.frame();
+	mu_test(test.widget("Realistic flight")->enabled && test.widget("Realistic flight")->value == "false" && !shows_note());
+	mu_test(test.act("Realistic flight", "true").empty());
+	mu_test(world.settings.realistic_flight && !world.is_realistic); // not in this flight
+	test.frame();
+	mu_test(test.widget("Realistic flight")->value == "true" && shows_note());
+
+	// a client sees what the server has, and keeps what he wants himself
+	world.network.client.environment = net_environment_of(world);
+	world.network.role = NetRole::CLIENT;
+	test.frame();
+	mu_test(!test.widget("Realistic flight")->enabled && test.widget("Realistic flight")->value == "false" && !shows_note());
+	mu_test(!test.act("Realistic flight", "true").empty() && world.settings.realistic_flight && !world.is_realistic);
+	test.escape();
+	mu_test(config_read_file(config_path(world, "settings.cfg")).find("realistic_flight true") != mu::Str::npos);
+	world.network.role = NetRole::NONE;
+}
+
 TEST_SUITE(test_shell_result_opens_by_itself) {
 	ShellTest test;
 	auto& world = test.world;

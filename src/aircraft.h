@@ -239,6 +239,7 @@ struct Aircraft {
 	} mass;
 
 	bool should_be_loaded;
+	bool is_realistic; // it's loaded for a World that is, see World::is_realistic
 	bool should_be_parked; // put it on its wheels if it's near the ground, the next sim_load() does
 	bool should_be_trimmed; // it begins in the air, the next sim_load() makes it fly level
 	bool trims_itself = true; // AircraftControls::trim follows the speed, until the player trims by himself. See _trim_follow()
@@ -298,7 +299,8 @@ struct GroundSurface; // scenery.h
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template);
 
-void aircraft_load(Aircraft& self);
+// is_realistic: see World::is_realistic
+void aircraft_load(Aircraft& self, bool is_realistic);
 
 // take back the commands to what the aircraft doesn't have, see Aircraft::has
 void aircraft_controls_limit(Aircraft& self);

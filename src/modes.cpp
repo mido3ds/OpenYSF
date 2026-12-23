@@ -222,7 +222,7 @@ static float _speed(const ModeRun& self, const mu::Str& name) {
 static ObjectId _aircraft_place(World& world, const mu::Str& name, const StartInfo& start, int iff) {
 	auto& aircraft = aircraft_add(world, world.aircraft_templates[name]);
 	aircraft_set_start(aircraft, start);
-	aircraft_load(aircraft);
+	aircraft_load(aircraft, world.is_realistic);
 	aircraft.iff = iff;
 	if (!world.mode.settings.missiles) {
 		aircraft_unload_weapons(aircraft); // all but the gun

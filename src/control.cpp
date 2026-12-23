@@ -240,6 +240,7 @@ static const Property PROPERTIES[] = {
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
 	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun at noon, +y is down
 	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
+	{"settings.realistic_flight", 1,  0, 1, WORLD_SETTER(world.settings.realistic_flight = v[0] != 0)}, // from the next load-scenery on
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
 	{"settings.mid_air_collision", 1, 0, 1, WORLD_SETTER(world.settings.mid_air_collision = v[0] != 0)},
 	{"settings.no_tail_strike",   1,  0, 1, WORLD_SETTER(world.settings.no_tail_strike = v[0] != 0)},
@@ -448,6 +449,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "time", world.sim.time);
 	_put(out, "wind", world.wind);
 	_put(out, "paused", world.sim.paused);
+	_put(out, "realistic", world.is_realistic);
 	_put(out, "stick_sensitivity", world.input.stick_sensitivity);
 
 	const int player = player_index(world);

@@ -14,7 +14,7 @@ static void _expect(bool ok, mu::StrView otherwise) {
 static void _foreach_aircraft(std::function<void(Aircraft&)> f) {
 	for (const auto& [_, aircraft_template] : aircraft_templates_from_dir(assets_path("aircraft"))) {
 		auto aircraft = aircraft_new(aircraft_template);
-		aircraft_load(aircraft);
+		aircraft_load(aircraft, false);
 		f(aircraft);
 		memory_reset_tmp();
 	}
@@ -30,7 +30,7 @@ static World& _animate(World& world, const Aircraft& aircraft) {
 
 static Aircraft _load(mu::StrView dat, mu::StrView dnm) {
 	auto self = aircraft_new({.dat = assets_path(dat), .dnm = assets_path(dnm)});
-	aircraft_load(self);
+	aircraft_load(self, false);
 	return self;
 }
 

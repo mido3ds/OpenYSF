@@ -31,6 +31,9 @@ struct Settings {
 	float current_angle_max = DEGREES_MAX;
 	bool handle_collision = true; // without it nothing crashes
 
+	// What the user wants, from the next flight on. The simulation asks World::is_realistic, which is what this one has.
+	bool realistic_flight = true;
+
 	// "Game" options of the manual, same defaults as the flight.cfg that comes with YSFLIGHT
 	bool mid_air_collision = true;
 	bool no_tail_strike = true;

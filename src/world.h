@@ -269,6 +269,10 @@ struct World {
 
 	bool controlled; // control_loop() runs, its commands are the only input
 
+	// Aircraft fly as real ones, see docs/realism.md. It's Settings::realistic_flight of when the scenery was loaded, or what the
+	// server has, and stays so in the whole flight. Only sys::scenery_update() and a client who is welcomed set it.
+	bool is_realistic;
+
 	SDL_Window* sdl_window;
 
 	ImGuiWindowLogger imgui_window_logger;

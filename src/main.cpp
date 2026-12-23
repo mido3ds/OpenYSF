@@ -10,6 +10,8 @@ static int _usage() {
 		"  -intercept <aircraft> <scenery> <stealth 0|1> <escort 0|1> <heavy bombers 0|1> <bombs 0|1> <enemies 1-5> <wingmen 0-2>\n"
 		"  --headless  hidden window, no sound, draws to a picture of the given size\n"
 		"  --control   obey commands from stdin, one per line, send `help` to list them\n"
+		"  --realistic 0|1  aircraft fly as real ones, 1 if not given. Only with --headless, --control or --dedicated, which don't read\n"
+		"              the options of the user, all others have it in the menu\n"
 	);
 	fmt::print(stderr, "{}", NET_LAUNCH_USAGE);
 	return 1;
@@ -51,7 +53,7 @@ static void _mode_parse(char* argv[], FlightSetup& setup) {
 
 int main(int argc, char* argv[]) {
 	World world {};
-	bool size_given = false;
+	bool size_given = false, realistic_given = false;
 	mu::Str mission_path;
 	char** mode_args = nullptr;
 	NetLaunch multiplayer {};
@@ -67,6 +69,9 @@ int main(int argc, char* argv[]) {
 			i++;
 		} else if (arg == "--control") {
 			world.controlled = true;
+		} else if (arg == "--realistic" && i+1 < argc && (mu::StrView(argv[i+1]) == "0" || mu::StrView(argv[i+1]) == "1")) {
+			world.settings.realistic_flight = argv[++i][0] == '1';
+			realistic_given = true;
 		} else if (net_launch_parse(multiplayer, argc, argv, i)) {
 			continue;
 		} else if (arg == "-flyyfs" && i+1 < argc) { // by the manual
@@ -81,6 +86,9 @@ int main(int argc, char* argv[]) {
 		}
 	}
 	if (size_given && !world.headless) {
+		return _usage();
+	}
+	if (realistic_given && !world.headless && !world.controlled && multiplayer.what != NetLaunch::DEDICATED) {
 		return _usage();
 	}
 

@@ -95,6 +95,7 @@ static const SettingInfo SETTINGS[] = {
 	{"hour",                PLACE(default_hour), 0, 24},
 	{"visibility",          PLACE(default_visibility), 1, 1e6},
 
+	{"realistic_flight",    PLACE(realistic_flight)},
 	{"crashes",             PLACE(handle_collision)},
 	{"mid_air_collision",   PLACE(mid_air_collision)},
 	{"no_tail_strike",      PLACE(no_tail_strike)},

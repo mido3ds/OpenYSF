@@ -125,7 +125,7 @@ TEST_SUITE(test_flight_setup_wrong_names) {
 
 TEST_SUITE(test_flight_loadout) {
 	auto self = aircraft_new(_fighter_template());
-	aircraft_load(self);
+	aircraft_load(self, test_is_realistic);
 	mu_defer(aircraft_unload(self));
 	const auto usual = flight_loadout_of(self);
 	mu_test(usual.counts[(int) WeaponKind::AIM9X] == 2);
@@ -167,7 +167,7 @@ TEST_SUITE(test_flight_loadout) {
 TEST_SUITE(test_flight_loadout_without_places) {
 	assets_dir_set(OPENYSF_FIXTURES_DIR);
 	auto self = aircraft_new({.short_name = "TEST_PLANE", .dat = fixture_path("aircraft/plane.dat"), .dnm = fixture_path("aircraft/plane.dnm")});
-	aircraft_load(self);
+	aircraft_load(self, test_is_realistic);
 	mu_defer(aircraft_unload(self));
 	mu_test(flight_loadout_max(self, {}, WeaponKind::AIM9) == 20); // the file has no limit, a slider needs one
 	mu_test(flight_loadout_max(self, {}, WeaponKind::FUEL) == 0);

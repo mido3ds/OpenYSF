@@ -190,6 +190,7 @@ struct FuzzTemplates {
 
 	void world_init(World& world) const {
 		world.headless = true;
+		world.settings.realistic_flight = test_is_realistic;
 		world.projection.aspect = 4 / 3.0f;
 		signal_listen(world.signals.scenery_loaded); // aircrafts
 		signal_listen(world.signals.scenery_loaded); // ground objects

@@ -20,6 +20,7 @@ static mu::Vec<TestSuite>& _suites() {
 }
 
 const char* test_skip_reason = nullptr;
+bool test_is_realistic = false;
 
 int test_register(const char* name, void (*fn)()) {
 	_suites().push_back(TestSuite { .name = name, .fn = fn });

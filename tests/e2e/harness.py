@@ -3,6 +3,7 @@
 Environment, set by ctest:
     OPENYSF_EXE    the game, build/bin/Debug/open-ysf if not set
     OPENYSF_SHARD  "2/4" runs the third of 4 parts of what shard() is given
+    OPENYSF_REALISTIC  "1" flies with realistic flight, "0" as before if not set
 """
 import os
 import struct
@@ -19,20 +20,26 @@ from openysf_client import DEFAULT_EXE, CommandError, Game, GameError  # noqa: E
 EXE = os.environ.get("OPENYSF_EXE") or str(DEFAULT_EXE)
 FIXTURES = ROOT / "tests/fixtures"
 EXIT_SKIPPED = 77  # SKIP_RETURN_CODE in CMakeLists.txt
+REALISTIC = os.environ.get("OPENYSF_REALISTIC", "0")
 
 os.environ.pop("OPENYSF_CONFIG_DIR", None)  # the options of the user stay out of the tests, and what tests set out of them
 
 
-def fixture_game(**kwargs):
+def _arguments(args=()):
+    """of the command line, the last one of a kind counts"""
+    return ["--realistic", REALISTIC, *args]
+
+
+def fixture_game(args=(), **kwargs):
     """the game with the made up data of tests/fixtures"""
-    return Game(**{"assets": FIXTURES, "size": (320, 240), **kwargs})
+    return Game(args=_arguments(args), **{"assets": FIXTURES, "size": (320, 240), **kwargs})
 
 
-def original_game(**kwargs):
+def original_game(args=(), **kwargs):
     """The game with the user's own YSFLIGHT files, skips the test without them.
     Keep these tests in files of their own (test_assets_*.py), so that ctest reports the file as skipped."""
     try:
-        return Game(**{"size": (320, 240), **kwargs})
+        return Game(args=_arguments(args), **{"size": (320, 240), **kwargs})
     except GameError as err:
         if "OpenYSF needs the data files of YSFLIGHT" in str(err):
             raise unittest.SkipTest("no YSFLIGHT files, set OPENYSF_ASSETS_DIR") from None

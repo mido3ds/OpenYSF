@@ -1,6 +1,7 @@
 #pragma once
 
 #include "src/world.h"
+#include "tests/test.h"
 
 inline mu::Str fixture_path(mu::StrView relative) {
 	return mu::str_format("{}/{}", OPENYSF_FIXTURES_DIR, relative);
@@ -14,6 +15,7 @@ inline bool fixture_gpu_init() {
 // A World that simulates one plane, one field and one ground object of tests/fixtures.
 // Needs no YSFLIGHT files, window or sound.
 inline void fixture_world_init(World& world) {
+	world.settings.realistic_flight = test_is_realistic;
 	signal_listen(world.signals.scenery_loaded); // aircrafts
 	signal_listen(world.signals.scenery_loaded); // ground objects
 

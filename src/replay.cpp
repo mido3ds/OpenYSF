@@ -507,7 +507,7 @@ bool replay_start(World& world) {
 	for (const auto& track : self.aircrafts) {
 		if (world_find_aircraft(world, track.id) == -1) {
 			auto& aircraft = aircraft_add(world, track.aircraft_template);
-			aircraft_load(aircraft);
+			aircraft_load(aircraft, world.is_realistic);
 			aircraft.id = track.id;
 			aircraft.iff = track.iff;
 			aircraft.tag = track.tag;

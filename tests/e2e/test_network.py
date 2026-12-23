@@ -162,7 +162,8 @@ class Dedicated(unittest.TestCase):
     def test_play_on_a_dedicated_server(self):
         with tempfile.TemporaryFile() as log:
             server = subprocess.Popen(
-                [harness.EXE, "--assets", str(harness.FIXTURES), "--dedicated", "--port", "0", "--scenery", "TEST_FIELD_TURNED"],
+                [harness.EXE, "--assets", str(harness.FIXTURES), "--dedicated", "--port", "0", "--scenery", "TEST_FIELD_TURNED",
+                 "--realistic", "0"],
                 stdout=subprocess.DEVNULL, stderr=log)
             self.addCleanup(server.kill)
 

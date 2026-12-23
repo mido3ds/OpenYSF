@@ -6,6 +6,7 @@
 static void _game_init_headless(World& world) {
 	SDL_setenv_unsafe("SDL_AUDIO_DRIVER", "dummy", 1);
 	world.headless = true;
+	world.settings.realistic_flight = test_is_realistic;
 	game_init(world);
 }
 

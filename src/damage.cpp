@@ -241,7 +241,7 @@ void aircraft_respawn(World& world, int index) {
 	self = std::move(fresh);
 
 	// now, because a frame may be drawn before the next step
-	aircraft_load(self);
+	aircraft_load(self, world.is_realistic);
 	sys::aircrafts_park(world);
 }
 

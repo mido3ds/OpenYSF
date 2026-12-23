@@ -50,6 +50,8 @@ client takes it before it loads the scenery. It doesn't go to `NetEnvironment`, 
 client isn't touched, so his next own flight is as he likes it. `NET_VERSION` becomes 7.
 
 For scripts there is `set settings.realistic_flight`, which counts from the next `load-scenery` on, and `realistic` in `state`.
+The option `--realistic 0|1` of the command line is for games that don't read the options of the user (`--headless`, `--control` and
+`--dedicated`): their first flight has begun before anybody can set something, and a dedicated server has no menu at all.
 
 ## Numbers: `realism/aircraft/*.dat`
 
