@@ -724,7 +724,7 @@ TEST_SUITE(test_shell_assigns_keys) {
 	// default, and Cancel leaves everything as it was
 	shell_open(world, ShellScreen::CONTROLS);
 	mu_test(test.act("Joysticks").empty());
-	mu_test(test.act("Dead zone of the rudder", "20").empty());
+	mu_test(test.act("Rudder dead zone", "20").empty());
 	mu_test(std::abs(editing.dead_zone_rudder - 0.2f) < 0.001f);
 	mu_test(test.act("Default keys and buttons").empty());
 	mu_test(function_of(editing, INPUT_KEYBOARD, SDLK_g) == "LANDINGGEAR");
@@ -756,6 +756,30 @@ TEST_SUITE(test_shell_size_of_letters) {
 		world.headless_size = size;
 		test.frame();
 		mu_test(ui.scale >= 0.5f && ui.scale <= 8);
+	}
+}
+
+// a row has its label on the left, and what the player changes never covers it
+TEST_SUITE(test_shell_labels_and_titles_fit) {
+	ShellTest test;
+	auto& ui = test.world.shell.ui;
+	for (const float scale : {0.5f, 1.0f, 2.0f}) {
+		test.world.settings.ui_scale = scale;
+		test.frame();
+		ImGui::NewFrame();
+		ui_panel_begin(ui, "test", "A title that is too long for any panel", {0, 0}, {0.4f, 1}, false);
+		mu_test(ImGui::GetCurrentWindow()->ParentWindow->DC.CursorMaxPos.x <= 0.4f * test.world.headless_size.x);
+		bool on = false;
+		float value = 1;
+		for (const char* label : {"Short", "A label of an option that needs more"}) {
+			const float left = ImGui::GetCursorScreenPos().x;
+			ui_toggle(ui, label, on);
+			mu_test(ImGui::GetItemRectMin().x > left + ImGui::CalcTextSize(label).x);
+			ui_number(ui, label, value, 0, 2, "%.0f");
+			mu_test(ImGui::GetItemRectMin().x > left + ImGui::CalcTextSize(label).x);
+		}
+		ui_panel_end(ui, false);
+		ImGui::EndFrame();
 	}
 }
 

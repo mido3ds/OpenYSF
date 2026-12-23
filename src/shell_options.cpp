@@ -21,8 +21,8 @@ static void _draw_screen(World& world) {
 	ui_toggle(ui, "Limit the frame rate", settings.should_limit_fps);
 	ui_number(ui, "Frames in a second", settings.fps_limit, 10, 240, "%d", settings.should_limit_fps);
 	ui_toggle(ui, "Opening demo", settings.opening_demo);
-	ui_heading(ui, "For developers");
-	ui_toggle(ui, "Debug windows (Shift+F11)", settings.debug_ui);
+	ui_heading(ui, "For developers (Shift+F11)");
+	ui_toggle(ui, "Debug windows", settings.debug_ui);
 }
 
 static void _draw_sound(World& world) {
@@ -47,9 +47,9 @@ static void _draw_game(World& world) {
 	ui_toggle(ui, "No tail strike", settings.no_tail_strike, settings.handle_collision && decides);
 	ui_toggle(ui, "Land anywhere", settings.can_land_anywhere, settings.handle_collision && decides);
 	ui_toggle(ui, "Break by too many g", settings.overstress, decides);
-	ui_toggle(ui, "Black-out by too many g", settings.hud.blackout);
+	ui_toggle(ui, "Black-out by high g", settings.hud.blackout);
 	ui_toggle(ui, "Traffic of the scenery", settings.traffic, decides);
-	ui_number(ui, "Radar sees nothing below", settings.hud.radar_altitude_min, 0, 1000, "%.0f m", decides);
+	ui_number(ui, "Radar minimum height", settings.hud.radar_altitude_min, 0, 1000, "%.0f m", decides);
 }
 
 static void _draw_hud_options(World& world) {
@@ -435,15 +435,15 @@ static void _draw_joystick(World& world) {
 			value = percent / 100;
 		}
 	};
-	dead_zone("Dead zone of the aileron", assignment.dead_zone_aileron);
-	dead_zone("Dead zone of the elevator", assignment.dead_zone_elevator);
-	dead_zone("Dead zone of the rudder", assignment.dead_zone_rudder);
+	dead_zone("Aileron dead zone", assignment.dead_zone_aileron);
+	dead_zone("Elevator dead zone", assignment.dead_zone_elevator);
+	dead_zone("Rudder dead zone", assignment.dead_zone_rudder);
 	ui_toggle(ui, "Look around by the hat", assignment.hat_looks_around);
 	ui_heading(ui, "Default");
 	if (ui_button(ui, "Default keys and buttons", true, 420)) {
 		assignment = control_assignment_default();
 	}
-	if (ui_button(ui, self.capture.primary_joystick ? "Move the stick that flies..." : "Default, but another joystick flies", any, 420)) {
+	if (ui_button(ui, self.capture.primary_joystick ? "Move the stick that flies..." : "Default, but another joystick flies", any, 500)) {
 		_capture_begin(world, {.primary_joystick = true});
 	}
 }
