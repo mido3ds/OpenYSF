@@ -497,7 +497,8 @@ namespace sys {
 		if (world.camera.aircraft && world.camera.aircraft->damage.destroyed) {
 			add_message(mu::str_tmpf("DESTROYED: {}", damage_cause_name(world.camera.aircraft->damage.cause)));
 			if (!world.replay.is_on) {
-				add_message("Press Enter to start again");
+				const auto& mission = world.mission;
+				add_message(mission.is_running && mission.data.can_continue ? "Press Enter for another aircraft" : "Press Enter to start again");
 			}
 		}
 		if (world.input.quit_armed) {

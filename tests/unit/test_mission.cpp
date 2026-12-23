@@ -417,13 +417,16 @@ TEST_SUITE(test_mission_player_is_lost) {
 	_destroy_aircraft(world, 0);
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::NONE);
-	const auto says = [&world] {
-		const auto& messages = world.instruments.messages;
-		return std::count_if(messages.begin(), messages.end(), [](const auto& message) { return message.text.find("PRESS ENTER") != mu::Str::npos; });
+	const auto is_offered_another = [&world] {
+		sys::canvas_lists_clear(world);
+		sys::input_prepare_render(world);
+		const auto& texts = world.canvas.hud_geoms.list_texts;
+		return std::any_of(texts.begin(), texts.end(), [](const auto& text) { return text.text == "Press Enter for another aircraft"; });
 	};
-	mu_test(says() == 1); // once
+	mu_test(is_offered_another());
 	world.events.respawn = true;
 	sim_advance(world, 1);
+	mu_test(!is_offered_another());
 	_destroy_aircraft(world, 1);
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
@@ -434,7 +437,7 @@ TEST_SUITE(test_mission_player_is_lost) {
 	_destroy_aircraft(world, 0);
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::FAILURE && world.flight_result.reason == "YOU WERE SHOT DOWN");
-	mu_test(says() == 0);
+	mu_test(!is_offered_another());
 
 	_start(world, mission);
 	sim_advance(world, 1);
