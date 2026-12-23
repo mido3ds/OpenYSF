@@ -490,7 +490,7 @@ _animate: _aircraft_mesh_animate has every animation class, and says which STA i
 Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are.
 
 **DAT Keys → Aircraft Fields** (`src/aircraft.cpp`, the comments in the files describe them):
-- `HRDPOINT`, `LOADWEPN`, `UNLOADWP`, `INIT*`, `MAXN*`, `*SLOT_`, `GUNPOWER`, `GUNINTVL`, `MACHNGUN`, `SMOKEOIL`, `RADARCRS`... → weapons
+- `HRDPOINT`, `LOADWEPN`, `INIT*`, `MAXN*`, `*SLOT_`, `GUNPOWER`, `GUNINTVL`, `MACHNGUN`, `SMOKEOIL`, `RADARCRS`... → weapons
   (`src/loadout.cpp` describes them all)
 - `WEIGHCLN`, `WEIGFUEL`, `WEIGLOAD`, `INITFUEL`, `INITLOAD` → mass
 - `THRMILIT`, `THRAFTBN`, `AFTBURNR`, `THRSTREV`, `TRSTDIR0`, `TRSTDIR1` → jet
