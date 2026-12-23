@@ -265,7 +265,6 @@ struct World {
 	bool controlled; // control_loop() runs, its commands are the only input
 
 	SDL_Window* sdl_window;
-	SDL_GLContext sdl_gl_context;
 
 	ImGuiWindowLogger imgui_window_logger;
 	mu::Str imgui_ini_file_path;
@@ -352,7 +351,7 @@ void sim_load(World& world);
 
 // Advance the whole world by dt seconds without drawing or playing sounds.
 // Runs whole steps of SIM_DT and keeps the rest of dt for the next call. Never touches OpenGL except to load
-// models, and that is skipped without a window, see gl_buf_new().
+// models, and that is skipped without a window, see gpu.h.
 // World::events is the input of all the steps, and one-shot events are handled by the first step only.
 // Only loads and removes, see sim_load(), as long as World::sim.paused.
 void sim_advance(World& world, double dt);

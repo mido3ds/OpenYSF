@@ -191,7 +191,7 @@ TEST_SUITE(test_fld_everything) {
 
 	mu_test(field.pending_textures.size() == 1);
 	const auto& texture = field.pending_textures[0];
-	mu_test(texture.name == "sign" && texture.filter_mag == GL_NEAREST && almost_equal(texture.random_noise, 0.05f));
+	mu_test(texture.name == "sign" && texture.filter == GpuFilter::NEAREST && almost_equal(texture.random_noise, 0.05f));
 	mu_test(mu::StrView((const char*) texture.png_data.data(), texture.png_data.size()) == "ABCDEF");
 
 	using PointKind = AirRoute::Point::Kind;

@@ -4,7 +4,7 @@
 
 #include <mu/utils.h>
 
-#include "graphics.h"
+#include "gpu.h"
 #include "math.h"
 
 struct Parser;
@@ -27,10 +27,10 @@ struct Face {
 // faces of a mesh that aren't opaque have to be drawn one by one
 struct TransparentFace {
 	glm::vec3 center;
-	uint32_t first, len; // vertices in Mesh::gl_buf
+	uint32_t first, len; // vertices in Mesh::gpu_buf
 };
 
-// what Mesh::gl_buf consists of
+// what Mesh::gpu_buf consists of
 struct MeshVertex {
 	glm::vec3 position;
 	glm::vec4 color;
@@ -264,8 +264,8 @@ struct Mesh {
 	glm::mat4 animation {1.0f};   // where the STAs put it now, relative to POS
 
 	// set by mesh_load_to_gpu()
-	GLBuf gl_buf;
-	size_t num_opaque_vertices; // they come first in gl_buf
+	GpuBuf gpu_buf;
+	size_t num_opaque_vertices; // they come first in gpu_buf
 	mu::Vec<TransparentFace> transparent_faces;
 	float wheel_radius; // metres, around the x axis through CNT, 0 if it isn't a wheel
 

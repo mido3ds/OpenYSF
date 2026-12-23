@@ -263,7 +263,7 @@ namespace sys {
 			};
 
 			for (const auto& primitive : picture.primitives) {
-				if (primitive.gl_buf.len == 0) {
+				if (primitive.gpu_buf.len == 0) {
 					continue;
 				}
 				if (primitive.max_distance > 0
@@ -271,36 +271,36 @@ namespace sys {
 					continue;
 				}
 
-				GLenum gl_primitive_type;
+				SDL_GPUPrimitiveType type;
 				switch (primitive.kind) {
 				case Primitive2D::Kind::POINTS:
 				case Primitive2D::Kind::APPROACH_LIGHTS:
 					canvas_add(world.canvas, canvas::Lights {
-						.vao = primitive.gl_buf.vao,
-						.buf_len = primitive.gl_buf.len,
+						.buf = primitive.gpu_buf.handle,
+						.buf_len = primitive.gpu_buf.len,
 						.projection_view_model = projection_view_model,
 					});
 					continue;
 				case Primitive2D::Kind::LINES:
-					gl_primitive_type = GL_LINES;
+					type = SDL_GPU_PRIMITIVETYPE_LINELIST;
 					break;
 				case Primitive2D::Kind::LINE_SEGMENTS:
-					gl_primitive_type = GL_LINE_STRIP;
+					type = SDL_GPU_PRIMITIVETYPE_LINESTRIP;
 					break;
 				case Primitive2D::Kind::TRIANGLES:
 				case Primitive2D::Kind::QUAD_STRIPS:
 				case Primitive2D::Kind::QUADRILATERAL:
 				case Primitive2D::Kind::POLYGON:
 				case Primitive2D::Kind::GRADATION_QUAD_STRIPS:
-					gl_primitive_type = GL_TRIANGLES;
+					type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
 					break;
 				default: mu_unreachable();
 				}
 
 				canvas::GndPic::Primitive cp {
-					.vao = primitive.gl_buf.vao,
-					.buf_len = primitive.gl_buf.len,
-					.gl_primitive_type = gl_primitive_type,
+					.buf = primitive.gpu_buf.handle,
+					.buf_len = primitive.gpu_buf.len,
+					.type = type,
 
 					.color = primitive.color,
 					.gradient_enabled = primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS,
@@ -309,7 +309,7 @@ namespace sys {
 				};
 
 				if (primitive.tex_name.size() > 0 && fld.textures.contains(primitive.tex_name)) {
-					cp.texture_id = fld.textures.at(primitive.tex_name);
+					cp.texture = fld.textures.at(primitive.tex_name);
 				}
 
 				gnd_pic.list_primitives.push_back(std::move(cp));
@@ -349,35 +349,21 @@ namespace sys {
 					continue;
 				}
 
+				auto mesh = canvas::Mesh {
+					.buf = terr_mesh.gpu_buf.handle,
+					.buf_len = terr_mesh.gpu_buf.len,
+					.projection_view_model = projection_view_model,
+					.model_normal = glm::mat3(model_transformation),
+				};
 				if (terr_mesh.gradient.enabled) {
-					canvas_add(world.canvas, canvas::GradientMesh {
-						.vao = terr_mesh.gl_buf.vao,
-						.buf_len = terr_mesh.gl_buf.len,
-						.projection_view_model = projection_view_model,
-						.model_normal = glm::mat3(model_transformation),
-
-						.gradient_bottom_y = terr_mesh.gradient.bottom_y,
-						.gradient_top_y = terr_mesh.gradient.top_y,
-						.gradient_bottom_color = terr_mesh.gradient.bottom_color,
-						.gradient_top_color = terr_mesh.gradient.top_color,
-					});
-				} else {
-					auto mesh = canvas::Mesh {
-						.vao = terr_mesh.gl_buf.vao,
-						.buf_len = terr_mesh.gl_buf.len,
-						.projection_view_model = projection_view_model,
-						.model_normal = glm::mat3(model_transformation),
-					};
-
-					if (!terr_mesh.tex_name.empty()) {
-						auto it = fld->textures.find(terr_mesh.tex_name);
-						if (it != fld->textures.end()) {
-							mesh.texture_id = it->second;
-						}
-					}
-
-					world.canvas.meshes.list_scenery.push_back(std::move(mesh));
+					mesh.gradient_bottom_y = terr_mesh.gradient.bottom_y;
+					mesh.gradient_top_y = terr_mesh.gradient.top_y;
+					mesh.gradient_bottom_color = terr_mesh.gradient.bottom_color;
+					mesh.gradient_top_color = terr_mesh.gradient.top_color;
+				} else if (const auto it = fld->textures.find(terr_mesh.tex_name); it != fld->textures.end()) {
+					mesh.texture = it->second;
 				}
+				world.canvas.meshes.list_scenery.push_back(std::move(mesh));
 			}
 
 			// meshes

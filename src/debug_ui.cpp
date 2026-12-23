@@ -59,12 +59,13 @@ namespace sys {
 
 		ImGui::StyleColorsDark();
 
-		if (!ImGui_ImplSDL3_InitForOpenGL(world.sdl_window, world.sdl_gl_context)) {
+		if (!ImGui_ImplSDL3_InitForSDLGPU(world.sdl_window)) {
 			mu::panic("failed to init imgui implementation for SDL3");
 		}
 
-		if (!ImGui_ImplOpenGL3_Init("#version 330")) {
-			mu::panic("failed to init imgui implementation for OpenGL3");
+		ImGui_ImplSDLGPU3_InitInfo info { .Device = gpu_device(), .ColorTargetFormat = GpuPass {}.color_format };
+		if (!ImGui_ImplSDLGPU3_Init(&info)) {
+			mu::panic("failed to init imgui implementation for SDL_GPU");
 		}
 
 		world.imgui_ini_file_path = mu::str_format("{}/{}", mu::folder_config(mu::memory::tmp()), "open-ysf-imgui.ini");
@@ -75,7 +76,7 @@ namespace sys {
 	void imgui_free(World& world) {
 		DEF_SYSTEM
 
-		ImGui_ImplOpenGL3_Shutdown();
+		ImGui_ImplSDLGPU3_Shutdown();
 		ImGui_ImplSDL3_Shutdown();
 		ImPlot::DestroyContext();
 		ImGui::DestroyContext();
@@ -84,7 +85,7 @@ namespace sys {
 	void imgui_rendering_begin(World& world) {
 		DEF_SYSTEM
 
-		ImGui_ImplOpenGL3_NewFrame();
+		ImGui_ImplSDLGPU3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
 		if (world.headless) {
 			// the hidden window has another size, and no real mouse over it
@@ -101,7 +102,11 @@ namespace sys {
 		DEF_SYSTEM
 
 		ImGui::Render();
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+		auto data = ImGui::GetDrawData();
+		ImGui_ImplSDLGPU3_PrepareDrawData(data, gpu_commands());
+		gpu_pass_begin({ .color = world.canvas.target.picture.handle });
+		ImGui_ImplSDLGPU3_RenderDrawData(data, gpu_commands(), gpu_pass());
+		gpu_pass_end();
 	}
 
 	void imgui_logs_window(World& world) {
@@ -210,7 +215,6 @@ namespace sys {
 				}
 
 				ImGui::InputFloat("near", &world.projection.near, 1, 10);
-				ImGui::InputFloat("far", &world.projection.far, 1, 10);
 				ImGui::DragFloat("fovy (1/zoom)", &world.projection.fovy, 1, 1, 45);
 
 				if (ImGui::Checkbox("custom aspect", &world.settings.custom_aspect_ratio) && !world.settings.custom_aspect_ratio) {
@@ -274,22 +278,7 @@ namespace sys {
 					world.settings.rendering = {};
 				}
 
-				MyImGui::EnumsCombo("Polygon Mode", &world.settings.rendering.polygon_mode, {
-					{GL_POINT, "GL_POINT"},
-					{GL_LINE,  "GL_LINE"},
-					{GL_FILL,  "GL_FILL"},
-				});
-
-				MyImGui::EnumsCombo("Regular Mesh Primitives", &world.settings.rendering.primitives_type, {
-					{GL_POINTS,          "GL_POINTS"},
-					{GL_LINES,           "GL_LINES"},
-					{GL_LINE_LOOP,       "GL_LINE_LOOP"},
-					{GL_LINE_STRIP,      "GL_LINE_STRIP"},
-					{GL_TRIANGLES,       "GL_TRIANGLES"},
-					{GL_TRIANGLE_STRIP,  "GL_TRIANGLE_STRIP"},
-					{GL_TRIANGLE_FAN,    "GL_TRIANGLE_FAN"},
-				});
-
+				ImGui::Checkbox("Wireframe", &world.settings.rendering.wireframe);
 				MyImGui::EnumsCombo("Anti-aliasing", &world.settings.rendering.samples, {
 					{0, "off"}, {2, "2x"}, {4, "4x"}, {8, "8x"},
 				});

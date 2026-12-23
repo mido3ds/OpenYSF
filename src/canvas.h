@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include <glad/glad.h>
 #include <SDL3/SDL.h>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
@@ -12,7 +11,7 @@
 
 #include <mu/utils.h>
 
-#include "graphics.h"
+#include "gpu.h"
 #include "math.h"
 
 struct World;
@@ -50,7 +49,7 @@ namespace canvas {
 
 	// lights of a scenery that are in the GPU already
 	struct Lights {
-		GLuint vao;
+		SDL_GPUBuffer* buf;
 		size_t buf_len;
 		glm::mat4 projection_view_model;
 	};
@@ -78,18 +77,22 @@ namespace canvas {
 	};
 
 	struct Mesh {
-		GLuint vao;
+		SDL_GPUBuffer* buf;
 		size_t buf_len;
 		glm::mat4 projection_view_model;
 		glm::mat3 model_normal;
 
-		GLuint texture_id = 0; // 0 -> none
+		GpuTexture texture {}; // may be none
 		float brightness = 1;  // of its color, less if it's burnt
+
+		// the color by the height, where bottom and top differ
+		float gradient_bottom_y = 0, gradient_top_y = 0;
+		glm::vec3 gradient_bottom_color {}, gradient_top_color {};
 	};
 
 	// drawn after all that isn't transparent, the farthest first
 	struct TransparentFace {
-		GLuint vao;
+		SDL_GPUBuffer* buf;
 		size_t first, buf_len;
 		glm::mat4 projection_view_model;
 		glm::mat3 model_normal;
@@ -99,7 +102,7 @@ namespace canvas {
 
 	// what falls on the ground, the model is flattened by its matrix already
 	struct Shadow {
-		GLuint vao;
+		SDL_GPUBuffer* buf;
 		size_t buf_len;
 		glm::mat4 projection_view_model;
 		float strength; // 0..1, 1 is black
@@ -121,16 +124,6 @@ namespace canvas {
 		glm::vec3 position, direction; // around the camera
 	};
 
-	struct GradientMesh {
-		GLuint vao;
-		size_t buf_len;
-		glm::mat4 projection_view_model;
-		glm::mat3 model_normal;
-
-		float gradient_bottom_y, gradient_top_y;
-		glm::vec3 gradient_bottom_color, gradient_top_color;
-	};
-
 	struct Ground {
 		glm::vec3 color;
 		bool specular; // mirrors the sun
@@ -144,16 +137,16 @@ namespace canvas {
 
 		// points, lines, line segments or triangles
 		struct Primitive {
-			GLuint vao;
+			SDL_GPUBuffer* buf;
 			size_t buf_len;
-			GLenum gl_primitive_type;
+			SDL_GPUPrimitiveType type;
 
 			glm::vec3 color;
 			bool gradient_enabled;
 			glm::vec3 gradient_color2;
 			bool specular;
 
-			GLuint texture_id = 0; // 0 -> none
+			GpuTexture texture {}; // may be none
 		};
 
 		mu::Vec<Primitive> list_primitives;
@@ -236,89 +229,67 @@ constexpr int SPRITE_GLOW  = 13; // round light
 constexpr int SPRITE_TRAIL = 14; // x goes from one edge of the trail to the other, y along it and repeats after 1
 constexpr int SPRITE_COUNT = 15;
 
-constexpr int SPOTS_MAX = 4; // same as in GLSL_WORLD_FUNCTIONS
 
 struct Canvas {
 	mu::memory::Arena arena;
 
-	// Everything is drawn here and copied to the window (or the framebuffer of a headless game) by canvas_resolve(),
-	// so anti-aliasing can change at any time.
+	// Everything is drawn here and copied to the window, if there is one, so anti-aliasing can change at any time.
 	struct {
-		GLuint framebuffer, color, depth;
+		GpuTexture color, depth; // with all samples
+		GpuTexture picture;      // the result
 		glm::ivec2 size;
 		glm::ivec2 view_size; // of what is drawn now, the whole picture or the sub window
 		int samples;
-		GLint output; // framebuffer of the window
 	} target;
 
 	canvas::Atmosphere atmosphere;
-	GLuint white_texture; // for what has no texture, because samplers without one are an error on macOS
+	GpuTexture white_texture; // for what has no texture, a shader always needs one
 
 	struct {
-		GLProgram program;
-
 		mu::Vec<canvas::Mesh> list_scenery; // drawn before shadows, so that they fall on it
 		mu::Vec<canvas::Mesh> list_regular;
-		mu::Vec<canvas::GradientMesh> list_gradient;
 		mu::Vec<canvas::Mesh> list_cockpit;
 		mu::Vec<canvas::TransparentFace> list_transparent;
 	} meshes;
 
 	struct {
-		GLProgram program;
-		GLBuf gl_buf;
-		GLuint texture; // array of the SPRITE_* pictures
+		GpuTexture texture; // array of the SPRITE_* pictures
 
 		mu::Vec<canvas::Sprite> list;
 	} sprites;
 
-	mu::Vec<canvas::Spot> list_spots; // only the first SPOTS_MAX shine
+	mu::Vec<canvas::Spot> list_spots; // only the first uniforms::SPOTS_MAX shine
 
 	struct {
-		GLProgram program;
-
 		mu::Vec<canvas::Shadow> list;
 	} shadows;
 
 	// sky and ground, both are endless
 	struct {
-		GLProgram program;
-		GLBuf gl_buf; // covers the picture
-		GLuint tile_texture;
+		GpuTexture tile_texture;
 
 		// we currently only render last ground in loaded fields
 		canvas::Ground last_gnd;
 	} ground;
 
 	struct {
-		GLProgram program;
-	} clouds;
-
-	struct {
-		GLProgram program;
-
 		mu::Vec<canvas::GndPic> list;
 	} gnd_pics;
 
 	struct {
-		GLProgram program;
-		GLBuf gl_buf;
-
 		mu::Vec<canvas::ZLPoint> list;
 		mu::Vec<canvas::Lights> list_lights;
 	} zlpoints;
 
 	struct {
-		GLfloat line_width = 5.0f; // pixels
+		float line_width = 5.0f; // pixels
 		bool on_top = true;
 
 		mu::Vec<canvas::Axis> list;
 	} axes;
 
 	struct {
-		GLProgram program;
-		GLBuf gl_buf;
-		GLuint texture;
+		GpuTexture texture;
 
 		mu::Arr<canvas::Glyph, 128> glyphs;
 
@@ -328,9 +299,7 @@ struct Canvas {
 
 	// lines, and all other shapes of one color
 	struct {
-		GLProgram program;
-		GLBuf gl_buf;
-		GLfloat line_width = 2.0f; // pixels
+		float line_width = 2.0f; // pixels
 
 		mu::Vec<canvas::Line> list;
 	} lines;
@@ -369,7 +338,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 bool canvas_shadow_matrix(const World& world, const glm::vec3& point, const glm::vec3& normal, glm::mat4& out);
 
 // The texture array of SPRITE_* pictures: from misc/particle_tile.png of the user, or made up without it. See sprites.cpp
-GLuint sprites_texture_new();
+GpuTexture sprites_texture_new();
 
 canvas::Atmosphere canvas_atmosphere(const World& world);
 
@@ -474,10 +443,6 @@ inline void canvas_add(Canvas& self, canvas::Sprite&& s) {
 
 inline void canvas_add(Canvas& self, canvas::Spot&& s) {
 	self.list_spots.push_back(std::move(s));
-}
-
-inline void canvas_add(Canvas& self, canvas::GradientMesh&& m) {
-	self.meshes.list_gradient.push_back(std::move(m));
 }
 
 inline void canvas_add(Canvas& self, canvas::Ground&& g) {

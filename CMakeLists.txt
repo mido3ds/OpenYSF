@@ -76,12 +76,49 @@ CPMAddPackage(
 		"FT_DISABLE_BROTLI TRUE"
 )
 
-find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
 
-# glad
-add_library(_glad STATIC extern/glad/src/glad.c extern/glad/include/glad/glad.h)
-target_include_directories(_glad PUBLIC extern/glad/include)
+# what compiles the shaders, the game doesn't need it when it runs
+CPMAddPackage(
+	NAME             glslang
+	GIT_REPOSITORY   https://github.com/KhronosGroup/glslang.git
+	GIT_TAG          vulkan-sdk-1.4.370.0
+	GIT_SHALLOW      TRUE
+	OPTIONS
+		"ENABLE_OPT OFF"
+		"ENABLE_HLSL OFF"
+		"ENABLE_GLSLANG_BINARIES OFF"
+		"GLSLANG_TESTS OFF"
+		"GLSLANG_ENABLE_INSTALL OFF"
+)
+CPMAddPackage(
+	NAME             SPIRV-Cross
+	GIT_REPOSITORY   https://github.com/KhronosGroup/SPIRV-Cross.git
+	GIT_TAG          vulkan-sdk-1.4.370.0
+	GIT_SHALLOW      TRUE
+	OPTIONS
+		"SPIRV_CROSS_CLI OFF"
+		"SPIRV_CROSS_ENABLE_TESTS OFF"
+		"SPIRV_CROSS_ENABLE_HLSL OFF"
+		"SPIRV_CROSS_ENABLE_CPP OFF"
+		"SPIRV_CROSS_ENABLE_REFLECT OFF"
+		"SPIRV_CROSS_ENABLE_UTIL OFF"
+		"SPIRV_CROSS_ENABLE_C_API OFF"
+		"SPIRV_CROSS_SKIP_INSTALL ON"
+)
+add_executable(open-ysf-shaders tools/shaders/main.cpp)
+target_link_libraries(open-ysf-shaders PRIVATE glslang SPIRV glslang-default-resource-limits spirv-cross-msl)
+set_target_properties(open-ysf-shaders PROPERTIES CXX_STANDARD 20)
+
+file(GLOB OPENYSF_SHADERS CONFIGURE_DEPENDS src/shaders/*.vert src/shaders/*.frag src/shaders/*.comp)
+file(GLOB OPENYSF_SHADER_HEADERS CONFIGURE_DEPENDS src/shaders/*.glsl src/shaders/*.h)
+set(OPENYSF_SHADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+file(MAKE_DIRECTORY ${OPENYSF_SHADERS_DIR})
+add_custom_command(
+	OUTPUT ${OPENYSF_SHADERS_DIR}/shaders.gen.h
+	COMMAND open-ysf-shaders ${OPENYSF_SHADERS_DIR}/shaders.gen.h ${OPENYSF_SHADERS}
+	DEPENDS open-ysf-shaders ${OPENYSF_SHADERS} ${OPENYSF_SHADER_HEADERS}
+)
 
 # imgui, has no CMakeLists.txt
 CPMAddPackage(
@@ -93,7 +130,7 @@ CPMAddPackage(
 )
 add_library(_imgui
 	STATIC
-		${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+		${imgui_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp
 		${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
 		${imgui_SOURCE_DIR}/imgui.cpp
 		${imgui_SOURCE_DIR}/imgui_demo.cpp
@@ -124,7 +161,8 @@ set_target_properties(_imgui _implot PROPERTIES CXX_STANDARD 20)
 # game code, everything but main(). Globbed so that adding a file doesn't touch this one
 file(GLOB OPENYSF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
-add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES})
+add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES} ${OPENYSF_SHADERS_DIR}/shaders.gen.h)
+target_include_directories(open-ysf-lib PRIVATE ${OPENYSF_SHADERS_DIR})
 
 # a bad index stops a debug build, and any test, instead of reading what is there (libc++ and libstdc++, MSVC does it by itself)
 target_compile_definitions(open-ysf-lib PUBLIC
@@ -136,10 +174,8 @@ target_link_libraries(open-ysf-lib
 	PUBLIC
 		mido3ds::mu
 		SDL3::SDL3
-		OpenGL::GL
 		glm
 		freetype
-		_glad
 		_imgui
 		_implot
 		portable_file_dialogs

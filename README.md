@@ -21,10 +21,10 @@ Or keep them where they are, and tell OpenYSF by one of:
 Dependencies:
 - cmake 3.16
 - C++20 compiler. This version was built by Clang on macOS and by GCC 13 and Clang 18 on Linux, see [below](#never-tried)
-- OpenGL 3.3
+- A graphics card with Vulkan, or Metal on macOS
 - Internet, once: cmake downloads the libraries
-- (Linux) Zenity, and the headers of X11, OpenGL and sound. On Ubuntu:
-  `sudo apt install build-essential cmake git zenity libgl-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libasound2-dev libpulse-dev`
+- (Linux) Zenity, and the headers of X11 and sound. On Ubuntu:
+  `sudo apt install build-essential cmake git zenity libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libasound2-dev libpulse-dev`
 - (only for the end-to-end tests and the MCP server) Python 3.8, its standard library is enough
 
 ```sh
@@ -133,7 +133,7 @@ python3 tests/e2e/test_commands.py
 
 Both have their own made up data in `tests/fixtures`. Tests that need the original game files are skipped when the files are missing.
 
-The hidden window still needs OpenGL. On a Linux machine without a display install `xvfb` and `libgl1-mesa-dri` and run `xvfb-run ctest --test-dir build`.
+They need no display, but they do need Vulkan or Metal. On a Linux machine without a graphics card install `mesa-vulkan-drivers`, which draws by the CPU.
 
 # Multiplayer
 ```sh

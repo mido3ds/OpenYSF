@@ -4,7 +4,7 @@
 
 #include <mu/utils.h>
 
-#include "graphics.h"
+#include "gpu.h"
 #include "math.h"
 #include "model.h"
 
@@ -37,7 +37,7 @@ struct TerrMesh {
 
 	bool specular; // SPEC, not used: only pictures of lakes have TRUE
 
-	GLBuf gl_buf;
+	GpuBuf gpu_buf;
 	AABB bounds; // set by terr_mesh_load_to_gpu()
 
 	mu::Str tex_name;
@@ -81,7 +81,7 @@ struct Primitive2D {
 	mu::Vec<glm::vec2> tex_coords; // one per vertex, same order as vertices
 
 	// set by primitive2d_load_to_gpu(). POINTS and APPROACH_LIGHTS are lights and have {position, color} of canvas.zlpoints, others have {position, uv}
-	GLBuf gl_buf;
+	GpuBuf gpu_buf;
 	AABB bounds;
 };
 
@@ -233,12 +233,12 @@ struct Field {
 	mu::Vec<FieldGroundPath> ground_paths;
 	mu::Vec<AirRoute> air_routes;
 	mu::Vec<AircraftSpawn> aircraft_spawns;
-	mu::Map<mu::Str, uint32_t> textures;
+	mu::Map<mu::Str, GpuTexture> textures;
 
 	struct PendingTexture {
 		mu::Str name;
 		mu::Vec<uint8_t> png_data;
-		GLenum filter_min, filter_mag;
+		GpuFilter filter;
 		float random_noise; // RANDOMNOISE, 0.05 or 0.12. shortcut: unused, it's unknown what is random
 	};
 	mu::Vec<PendingTexture> pending_textures;

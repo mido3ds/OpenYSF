@@ -34,16 +34,22 @@ enum class CameraMode {
 
 struct PerspectiveProjection {
 	float near         = 0.01f;
-	float far          = 100000;
 	float fovy         = 45.0f / DEGREES_MAX * RADIANS_MAX;
 	float aspect       = (float) 1028 / 680;
 	glm::vec2 center   = {0, 0}; // where the camera looks to in the picture, 1 is the right and the upper edge
 	float magnification = 1;     // of what is there, as a telephoto lens does
 };
 
-inline glm::mat4 projection_calc_mat(PerspectiveProjection& self) {
+// To clip space, where z is always `near`: depth is near / distance, see shaders/world.glsl. There is no far plane.
+inline glm::mat4 projection_calc_mat(const PerspectiveProjection& self) {
+	const float scale = 1 / std::tan(self.fovy / 2);
+	glm::mat4 lens {0};
+	lens[0][0] = scale / self.aspect;
+	lens[1][1] = scale;
+	lens[2][3] = -1; // the camera looks along -z
+	lens[3][2] = self.near;
 	return glm::translate(glm::vec3{self.center, 0}) * glm::scale(glm::vec3{self.magnification, self.magnification, 1})
-		* glm::perspective(self.fovy, self.aspect, self.near, self.far);
+		* lens;
 }
 
 struct Camera {

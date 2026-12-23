@@ -126,7 +126,7 @@ namespace sys {
 							return false;
 						}
 						canvas_add(world.canvas, canvas::Shadow {
-							.vao = mesh.gl_buf.vao,
+							.buf = mesh.gpu_buf.handle,
 							.buf_len = mesh.num_opaque_vertices,
 							.projection_view_model = projection_shadow * place(mesh),
 							.strength = shadow_strength,

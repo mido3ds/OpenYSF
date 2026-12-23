@@ -1,6 +1,5 @@
 #pragma once
 
-#include <glad/glad.h>
 #include <glm/vec3.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
@@ -47,10 +46,9 @@ struct Settings {
 
 	struct {
 		int samples = 4; // of each pixel for anti-aliasing, 0 turns it off
-		GLfloat hud_line_width = 2.0f; // pixels, more in pictures that are higher than 680
+		float hud_line_width = 2.0f; // pixels, more in pictures that are higher than 680
 
-		GLenum primitives_type = GL_TRIANGLES;
-		GLenum polygon_mode    = GL_FILL;
+		bool wireframe = false; // only the edges of meshes, to look for mistakes
 
 		bool lighting = true;
 		bool shadows = true; // on the ground

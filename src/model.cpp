@@ -189,7 +189,7 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 }
 
 void mesh_load_to_gpu(Mesh& self) {
-	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2, float, float>(mesh_vertices(self));
+	self.gpu_buf = gpu_buf_new(mesh_vertices(self));
 
 	for (auto& child : self.children) {
 		mesh_load_to_gpu(child);
@@ -197,7 +197,7 @@ void mesh_load_to_gpu(Mesh& self) {
 }
 
 void mesh_unload_from_gpu(Mesh& self) {
-	gl_buf_free(self.gl_buf);
+	gpu_buf_free(self.gpu_buf);
 
 	for (auto& child : self.children) {
 		mesh_unload_from_gpu(child);

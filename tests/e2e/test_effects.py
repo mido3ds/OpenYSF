@@ -204,8 +204,8 @@ class Effects(unittest.TestCase):
         game.set("environment.clouds", 0.5, 50, 300)
         game.set("environment.night", True)
         self.explode(game)
-        for word in ("unloadable", "GL_INVALID", "opengl error", "particle_tile.png"):
-            self.assertNotIn(word, game.log())
+        for word in ("error", "particle_tile.png"):
+            self.assertNotIn(word, game.log().lower())
 
 
 harness.main()

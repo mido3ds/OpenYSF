@@ -9,8 +9,23 @@
 #include FT_FREETYPE_H
 
 #include "world.h"
-#include "canvas_shaders.h"
+#include "shaders.gen.h"
 #include "stroke_font.h"
+
+// what the shaders read, see uniforms.h
+namespace uniforms {
+	using glm::vec2, glm::vec3, glm::vec4, glm::mat4;
+	#include "shaders/uniforms.h"
+}
+template<typename T>
+static constexpr bool _same_size(const GpuShader& shader, int slot) {
+	return shader.uniform_sizes[slot] == sizeof(T);
+}
+static_assert(_same_size<uniforms::Frame>(shaders::MESHES_FRAG, 0) && _same_size<uniforms::Placement>(shaders::MESHES_VERT, 1)
+	&& _same_size<uniforms::MeshLook>(shaders::MESHES_FRAG, 1) && _same_size<uniforms::ShadowLook>(shaders::SHADOWS_FRAG, 1)
+	&& _same_size<uniforms::PictureColors>(shaders::PICTURES_VERT, 2) && _same_size<uniforms::PictureLook>(shaders::PICTURES_FRAG, 1)
+	&& _same_size<uniforms::GroundLook>(shaders::GROUND_FRAG, 1) && _same_size<uniforms::CloudLook>(shaders::CLOUDS_FRAG, 1)
+	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2), "C++ and GLSL have to read uniforms.h the same way");
 
 // 4 bytes for each pixel, all white if the file is malformed
 static SDL_Surface* _surface_load(mu::StrView relative_path) {
@@ -89,7 +104,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 	auto& list = kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
 		: kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
 	list.push_back(canvas::Mesh {
-		.vao = mesh.gl_buf.vao,
+		.buf = mesh.gpu_buf.handle,
 		.buf_len = mesh.num_opaque_vertices,
 		.projection_view_model = projection_view_model,
 		.model_normal = model_normal,
@@ -98,7 +113,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 
 	for (const auto& face : mesh.transparent_faces) {
 		meshes.list_transparent.push_back(canvas::TransparentFace {
-			.vao = mesh.gl_buf.vao,
+			.buf = mesh.gpu_buf.handle,
 			.first = face.first,
 			.buf_len = face.len,
 			.projection_view_model = projection_view_model,
@@ -191,45 +206,46 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 	return self;
 }
 
-///////////////////////////// OpenGL helpers /////////////////////////////
+///////////////////////////// helpers /////////////////////////////
 
-// use it, and set the uniforms of GLSL_WORLD_FUNCTIONS
-static void _program_use(World& world, GLProgram& program) {
+// for all that is drawn from now on, it stays until another view begins
+static void _frame_uniforms_set(World& world) {
 	const auto& atmosphere = world.canvas.atmosphere;
-	gl_program_use(program);
-	gl_program_uniform_set(program, "depth_scale", 1.0f / std::log2(1.0f + world.projection.far));
-	gl_program_uniform_set(program, "view_scale", glm::vec2{world.mats.projection_inverse[0][0], world.mats.projection_inverse[1][1]});
-	gl_program_uniform_set(program, "view_center", world.projection.center);
-	gl_program_uniform_set(program, "fog_density", atmosphere.fog_density);
-	gl_program_uniform_set(program, "haze_color", atmosphere.haze_color);
-
 	const auto& sun = atmosphere.sun_dir;
-	gl_program_uniform_set(program, "glint_dir", glm::mat3(world.mats.view) * glm::vec3{sun.x, -sun.y, sun.z});
-	// nothing of it where clouds or the night hide the sun
-	gl_program_uniform_set(program, "glint_light", world.settings.rendering.lighting ? atmosphere.sunlight * atmosphere.shadow_strength : glm::vec3{});
-
+	const auto& mats = world.mats;
+	const bool lighting = world.settings.rendering.lighting;
+	uniforms::Frame frame {
+		.projection_rotation = mats.projection_rotation,
+		.view_inverse = glm::mat4(glm::mat3(mats.view_inverse)),
+		.view_center = world.projection.center,
+		.view_scale = {1 / mats.projection[0][0], 1 / mats.projection[1][1]},
+		.camera_pos = world.camera.position,
+		.near_plane = world.projection.near,
+		.haze_color = atmosphere.haze_color,
+		.fog_density = atmosphere.fog_density,
+		.sky_color = atmosphere.sky_color,
+		.haze_density = atmosphere.haze_density,
+		.sun_dir = sun,
+		.ambient = lighting ? atmosphere.ambient : glm::vec3{1, 1, 1},
+		.sunlight = lighting ? atmosphere.sunlight : glm::vec3{},
+		.glint_dir = glm::mat3(mats.view) * glm::vec3{sun.x, -sun.y, sun.z},
+		// nothing of it where clouds or the night hide the sun
+		.glint_light = lighting ? atmosphere.sunlight * atmosphere.shadow_strength : glm::vec3{},
+	};
 	const auto& spots = world.canvas.list_spots;
-	const int count = std::min((int) spots.size(), SPOTS_MAX);
-	glm::vec3 positions[SPOTS_MAX], directions[SPOTS_MAX];
-	const glm::mat3 to_view {world.mats.view};
+	const int count = std::min((int) spots.size(), uniforms::SPOTS_MAX);
+	const glm::mat3 to_view {mats.view};
 	for (int i = 0; i < count; i++) {
-		positions[i] = to_view * spots[i].position;
-		directions[i] = to_view * spots[i].direction;
+		frame.spots_position[i] = glm::vec4(to_view * spots[i].position, 0);
+		frame.spots_direction[i] = glm::vec4(to_view * spots[i].direction, 0);
 	}
-	gl_program_uniform_set(program, "spots_count", count);
-	if (count > 0) {
-		glUniform3fv(glGetUniformLocation(program.id, "spots_position"), count, glm::value_ptr(positions[0]));
-		glUniform3fv(glGetUniformLocation(program.id, "spots_direction"), count, glm::value_ptr(directions[0]));
-	}
+	frame.spots_count = count;
+	gpu_uniforms_set(GpuStage::VERTEX, 0, frame);
+	gpu_uniforms_set(GpuStage::FRAGMENT, 0, frame);
 }
 
-// replace what is in a buffer and draw it
-template<typename T>
-static void _buf_draw(GLBuf& buf, const mu::Vec<T>& vertices, GLenum primitive_type) {
-	glBindVertexArray(buf.vao);
-	glBindBuffer(GL_ARRAY_BUFFER, buf.vbo);
-	glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(T), vertices.data(), GL_STREAM_DRAW);
-	glDrawArrays(primitive_type, 0, vertices.size());
+static void _placement_set(const glm::mat4& projection_view_model, const glm::mat4& model = glm::mat4(1)) {
+	gpu_uniforms_set(GpuStage::VERTEX, 1, uniforms::Placement { projection_view_model, model });
 }
 
 // Sizes on the HUD are pixels of a picture of that shape, and grow with the real one.
@@ -241,7 +257,7 @@ struct LineVertex {
 	glm::vec4 color;
 };
 
-// A line as two triangles, because lines are one pixel wide in the core profile on macOS.
+// A line as two triangles, because lines of the GPU are one pixel wide.
 // a and b are in clip space, width is in pixels.
 static void _line_push(mu::Vec<LineVertex>& out, glm::vec4 a, glm::vec4 b, const glm::vec4& color, float width, glm::vec2 picture_size) {
 	constexpr float NEAR = 0.001f;
@@ -301,11 +317,14 @@ static void _text_push(mu::Vec<TextVertex>& out, const World& world, mu::StrView
 	}
 }
 
-static void _text_draw(World& world, const mu::Vec<TextVertex>& vertices) {
-	auto& self = world.canvas.text;
-	_program_use(world, self.program);
-	glBindTexture(GL_TEXTURE_2D, self.texture);
-	_buf_draw(self.gl_buf, vertices, GL_TRIANGLES);
+static void _text_draw(World& world, const mu::Vec<TextVertex>& vertices, bool on_top) {
+	if (vertices.empty()) {
+		return;
+	}
+	gpu_pipeline_use({ .vertex = &shaders::TEXT_VERT, .fragment = &shaders::TEXT_FRAG,
+		.depth = on_top ? GpuDepth::NONE : GpuDepth::TEST_AND_WRITE });
+	gpu_textures_use({world.canvas.text.texture});
+	gpu_draw_stream(vertices);
 }
 
 // all the characters in one picture, 16 in each row
@@ -363,64 +382,52 @@ static void _glyphs_load(Canvas& canvas) {
 		glyph.uv_max = glm::vec2(corner + glyph.size) / glm::vec2(size);
 	}
 
-	glGenTextures(1, &self.texture);
-	glBindTexture(GL_TEXTURE_2D, self.texture);
-	glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // rows aren't aligned to 4 bytes
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, size.x, size.y, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data());
-	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	self.texture = gpu_texture_new({
+		.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM, .size = size, .repeats_x = false, .repeats_y = false,
+	}, pixels.data());
 }
 
-///////////////////////////// framebuffer /////////////////////////////
+///////////////////////////// target /////////////////////////////
 
 static void _target_free(Canvas& canvas) {
 	auto& self = canvas.target;
-	glDeleteFramebuffers(1, &self.framebuffer);
-	glDeleteRenderbuffers(1, &self.color);
-	glDeleteRenderbuffers(1, &self.depth);
+	gpu_texture_free(self.color);
+	gpu_texture_free(self.depth);
+	gpu_texture_free(self.picture);
 	self = {};
 }
 
 // make it as big as the picture and with as many samples as the settings want
 static void _target_update(World& world) {
 	auto& self = world.canvas.target;
-
-	GLint max_samples = 0;
-	glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
-	const int samples = glm::clamp(world.settings.rendering.samples, 0, (int) max_samples);
+	const int samples = gpu_samples_supported(world.settings.rendering.samples);
 	const auto size = glm::max(window_drawable_size(world), glm::ivec2{1, 1}); // a minimized window has none
 
-	if (self.framebuffer == 0 || self.size != size || self.samples != samples) {
+	if (self.picture.handle == nullptr || self.size != size || self.samples != samples) {
 		_target_free(world.canvas);
 		self.size = size;
 		self.samples = samples;
-
-		glGenRenderbuffers(1, &self.color);
-		glBindRenderbuffer(GL_RENDERBUFFER, self.color);
-		glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, size.x, size.y);
-
-		glGenRenderbuffers(1, &self.depth);
-		glBindRenderbuffer(GL_RENDERBUFFER, self.depth);
-		glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, size.x, size.y);
-
-		glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &self.output);
-		glGenFramebuffers(1, &self.framebuffer);
-		glBindFramebuffer(GL_FRAMEBUFFER, self.framebuffer);
-		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, self.color);
-		glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, self.depth);
-		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-			mu::panic("can't create a framebuffer of {}x{} with {} samples", size.x, size.y, samples);
+		if (samples > 1) {
+			self.color = gpu_texture_new({ .size = size, .samples = samples, .is_target = true });
 		}
-		glBindFramebuffer(GL_FRAMEBUFFER, self.output);
+		self.depth = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT, .size = size, .samples = samples, .is_target = true });
+		self.picture = gpu_texture_new({ .size = size, .repeats_x = false, .repeats_y = false, .is_target = true });
 	}
-
-	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &self.output);
-	glBindFramebuffer(GL_FRAMEBUFFER, self.framebuffer);
 	self.view_size = size;
-	glViewport(0, 0, size.x, size.y);
+}
+
+// is_last: nothing else is drawn to it after this pass
+static void _target_pass_begin(World& world, bool is_first, bool is_last) {
+	const auto& self = world.canvas.target;
+	const bool has_samples = self.samples > 1;
+	gpu_pass_begin({
+		.color = has_samples ? self.color.handle : self.picture.handle,
+		.resolve = has_samples && is_last ? self.picture.handle : nullptr,
+		.depth = self.depth.handle,
+		.samples = self.samples,
+		.clears_color = is_first,
+		.clears_depth = true,
+	});
 }
 
 namespace sys {
@@ -429,76 +436,25 @@ namespace sys {
 		DEF_SYSTEM
 
 		auto& self = world.canvas;
-
-		self.meshes.program   = gl_program_new(MESHES_VERTEX_SHADER, MESHES_FRAGMENT_SHADER);
-		self.sprites.program  = gl_program_new(SPRITES_VERTEX_SHADER, SPRITES_FRAGMENT_SHADER);
-		self.shadows.program  = gl_program_new(SHADOWS_VERTEX_SHADER, SHADOWS_FRAGMENT_SHADER);
-		self.gnd_pics.program = gl_program_new(GND_PICS_VERTEX_SHADER, GND_PICS_FRAGMENT_SHADER);
-		self.ground.program   = gl_program_new(RAYS_VERTEX_SHADER, GROUND_FRAGMENT_SHADER);
-		self.clouds.program   = gl_program_new(RAYS_VERTEX_SHADER, CLOUDS_FRAGMENT_SHADER);
-		self.zlpoints.program = gl_program_new(LIGHTS_VERTEX_SHADER, LIGHTS_FRAGMENT_SHADER);
-		self.lines.program    = gl_program_new(LINES_VERTEX_SHADER, LINES_FRAGMENT_SHADER);
-		self.text.program     = gl_program_new(TEXT_VERTEX_SHADER, TEXT_FRAGMENT_SHADER);
-
-		// samplers of unit 1, all others are of unit 0
-		gl_program_use(self.gnd_pics.program);
-		gl_program_uniform_set(self.gnd_pics.program, "tile_texture", 1);
-
-		// positions are in clip space
-		self.ground.gl_buf = gl_buf_new<glm::vec2>(mu::Vec<glm::vec2> {
-			glm::vec2{1, 1}, glm::vec2{-1, 1}, glm::vec2{-1, -1},
-			glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}
-		});
-		self.zlpoints.gl_buf = gl_buf_new_dyn<glm::vec3, glm::vec3>(1);
-		self.lines.gl_buf    = gl_buf_new_dyn<glm::vec4, glm::vec4>(1);
-		self.text.gl_buf     = gl_buf_new_dyn<glm::vec4, glm::vec4, glm::vec2>(1);
-		self.sprites.gl_buf  = gl_buf_new_dyn<glm::vec3, glm::vec4, glm::vec3, float>(1);
 		self.sprites.texture = sprites_texture_new();
 
-		// groundtile
 		auto tile_surface = _surface_load("misc/groundtile.png");
 		mu_defer(SDL_DestroySurface(tile_surface));
-		glGenTextures(1, &self.ground.tile_texture);
-		glBindTexture(GL_TEXTURE_2D, self.ground.tile_texture);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, tile_surface->w, tile_surface->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, tile_surface->pixels);
-		glGenerateMipmap(GL_TEXTURE_2D);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		self.ground.tile_texture = gpu_texture_from_surface(*tile_surface, GpuFilter::MIPMAPS);
 
 		const uint8_t white[] {255, 255, 255, 255};
-		glGenTextures(1, &self.white_texture);
-		glBindTexture(GL_TEXTURE_2D, self.white_texture);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		self.white_texture = gpu_texture_new({ .filter = GpuFilter::NEAREST }, white);
 
 		_glyphs_load(self);
-
-		glBindTexture(GL_TEXTURE_2D, 0);
-		gl_process_errors(__func__);
 	}
 
 	void canvas_free(World& world) {
 		DEF_SYSTEM
 
 		auto& self = world.canvas;
-
-		glUseProgram(0);
-		glBindVertexArray(0);
-		glBindTexture(GL_TEXTURE_2D, 0);
-
 		_target_free(self);
-
-		for (GLuint* texture : {&self.white_texture, &self.ground.tile_texture, &self.text.texture, &self.sprites.texture}) {
-			glDeleteTextures(1, texture);
-		}
-		for (GLProgram* program : {&self.meshes.program, &self.shadows.program, &self.gnd_pics.program, &self.ground.program,
-			&self.clouds.program, &self.zlpoints.program, &self.lines.program, &self.text.program, &self.sprites.program}) {
-			gl_program_free(*program);
-		}
-		for (GLBuf* buf : {&self.ground.gl_buf, &self.zlpoints.gl_buf, &self.lines.gl_buf, &self.text.gl_buf, &self.sprites.gl_buf}) {
-			gl_buf_free(*buf);
+		for (auto* texture : {&self.white_texture, &self.ground.tile_texture, &self.text.texture, &self.sprites.texture}) {
+			gpu_texture_free(*texture);
 		}
 	}
 
@@ -506,25 +462,18 @@ namespace sys {
 		DEF_SYSTEM
 
 		_target_update(world);
+		gpu_frame_begin();
+		_target_pass_begin(world, true, !sub_window_is_shown(world));
+		_frame_uniforms_set(world);
+	}
 
-		// Everything is drawn from both sides. Cockpits are seen from inside, and other models
-		// (ground/vasi.dnm), runway paint and propellers would vanish from one side too.
-		glDisable(GL_CULL_FACE);
-
-		glEnable(GL_DEPTH_TEST);
-		glDepthMask(GL_TRUE);
-		glClearDepth(1);
-		glClearColor(0, 0, 0, 1);
-		glClearStencil(0);
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-
-		glEnable(GL_BLEND);
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-		glEnable(GL_PROGRAM_POINT_SIZE);
-		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-
-		gl_process_errors(__func__);
+	static void _lines_draw(const mu::Vec<LineVertex>& vertices, bool on_top) {
+		if (vertices.empty()) {
+			return;
+		}
+		gpu_pipeline_use({ .vertex = &shaders::LINES_VERT, .fragment = &shaders::LINES_FRAG,
+			.depth = on_top ? GpuDepth::NONE : GpuDepth::TEST_AND_WRITE });
+		gpu_draw_stream(vertices);
 	}
 
 	// All that is drawn until canvas_sub_window_end() goes to the lower right corner, over what is there.
@@ -533,16 +482,20 @@ namespace sys {
 
 		constexpr int BORDER = 2; // pixels
 		auto& self = world.canvas.target;
+		gpu_pass_end();
+		_target_pass_begin(world, false, true); // forgets the depth of the big picture
+
+		const auto corner = self.size - size;
+		gpu_viewport_set(corner - BORDER, size + BORDER);
+		mu::Vec<LineVertex> border(mu::memory::tmp());
+		for (const auto& p : {glm::vec2{-1, -1}, {3, -1}, {-1, 3}}) {
+			border.push_back(LineVertex { glm::vec4{p, 0, 1}, glm::vec4{1, 1, 1, 1} });
+		}
+		_lines_draw(border, true);
+
 		self.view_size = size;
-		const int x = self.size.x - size.x;
-		glEnable(GL_SCISSOR_TEST);
-		glScissor(x - BORDER, 0, size.x + BORDER, size.y + BORDER);
-		glClearColor(1, 1, 1, 1);
-		glClear(GL_COLOR_BUFFER_BIT);
-		glScissor(x, 0, size.x, size.y);
-		glViewport(x, 0, size.x, size.y);
-		glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-		gl_process_errors(__func__);
+		gpu_viewport_set(corner, size);
+		_frame_uniforms_set(world);
 	}
 
 	void canvas_sub_window_end(World& world) {
@@ -550,38 +503,23 @@ namespace sys {
 
 		auto& self = world.canvas.target;
 		self.view_size = self.size;
-		glDisable(GL_SCISSOR_TEST);
-		glViewport(0, 0, self.size.x, self.size.y);
+		gpu_viewport_set({0, 0}, self.size);
 	}
 
-	// copy the picture to the window
+	// Nothing but windows of ImGui comes after it, they are drawn to target.picture
 	void canvas_resolve(World& world) {
 		DEF_SYSTEM
 
-		const auto& self = world.canvas.target;
-		glBindFramebuffer(GL_READ_FRAMEBUFFER, self.framebuffer);
-		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, self.output);
-		glBlitFramebuffer(0, 0, self.size.x, self.size.y, 0, 0, self.size.x, self.size.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-		glBindFramebuffer(GL_FRAMEBUFFER, self.output);
-		gl_process_errors(__func__);
+		gpu_pass_end();
 	}
 
-	static bool _screenshot_save(const World& world) {
-		const auto size = window_drawable_size(world);
-		auto surface = SDL_CreateSurface(size.x, size.y, SDL_PIXELFORMAT_RGB24);
-		if (surface == nullptr) {
-			mu::log_error("failed to create a surface for the screenshot: {}", SDL_GetError());
-			return false;
-		}
+	static bool _screenshot_save(const World& world, mu::Vec<uint8_t>& rgba) {
+		const auto size = world.canvas.target.size;
+		auto surface = SDL_CreateSurfaceFrom(size.x, size.y, SDL_PIXELFORMAT_RGBX32, rgba.data(), size.x * 4);
 		mu_defer(SDL_DestroySurface(surface));
-
-		// OpenGL has the bottom row first
-		glPixelStorei(GL_PACK_ALIGNMENT, 1);
-		for (int y = 0; y < size.y; y++) {
-			glReadPixels(0, size.y-1-y, size.x, 1, GL_RGB, GL_UNSIGNED_BYTE, (uint8_t*) surface->pixels + y * surface->pitch);
-		}
-
-		if (!SDL_SavePNG(surface, world.screenshot_path.c_str())) {
+		auto rgb = surface ? SDL_ConvertSurface(surface, SDL_PIXELFORMAT_RGB24) : nullptr;
+		mu_defer(SDL_DestroySurface(rgb));
+		if (rgb == nullptr || !SDL_SavePNG(rgb, world.screenshot_path.c_str())) {
 			mu::log_error("failed to save the screenshot to '{}': {}", world.screenshot_path, SDL_GetError());
 			return false;
 		}
@@ -591,16 +529,17 @@ namespace sys {
 	void canvas_rendering_end(World& world) {
 		DEF_SYSTEM
 
-		if (!world.screenshot_path.empty() && _screenshot_save(world)) {
-			world.screenshot_path.clear();
-		}
-
-		if (world.headless) {
-			glFlush(); // nobody sees the window
+		const auto& target = world.canvas.target;
+		if (world.screenshot_path.empty()) {
+			gpu_frame_end(target.picture.handle, target.size);
 		} else {
-			SDL_GL_SwapWindow(world.sdl_window);
+			mu::Vec<uint8_t> rgba;
+			if (!gpu_frame_end_and_read(target.picture.handle, target.size, rgba)) {
+				mu::log_error("failed to read the picture: {}", SDL_GetError());
+			} else if (_screenshot_save(world, rgba)) {
+				world.screenshot_path.clear();
+			}
 		}
-		gl_process_errors(__func__);
 
 		canvas_lists_clear(world);
 	}
@@ -615,7 +554,6 @@ namespace sys {
 		self.lines.list              = mu::Vec<canvas::Line>(&self.arena);
 		self.meshes.list_scenery     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_regular     = mu::Vec<canvas::Mesh>(&self.arena);
-		self.meshes.list_gradient    = mu::Vec<canvas::GradientMesh>(&self.arena);
 		self.meshes.list_cockpit     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_transparent = mu::Vec<canvas::TransparentFace>(&self.arena);
 		self.shadows.list            = mu::Vec<canvas::Shadow>(&self.arena);
@@ -640,95 +578,45 @@ namespace sys {
 			return;
 		}
 
-		// width in pixels of a light one metre away
-		const float pixels = LIGHT_RADIUS * world.mats.projection[1][1] * world.canvas.target.view_size.y;
-
-		_program_use(world, self.program);
-		gl_program_uniform_set(self.program, "pixels", pixels);
-		gl_program_uniform_set(self.program, "pixels_min", LIGHT_MIN_PIXELS);
-		gl_program_uniform_set(self.program, "strength_min", world.environment.night ? LIGHT_MIN_STRENGTH_NIGHT : LIGHT_MIN_STRENGTH_DAY);
-		glDepthMask(GL_FALSE);
+		const glm::vec2 size = world.canvas.target.view_size;
+		gpu_pipeline_use({ .vertex = &shaders::LIGHTS_VERT, .fragment = &shaders::LIGHTS_FRAG, .depth = GpuDepth::TEST });
+		gpu_uniforms_set(GpuStage::VERTEX, 2, uniforms::LightsLook {
+			.picture_size = size,
+			.pixels = LIGHT_RADIUS * world.mats.projection[1][1] * size.y, // width of a light one metre away
+			.pixels_min = LIGHT_MIN_PIXELS,
+			.strength_min = world.environment.night ? LIGHT_MIN_STRENGTH_NIGHT : LIGHT_MIN_STRENGTH_DAY,
+		});
 
 		for (const auto& lights : self.list_lights) {
-			gl_program_uniform_set(self.program, "projection_view_model", lights.projection_view_model);
-			glBindVertexArray(lights.vao);
-			glDrawArrays(GL_POINTS, 0, lights.buf_len);
+			_placement_set(lights.projection_view_model);
+			gpu_draw_instances({ lights.buf, 0 }, 6, lights.buf_len);
 		}
-
 		if (!self.list.empty()) {
-			gl_program_uniform_set(self.program, "projection_view_model", world.mats.projection_rotation);
-			_buf_draw(self.gl_buf, self.list, GL_POINTS);
+			_placement_set(world.mats.projection_rotation);
+			gpu_draw_instances(gpu_stream(self.list.data(), self.list.size() * sizeof(self.list[0])), 6, self.list.size());
 		}
-
-		glDepthMask(GL_TRUE);
-		gl_process_errors(__func__);
-	}
-
-	static void _meshes_program_use(World& world) {
-		auto& program = world.canvas.meshes.program;
-		const auto& atmosphere = world.canvas.atmosphere;
-
-		_program_use(world, program);
-		gl_program_uniform_set(program, "lighting_enabled", world.settings.rendering.lighting);
-		gl_program_uniform_set(program, "sun_dir", atmosphere.sun_dir);
-		gl_program_uniform_set(program, "ambient", atmosphere.ambient);
-		gl_program_uniform_set(program, "sunlight", atmosphere.sunlight);
-		gl_program_uniform_set(program, "gradient_enabled", false);
-		gl_program_uniform_set(program, "brightness", 1.0f);
-		glBindTexture(GL_TEXTURE_2D, world.canvas.white_texture);
 	}
 
 	static void _gnd_pictures_draw(World& world, bool on_terrain) {
-		auto& self = world.canvas.gnd_pics;
-
-		const auto has_some = std::any_of(self.list.begin(), self.list.end(), [&](const auto& pic) { return pic.on_terrain == on_terrain; });
-		if (!has_some) {
-			return;
-		}
-
-		const auto& atmosphere = world.canvas.atmosphere;
-		_program_use(world, self.program);
-		gl_program_uniform_set(self.program, "light",
-			world.settings.rendering.lighting ? atmosphere.ambient + atmosphere.sunlight * -atmosphere.sun_dir.y : glm::vec3{1, 1, 1});
-		glActiveTexture(GL_TEXTURE1);
-		glBindTexture(GL_TEXTURE_2D, world.canvas.ground.tile_texture);
-		glActiveTexture(GL_TEXTURE0);
-
-		const GLint projection_view_model = glGetUniformLocation(self.program.id, "projection_view_model");
-		const GLint model = glGetUniformLocation(self.program.id, "model");
-		const GLint primitive_color = glGetUniformLocation(self.program.id, "primitive_color");
-		const GLint gradient_enabled = glGetUniformLocation(self.program.id, "gradient_enabled");
-		const GLint tex_enabled = glGetUniformLocation(self.program.id, "tex_enabled");
-		const GLint specular = glGetUniformLocation(self.program.id, "specular");
-
-		// The primitives of a picture lie on each other, the last one wins.
-		glDepthMask(GL_FALSE);
-		if (!on_terrain) {
-			glDisable(GL_DEPTH_TEST);
-		}
-
-		for (const auto& gnd_pic : self.list) {
+		for (const auto& gnd_pic : world.canvas.gnd_pics.list) {
 			if (gnd_pic.on_terrain != on_terrain) {
 				continue;
 			}
-			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(gnd_pic.projection_view_model));
-			glUniformMatrix4fv(model, 1, GL_FALSE, glm::value_ptr(gnd_pic.model));
+			_placement_set(gnd_pic.projection_view_model, gnd_pic.model);
 
+			// The primitives of a picture lie on each other, the last one wins.
 			for (const auto& primitive : gnd_pic.list_primitives) {
-				const glm::vec3 colors[] {primitive.color, primitive.gradient_color2};
-				glUniform3fv(primitive_color, 2, glm::value_ptr(colors[0]));
-				glUniform1i(gradient_enabled, primitive.gradient_enabled);
-				glUniform1i(tex_enabled, primitive.texture_id != 0);
-				glUniform1i(specular, primitive.specular);
-				glBindTexture(GL_TEXTURE_2D, primitive.texture_id != 0 ? primitive.texture_id : world.canvas.white_texture);
-				glBindVertexArray(primitive.vao);
-				glDrawArrays(primitive.gl_primitive_type, 0, primitive.buf_len);
+				gpu_pipeline_use({ .vertex = &shaders::PICTURES_VERT, .fragment = &shaders::PICTURES_FRAG, .primitive = primitive.type,
+					.depth = on_terrain ? GpuDepth::TEST : GpuDepth::NONE });
+				gpu_uniforms_set(GpuStage::VERTEX, 2, uniforms::PictureColors { {
+					glm::vec4(primitive.color, 1), glm::vec4(primitive.gradient_enabled ? primitive.gradient_color2 : primitive.color, 1),
+				} });
+				const bool has_texture = primitive.texture.handle != nullptr;
+				gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::PictureLook { .has_texture = float(has_texture), .specular = float(primitive.specular) });
+				gpu_textures_use({has_texture ? primitive.texture : world.canvas.white_texture, world.canvas.ground.tile_texture});
+				gpu_draw(primitive.buf, 0, primitive.buf_len);
 			}
 		}
-
-		glEnable(GL_DEPTH_TEST);
-		glDepthMask(GL_TRUE);
-		gl_process_errors(__func__);
 	}
 
 	void canvas_render_gnd_pictures(World& world) {
@@ -737,56 +625,38 @@ namespace sys {
 		_gnd_pictures_draw(world, false);
 	}
 
+	static void _mesh_look_set(const canvas::Mesh& mesh) {
+		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::MeshLook {
+			.gradient_bottom_color = mesh.gradient_bottom_color,
+			.gradient_bottom_y = mesh.gradient_bottom_y,
+			.gradient_top_color = mesh.gradient_top_color,
+			.gradient_top_y = mesh.gradient_top_y,
+			.brightness = mesh.brightness,
+		});
+	}
+
 	static void _meshes_draw(World& world, const mu::Vec<canvas::Mesh>& list) {
-		auto& self = world.canvas.meshes;
-
-		_meshes_program_use(world);
-		glPolygonMode(GL_FRONT_AND_BACK, world.settings.rendering.polygon_mode);
-
-		const GLint projection_view_model = glGetUniformLocation(self.program.id, "projection_view_model");
-		const GLint model_normal = glGetUniformLocation(self.program.id, "model_normal");
-		const GLint brightness = glGetUniformLocation(self.program.id, "brightness");
-
+		if (list.empty()) {
+			return;
+		}
+		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .wireframe = world.settings.rendering.wireframe });
 		for (const auto& mesh : list) {
 			if (mesh.buf_len == 0) {
 				continue; // all of it is transparent
 			}
-			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(mesh.projection_view_model));
-			glUniformMatrix3fv(model_normal, 1, GL_FALSE, glm::value_ptr(mesh.model_normal));
-			glUniform1f(brightness, mesh.brightness);
-			glBindTexture(GL_TEXTURE_2D, mesh.texture_id != 0 ? mesh.texture_id : world.canvas.white_texture);
-			glBindVertexArray(mesh.vao);
-			glDrawArrays(world.settings.rendering.primitives_type, 0, mesh.buf_len);
+			_placement_set(mesh.projection_view_model, glm::mat4(mesh.model_normal));
+			_mesh_look_set(mesh);
+			gpu_textures_use({mesh.texture.handle ? mesh.texture : world.canvas.white_texture});
+			gpu_draw(mesh.buf, 0, mesh.buf_len);
 		}
-
-		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-		gl_process_errors(__func__);
 	}
 
 	// terrains, meshes and high pictures of the fields
 	void canvas_render_scenery(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.canvas.meshes;
-		_meshes_draw(world, self.list_scenery);
-
-		_meshes_program_use(world);
-		glPolygonMode(GL_FRONT_AND_BACK, world.settings.rendering.polygon_mode);
-		gl_program_uniform_set(self.program, "gradient_enabled", true);
-		for (const auto& mesh : self.list_gradient) {
-			gl_program_uniform_set(self.program, "projection_view_model", mesh.projection_view_model);
-			gl_program_uniform_set(self.program, "model_normal", mesh.model_normal);
-			gl_program_uniform_set(self.program, "gradient_bottom_y", mesh.gradient_bottom_y);
-			gl_program_uniform_set(self.program, "gradient_top_y", mesh.gradient_top_y);
-			gl_program_uniform_set(self.program, "gradient_bottom_color", mesh.gradient_bottom_color);
-			gl_program_uniform_set(self.program, "gradient_top_color", mesh.gradient_top_color);
-			glBindVertexArray(mesh.vao);
-			glDrawArrays(world.settings.rendering.primitives_type, 0, mesh.buf_len);
-		}
-		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-
+		_meshes_draw(world, world.canvas.meshes.list_scenery);
 		_gnd_pictures_draw(world, true);
-		gl_process_errors(__func__);
 	}
 
 	void canvas_render_meshes(World& world) {
@@ -797,34 +667,21 @@ namespace sys {
 	}
 
 	static void _transparent_faces_draw(World& world, const canvas::TransparentFace* const* faces, size_t count) {
-		_meshes_program_use(world);
-		const auto id = world.canvas.meshes.program.id;
-		const GLint projection_view_model = glGetUniformLocation(id, "projection_view_model");
-		const GLint model_normal = glGetUniformLocation(id, "model_normal");
-		const GLint brightness = glGetUniformLocation(id, "brightness");
-
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .depth = GpuDepth::TEST });
+		gpu_textures_use({world.canvas.white_texture});
 		for (size_t i = 0; i < count; i++) {
 			const auto& face = *faces[i];
-			glUniformMatrix4fv(projection_view_model, 1, GL_FALSE, glm::value_ptr(face.projection_view_model));
-			glUniformMatrix3fv(model_normal, 1, GL_FALSE, glm::value_ptr(face.model_normal));
-			glUniform1f(brightness, face.brightness);
-			glBindVertexArray(face.vao);
-			glDrawArrays(GL_TRIANGLES, face.first, face.buf_len);
+			_placement_set(face.projection_view_model, glm::mat4(face.model_normal));
+			_mesh_look_set({ .brightness = face.brightness });
+			gpu_draw(face.buf, face.first, face.buf_len);
 		}
 	}
 
-	static void _sprites_draw(World& world, size_t first_vertex, size_t count) {
-		auto& self = world.canvas.sprites;
-		const auto& atmosphere = world.canvas.atmosphere;
-		_program_use(world, self.program);
-		gl_program_uniform_set(self.program, "projection_view_model", world.mats.projection_rotation);
-		gl_program_uniform_set(self.program, "light", atmosphere.ambient + atmosphere.sunlight * 0.7f); // from all sides
-
-		glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-		glBindTexture(GL_TEXTURE_2D_ARRAY, self.texture);
-		glBindVertexArray(self.gl_buf.vao);
-		glDrawArrays(GL_TRIANGLES, first_vertex, count);
+	static void _sprites_draw(World& world, const GpuSlice& vertices, size_t first, size_t count) {
+		gpu_pipeline_use({ .vertex = &shaders::SPRITES_VERT, .fragment = &shaders::SPRITES_FRAG,
+			.blend = GpuBlend::PREMULTIPLIED, .depth = GpuDepth::TEST });
+		gpu_textures_use({world.canvas.sprites.texture});
+		gpu_draw(vertices, first, count);
 	}
 
 	// after all that isn't transparent, it doesn't hide what comes later
@@ -867,12 +724,8 @@ namespace sys {
 				}
 			}
 		}
-		if (!vertices.empty()) {
-			glBindBuffer(GL_ARRAY_BUFFER, world.canvas.sprites.gl_buf.vbo);
-			glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(vertices[0]), vertices.data(), GL_STREAM_DRAW);
-		}
+		const auto on_gpu = vertices.empty() ? GpuSlice {} : gpu_stream(vertices.data(), vertices.size() * sizeof(vertices[0]));
 
-		glDepthMask(GL_FALSE);
 		size_t num_faces = 0, num_vertices = 0; // drawn so far
 		for (size_t i = 0; i < items.size();) {
 			const bool is_face = items[i].index < faces.size();
@@ -885,54 +738,27 @@ namespace sys {
 				_transparent_faces_draw(world, &sorted_faces[num_faces], count);
 				num_faces += count;
 			} else {
-				_sprites_draw(world, num_vertices, count * 6);
+				_sprites_draw(world, on_gpu, num_vertices, count * 6);
 				num_vertices += count * 6;
 			}
 		}
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		glDepthMask(GL_TRUE);
-		gl_process_errors(__func__);
 	}
 
 	void canvas_render_shadows(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.canvas.shadows;
-		if (self.list.empty()) {
-			return;
-		}
-
-		_program_use(world, self.program);
-		glDepthMask(GL_FALSE);
-
 		// the faces of a flattened model lie on each other, only the first one may darken a pixel
-		glEnable(GL_STENCIL_TEST);
-		glStencilFunc(GL_EQUAL, 0, 0xFF);
-		glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
-
-		for (const auto& shadow : self.list) {
-			gl_program_uniform_set(self.program, "strength", shadow.strength);
-			gl_program_uniform_set(self.program, "projection_view_model", shadow.projection_view_model);
-			glBindVertexArray(shadow.vao);
-			glDrawArrays(GL_TRIANGLES, 0, shadow.buf_len);
+		const auto& list = world.canvas.shadows.list;
+		if (!list.empty()) {
+			gpu_pipeline_use({ .vertex = &shaders::SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG, .depth = GpuDepth::TEST_ONCE });
 		}
-
-		glDisable(GL_STENCIL_TEST);
-		glDepthMask(GL_TRUE);
-		gl_process_errors(__func__);
-	}
-
-	static void _lines_draw(World& world, const mu::Vec<LineVertex>& vertices, bool on_top) {
-		if (vertices.empty()) {
-			return;
+		for (const auto& shadow : list) {
+			if (shadow.buf_len > 0) {
+				_placement_set(shadow.projection_view_model);
+				gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::ShadowLook { .strength = shadow.strength });
+				gpu_draw(shadow.buf, 0, shadow.buf_len);
+			}
 		}
-		if (on_top) {
-			glDisable(GL_DEPTH_TEST);
-		}
-		_program_use(world, world.canvas.lines.program);
-		_buf_draw(world.canvas.lines.gl_buf, vertices, GL_TRIANGLES);
-		glEnable(GL_DEPTH_TEST);
-		gl_process_errors(__func__);
 	}
 
 	void canvas_render_axes(World& world) {
@@ -951,7 +777,7 @@ namespace sys {
 		for (const auto& axis : self.list) {
 			push(canvas_projection_view_model(world, axis.transformation));
 		}
-		_lines_draw(world, vertices, self.on_top);
+		_lines_draw(vertices, self.on_top);
 
 		if (world.settings.world_axis.enabled && world.settings.debug_ui) {
 			float camera_z = 1 - world.settings.world_axis.scale; // invert scale because it's camera moving away
@@ -964,7 +790,7 @@ namespace sys {
 
 			vertices.clear();
 			push(translate * world.mats.projection * new_view_mat);
-			_lines_draw(world, vertices, true);
+			_lines_draw(vertices, true);
 		}
 	}
 
@@ -979,10 +805,7 @@ namespace sys {
 				return world.mats.projection_rotation * glm::vec4{corner + right * x + up * y, 1};
 			});
 		}
-		if (!vertices.empty()) {
-			_text_draw(world, vertices);
-		}
-		gl_process_errors(__func__);
+		_text_draw(world, vertices, false);
 	}
 
 	void canvas_render_hud_text(World& world) {
@@ -996,12 +819,7 @@ namespace sys {
 				return glm::vec4{(text.p + glm::vec2{x, y} * letter_size) * 2.0f - 1.0f, 0, 1};
 			});
 		}
-		if (!vertices.empty()) {
-			glDisable(GL_DEPTH_TEST);
-			_text_draw(world, vertices);
-			glEnable(GL_DEPTH_TEST);
-		}
-		gl_process_errors(__func__);
+		_text_draw(world, vertices, true);
 	}
 
 	void canvas_render_hud_geoms(World& world) {
@@ -1092,7 +910,7 @@ namespace sys {
 			from = to;
 		}
 
-		_lines_draw(world, vertices, true);
+		_lines_draw(vertices, true);
 	}
 
 	void canvas_render_lines(World& world) {
@@ -1108,35 +926,17 @@ namespace sys {
 		for (const auto& line : self.list) {
 			_line_push(vertices, to_clip(line.p0), to_clip(line.p1), line.color, self.line_width, world.canvas.target.view_size);
 		}
-		_lines_draw(world, vertices, false);
-	}
-
-	static void _rays_program_use(World& world, GLProgram& program) {
-		_program_use(world, program);
-		gl_program_uniform_set(program, "view_inverse", glm::mat3(world.mats.view_inverse));
-		gl_program_uniform_set(program, "camera_pos", world.camera.position);
-		glBindVertexArray(world.canvas.ground.gl_buf.vao);
+		_lines_draw(vertices, false);
 	}
 
 	void canvas_render_ground(World& world) {
 		DEF_SYSTEM
 
-		auto& self = world.canvas.ground;
-		const auto& atmosphere = world.canvas.atmosphere;
-
-		_rays_program_use(world, self.program);
-		gl_program_uniform_set(self.program, "haze_density", atmosphere.haze_density);
-		gl_program_uniform_set(self.program, "sky_color", atmosphere.sky_color);
-		gl_program_uniform_set(self.program, "ground_color", self.last_gnd.color);
-		gl_program_uniform_set(self.program, "specular", self.last_gnd.specular);
-		gl_program_uniform_set(self.program, "ground_light",
-			world.settings.rendering.lighting ? atmosphere.ambient + atmosphere.sunlight * -atmosphere.sun_dir.y : glm::vec3{1, 1, 1});
-
-		glDisable(GL_DEPTH_TEST);
-		glBindTexture(GL_TEXTURE_2D, self.tile_texture);
-		glDrawArrays(GL_TRIANGLES, 0, self.gl_buf.len);
-		glEnable(GL_DEPTH_TEST);
-		gl_process_errors(__func__);
+		const auto& self = world.canvas.ground;
+		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::GROUND_FRAG, .depth = GpuDepth::NONE });
+		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::GroundLook { .color = self.last_gnd.color, .specular = float(self.last_gnd.specular) });
+		gpu_textures_use({self.tile_texture});
+		gpu_draw_nothing(3);
 	}
 
 	// shortcut: a closed layer is two flat sides, and so are all without settings.solid_clouds, draw volumes when somebody looks at
@@ -1164,20 +964,18 @@ namespace sys {
 			return std::abs(a.y - camera_y) > std::abs(b.y - camera_y);
 		});
 
-		auto& self = world.canvas.clouds;
 		const auto& atmosphere = world.canvas.atmosphere;
-		_rays_program_use(world, self.program);
-		glDepthMask(GL_FALSE);
+		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::CLOUDS_FRAG, .depth = GpuDepth::TEST });
 		for (const auto& side : sides) {
 			// white in the sun and gray below
 			const bool from_above = camera_y < side.y;
-			gl_program_uniform_set(self.program, "color", glm::min(atmosphere.ambient * 1.3f + (from_above ? atmosphere.sunlight * 0.5f : glm::vec3{0}), 1.0f));
-			gl_program_uniform_set(self.program, "altitude_y", side.y);
-			gl_program_uniform_set(self.program, "coverage", side.coverage);
-			glDrawArrays(GL_TRIANGLES, 0, world.canvas.ground.gl_buf.len);
+			gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::CloudLook {
+				.color = glm::min(atmosphere.ambient * 1.3f + (from_above ? atmosphere.sunlight * 0.5f : glm::vec3{0}), 1.0f),
+				.altitude_y = side.y,
+				.coverage = side.coverage,
+			});
+			gpu_draw_nothing(3);
 		}
-		glDepthMask(GL_TRUE);
-		gl_process_errors(__func__);
 	}
 
 } // namespace sys

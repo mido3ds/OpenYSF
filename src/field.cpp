@@ -44,13 +44,7 @@ bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::
 }
 
 void terr_mesh_load_to_gpu(TerrMesh& self) {
-	struct Stride {
-		glm::vec3 vertex;
-		glm::vec4 color;
-		glm::vec3 normal;
-		glm::vec2 uv;
-	};
-	mu::Vec<Stride> buffer(mu::memory::tmp());
+	mu::Vec<MeshVertex> buffer(mu::memory::tmp());
 
 	// the picture is as big as the whole mesh, also if some of it is hidden
 	const glm::vec2 size {
@@ -60,8 +54,8 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color) {
 		const auto normal = normalize_or_zero(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
 		for (const auto& vertex : triangle) {
-			buffer.push_back(Stride {
-				.vertex = vertex,
+			buffer.push_back(MeshVertex {
+				.position = vertex,
 				.color = color,
 				.normal = normal,
 				.uv = glm::vec2{vertex.x, vertex.z} / size,
@@ -107,15 +101,15 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 
 	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
 	for (const auto& s : buffer) {
-		self.bounds.min = glm::min(self.bounds.min, s.vertex);
-		self.bounds.max = glm::max(self.bounds.max, s.vertex);
+		self.bounds.min = glm::min(self.bounds.min, s.position);
+		self.bounds.max = glm::max(self.bounds.max, s.position);
 	}
 
-	self.gl_buf = gl_buf_new<glm::vec3, glm::vec4, glm::vec3, glm::vec2>(buffer);
+	self.gpu_buf = gpu_buf_new(buffer);
 }
 
 void terr_mesh_unload_from_gpu(TerrMesh& self) {
-	gl_buf_free(self.gl_buf);
+	gpu_buf_free(self.gpu_buf);
 }
 
 void primitive2d_load_to_gpu(Primitive2D& self) {
@@ -134,7 +128,7 @@ void primitive2d_load_to_gpu(Primitive2D& self) {
 		for (const auto& vertex : self.vertices) {
 			lights.push_back(Light { .position = {vertex.x, 0, vertex.y}, .color = self.color });
 		}
-		self.gl_buf = gl_buf_new<glm::vec3, glm::vec3>(lights);
+		self.gpu_buf = gpu_buf_new(lights);
 		return;
 	}
 
@@ -149,11 +143,11 @@ void primitive2d_load_to_gpu(Primitive2D& self) {
 			.uv = i < self.tex_coords.size() ? self.tex_coords[i] : glm::vec2(0, 0),
 		});
 	}
-	self.gl_buf = gl_buf_new<glm::vec2, glm::vec2>(buffer);
+	self.gpu_buf = gpu_buf_new(buffer);
 }
 
 void primitive2d_unload_from_gpu(Primitive2D& self) {
-	gl_buf_free(self.gl_buf);
+	gpu_buf_free(self.gpu_buf);
 }
 
 void picture2d_load_to_gpu(Picture2D& self) {
@@ -512,7 +506,7 @@ static Picture2D _picture2d_from_lines(Parser& parser, const mu::Str& name) {
 
 // from after TEXMAN TEXTURE to before TEXMAN ENDTEXTURE
 static Field::PendingTexture _texture_from_lines(Parser& parser) {
-	Field::PendingTexture self { .name = _parse_name(parser), .filter_min = GL_LINEAR, .filter_mag = GL_LINEAR };
+	Field::PendingTexture self { .name = _parse_name(parser), .filter = GpuFilter::LINEAR };
 
 	mu::Str base64;
 	size_t unknown_line = SIZE_MAX;
@@ -524,7 +518,7 @@ static Field::PendingTexture _texture_from_lines(Parser& parser) {
 		} else if (parser_accept(parser, "TEXMAN TEXTUREFILTER ")) {
 			const auto filter = _parse_name(parser);
 			if (filter == "NEAREST") {
-				self.filter_min = self.filter_mag = GL_NEAREST;
+				self.filter = GpuFilter::NEAREST;
 			} else if (filter != "LINEAR") {
 				_warn(parser, mu::str_tmpf("unknown texture filter '{}'", filter));
 			}
@@ -911,8 +905,8 @@ Field field_from_fld_file(mu::StrView fld_file_abs_path) {
 }
 
 void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
-	if (glGenTextures == nullptr) {
-		return; // same as gl_buf_new
+	if (!gpu_exists()) {
+		return;
 	}
 
 	auto loaded = SDL_LoadPNG_IO(SDL_IOFromConstMem(ptex.png_data.data(), ptex.png_data.size()), true);
@@ -921,21 +915,12 @@ void pending_texture_load_to_gpu(Field& self, Field::PendingTexture& ptex) {
 	if (auto surface = loaded ? SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32) : nullptr) {
 		mu_defer(SDL_DestroySurface(surface));
 
-		GLuint tex_id {};
-
-		glGenTextures(1, &tex_id);
-		glBindTexture(GL_TEXTURE_2D, tex_id);
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, surface->w, surface->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, surface->pixels);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, ptex.filter_min);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, ptex.filter_mag);
-		glBindTexture(GL_TEXTURE_2D, 0);
-
 		auto& in_map = self.textures[ptex.name];
-		if (in_map != 0) {
+		if (in_map.handle != nullptr) {
 			mu::log_warning("there is more than one texture '{}', take the last", ptex.name);
-			glDeleteTextures(1, &in_map);
+			gpu_texture_free(in_map);
 		}
-		in_map = tex_id;
+		in_map = gpu_texture_from_surface(*surface, ptex.filter);
 		mu::log_debug("loaded texture {}", ptex.name);
 	} else {
 		mu::log_warning("failed to decode texture '{}': {}", ptex.name, SDL_GetError());
@@ -976,8 +961,8 @@ void field_unload_from_gpu(Field& self) {
 		mesh_unload_from_gpu(mesh);
 	}
 
-	for (auto& [_, tex_id] : self.textures) {
-		glDeleteTextures(1, &tex_id);
+	for (auto& [_, texture] : self.textures) {
+		gpu_texture_free(texture);
 	}
 	self.textures.clear();
 

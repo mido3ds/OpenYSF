@@ -1611,11 +1611,11 @@ static const Command COMMANDS[] = {
 			}
 			world.loop_timer.delta_time = 0;
 			render_frame(world); // drivers upload buffers when they are drawn first
-			glFinish();
+			gpu_wait();
 			const auto start = SDL_GetPerformanceCounter();
 			for (int i = 0; i < (int) count; i++) {
 				render_frame(world);
-				glFinish();
+				gpu_wait();
 			}
 			_put(out, "ms", 1000.0 * (SDL_GetPerformanceCounter() - start) / SDL_GetPerformanceFrequency() / (int) count);
 			return {};

@@ -410,8 +410,7 @@ class Rendering(unittest.TestCase):
         game.set("environment.clouds", 0.5, 600, 900)
         game.step()
         self.pixels(game)
-        for word in ("unloadable", "GL_INVALID", "opengl error"):
-            self.assertNotIn(word, game.log())
+        self.assertNotIn("error", game.log().lower())
 
 
 harness.main()

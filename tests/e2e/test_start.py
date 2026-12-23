@@ -61,10 +61,10 @@ class Start(unittest.TestCase):
         self.assertEqual([reply["ok"] for reply in replies], [True, False, True, False, True, True])
         self.assertIn(b"[error] failed to save the screenshot", done.stderr)  # the log goes there
 
-    def test_no_opengl(self):
+    def test_no_gpu(self):
         done = run(*CONTROL, env={"SDL_VIDEO_DRIVER": "no_such_driver"})
         self.assertEqual(done.returncode, 1)
-        self.assertIn(b"OpenGL 3.3", done.stderr)
+        self.assertIn(b"needs a graphics card", done.stderr)
         self.assertEqual(done.stdout, b"")
 
     def test_no_assets(self):

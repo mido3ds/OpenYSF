@@ -373,7 +373,7 @@ namespace sys {
 				canvas_add_mesh(world, mesh, mesh_placed, CanvasMeshKind::MODEL, brightness);
 				if (has_shadow) {
 					canvas_add(world.canvas, canvas::Shadow {
-						.vao = mesh.gl_buf.vao,
+						.buf = mesh.gpu_buf.handle,
 						.buf_len = mesh.num_opaque_vertices,
 						.projection_view_model = to_ground * mesh_placed,
 						.strength = std::min(world.canvas.atmosphere.shadow_strength, 1.0f),
