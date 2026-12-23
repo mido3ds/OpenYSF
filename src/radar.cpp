@@ -6,7 +6,6 @@
 mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, float range) {
 	mu::Vec<RadarContact> out(mu::memory::tmp());
 	const float heading = glm::radians(attitude_from_orientation(self.orientation).heading);
-	const auto team = [](int iff) { return std::max(iff, 0); }; // a start for everybody has -1
 
 	const auto add = [&](const glm::vec3& pos, const glm::vec3& front, bool is_aircraft, int iff) {
 		const glm::vec2 to {pos.x - self.translation.x, pos.z - self.translation.z};
@@ -14,9 +13,9 @@ mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, f
 		if (distance <= range) {
 			out.push_back(RadarContact {
 				.pos = on_dial({}, distance, std::atan2(to.x, to.y) - heading),
-				.heading = std::atan2(front.x, front.z) - heading,
+				.heading = heading_of(front) - heading,
 				.is_aircraft = is_aircraft,
-				.is_friend = team(iff) == team(self.start.iff),
+				.is_friend = iff == self.iff,
 			});
 		}
 	};
@@ -45,7 +44,7 @@ mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, f
 			&& aircraft_altitude(other, world_surface_at(world, other.translation).y) < world.settings.hud.radar_altitude_min) {
 			continue;
 		}
-		add(other.translation, glm::length(other.velocity) > 1 ? other.velocity : aircraft_angles(other).front, true, other.start.iff);
+		add(other.translation, glm::length(other.velocity) > 1 ? other.velocity : aircraft_angles(other).front, true, other.iff);
 	}
 	for (const auto& obj : world.ground_objs) {
 		if (!obj.damage.destroyed && obj.visible) {
@@ -116,7 +115,7 @@ void radar_draw(const HudPen& pen, const World& world, const Aircraft& self, Rad
 	if (mode == RadarMode::BOMBING && !aircraft_on_ground(self)) {
 		const auto to = bomb_impact(world, self) - self.translation;
 		const float heading = glm::radians(attitude_from_orientation(self.orientation).heading);
-		const auto p = origin + on_dial({}, glm::length(glm::vec2{to.x, to.z}) / NAUTICAL_MILE, std::atan2(to.x, to.z) - heading) * scale;
+		const auto p = origin + on_dial({}, glm::length(glm::vec2{to.x, to.z}) / NAUTICAL_MILE, heading_of(to) - heading) * scale;
 		if (is_inside(p, size * 2)) {
 			pen_arc(white, p, size * 2);
 		}

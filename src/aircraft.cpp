@@ -535,6 +535,10 @@ void aircraft_unload(Aircraft& self) {
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.start = start_info;
+	if (start_info.iff != -1) {
+		self.iff = start_info.iff;
+	}
+	pilot_restart(self.pilot);
 	self.deck = -1;
 	self.deck_velocity = {};
 	self.has_start = true;

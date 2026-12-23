@@ -46,11 +46,15 @@ class Instruments(unittest.TestCase):
         def instruments():
             return game.state()["instruments"]
 
-        self.assertEqual((instruments()["menu"], instruments()["nav1"]["station"]), ([], None))
+        def menu():
+            shown = game.state()["menu"]
+            return [shown["title"], *shown["rows"]] if shown["rows"] else []
+
+        self.assertEqual((menu(), instruments()["nav1"]["station"]), ([], None))
         self.press(game, "L")
-        self.assertEqual(instruments()["menu"], ["NAV1", "1 RUNWAY ILS 5NM", "2 EAST VORDME 8NM", "3 NORTH VOR 11NM", "0 NONE"])
+        self.assertEqual(menu(), ["NAV1", "1 RUNWAY ILS 5NM", "2 EAST VORDME 8NM", "3 NORTH VOR 11NM", "0 NONE"])
         self.press(game, "3")  # the radar has this key too, but not now
-        self.assertEqual((instruments()["menu"], instruments()["nav1"]["station"]), ([], "NORTH"))
+        self.assertEqual((menu(), instruments()["nav1"]["station"]), ([], "NORTH"))
         self.assertEqual(instruments()["radar_range"], 0)
 
         # it's right ahead, and magnetic north 10 degrees to the right
@@ -76,7 +80,7 @@ class Instruments(unittest.TestCase):
         self.press(game, "L", "L", "L", "1")
         self.assertAlmostEqual(instruments()["adf"]["bearing"], 90, delta=1)
         self.press(game, "L", "L", "L", "L", "8", "L")
-        self.assertEqual((instruments()["heading_bug"], instruments()["menu"]), (1, []))
+        self.assertEqual((instruments()["heading_bug"], menu()), (1, []))
 
     def test_values(self):
         game = self.start()

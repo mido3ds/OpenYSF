@@ -63,9 +63,3 @@ NavReading nav_reading(const NavStation& self, const glm::vec3& pos, float cours
 
 // radians clockwise from true north, 0..RADIANS_MAX
 float nav_bearing(const glm::vec3& from, const glm::vec3& to);
-
-// 0..RADIANS_MAX
-float angle_wrap(float radians);
-
-// -RADIANS_MAX/2..RADIANS_MAX/2, from one direction to the other by the shorter way
-float angle_between(float from, float to);

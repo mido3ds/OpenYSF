@@ -4,17 +4,8 @@
 
 #include "world.h"
 
-float angle_wrap(float radians) {
-	radians = std::fmod(radians, RADIANS_MAX);
-	return radians < 0 ? radians + RADIANS_MAX : radians;
-}
-
-float angle_between(float from, float to) {
-	return std::remainder(to - from, RADIANS_MAX);
-}
-
 float nav_bearing(const glm::vec3& from, const glm::vec3& to) {
-	return angle_wrap(std::atan2(to.x - from.x, to.z - from.z));
+	return angle_wrap(heading_of(to - from));
 }
 
 NavAid nav_aid_from_dat(const DATMap& dat) {

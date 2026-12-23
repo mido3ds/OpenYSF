@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 #include <glm/vec3.hpp> // glm::vec3
 #include <glm/vec4.hpp> // glm::vec4
 #include <glm/mat4x4.hpp> // glm::mat4
@@ -34,6 +36,19 @@ static_assert(mod(+7, -3) == 1);
 static_assert(mod(-7, +3) == 2);
 static_assert(mod(-7, -3) == 2);
 static_assert(mod(0-1, 5) == 4);
+
+// Headings are radians clockwise from north (+z) to east (+x), as on a compass.
+inline float heading_of(const glm::vec3& v) { return std::atan2(v.x, v.z); } // -RADIANS_MAX/2..RADIANS_MAX/2
+inline glm::vec3 heading_dir(float heading) { return {std::sin(heading), 0, std::cos(heading)}; }
+
+// the same direction, 0..RADIANS_MAX
+inline float angle_wrap(float radians) {
+	radians = std::fmod(radians, RADIANS_MAX);
+	return radians < 0 ? radians + RADIANS_MAX : radians;
+}
+
+// the shorter turn from one direction to another, -RADIANS_MAX/2..RADIANS_MAX/2, +ve -> to the right
+inline float angle_between(float from, float to) { return std::remainder(to - from, RADIANS_MAX); }
 
 // region R = { (x, y, z) | min.x<=x<=max.x, min.y<=y<=max.y, min.z<=z<=max.z }
 struct AABB {

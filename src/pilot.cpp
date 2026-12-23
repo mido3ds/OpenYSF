@@ -48,6 +48,13 @@ Pilot pilot_new(const PilotOrder& order) {
 	return Pilot { .order = order };
 }
 
+void pilot_restart(Pilot& self) {
+	Pilot fresh = pilot_new(self.order);
+	fresh.ignores_radio = self.ignores_radio;
+	fresh.returns_to_base = self.returns_to_base;
+	self = std::move(fresh);
+}
+
 void pilot_set_phase(Pilot& self, PilotPhase phase) {
 	self.phase = phase;
 	self.phase_time = 0;
@@ -165,7 +172,7 @@ void pilot_avoid_terrain(const World& world, Aircraft& self, const FlightState& 
 			for (const float turn : {0.0f, 0.4f, -0.4f, 0.8f, -0.8f, 1.3f, -1.3f, 2.0f, -2.0f, 3.1f}) {
 				const float heading = state.track + turn;
 				const float slope = std::max(_climb_needed(world, self, heading, speed, margin), can)
-					+ 0.02f * std::abs(turn) + 0.01f * std::abs(heading_turn(heading, course.track));
+					+ 0.02f * std::abs(turn) + 0.01f * std::abs(angle_between(heading, course.track));
 				if (slope < best) {
 					best = slope;
 					pilot.detour_heading = heading;
@@ -409,6 +416,9 @@ static void _fly(World& world, int index, const FlightState& state) {
 
 	case PilotTask::STRAIGHT:
 	case PilotTask::HEADING: {
+		if (pilot.order.follows_heading_bug) {
+			pilot.heading = heading_bug_course(world);
+		}
 		// the nose is at the heading, wind moves the aircraft to the side
 		const auto velocity = heading_dir(pilot.heading) * state.airspeed + self.wind;
 		pilot_follow_safely(world, index, state, {
