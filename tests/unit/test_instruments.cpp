@@ -306,7 +306,8 @@ TEST_SUITE(test_instruments_weapons) {
 	count(WeaponKind::FUEL) = 900;
 	plane.weapons.selected = WeaponKind::GUN;
 	auto shown = weapons_shown(world, plane);
-	mu_test(shown.items.size() == 4); // fuel has its own place
+	mu_test(shown.items.size() == 5);
+	mu_test(shown.items[4].name == mu::StrView("FUEL") && shown.items[4].count == 900); // tanks are dropped like bombs
 	mu_test(shown.items[0].name == mu::StrView("GUN") && shown.items[0].count == 500 && shown.items[0].selected);
 	mu_test(shown.items[1].name == mu::StrView("AAM") && !shown.items[1].selected);
 	mu_test(shown.bullet_speed > 500 && !shown.target);
@@ -321,9 +322,9 @@ TEST_SUITE(test_instruments_weapons) {
 
 	// the last one is gone but still selected
 	count(WeaponKind::AIM9) = 0;
-	mu_test(weapons_shown(world, plane).items.size() == 3);
-	plane.weapons.selected = WeaponKind::AIM9;
 	mu_test(weapons_shown(world, plane).items.size() == 4);
+	plane.weapons.selected = WeaponKind::AIM9;
+	mu_test(weapons_shown(world, plane).items.size() == 5);
 
 	plane.weapons.locked_target = world.ground_objs[0].id;
 	shown = weapons_shown(world, plane);
