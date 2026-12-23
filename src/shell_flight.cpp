@@ -206,8 +206,7 @@ void shell_draw_flight_setup(World& world) {
 static mu::Vec<mu::Str> _vehicle_names(const World& world) {
 	mu::Vec<mu::Str> names;
 	for (const auto& [name, ground_obj_template] : world.ground_obj_templates) {
-		// USERCTRL TRUE  #can be controlled by the user
-		if (datmap_get_bool(datmap_from_dat_file(ground_obj_template.dat), "USERCTRL", false)) {
+		if (vehicle_can_shoot(datmap_from_dat_file(ground_obj_template.dat))) {
 			names.push_back(name);
 		}
 	}

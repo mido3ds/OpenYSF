@@ -127,6 +127,8 @@ bool mission_start(World& world, const Mission& mission) {
 	}
 
 	auto data = mission; // it may be World::mission
+	mode_end(world);
+	vehicle_leave(world);
 	world.mission = MissionRun { .data = std::move(data), .is_running = true, .should_be_placed = true };
 	world.scenery.scenery_template = scenery->second;
 	world.scenery.should_be_loaded = true;
@@ -623,21 +625,6 @@ static MissionGoalState _judge(const World& world, const MissionGoal& goal, int 
 	mu_unreachable();
 }
 
-static void _finish(World& world, FlightOutcome outcome, const mu::Str& reason) {
-	constexpr int SCORE = 500; // shortcut: all numbers of the score are made up, the manual has none
-	auto& result = world.flight_result;
-	result.outcome = outcome;
-	result.reason = reason;
-	const bool success = outcome == FlightOutcome::SUCCESS;
-	result.score += success ? SCORE : 0;
-
-	constexpr double SECONDS = 20;
-	message_show(world, success ? "MISSION ACCOMPLISHED" : mu::str_tmpf("MISSION FAILED: {}", reason), SECONDS);
-	message_show(world, mu::str_tmpf("SCORE {}   AIRCRAFT {}   GROUND {}   TIME {}:{:02d}",
-		result.score, result.kills.aircraft, result.kills.ground_objs, (int) result.time / 60, (int) result.time % 60), SECONDS);
-	mu::log_info("mission '{}': {} {}", world.mission.data.title, flight_outcome_name(outcome), reason);
-}
-
 static void _goals_update(World& world) {
 	auto& self = world.mission;
 	const auto& goals = self.data.goals;
@@ -668,7 +655,7 @@ static void _goals_update(World& world) {
 		const auto state = _judge(world, goals[i], iff, _is_landing(goals[i].kind) ? !had_to_do : defended);
 		if (state == MissionGoalState::FAILED) {
 			self.goals[i] = state;
-			_finish(world, FlightOutcome::FAILURE, mission_goal_text(goals[i]));
+			flight_finish(world, FlightOutcome::FAILURE, mission_goal_text(goals[i]));
 			return;
 		}
 		// it isn't undone, for example when the aircraft that had to land takes off again
@@ -680,13 +667,13 @@ static void _goals_update(World& world) {
 
 	const int index = player == -1 ? -1 : world_find_aircraft(world, self.crews[player].id);
 	if (!is_pending(is_not_landing) && !is_pending(_is_landing)) {
-		_finish(world, FlightOutcome::SUCCESS, {});
+		flight_finish(world, FlightOutcome::SUCCESS, {});
 	} else if (player != -1 && (index == -1 || world.aircrafts[index].damage.destroyed)) {
-		_finish(world, FlightOutcome::FAILURE, "YOU CRASHED");
+		flight_finish(world, FlightOutcome::FAILURE, "YOU CRASHED");
 	} else if (had_to_do && !is_pending(is_not_landing)) {
 		for (const auto& goal : goals) {
 			if (_is_landing(goal.kind)) {
-				message_show(world, mu::str_tmpf("WELL DONE, NOW {}", mission_goal_text(goal)), 15);
+				net_message_show(world, mu::str_tmpf("WELL DONE, NOW {}", mission_goal_text(goal)), 15);
 			}
 		}
 	}
@@ -715,7 +702,7 @@ static void _briefing_update(World& world) {
 	const auto lines = mission_briefing(self.data);
 	for (int i = 0; i < LINES && self.next_text < (int) lines.size(); self.next_text++) {
 		if (!lines[self.next_text].empty()) {
-			message_show(world, lines[self.next_text], SECONDS);
+			net_message_show(world, lines[self.next_text], SECONDS);
 			i++;
 		}
 	}
@@ -761,7 +748,6 @@ namespace sys {
 	void mission_update(World& world) {
 		DEF_SYSTEM
 
-		constexpr int KILL_SCORE = 100, GROUND_SCORE = 50;
 		auto& self = world.mission;
 		auto& result = world.flight_result;
 		if (const int player = player_index(world); player != -1 && result.outcome == FlightOutcome::NONE) {
@@ -769,7 +755,7 @@ namespace sys {
 			result.kills = {kills.aircraft, kills.ground_objs};
 			result.time = world.sim.time - self.start_time;
 			if (self.is_running) {
-				result.score = KILL_SCORE * kills.aircraft + GROUND_SCORE * kills.ground_objs;
+				result.score = flight_score(result);
 			}
 		}
 		if (!self.is_running) {

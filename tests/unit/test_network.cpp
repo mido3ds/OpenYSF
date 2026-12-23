@@ -187,6 +187,30 @@ TEST_SUITE(test_network_chat) {
 	mu_test(_has_line(party.b, "spam 0") && !_has_line(party.b, "spam 20"));
 }
 
+// what a mission or a game mode of the server says, everybody reads
+TEST_SUITE(test_network_outcome_reaches_all) {
+	Party party;
+	const auto reads = [](const World& world, mu::StrView text) {
+		for (const auto& message : world.instruments.messages) {
+			if (message.text.find(text) != mu::Str::npos) {
+				return true;
+			}
+		}
+		return false;
+	};
+	party.server.flight_result.kills.aircraft = 2;
+	party.server.flight_result.score = flight_score(party.server.flight_result);
+	flight_finish(party.server, FlightOutcome::SUCCESS, "THE BASE IS SAFE");
+	mu_test(party.server.flight_result.outcome == FlightOutcome::SUCCESS && party.server.flight_result.score == 700);
+	party.run(1);
+	for (const auto* world : party.all) {
+		mu_test(reads(*world, "WELL DONE: THE BASE IS SAFE") && reads(*world, "SCORE 700   AIRCRAFT 2"));
+	}
+
+	// the clocks of all go on
+	mu_test(!replay_start(party.server) && !replay_start(party.a));
+}
+
 TEST_SUITE(test_network_server_decides_damage) {
 	Party party;
 	_fly(party.a, {500, -1000, 0}, 0, 100);

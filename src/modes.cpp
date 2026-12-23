@@ -5,11 +5,11 @@
 #include "hud_pen.h"
 #include "world.h"
 
-// shortcut: distances, times and scores of all modes are guessed, the manual has only the 15 minutes
+// shortcut: distances and times of all modes are guessed, the manual has only the 15 minutes
 constexpr float BASE_RADIUS = 6000; // m, what is nearer is a facility of the base
 constexpr double WAVE_PAUSE = 8, WAVE_SECONDS = 240; // the next one comes so long after the last one is gone, or began
 constexpr double REPLACE_SECONDS = 6;
-constexpr int SCORE_AIRCRAFT = 100, SCORE_GROUND = 50, SCORE_SUCCESS = 500;
+constexpr int SCORE_PLACE = 100; // for each one that was slower in a race
 
 constexpr struct { ModeKind kind; mu::StrView name; } NAMES[] {
 	{ModeKind::FREE_FLIGHT, "free-flight"}, {ModeKind::AIR_COMBAT, "air-combat"}, {ModeKind::ENDURANCE, "endurance"},
@@ -133,8 +133,7 @@ mu::Str mode_start(World& world, const ModeSettings& settings) {
 			}
 			// USERCTRL DRIVE GUN SAM
 			const auto can = datmap_get_str(dat, "USERCTRL");
-			const bool shoots = can.find("GUN") != mu::Str::npos || can.find("SAM") != mu::Str::npos;
-			if (s.vehicle.empty() && shoots && !drives) {
+			if (s.vehicle.empty() && vehicle_can_shoot(dat) && !drives) {
 				self.vehicle = name;
 				drives = can.find("DRIVE") != mu::Str::npos; // better than one that only stands there
 			}
@@ -156,8 +155,25 @@ mu::Str mode_start(World& world, const ModeSettings& settings) {
 		aircraft.should_be_removed = true;
 	}
 	vehicle_leave(world);
+	mission_end(world);
 	world.mode = std::move(self);
 	return {};
+}
+
+void mode_judge_combat(World& world, const mu::Vec<ObjectId>& opponents) {
+	const auto& player = *world.camera.aircraft;
+	auto& self = world.mode;
+	self = ModeRun {
+		.settings = {.kind = ModeKind::AIR_COMBAT, .scenery = world.scenery.scenery_template.name, .aircraft = player.aircraft_template.short_name},
+		.is_running = true,
+		.start_time = world.sim.time,
+		.player = player.id,
+		.iff = player.iff,
+	};
+	for (const auto id : opponents) {
+		self.opponents.push_back({ .id = id });
+		self.enemy_iff = world.aircrafts[world_find_aircraft(world, id)].iff;
+	}
 }
 
 void mode_end(World& world) {
@@ -268,7 +284,7 @@ static void _wave_of_aircraft(World& world) {
 		const auto name = _pick(self, {"FIGHTER", "WW2FIGHTER"});
 		_opponent_add(world, name, _in_the_air(place(-1 - i), inbound, _speed(self, name)), {.task = PilotTask::DOGFIGHT, .target = self.player});
 	}
-	message_show(world, mu::str_tmpf("WAVE {} OF {}: {} ATTACKERS FROM {:03.0f}", self.wave, settings.waves,
+	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} ATTACKERS FROM {:03.0f}", self.wave, settings.waves,
 		settings.opponents, glm::degrees(side)), 12);
 }
 
@@ -334,7 +350,7 @@ static void _wave_of_tanks(World& world) {
 		self.opponents.push_back({ .id = tank.id });
 		self.spawned++;
 	}
-	message_show(world, mu::str_tmpf("WAVE {} OF {}: {} TANKS FROM {:03.0f}, {:.1f} KM", self.wave, self.settings.waves, self.settings.opponents,
+	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} TANKS FROM {:03.0f}, {:.1f} KM", self.wave, self.settings.waves, self.settings.opponents,
 		glm::degrees(angle_wrap(heading_of(start - self.base))), glm::distance(start, self.base) / 1000), 12);
 }
 
@@ -493,18 +509,8 @@ float mode_seconds_left(const World& world) {
 }
 
 static void _finish(World& world, FlightOutcome outcome, const mu::Str& reason) {
-	auto& result = world.flight_result;
-	const bool success = outcome == FlightOutcome::SUCCESS;
-	result.outcome = outcome;
-	result.reason = reason;
-	result.score += success ? SCORE_SUCCESS : 0;
 	mode_end(world);
-
-	constexpr double SECONDS = 20;
-	message_show(world, mu::str_tmpf("{}: {}", success ? "WELL DONE" : "YOU LOST", reason), SECONDS);
-	message_show(world, mu::str_tmpf("SCORE {}   AIRCRAFT {}   GROUND {}   TIME {}", result.score, result.kills.aircraft, result.kills.ground_objs,
-		race_time_text(result.time)), SECONDS);
-	mu::log_info("mode '{}': {}, {}", mode_name(world.mode.settings.kind), flight_outcome_name(outcome), reason);
+	flight_finish(world, outcome, reason);
 }
 
 static void _result_update(World& world) {
@@ -520,7 +526,7 @@ static void _result_update(World& world) {
 			}
 		}
 	}
-	result.score = SCORE_AIRCRAFT * result.kills.aircraft + SCORE_GROUND * result.kills.ground_objs;
+	result.score = flight_score(result);
 	result.time = world.sim.time - self.start_time;
 }
 
@@ -572,7 +578,7 @@ static void _replace_opponents(World& world) {
 			aircraft_unload_weapons(fresh);
 		}
 		opponent = { .id = fresh.id };
-		message_show(world, "ANOTHER OPPONENT COMES");
+		net_message_show(world, "ANOTHER OPPONENT COMES");
 	}
 }
 
@@ -666,7 +672,7 @@ static void _rules_update(World& world) {
 		race_update(world, race);
 		if (race.racers[0].finished) {
 			const int place = race_place(race, 0), count = race.racers.size();
-			world.flight_result.score += SCORE_AIRCRAFT * (count - place);
+			world.flight_result.score += SCORE_PLACE * (count - place);
 			_finish(world, FlightOutcome::SUCCESS, mu::str_format("{} LAP{} IN {}, BEST {}, PLACE {} OF {}", race.laps, race.laps == 1 ? "" : "S",
 				race_time_text(race.racers[0].time), race_time_text(race.racers[0].best_lap), place, count));
 		}

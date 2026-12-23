@@ -14,6 +14,11 @@ bool vehicle_is_controllable(const GroundObj& ground_obj) {
 	return !datmap_get_str(ground_obj.dat, "USERCTRL").empty();
 }
 
+bool vehicle_can_shoot(const DATMap& dat) {
+	const auto can = datmap_get_str(dat, "USERCTRL");
+	return can.find("GUN") != mu::Str::npos || can.find("SAM") != mu::Str::npos;
+}
+
 int vehicle_index(const World& world) {
 	return world.vehicle.id == 0 ? -1 : world_find_ground_obj(world, world.vehicle.id);
 }

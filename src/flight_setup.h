@@ -87,11 +87,15 @@ FlightConditions flight_conditions_of(const World& world);
 glm::vec3 flight_formation_place(FlightFormation formation, int index);
 
 // Remove all aircraft, load the scenery again, and add the ones of FREE and COMBAT with their orders. The player sits in the
-// cockpit when it returns. Returns what went wrong, or an empty string.
+// cockpit when it returns, and World::mode judges a COMBAT. Returns what went wrong, or an empty string.
 mu::Str flight_setup_begin(World& world, const FlightSetup& setup);
 
-// Nobody is there anymore and nothing burns, and the scenery is as in the beginning.
+// Nobody is there anymore and nothing burns, and the scenery is as in the beginning. If a mission or a game mode has just been
+// started it's the scenery of that, with all its aircraft.
 void flight_clear(World& world, const mu::Str& scenery);
+
+// The player sits in the cockpit and sees it as usual.
+void flight_view_begin(World& world);
 
 // Only aircraft that fly in circles, to look at behind a menu. The scenery stays.
 void flight_demo_begin(World& world, const mu::Str& aircraft, int num_wingmen);

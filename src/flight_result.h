@@ -2,6 +2,8 @@
 
 #include <mu/utils.h>
 
+struct World;
+
 enum class FlightOutcome {
 	NONE,    // it goes on, or nobody judges it
 	SUCCESS,
@@ -23,3 +25,9 @@ struct FlightResult {
 	} kills;        // of the player
 	double time;    // simulated seconds until the outcome, or until now
 };
+
+// points for the kills
+int flight_score(const FlightResult& self);
+
+// It's judged: write World::flight_result, and tell everybody who plays. The kills, their score and the time are there already.
+void flight_finish(World& world, FlightOutcome outcome, const mu::Str& reason);

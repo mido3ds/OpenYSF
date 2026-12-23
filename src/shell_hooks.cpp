@@ -2,39 +2,94 @@
 
 #include "shell_hooks.h"
 
-// shortcut: missions, game modes and the network aren't in this branch. Call them here when they are merged, each comment says what.
-
-mu::Str hook_mode_begin(World&, const FlightSetup&) {
-	return "This kind of flight isn't in the game yet"; // the function of the game modes
+mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
+	constexpr ModeKind KINDS[] { // in the order of FlightMode
+		ModeKind::FREE_FLIGHT, ModeKind::AIR_COMBAT, ModeKind::ENDURANCE, ModeKind::INTERCEPT, ModeKind::CLOSE_AIR_SUPPORT,
+		ModeKind::GROUND_TO_AIR, ModeKind::RACE,
+	};
+	static_assert(std::size(KINDS) == (int) FlightMode::COUNT);
+	auto error = mode_start(world, ModeSettings {
+		.kind = KINDS[(int) setup.mode],
+		.scenery = setup.scenery,
+		.aircraft = setup.player.aircraft,
+		.vehicle = setup.vehicle,
+		.opponents = setup.num_enemies,
+		.wingmen = setup.num_wingmen,
+		.wingman_level = setup.wingman_level,
+		.opponent_level = setup.enemy_level,
+		.missiles = setup.mode != FlightMode::ENDURANCE || setup.missiles, // only there the user has a choice
+		.attackers = {.stealth = setup.stealth, .heavy_bombers = setup.heavy_bombers, .bombs = setup.bombs, .escort = setup.escort},
+		.laps = setup.laps,
+	});
+	if (error.empty()) {
+		flight_clear(world, setup.scenery);
+		flight_conditions_apply(world, setup.conditions);
+		flight_view_begin(world);
+	}
+	return error;
 }
 
-mu::Str hook_flight_open(World&, mu::StrView) {
-	return "Flights can't be opened yet"; // mission_from_yfs_file() and mission_start()
+mu::Str hook_flight_open(World& world, mu::StrView yfs_path) {
+	Mission mission;
+	if (!mission_from_yfs_file(yfs_path, mission)) {
+		return "This file is no flight";
+	}
+	if (!mission_start(world, mission)) {
+		return mu::str_format("You don't have its field '{}' or its aircraft", mission.scenery);
+	}
+	flight_clear(world, mission.scenery);
+	flight_view_begin(world);
+	if (!world.camera.aircraft) {
+		mission_end(world);
+		return "This flight has no aircraft for you";
+	}
+	return {};
 }
 
-mu::Str hook_flight_save(World&, mu::StrView) {
-	return "Flights can't be saved yet"; // mission_save() of mission_from_world()
+mu::Str hook_flight_save(World& world, mu::StrView yfs_path) {
+	return mission_save(mission_from_world(world), yfs_path) ? mu::Str() : mu::str_format("Can't write {}", yfs_path);
 }
 
-mu::Str hook_replay_begin(World&) {
-	return "There is no recording of this flight"; // the recorder of the missions
+mu::Str hook_replay_begin(World& world) {
+	return replay_start(world) ? "" : world.network.role != NetRole::NONE ? "The others don't wait for a replay" : "There is no recording of this flight";
 }
 
-void hook_flight_end(World&) {} // mission_end(), mode_end() and net_leave()
+void hook_flight_end(World& world) {
+	mission_end(world);
+	mode_end(world);
+	vehicle_leave(world);
+	replay_stop(world);
+	net_leave(world);
+}
 
 SupplyOffer hook_supply(const World& world) {
 	const auto* player = world.camera.aircraft;
 	return player ? supply_offer(world, *player) : SupplyOffer { .why_not = "There is no aircraft to refuel" };
 }
 
-mu::Str hook_network_host(World&, const NetworkForm&) {
-	return "Network play isn't in the game yet"; // net_host()
+NetworkForm hook_network_form() {
+	const auto options = net_options_from_cfg(assets_path("config/network.cfg"));
+	return {.user_name = options.name, .host = options.host, .port = options.port};
 }
 
-mu::Str hook_network_join(World&, const NetworkForm&) {
-	return "Network play isn't in the game yet"; // net_join()
+static NetOptions _options(const NetworkForm& form) {
+	auto options = net_options_from_cfg(assets_path("config/network.cfg"));
+	options.name = form.user_name;
+	options.host = form.host;
+	options.port = form.port;
+	options.bind = form.others_can_join ? "0.0.0.0" : "127.0.0.1";
+	return options;
 }
 
-NetworkState hook_network_state(const World&) {
-	return {}; // Network::role and Network::error
+mu::Str hook_network_host(World& world, const NetworkForm& form) {
+	return net_host(world, _options(form));
+}
+
+mu::Str hook_network_join(World& world, const NetworkForm& form) {
+	return net_join(world, _options(form));
+}
+
+NetworkState hook_network_state(const World& world) {
+	const auto& network = world.network;
+	return {.joins = network.role == NetRole::JOINING, .plays = net_is_server(network) || net_is_client(network), .error = network.error};
 }

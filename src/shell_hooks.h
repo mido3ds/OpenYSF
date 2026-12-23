@@ -8,7 +8,7 @@ struct FlightSetup;
 struct World;
 
 // What menus ask of missions, game modes and the network. Each one returns what went wrong, for the user to read, or an empty
-// string. Screens only call these, so that everything that a branch has to connect is in shell_hooks.cpp.
+// string. Everything that a menu begins or ends is in shell_hooks.cpp, screens only draw.
 
 // all but FREE and COMBAT
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup);
@@ -25,12 +25,13 @@ void hook_flight_end(World& world);
 SupplyOffer hook_supply(const World& world);
 
 struct NetworkForm {
-	mu::Str user_name = "Pilot";
+	mu::Str user_name;      // empty until hook_network_form()
 	mu::Str host;           // to join
 	int port = 7915;        // PORTNUMBER of network.cfg
 	bool others_can_join;   // other computers too, else only this one
 };
-mu::Str hook_network_host(World& world, const NetworkForm& form); // others can join the flight that has just begun
+NetworkForm hook_network_form(); // what config/network.cfg has
+mu::Str hook_network_host(World& world, const NetworkForm& form); // others can join the flight that goes on now
 mu::Str hook_network_join(World& world, const NetworkForm& form); // begins to ask, hook_network_state() tells what comes of it
 
 struct NetworkState {

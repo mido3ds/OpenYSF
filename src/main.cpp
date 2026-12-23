@@ -7,6 +7,8 @@ static int _usage() {
 	fmt::print(stderr,
 		"usage: open-ysf [<mission.yfs>] [--assets <dir with YSFLIGHT files>] [--headless [--size <width>x<height>]] [--control]\n"
 		"  <mission.yfs>  fly it, a file or the name of one in assets/mission. `-flyyfs <mission.yfs>` is the same\n"
+		"  -endurance <aircraft> <scenery> <wingmen 0-2> <their level 1-5> <missiles 0|1>\n"
+		"  -intercept <aircraft> <scenery> <stealth 0|1> <escort 0|1> <heavy bombers 0|1> <bombs 0|1> <enemies 1-5> <wingmen 0-2>\n"
 		"  --headless  hidden window, no sound, draws to a picture of the given size\n"
 		"  --control   obey commands from stdin, one per line, send `help` to list them\n"
 	);
@@ -20,10 +22,37 @@ static bool _parse_size(const char* str, glm::ivec2& out) {
 	return sscanf(str, "%5dx%5d%c", &out.x, &out.y, &rest) == 2 && out.x > 0 && out.y > 0 && out.x <= MAX && out.y <= MAX;
 }
 
+// how many values come after the ones of these that the manual has, 0 for all others
+static int _mode_values(mu::StrView arg) {
+	return arg == "-endurance" ? 5 : arg == "-intercept" ? 8 : 0;
+}
+
+// values that make no sense are the nearest ones that do, see mode_start()
+static void _mode_parse(char* argv[], FlightSetup& setup) {
+	const auto number = [argv](int i) { return atoi(argv[i]); };
+	setup.player.aircraft = argv[1];
+	setup.scenery = argv[2];
+	if (mu::StrView(argv[0]) == "-endurance") {
+		setup.mode = FlightMode::ENDURANCE;
+		setup.num_wingmen = number(3);
+		setup.wingman_level = number(4);
+		setup.missiles = number(5);
+	} else {
+		setup.mode = FlightMode::INTERCEPT;
+		setup.stealth = number(3);
+		setup.escort = number(4);
+		setup.heavy_bombers = number(5);
+		setup.bombs = number(6);
+		setup.num_enemies = number(7);
+		setup.num_wingmen = number(8);
+	}
+}
+
 int main(int argc, char* argv[]) {
 	World world {};
 	bool size_given = false;
 	mu::Str mission_path;
+	char** mode_args = nullptr;
 	NetLaunch multiplayer {};
 
 	for (int i = 1; i < argc; i++) {
@@ -43,6 +72,9 @@ int main(int argc, char* argv[]) {
 			mission_path = argv[++i];
 		} else if (arg.ends_with(".yfs")) {
 			mission_path = arg;
+		} else if (const int count = _mode_values(arg); count > 0 && i + count < argc) {
+			mode_args = argv + i;
+			i += count;
 		} else {
 			return _usage();
 		}
@@ -61,18 +93,23 @@ int main(int argc, char* argv[]) {
 	if (multiplayer.what == NetLaunch::DEDICATED) {
 		return net_dedicated_run(world, multiplayer);
 	}
-	Mission mission;
-	if (!mission_path.empty() && !mission_from_yfs_file(mission_path_find(mission_path), mission)) {
-		return 1;
-	}
 
 	game_init(world);
 	mu_defer(game_free(world));
-	const bool flies = !mission_path.empty() && mission_start(world, mission);
-	if (flies) {
-		sim_load(world);
+	mu::Str error;
+	if (!mission_path.empty()) {
+		world.shell.opened_path = mission_path_find(mission_path);
+		error = hook_flight_open(world, world.shell.opened_path);
+	} else if (mode_args) {
+		world.shell.setup = flight_setup_default(world);
+		world.shell.setup_is_flown = true;
+		_mode_parse(mode_args, world.shell.setup);
+		error = hook_mode_begin(world, world.shell.setup);
 	}
-	if (const auto error = net_launch(world, multiplayer); !error.empty()) {
+	if (error.empty()) {
+		error = net_launch(world, multiplayer);
+	}
+	if (!error.empty()) {
 		mu::log_error("{}", error);
 		return 1;
 	}
@@ -84,7 +121,7 @@ int main(int argc, char* argv[]) {
 		return 0;
 	}
 
-	shell_begin(world, flies || multiplayer.what != NetLaunch::NOTHING);
+	shell_begin(world, !mission_path.empty() || mode_args || multiplayer.what != NetLaunch::NOTHING);
 	while (!signal_handle(world.signals.quit)) {
 		sys::loop_timer_update(world);
 		if (!world.loop_timer.ready) {

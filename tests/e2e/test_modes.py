@@ -12,7 +12,7 @@ class Modes(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        assets = Path(directory.name) / "assets"
+        self.assets = assets = Path(directory.name) / "assets"
         shutil.copytree(harness.FIXTURES, assets)
         for kind, folder in (("scenery", "scenery"), ("ground", "ground"), ("air", "aircraft")):
             shutil.copy(assets / f"modes/{kind}_modes.lst", assets / folder)
@@ -263,6 +263,22 @@ class Modes(unittest.TestCase):
         self.assert_outcome(state, "success", "LANDED SAFELY")
         self.assertIn("CAUGHT THE WIRE", messages)
         self.assertLess(self.player()["position"][1], -20)  # on the deck
+
+    def test_command_line(self):
+        for args, name, aircraft in (
+            (["-endurance", "TEST_JET", "TEST_BASE", 1, 3, 0], "endurance", 5),  # with the wingman and 3 opponents at once
+            (["-intercept", "TEST_JET", "TEST_BASE", 0, 0, 1, 1, 2, 1], "intercept", 4),
+        ):
+            with self.subTest(args=args), harness.fixture_game(assets=self.assets, args=map(str, args)) as game:
+                game.step()
+                state = game.state()
+                self.assertEqual(state["mode"]["name"], name)
+                self.assertEqual(state["scenery"]["name"], "TEST_BASE")
+                game.step(600)
+                self.assertEqual(len(game.state()["aircraft"]), aircraft)
+        for args in (["-endurance", "UFO", "TEST_BASE", 0, 1, 1], ["-intercept", "TEST_JET", "NOWHERE", 0, 0, 0, 0, 1, 0], ["-endurance", "TEST_JET"]):
+            with self.subTest(args=args), self.assertRaises(harness.GameError):
+                harness.fixture_game(assets=self.assets, args=map(str, args))
 
     def test_refused(self):
         for args in (("chess",), ("race", "scenery=NOWHERE"), ("free-flight", "aircraft=UFO"), ("free-flight", "laps=x"), ("race", "rounds=1")):

@@ -1,5 +1,6 @@
 """The menus as a player uses them: by keys and mouse, and what they write to the directory of the user."""
 import shutil
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -257,6 +258,50 @@ class Menus(unittest.TestCase):
         game.menu("press", "OK")
         self.assertEqual(self.screen(game), "none")
         self.assertAlmostEqual(game.state()["aircraft"][0]["fuel"], 2000, delta=5)
+
+    def test_network_game(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        host, guest = self.game(), self.game()
+        for game, name in ((host, "Host"), (guest, "Anna")):
+            game.menu("open", "network")
+            game.menu("set", "Your name", name)
+            game.menu("set", "Port", port)
+        host.menu("press", "Host")
+        host.step(2)
+        self.assertEqual((self.screen(host), host.state()["network"]["role"]), ("none", "server"))
+        guest.menu("set", "Address of the server", "127.0.0.1")
+        guest.menu("press", "Join")
+
+        def wait(done):
+            for _ in range(600):
+                if done():
+                    return
+                host.step(1)
+                guest.step(1)
+            self.fail((host.state()["network"], guest.state()["network"], guest.menu()))
+
+        wait(lambda: self.screen(guest) == "none" and all(len(game.state()["aircraft"]) == 2 for game in (host, guest)))
+        state = guest.state()
+        self.assertEqual((state["network"]["role"], state["camera"]["mode"]), ("client", "cockpit"))
+        self.assertEqual(state["aircraft"][state["player"]]["pilot"]["task"], "none")  # not the one that flew behind the menu
+
+        # the clock goes on behind a menu
+        self.press(guest, "Escape")
+        time = guest.state()["time"]
+        guest.menu("press", "Players")
+        guest.step(30)
+        self.assertGreater(guest.state()["time"], time)
+        labels = [widget["label"] for widget in guest.menu()["widgets"]]
+        self.assertIn("Host", labels)
+        self.assertNotIn("Send Host away", labels)
+
+        self.press(host, "Escape")
+        host.menu("press", "Players")
+        host.step(2)
+        host.menu("press", "Send Anna away")
+        wait(lambda: guest.state()["network"]["role"] == "none" and len(host.state()["aircraft"]) == 1)
 
     def test_wrong_commands(self):
         game = self.game()

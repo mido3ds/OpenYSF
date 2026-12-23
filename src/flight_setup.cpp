@@ -178,6 +178,14 @@ void flight_clear(World& world, const mu::Str& scenery) {
 	world.input.elevator_by_mouse = world.input.aileron_by_mouse = false;
 }
 
+void flight_view_begin(World& world) {
+	auto& camera = world.camera;
+	camera.mode = CameraMode::Cockpit;
+	camera.view_target = camera.camera_index = -1;
+	camera.weapon = 0;
+	std::fill(std::begin(camera.zoom_steps), std::end(camera.zoom_steps), 0);
+}
+
 // null if there is none, or it's for another team
 static const StartInfo* _start_find(const World& world, mu::StrView name, int iff) {
 	for (const auto& start : world.scenery.start_infos) {
@@ -334,11 +342,14 @@ mu::Str flight_setup_begin(World& world, const FlightSetup& setup) {
 		pilot_command(world.aircrafts[enemies[i]], {.task = PilotTask::DOGFIGHT, .target = id(target == 0 ? player : wingmen[target - 1])});
 	}
 
-	auto& camera = world.camera;
-	camera.mode = CameraMode::Cockpit;
-	camera.view_target = camera.camera_index = -1;
-	camera.weapon = 0;
-	std::fill(std::begin(camera.zoom_steps), std::end(camera.zoom_steps), 0);
+	if (!enemies.empty()) {
+		mu::Vec<ObjectId> ids;
+		for (const int enemy : enemies) {
+			ids.push_back(id(enemy));
+		}
+		mode_judge_combat(world, ids);
+	}
+	flight_view_begin(world);
 	return {};
 }
 

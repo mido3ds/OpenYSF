@@ -4,6 +4,7 @@
 #include <mu/utils.h>
 
 #include "damage.h"
+#include "dat.h"
 #include "weapons.h"
 
 struct GroundObj;
@@ -34,6 +35,9 @@ struct Vehicle {
 
 // USERCTRL of the .dat, false for all that nobody can control
 bool vehicle_is_controllable(const GroundObj& ground_obj);
+
+// GUN or SAM in USERCTRL: a player can defend a base with it
+bool vehicle_can_shoot(const DATMap& dat);
 
 // Take the controls of it, false if that's not possible. The aircraft that the user had stays in the world.
 bool vehicle_enter(World& world, int ground_obj);

@@ -38,14 +38,18 @@ static void _draw_sound(World& world) {
 static void _draw_game(World& world) {
 	auto& ui = world.shell.ui;
 	auto& settings = world.settings;
-	ui_toggle(ui, "Crashes", settings.handle_collision);
-	ui_toggle(ui, "Mid-air collisions", settings.mid_air_collision, settings.handle_collision);
-	ui_toggle(ui, "No tail strike", settings.no_tail_strike, settings.handle_collision);
-	ui_toggle(ui, "Land anywhere", settings.can_land_anywhere, settings.handle_collision);
-	ui_toggle(ui, "Break by too many g", settings.overstress);
+	const bool decides = !net_is_client(world.network); // else the server does
+	if (!decides) {
+		ui_note(ui, "The server decides about the rules");
+	}
+	ui_toggle(ui, "Crashes", settings.handle_collision, decides);
+	ui_toggle(ui, "Mid-air collisions", settings.mid_air_collision, settings.handle_collision && decides);
+	ui_toggle(ui, "No tail strike", settings.no_tail_strike, settings.handle_collision && decides);
+	ui_toggle(ui, "Land anywhere", settings.can_land_anywhere, settings.handle_collision && decides);
+	ui_toggle(ui, "Break by too many g", settings.overstress, decides);
 	ui_toggle(ui, "Black-out by too many g", settings.hud.blackout);
-	ui_toggle(ui, "Traffic of the scenery", settings.traffic);
-	ui_number(ui, "Radar sees nothing below", settings.hud.radar_altitude_min, 0, 1000, "%.0f m");
+	ui_toggle(ui, "Traffic of the scenery", settings.traffic, decides);
+	ui_number(ui, "Radar sees nothing below", settings.hud.radar_altitude_min, 0, 1000, "%.0f m", decides);
 }
 
 static void _draw_hud_options(World& world) {

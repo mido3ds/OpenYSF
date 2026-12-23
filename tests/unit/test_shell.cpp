@@ -216,30 +216,230 @@ TEST_SUITE(test_shell_from_menu_to_flight_and_back) {
 	mu_test(signal_handle(world.signals.quit));
 }
 
-TEST_SUITE(test_shell_without_other_lanes) {
-	// what isn't there says so, and the menu stays
+// as the game does it for that long
+static void _run(World& world, double seconds) {
+	for (int i = 0; i < seconds / SIM_DT; i++) {
+		world.loop_timer.delta_time = SIM_DT;
+		shell_update(world);
+		sim_advance(world, SIM_DT);
+		sys::network_update(world);
+	}
+}
+
+static void _add_base(World& world) {
+	_aircraft_templates_from_lst_file(fixture_path("modes/air_modes.lst"), world.aircraft_templates);
+	_ground_obj_templates_from_lst_file(fixture_path("modes/ground_modes.lst"), world.ground_obj_templates);
+	_scenery_templates_from_lst_file(fixture_path("modes/scenery_modes.lst"), world.scenery_templates);
+	world.scenery_templates["TEST_BASE"].is_airrace = true;
+}
+
+TEST_SUITE(test_shell_begins_game_modes) {
 	ShellTest test;
-	shell_begin(test.world);
 	auto& world = test.world;
-	world.scenery_templates["TEST_RACE"] = world.scenery_templates["TEST_FIELD"];
-	world.scenery_templates["TEST_RACE"].name = "TEST_RACE";
-	world.scenery_templates["TEST_RACE"].is_airrace = true;
-	for (const auto screen : {ShellScreen::ENDURANCE, ShellScreen::INTERCEPT, ShellScreen::CLOSE_AIR_SUPPORT, ShellScreen::AIR_RACE, ShellScreen::GROUND_TO_AIR}) {
+	_add_base(world);
+	shell_begin(world);
+	constexpr struct { ShellScreen screen; ModeKind kind; } MODES[] {
+		{ShellScreen::ENDURANCE, ModeKind::ENDURANCE}, {ShellScreen::INTERCEPT, ModeKind::INTERCEPT},
+		{ShellScreen::CLOSE_AIR_SUPPORT, ModeKind::CLOSE_AIR_SUPPORT}, {ShellScreen::AIR_RACE, ModeKind::RACE},
+		{ShellScreen::GROUND_TO_AIR, ModeKind::GROUND_TO_AIR},
+	};
+	for (const auto& [screen, kind] : MODES) {
 		shell_open(world, screen);
 		test.frame();
-		mu_test(test.widget("Field")->value == (screen == ShellScreen::AIR_RACE ? "TEST_RACE" : "TEST_FIELD"));
-		test.act("Fly");
-		mu_test(test.screen() == ShellScreen::NONE || !world.shell.error.empty());
+		mu_test(test.act("Field", "TEST_BASE").empty());
+		if (kind == ModeKind::GROUND_TO_AIR) {
+			mu_test(test.widget("Vehicle")->value == "TEST_FLAK"); // the only one with a gun
+		} else {
+			mu_test(test.act("Aircraft", "TEST_JET").empty());
+		}
+		if (kind == ModeKind::INTERCEPT) {
+			mu_test(test.act("Enemies at once", "2").empty());
+			mu_test(test.act("Fighter escort", "false").empty());
+		}
+		mu_test(test.act("Time", "Night").empty());
+		mu_test(test.act("Fly").empty());
+		mu_test(test.screen() == ShellScreen::NONE && world.shell.error.empty());
+		const auto& mode = world.mode;
+		mu_test(mode.is_running && !mode.should_be_placed && mode.settings.kind == kind);
+		mu_test(world.environment.night && world.camera.mode == CameraMode::Cockpit);
+		mu_test((world.camera.aircraft == nullptr) == (kind == ModeKind::GROUND_TO_AIR));
+		if (kind == ModeKind::INTERCEPT) {
+			mu_test(mode.settings.opponents == 2 && !mode.settings.attackers.escort && mode.settings.attackers.bombs);
+		}
+		_run(world, 1);
+		mu_test(mode.is_running);
+
+		// once more, and then nobody judges what flies behind the menu
+		test.escape();
+		mu_test(test.screen() == ShellScreen::PAUSE);
+		mu_test(test.act("Begin again").empty());
+		mu_test(mode.is_running && test.screen() == ShellScreen::NONE);
+		test.escape();
+		test.escape();
+		mu_test(test.screen() == ShellScreen::RESULT);
+		mu_test(test.act("Main menu").empty());
+		mu_test(!mode.is_running && world.vehicle.id == 0);
+		_run(world, 1);
+		mu_test(shell_shows_demo(world) && world.camera.aircraft != nullptr);
 	}
-	for (const char* button : {"Join", "Host"}) {
-		shell_open(world, ShellScreen::MAIN);
-		shell_open(world, ShellScreen::NETWORK);
-		test.act("Address of the server", "127.0.0.1");
-		test.act(button);
-		mu_test(test.screen() == ShellScreen::NONE || !world.shell.error.empty() || world.shell.is_joining);
+}
+
+TEST_SUITE(test_shell_air_combat_is_judged) {
+	ShellTest test;
+	auto& world = test.world;
+	shell_begin(world);
+	shell_open(world, ShellScreen::AIR_COMBAT);
+	mu_test(test.act("Enemies").empty());
+	mu_test(test.act("Enemy 2", "TEST_PLANE").empty());
+	mu_test(test.act("Fly").empty());
+	mu_test(world.aircrafts.size() == 3 && world.mode.is_running && mode_opponents_left(world) == 2);
+	pilot_command(*world.camera.aircraft, {.task = PilotTask::CIRCLE, .altitude = 2000});
+	const auto player = world.camera.aircraft->id;
+	_run(world, 1);
+	mu_test(world.flight_result.outcome == FlightOutcome::NONE);
+	for (int i = 1; i < 3; i++) {
+		aircraft_damage(world, i, 1000, DamageCause::WEAPON, {}, player);
 	}
+	_run(world, 6);
+	mu_test(test.screen() == ShellScreen::RESULT);
 	test.frame();
-	mu_test(test.screen() == ShellScreen::NONE || shell_shows_demo(world));
+	mu_test(test.widget("Result")->value == "SUCCESS" && test.widget("Air kills")->value == "2" && test.widget("Score")->value == "700");
+}
+
+TEST_SUITE(test_shell_saves_and_opens_flights) {
+	ShellTest test;
+	auto& world = test.world;
+	shell_begin(world);
+	mu_test(test.act("Open flight").empty());
+	mu_test(test.act("Flight", "tank.yfs").empty());
+	mu_test(test.act("Open").empty());
+	mu_test(test.screen() == ShellScreen::NONE && world.mission.is_running && world.aircrafts.size() == 2);
+	mu_test(world.camera.aircraft == &world.aircrafts[0] && world.camera.mode == CameraMode::Cockpit);
+	const auto id = world.camera.aircraft->id;
+	_run(world, 1);
+
+	test.escape();
+	mu_test(test.act("Save flight").empty());
+	mu_test(test.act("Name", "../mine").empty());
+	mu_test(test.act("Save").empty());
+	mu_test(test.screen() == ShellScreen::PAUSE && world.shell.error.empty());
+	mu_test(test.act("Begin again").empty());
+	mu_test(world.mission.is_running && world.camera.aircraft->id != id && world.sim.time - world.mission.start_time < 0.1);
+
+	test.escape();
+	test.escape();
+	test.act("Main menu");
+	mu_test(!world.mission.is_running);
+	test.act("Open flight");
+	mu_test(test.act("Flight", "My flights/___mine.yfs").empty());
+	mu_test(test.act("Open").empty());
+	mu_test(test.screen() == ShellScreen::NONE && world.mission.is_running && world.mission.data.goals.size() == 1);
+
+	// what is no flight says so, and the menu stays
+	config_write_file(config_path(world, "flights") + "/broken.yfs", "nothing");
+	test.escape();
+	test.escape();
+	test.act("Main menu");
+	test.act("Open flight");
+	test.act("Flight", "My flights/broken.yfs");
+	test.act("Open");
+	mu_test(test.screen() == ShellScreen::OPEN && !world.shell.error.empty());
+}
+
+TEST_SUITE(test_shell_shows_the_replay) {
+	ShellTest test;
+	auto& world = test.world;
+	shell_begin(world);
+	test.act("Fly now");
+	_run(world, 5);
+	const double time = world.sim.time;
+	test.escape();
+	test.escape();
+	mu_test(test.act("Replay").empty());
+	mu_test(world.replay.is_on && test.screen() == ShellScreen::NONE && !world.sim.paused);
+	_run(world, 1);
+	mu_test(world.sim.time < time - 3);
+	test.escape(); // leads back to where it began
+	mu_test(!world.replay.is_on && test.screen() == ShellScreen::RESULT && std::abs(world.sim.time - time) < 0.1);
+	mu_test(test.act("Go on flying").empty());
+	_run(world, 1);
+	mu_test(world.sim.time > time + 0.5); // no pause is left
+}
+
+// that nobody listens to
+static int _free_port() {
+	NetSocket socket;
+	mu_test(net_socket_open(socket, {NET_IP_LOOPBACK, 0}).empty());
+	const int port = net_socket_port(socket);
+	net_socket_close(socket);
+	return port;
+}
+
+TEST_SUITE(test_shell_network) {
+	ShellTest test;
+	auto& world = test.world;
+	shell_begin(world);
+	test.act("Network play");
+	test.frame();
+	mu_test(test.widget("Your name") != nullptr && !world.shell.network.user_name.empty());
+	mu_test(test.act("Your name", "Anna").empty());
+	world.shell.network.port = _free_port();
+	mu_test(test.act("Host").empty());
+	mu_test(test.screen() == ShellScreen::NONE && net_is_server(world.network));
+	mu_test(world.network.options.bind == "127.0.0.1" && world.network.options.name == "Anna"); // nobody else unless he says so
+
+	// the others don't wait
+	test.escape();
+	mu_test(test.screen() == ShellScreen::PAUSE && !world.sim.paused);
+	mu_test(test.act("Players").empty());
+	test.frame();
+	mu_test(test.widget("Anna") != nullptr && test.widget("Host") == nullptr);
+	mu_test(test.act("Nobody else can join", "true").empty());
+	mu_test(world.network.server.is_locked);
+	test.escape();
+	test.act("End flight");
+	test.act("Replay");
+	mu_test(!world.replay.is_on && !world.shell.error.empty());
+	test.act("Main menu");
+	mu_test(world.network.role == NetRole::NONE);
+
+	// a mission for all
+	test.act("Open flight");
+	test.act("Flight", "tank.yfs");
+	test.act("Open");
+	test.escape();
+	test.act("Players");
+	world.shell.network.port = _free_port();
+	mu_test(test.act("Host").empty());
+	mu_test(net_is_server(world.network) && world.mission.is_running);
+	net_leave(world);
+}
+
+TEST_SUITE(test_rules_of_a_server_are_not_saved) {
+	ShellTest test;
+	auto& world = test.world;
+	auto& settings = world.settings;
+	settings.can_land_anywhere = false;
+	settings.traffic = true;
+	settings.hud.radar_altitude_min = 100;
+	auto& network = world.network;
+	network.client.environment = net_environment_of(world);
+	network.client.traffic = settings.traffic;
+	network.role = NetRole::CLIENT;
+	settings.can_land_anywhere = true; // what the server wants
+	settings.traffic = false;
+	settings.hud.radar_altitude_min = 0;
+	settings.volume = 0.25f; // what the user wants
+	shell_open(world, ShellScreen::OPTIONS);
+	test.act("Game");
+	test.frame();
+	mu_test(!test.widget("Land anywhere")->enabled);
+	test.escape();
+	const auto saved = config_read_file(config_path(world, "settings.cfg"));
+	mu_test(saved.find("land_anywhere false") != mu::Str::npos && saved.find("traffic true") != mu::Str::npos);
+	mu_test(saved.find("radar_altitude_min 100") != mu::Str::npos && saved.find("volume 0.25") != mu::Str::npos);
+	mu_test(settings.can_land_anywhere && !settings.traffic);
+	network.role = NetRole::NONE;
 }
 
 TEST_SUITE(test_shell_result_opens_by_itself) {
@@ -248,12 +448,7 @@ TEST_SUITE(test_shell_result_opens_by_itself) {
 	shell_begin(world);
 	test.act("Fly now");
 	mu_test(test.screen() == ShellScreen::NONE);
-	const auto run = [&](float seconds) {
-		for (int i = 0; i < seconds * 60; i++) {
-			shell_update(world);
-			sim_advance(world, SIM_DT);
-		}
-	};
+	const auto run = [&](float seconds) { _run(world, seconds); };
 	run(6);
 	mu_test(test.screen() == ShellScreen::NONE);
 	world.flight_result = {.outcome = FlightOutcome::SUCCESS, .reason = "ALL GOALS", .score = 300, .kills = {.aircraft = 2, .ground_objs = 1}, .time = 65};

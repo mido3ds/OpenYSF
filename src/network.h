@@ -8,6 +8,7 @@
 #include "net_channel.h"
 #include "net_codec.h"
 #include "net_socket.h"
+#include "settings.h"
 
 struct Aircraft;
 struct World;
@@ -168,6 +169,12 @@ inline bool net_is_client(const Network& self) { return self.role == NetRole::CL
 
 // Does this computer decide that? See who decides what in docs/network.md
 bool net_may_damage(const World& world, bool is_aircraft, int index, DamageCause cause);
+
+// A line to the player, and to all others if this is the server: what the mission or the game mode has to say to everybody.
+void net_message_show(World& world, mu::StrView text, double seconds = 8);
+
+// The settings of the user, without the rules of the server that he plays at.
+Settings net_settings_of_user(const World& world);
 
 // Move an aircraft with is_remote by one simulation step, to where it should be now.
 void net_aircraft_advance(World& world, Aircraft& self);

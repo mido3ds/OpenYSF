@@ -84,6 +84,9 @@ struct ModeRun {
 // Begin it with the next sim_load(), which loads the scenery again. Returns why that isn't possible, or nothing.
 mu::Str mode_start(World& world, const ModeSettings& settings);
 
+// AIR_COMBAT of the player against these aircraft, which are all there already.
+void mode_judge_combat(World& world, const mu::Vec<ObjectId>& opponents);
+
 // The flight goes on, but nobody judges it.
 void mode_end(World& world);
 

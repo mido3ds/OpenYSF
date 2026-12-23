@@ -428,17 +428,29 @@ NetEnvironment net_environment_of(const World& world) {
 	};
 }
 
-void net_environment_apply(World& world, const NetEnvironment& environment) {
-	auto& settings = world.settings;
-	world.wind = environment.wind;
-	world.environment.night = environment.night;
-	world.environment.visibility = environment.visibility;
-	world.environment.turbulence = environment.turbulence;
-	world.environment.clouds = environment.clouds;
+static void _rules_apply(Settings& settings, const NetEnvironment& environment) {
 	settings.handle_collision = environment.handle_collision;
 	settings.mid_air_collision = environment.mid_air_collision;
 	settings.no_tail_strike = environment.no_tail_strike;
 	settings.can_land_anywhere = environment.can_land_anywhere;
 	settings.overstress = environment.overstress;
 	settings.hud.radar_altitude_min = environment.radar_altitude_min;
+}
+
+void net_environment_apply(World& world, const NetEnvironment& environment) {
+	world.wind = environment.wind;
+	world.environment.night = environment.night;
+	world.environment.visibility = environment.visibility;
+	world.environment.turbulence = environment.turbulence;
+	world.environment.clouds = environment.clouds;
+	_rules_apply(world.settings, environment);
+}
+
+Settings net_settings_of_user(const World& world) {
+	auto settings = world.settings;
+	if (net_is_client(world.network)) {
+		_rules_apply(settings, world.network.client.environment);
+		settings.traffic = world.network.client.traffic;
+	}
+	return settings;
 }

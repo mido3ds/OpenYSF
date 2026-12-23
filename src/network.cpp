@@ -157,6 +157,7 @@ static void _reset(Network& self, NetRole role, const NetOptions& options) {
 mu::Str net_host(World& world, const NetOptions& options) {
 	auto& self = world.network;
 	net_leave(world);
+	replay_stop(world); // the others don't wait
 
 	NetAddress address { .port = options.port };
 	if (!net_ip_parse(options.bind, address.ip)) {
@@ -189,6 +190,7 @@ mu::Str net_host(World& world, const NetOptions& options) {
 mu::Str net_join(World& world, const NetOptions& options) {
 	auto& self = world.network;
 	net_leave(world);
+	replay_stop(world);
 
 	mu::Str host;
 	uint16_t port = options.port;
@@ -235,6 +237,15 @@ void net_chat_show(World& world, const NetChat& chat) {
 	log.push_back(line);
 	message_show(world, line);
 	mu::log_info("{}", line);
+}
+
+void net_message_show(World& world, mu::StrView text, double seconds) {
+	message_show(world, text, seconds);
+	if (net_is_server(world.network)) {
+		for (auto& peer : world.network.server.peers) {
+			net_channel_send(peer.channel, NetMessage::CHAT, NetChat { .text = net_text_clean(text, NET_CHAT_MAX) });
+		}
+	}
 }
 
 void net_chat_open(World& world) {

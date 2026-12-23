@@ -59,6 +59,7 @@ static void _draw_pause(World& world) {
 		shell_open(world, ShellScreen::SUPPLY);
 	}
 	_button_to(world, "Save flight", ShellScreen::SAVE);
+	_button_to(world, "Players", ShellScreen::PLAYERS);
 	_button_to(world, "Options", ShellScreen::OPTIONS);
 	_button_to(world, "Keys and joysticks", ShellScreen::CONTROLS);
 	_button_for(self, "End flight", ShellRequest::END_FLIGHT);
@@ -177,12 +178,18 @@ static void _draw_save(World& world) {
 	}
 }
 
+constexpr int USER_NAME_MAX = NET_NAME_MAX;
+constexpr const char* WHO_CAN_JOIN = "Nothing listens on the network before you host a game. Without this option only programs on this computer reach it.";
+
 static void _draw_network(World& world) {
 	auto& self = world.shell;
 	auto& form = self.network;
 	_error_draw(self);
-	ui_text(self.ui, "Your name", form.user_name, 32);
+	ui_text(self.ui, "Your name", form.user_name, USER_NAME_MAX);
 	ui_number(self.ui, "Port", form.port, 1, 65535, "%d");
+	if (ui_choice(self.ui, "Aircraft", self.setup.player.aircraft, shell_aircraft_names(world))) {
+		self.setup.player.loadout = {};
+	}
 	ui_heading(self.ui, "Join a game");
 	ui_text(self.ui, "Address of the server", form.host, 200);
 	_button_for(self, "Join", ShellRequest::JOIN, !self.is_joining && !form.host.empty() && !form.user_name.empty(), 160);
@@ -194,8 +201,40 @@ static void _draw_network(World& world) {
 		self.setup.player.start.clear();
 	}
 	ui_toggle(self.ui, "Others can join", form.others_can_join);
-	ui_note(self.ui, "Nothing listens on the network before you host a game. Without this option only programs on this computer reach it.");
+	ui_note(self.ui, WHO_CAN_JOIN);
 	_button_for(self, "Host", ShellRequest::HOST, !self.is_joining && !form.user_name.empty(), 160);
+	ui_footer(self.ui);
+	if (ui_button(self.ui, "Back", true, 160)) {
+		shell_back(world);
+	}
+}
+
+// who is there, and what the host can do about it
+static void _draw_players(World& world) {
+	auto& self = world.shell;
+	auto& form = self.network;
+	const auto& network = world.network;
+	const bool is_host = net_is_server(network);
+	_error_draw(self);
+	if (!hook_network_state(world).plays) {
+		ui_note(self.ui, "You are alone. Let others join this flight:");
+		ui_text(self.ui, "Your name", form.user_name, USER_NAME_MAX);
+		ui_number(self.ui, "Port", form.port, 1, 65535, "%d");
+		ui_toggle(self.ui, "Others can join", form.others_can_join);
+		ui_note(self.ui, WHO_CAN_JOIN);
+		if (ui_button(self.ui, "Host", network.role == NetRole::NONE && !form.user_name.empty(), 160)) {
+			self.error = hook_network_host(world, form);
+		}
+	}
+	for (const auto& player : network.players) { // names are unique
+		ui_label(self.ui, player.name, mu::str_tmpf("{} kills, {} deaths, {} ms", player.kills, player.deaths, player.ping));
+		if (is_host && player.id != network.player && ui_button(self.ui, mu::str_tmpf("Send {} away", player.name), true, 320)) {
+			net_kick(world, player.id);
+		}
+	}
+	if (bool is_locked = network.server.is_locked; is_host && ui_toggle(self.ui, "Nobody else can join", is_locked)) {
+		net_lock(world, is_locked);
+	}
 	ui_footer(self.ui);
 	if (ui_button(self.ui, "Back", true, 160)) {
 		shell_back(world);
@@ -229,6 +268,7 @@ static const ScreenInfo SCREENS[] = {
 	{"network",           "Network play",          _draw_network, {0, 0}, LEFT, true},
 	{"pause",             "Pause",                 _draw_pause, {0.34f, 0.18f}, {0.66f, 0.82f}},
 	{"supply",            "Refuel and reload",     shell_draw_supply, {0, 0}, LEFT, true},
+	{"players",           "Players",               _draw_players, {0, 0}, LEFT, true},
 	{"result",            "Flight over",           _draw_result, {0.28f, 0.1f}, {0.72f, 0.9f}},
 };
 static_assert(std::size(SCREENS) == (int) ShellScreen::COUNT);
@@ -266,8 +306,10 @@ static void _enable(World& world) {
 	auto& self = world.shell;
 	if (!self.enabled) {
 		self.enabled = true;
-		self.in_flight = world.camera.aircraft != nullptr;
-		self.setup = flight_setup_default(world);
+		self.in_flight = world.camera.aircraft != nullptr || world.vehicle.id != 0;
+		if (!self.setup_is_flown) { // else it's of the command line
+			self.setup = flight_setup_default(world);
+		}
 	}
 }
 
@@ -303,6 +345,11 @@ static void _prepare(World& world, ShellScreen screen) {
 			self.supply = supply_usual(world, player);
 		}
 		break;
+	case ShellScreen::NETWORK: case ShellScreen::PLAYERS:
+		if (self.network.user_name.empty()) {
+			self.network = hook_network_form();
+		}
+		break;
 	case ShellScreen::CONTROLS:
 		self.assignment = world.input.assignment;
 		self.capture = {};
@@ -330,6 +377,7 @@ void shell_open(World& world, ShellScreen screen) {
 	if (!shell_is_open(self)) {
 		self.was_paused = world.sim.paused;
 		menus_close(world);
+		world.network.chat.is_open = false; // it would take the keys
 	}
 	input_release_all(world);
 	if (!_is_root(screen) && !_is_root(self.screen)) {
@@ -424,6 +472,7 @@ static void _remember_as_default(World& world) {
 
 static void _network_flight_began(World& world) {
 	auto& self = world.shell;
+	flight_view_begin(world); // who joins comes from the main menu
 	self.is_joining = false;
 	self.setup_is_flown = false;
 	self.opened_path.clear();
@@ -460,12 +509,16 @@ static void _request_handle(World& world, ShellRequest request) {
 		}
 		break;
 	}
-	case ShellRequest::REPLAY:
+	case ShellRequest::REPLAY: {
+		const bool paused = std::exchange(world.sim.paused, self.was_paused); // so the flight goes on after it
 		self.error = hook_replay_begin(world);
 		if (self.error.empty()) {
 			_close(world);
+		} else {
+			world.sim.paused = paused;
 		}
 		break;
+	}
 	case ShellRequest::HOST:
 		self.setup.mode = FlightMode::FREE;
 		self.error = _fly_setup(world);
@@ -586,7 +639,9 @@ bool shell_handle_event(World& world, const SDL_Event& event) {
 	const bool is_escape = event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE;
 	if (!shell_is_open(self)) {
 		if (self.enabled && is_escape && !event.key.repeat && menu_shown(world).rows.empty()) {
-			shell_open(world, ShellScreen::PAUSE);
+			const bool ends_replay = world.replay.is_on;
+			replay_stop(world);
+			shell_open(world, ends_replay ? ShellScreen::RESULT : ShellScreen::PAUSE);
 			return true;
 		}
 		return false;
@@ -699,6 +754,7 @@ void quick_settings_end(World& world) {
 	auto& before = world.shell.settings_before;
 	if (before) {
 		world.settings.rendering = before->rendering;
+		before->hud.radar_altitude_min = world.settings.hud.radar_altitude_min; // a rule, maybe of a server
 		world.settings.hud = before->hud;
 		before.reset();
 	}
