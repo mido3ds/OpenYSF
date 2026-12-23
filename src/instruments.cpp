@@ -89,8 +89,7 @@ FlightData flight_data(const World& world, const Aircraft& self) {
 
 ///////////////////////////// messages /////////////////////////////
 
-// The HUD only has letters of ASCII: others lose their accents, and what isn't there is one question mark and not one for each byte.
-static mu::Str _to_ascii(mu::StrView utf8) {
+mu::Str text_to_ascii(mu::StrView utf8) {
 	constexpr mu::StrView FROM_C0 = // U+00C0 to U+017F
 		"AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty"
 		"AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlL"
@@ -120,7 +119,7 @@ void message_show(World& world, mu::StrView text, double seconds) {
 	if (messages.size() >= MESSAGES_MAX) {
 		messages.erase(messages.begin());
 	}
-	messages.push_back(Message { .text = _to_ascii(text), .until = world.sim.time + seconds });
+	messages.push_back(Message { .text = text_to_ascii(text), .until = world.sim.time + seconds });
 }
 
 ///////////////////////////// receivers /////////////////////////////

@@ -86,6 +86,9 @@ struct Instruments {
 	mu::Vec<Message> messages;     // the oldest first
 };
 
+// The HUD only has letters of ASCII: others lose their accents, and what isn't there is one question mark and not one for each byte.
+mu::Str text_to_ascii(mu::StrView utf8);
+
 // Show it to the player, whatever he looks at. Anybody may call it, also between two simulation steps.
 void message_show(World& world, mu::StrView text, double seconds = 8);
 

@@ -74,7 +74,7 @@ NetOptions net_options_from_cfg(mu::StrView file_path) {
 		self.port = port;
 	}
 	// DEFAULTUSR "USERNAME"
-	if (const auto name = net_text_clean(get_str("DEFAULTUSR"), NET_NAME_MAX); !name.empty() && name != "USERNAME") {
+	if (const auto name = net_text_clean(text_to_ascii(get_str("DEFAULTUSR")), NET_NAME_MAX); !name.empty() && name != "USERNAME") {
 		self.name = name;
 	}
 	// DEFAULTHST ""
@@ -101,7 +101,7 @@ NetOptions net_options_from_cfg(mu::StrView file_path) {
 	if (std::ifstream file(message_path); file && datmap_get_bool(cfg, "WELCOMEMSG", false)) {
 		constexpr size_t LINES_MAX = 10;
 		for (std::string line; self.welcome.size() < LINES_MAX && std::getline(file, line);) {
-			if (auto text = net_text_clean(line, NET_CHAT_MAX); !text.empty()) {
+			if (auto text = net_text_clean(text_to_ascii(line), NET_CHAT_MAX); !text.empty()) {
 				self.welcome.push_back(std::move(text));
 			}
 		}
@@ -149,7 +149,7 @@ static void _reset(Network& self, NetRole role, const NetOptions& options) {
 	self = Network {};
 	self.role = role;
 	self.options = options;
-	self.options.name = net_text_clean(options.name, NET_NAME_MAX, "Pilot");
+	self.options.name = net_text_clean(text_to_ascii(options.name), NET_NAME_MAX, "Pilot");
 	self.link = socketless;
 	self.time = time;
 	self.chat.log = std::move(log);
@@ -265,9 +265,9 @@ bool net_chat_event(World& world, const SDL_Event& event) {
 		return false;
 	}
 	if (event.type == SDL_TEXTINPUT) {
-		for (const char* c = event.text.text; *c != '\0'; c++) {
-			if (*c >= 0x20 && *c < 0x7F && self.line.size() < NET_CHAT_MAX) {
-				self.line += *c;
+		for (const char c : text_to_ascii(event.text.text)) {
+			if (c >= 0x20 && c < 0x7F && self.line.size() < NET_CHAT_MAX) {
+				self.line += c;
 			}
 		}
 		return true;

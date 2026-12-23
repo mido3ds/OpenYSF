@@ -126,7 +126,7 @@ lets it hit that.
 Everything that arrives may come from an attacker.
 - `NetStream` reads and writes with the same code. It never reads behind the end of a packet, and refuses numbers that aren't finite or out
   of range, unknown enums, quaternions without a direction, and lists that are too long. After 20 such messages the other side is given up.
-- Text loses everything but printable ASCII. Names have at most 16 letters, and nobody gets the name of another one.
+- Text loses everything but printable ASCII. What the user types loses only the accents of its letters, before it's sent. Names have at most 16 letters, and nobody gets the name of another one.
 - Names of aircraft and sceneries are only looked up in the lists of the files that are installed. They are never part of a path.
 - Only packets from the right address and with the right session count.
 - There is a budget for everything that a player can send: packets, lines of chat, aircraft, shots, crashes. His guns can't fire faster than the

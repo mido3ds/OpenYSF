@@ -194,6 +194,17 @@ TEST_SUITE(test_network_chat) {
 	mu_test(_has_line(party.b, "spam 0") && !_has_line(party.b, "spam 20"));
 }
 
+TEST_SUITE(test_network_letters_with_accents) {
+	Party party {1};
+	Party::init_world(party.b);
+	party.join(party.b, "Bj\u00F6rn");
+	net_chat_send(party.b, "caf\u00E9 M\u00FCnchen");
+	party.run(1);
+	for (auto* world : party.all) {
+		mu_test(_has_line(*world, "Bjorn: cafe Munchen"));
+	}
+}
+
 // what a mission or a game mode of the server says, everybody reads
 TEST_SUITE(test_network_outcome_reaches_all) {
 	Party party;
