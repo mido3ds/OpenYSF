@@ -18,6 +18,9 @@ struct HudPen {
 // The plane is the picture: 0 is its middle, and 1 is its upper edge.
 HudPen hud_pen_on_picture(World& world, const glm::vec4& color, float scale = 1);
 
+// The layout of the HUD is so wide, a narrower picture has a smaller one: scale for hud_pen_on_picture().
+float hud_layout_scale(const World& world);
+
 // The plane is in the world, all relative to the camera. right and up: vectors for a unit of the plane.
 HudPen hud_pen_in_world(World& world, const glm::vec4& color, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& up);
 

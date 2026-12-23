@@ -3,6 +3,8 @@
 
 #include "world.h"
 #include "config.h"
+#include "hud.h"
+#include "hud_pen.h"
 
 ///////////////////////////// buttons /////////////////////////////
 
@@ -481,30 +483,30 @@ namespace sys {
 	void input_prepare_render(World& world) {
 		DEF_SYSTEM
 
-		const auto add_message = [&world](mu::StrView message, glm::vec2 p) {
-			canvas_add(world.canvas, canvas::hud::Text {
-				.text = mu::Str(message, mu::memory::tmp()),
-				.p = p,
-				.scale = 0.5f,
-				.color = {1, 1, 0, 1},
-			});
+		// one below the other, and below the warnings and the menu of the HUD
+		const auto pen = hud_pen_on_picture(world, {1, 1, 0, 1}, hud_layout_scale(world));
+		float y = hud_menu_bottom(world) - 0.08f;
+		const auto add_message = [&](mu::StrView message) {
+			constexpr float TEXT = 0.05f;
+			pen_label(pen, message, {0, y}, TEXT, PenAlign::CENTER);
+			y -= 2 * TEXT;
 		};
 		if (world.sim.paused) {
-			add_message("PAUSED", {0.44f, 0.75f});
+			add_message("PAUSED");
 		}
 		if (world.camera.aircraft && world.camera.aircraft->damage.destroyed) {
-			add_message(mu::str_tmpf("DESTROYED: {}", damage_cause_name(world.camera.aircraft->damage.cause)), {0.36f, 0.65f});
+			add_message(mu::str_tmpf("DESTROYED: {}", damage_cause_name(world.camera.aircraft->damage.cause)));
 			if (!world.replay.is_on) {
-				add_message("Press Enter to start again", {0.27f, 0.60f});
+				add_message("Press Enter to start again");
 			}
 		}
 		if (world.input.quit_armed) {
-			add_message(world.replay.is_on ? "Press Escape again to end the replay" : "Press Escape again to quit", {0.26f, 0.70f});
+			add_message(world.replay.is_on ? "Press Escape again to end the replay" : "Press Escape again to quit");
 		}
 		if (const auto& replay = world.replay; replay.is_on) {
 			const int at = replay.time - replay.begin, all = replay.end - replay.begin;
 			const auto speed = replay.speed == 0 ? mu::Str("PAUSE") : mu::str_format("x{}", replay.speed);
-			add_message(mu::str_tmpf("REPLAY {}:{:02d} / {}:{:02d}  {}", at / 60, at % 60, all / 60, all % 60, speed), {0.33f, 0.04f});
+			pen_label(pen, mu::str_tmpf("REPLAY {}:{:02d} / {}:{:02d}  {}", at / 60, at % 60, all / 60, all % 60, speed), {0, -0.97f}, 0.04f, PenAlign::CENTER);
 		}
 	}
 

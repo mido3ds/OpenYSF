@@ -237,6 +237,66 @@ TEST_SUITE(test_hud_long_messages) {
 	mu_test(_shows(world, mu::Str(300, 'X')));
 }
 
+// Nothing that has to be read covers something else at the sizes of usual screens. Messages may cover the heading of the simple HUD,
+// it's behind their dark background.
+TEST_SUITE(test_hud_nothing_overlaps) {
+	World world {};
+	auto& plane = _plane(world);
+	plane.weapons.hardpoints.resize(6);
+	for (const char* weapon : {"AIM9", "AIM120", "AGM65", "B500HD", "RKT", "FLR"}) {
+		aircraft_load_weapon(plane, weapon, 2);
+	}
+	const auto is_number = [](const mu::Str& text) { return text.find_first_not_of("0123456789-+.%MG") == mu::Str::npos; };
+	const auto overlap = [](const auto& a, const auto& b) {
+		const auto a_max = a.p + a.right * (a.text.size() * STROKE_FONT_ADVANCE - 0.3f) + a.up, b_max = b.p + b.right * (b.text.size() * STROKE_FONT_ADVANCE - 0.3f) + b.up;
+		return a.p.x < b_max.x && b.p.x < a_max.x && a.p.y < b_max.y && b.p.y < a_max.y;
+	};
+	for (const bool busy : {false, true}) {
+		if (busy) {
+			plane.damage.taken = plane.damage.strength / 2;
+			world.instruments.stall = world.instruments.pull_up = true;
+			world.projectiles.push_back(Projectile { .kind = WeaponKind::AIM9, .position = {0, -1000, -2000}, .target = plane.id });
+			for (int i = 0; i < 6; i++) {
+				message_show(world, mu::str_tmpf("{}: INTERCEPT THE BOMBERS THAT COME FROM THE NORTH BEFORE THEY REACH THE CITY, THEN LAND", i));
+			}
+			world.sim.paused = world.input.quit_armed = true;
+			world.mode.is_running = true;
+			world.mode.settings.kind = ModeKind::RACE;
+			world.mode.race = { .gates {{{0, 0, 5000}, 50}, {{5000, 0, 0}, 50}}, .laps = 2, .racers {{ .id = plane.id }} };
+		}
+		for (const bool simple : {false, true}) {
+			for (const glm::vec2 size : {glm::vec2{1080, 720}, {1280, 800}, {1920, 1080}, {2560, 1440}, {800, 800}}) {
+				world.settings.hud.simple = simple;
+				world.projection.aspect = size.x / size.y;
+				_draw(world);
+				sys::input_prepare_render(world);
+				const auto& texts = world.canvas.hud_geoms.list_texts;
+				for (size_t i = 0; i < texts.size(); i++) {
+					for (size_t k = i + 1; k < texts.size(); k++) {
+						const bool is_behind = busy && is_number(texts[i].text) && !is_number(texts[k].text);
+						if (!is_behind && overlap(texts[i], texts[k])) {
+							mu::log_error("{}x{} simple={}: '{}' covers '{}'", size.x, size.y, simple, texts[k].text, texts[i].text);
+							mu_test(false);
+						}
+					}
+				}
+				if (busy) {
+					mu_test(_shows(world, "STALL") && _shows(world, "PAUSED") && _shows(world, "Press Escape again to quit") && _shows(world, "5.1 KM"));
+					mu_test(texts.end() != std::find_if(texts.begin(), texts.end(), [](const auto& text) { return text.text.starts_with("5: INTERCEPT"); })); // the last
+					mu_test(_find(world, "PAUSED")->p.y < _find(world, "STALL")->p.y);
+				}
+			}
+		}
+	}
+
+	// also with a menu
+	world.instruments.menu_is_open = true;
+	_draw(world);
+	sys::input_prepare_render(world);
+	mu_assert(_shows(world, "0 NO STATIONS HERE") && _shows(world, "PAUSED"));
+	mu_test(_find(world, "PAUSED")->p.y + _find(world, "PAUSED")->up.y < _find(world, "0 NO STATIONS HERE")->p.y);
+}
+
 // the letters are ASCII, others lose their accents and are never more than one question mark
 TEST_SUITE(test_hud_messages_are_ascii) {
 	World world {};

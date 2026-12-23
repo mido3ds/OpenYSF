@@ -12,6 +12,11 @@ HudPen hud_pen_on_picture(World& world, const glm::vec4& color, float scale) {
 	return HudPen { &world.canvas, to_clip, color };
 }
 
+float hud_layout_scale(const World& world) {
+	constexpr float WIDTH = 1.27f;
+	return std::min(world.projection.aspect / WIDTH, 1.0f);
+}
+
 HudPen hud_pen_in_world(World& world, const glm::vec4& color, const glm::vec3& origin, const glm::vec3& right, const glm::vec3& up) {
 	glm::mat3 to_clip;
 	const glm::vec4 columns[] {{right, 0}, {up, 0}, {origin, 1}};
