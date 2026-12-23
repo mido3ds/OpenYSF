@@ -302,8 +302,8 @@ static void _wave_of_aircraft(World& world) {
 		const auto name = _pick(self, {"FIGHTER", "WW2FIGHTER"});
 		_opponent_add(world, name, _in_the_air(place(-1 - i), inbound, _speed(self, name)), {.task = PilotTask::DOGFIGHT, .target = self.player});
 	}
-	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} ATTACKERS FROM {:03}", self.wave, settings.waves,
-		settings.opponents, nav_compass_degrees(world, side)), 12);
+	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} ATTACKER{} FROM {:03}", self.wave, settings.waves,
+		settings.opponents, settings.opponents == 1 ? "" : "S", nav_compass_degrees(world, side)), 12);
 }
 
 // Is all of the way there on land?
@@ -373,8 +373,8 @@ static void _wave_of_tanks(World& world) {
 		self.opponents.push_back({ .id = tank.id });
 		self.spawned++;
 	}
-	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} TANKS FROM {:03.0f}, {:.1f} KM", self.wave, self.settings.waves, self.settings.opponents,
-		glm::degrees(angle_wrap(heading_of(start - self.base))), glm::distance(start, self.base) / 1000), 12);
+	net_message_show(world, mu::str_tmpf("WAVE {} OF {}: {} TANK{} FROM {:03.0f}, {:.1f} KM", self.wave, self.settings.waves, self.settings.opponents,
+		self.settings.opponents == 1 ? "" : "S", glm::degrees(angle_wrap(heading_of(start - self.base))), glm::distance(start, self.base) / 1000), 12);
 }
 
 static void _wave_begin(World& world) {
@@ -554,7 +554,8 @@ static void _result_update(World& world) {
 		result.kills = {kills.aircraft, kills.ground_objs};
 	} else {
 		for (const auto& event : world.damage_events) {
-			if (event.time == world.sim.time && event.kind == DamageEventKind::DESTROYED && event.attacker == self.player) {
+			if (event.time == world.sim.time && event.kind == DamageEventKind::DESTROYED && event.attacker == self.player
+				&& (event.is_aircraft ? world.aircrafts[event.index].iff : world.ground_objs[event.index].spawn.iff) != self.iff) {
 				(event.is_aircraft ? result.kills.aircraft : result.kills.ground_objs)++;
 			}
 		}

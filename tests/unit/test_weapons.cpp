@@ -134,7 +134,7 @@ TEST_SUITE(test_weapons_gun_kills) {
 	World world {};
 	weapons_world_init(world);
 	weapons_add(world, "fighter.dat", {0, -3000, 0});
-	weapons_add(world, "fighter.dat", {0.5f, -3000, 500});
+	weapons_add(world, "fighter.dat", {0.5f, -3000, 500}, 1);
 	const auto& target = world.aircrafts[1];
 	// 2 points for each round, of 10
 	int hits = 0;
@@ -169,7 +169,7 @@ TEST_SUITE(test_weapons_gun_on_ground_objects) {
 	World world {};
 	weapons_world_init(world);
 	auto& self = weapons_add(world, "fighter.dat", {0, -1, 0}, 0, 0);
-	auto& ship = weapons_add_ground(world, "ship.dat", {0.5f, 0, 100});
+	auto& ship = weapons_add_ground(world, "ship.dat", {0.5f, 0, 100}, 1);
 	self.weapons.gun_power = 1;
 	weapons_run(world, 0.5f, [&] { self.weapons.trigger = true; });
 	mu_test(ship.damage.taken == 0);
@@ -559,7 +559,7 @@ TEST_SUITE(test_weapons_turret_of_gunner) {
 	bool fired_early = false;
 	auto& missiles = self.turrets[2].weapon.rounds;
 	const int missiles_loaded = std::exchange(missiles, 0);
-	weapons_run(world, 12, [&] {
+	weapons_run(world, 20, [&] { // bursts that spread need some time
 		fired_early = fired_early || (world.sim.time < 0.1 && !world.projectiles.empty());
 	});
 	mu_test(!fired_early); // it has to turn first
