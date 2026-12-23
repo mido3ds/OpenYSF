@@ -5,10 +5,12 @@ import harness
 
 
 class Crash(unittest.TestCase):
-    def assertWhole(self, game, index=0):
+    def assertWhole(self, game, index=0, may_be_hit=False):
         damage = game.state()["aircraft"][index]["damage"]
         self.assertGreater(damage["strength"], 0)
-        if damage["cause"] != "weapon":  # some starts are in the middle of a battle
+        if may_be_hit and damage["cause"] == "weapon":
+            self.assertFalse(damage["destroyed"])
+        else:
             self.assertEqual((damage["taken"], damage["cause"]), (0, "none"))
 
     def test_every_aircraft_rolls(self):
@@ -36,7 +38,7 @@ class Crash(unittest.TestCase):
                         game.step(1)
                         before = game.state()["aircraft"][0]
                         game.step(29)
-                        self.assertWhole(game)
+                        self.assertWhole(game, may_be_hit=True)  # some are in the middle of a battle
                         if before["on_ground"]:  # or a deck
                             after = game.state()["aircraft"][0]
                             self.assertTrue(after["on_ground"])
