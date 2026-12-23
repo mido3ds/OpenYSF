@@ -43,7 +43,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/collision_model.{h,cpp}` | Triangles of a collision model, do two of them touch on their way, segment against one |
 | `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
 | `src/effects.{h,cpp}` | Particles and trails: explosions, fire, smoke, vapor, contrails, tracers, landing lights |
-| `src/weather.cpp` | `wind_at` (turbulence), single clouds and `cloud_density_at` |
+| `src/weather.cpp` | `wind_at` (turbulence) and `cloud_density_at` |
+| `src/clouds.{h,cpp}`, `src/shaders/clouds*`, `cloud_*` | Pictures of clouds. `clouds.h` says where they are, for the simulation and the picture |
 | `src/camera.{h,cpp}` | All views, projection, cached matrices |
 | `src/sub_window.cpp` | Menu of the second picture in the corner, `render_frame` draws it |
 | `src/airport.{h,cpp}` | `World::airports`: runways, their ILS, decks to land on, ways to taxi |
@@ -90,7 +91,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/nature.{h,cpp}`, `src/shaders/nature.h` | Where trees, fields and villages are, who touches them, and clearings, for the simulation and the picture |
 | `src/nature_render.cpp`, `src/shaders/trees*`, `houses*`, `leaves_texture.frag` | Their shapes, and which of them are drawn |
 | `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
-| `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
+| `src/sprites.cpp` | Pictures of smoke and fire (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
 | `src/field.{h,cpp}` | `.fld` |
 | `src/dat.{h,cpp}`, `src/stp.{h,cpp}`, `src/templates.{h,cpp}` | `.dat`, `.stp`, `.lst` |
@@ -226,8 +227,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
 - `environment.hour` (0 to 24, `environment.night 1` is midnight), `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
-  metres) change light and weather, `settings.detail` (0 to 2), `settings.antialiasing` (samples), `settings.shadows`, `settings.fog`, `settings.light_dir` and
-  `settings.solid_clouds` how it is drawn.
+  metres) change light and weather, `settings.detail` (0 to 2), `settings.antialiasing` (samples), `settings.shadows`, `settings.fog` and
+  `settings.light_dir` how it is drawn.
 - `damage-ground <index> <points>` damages a ground object. `effects` of `state` counts the particles and points of trails that are
   visible, a picture is as before an explosion when both are 0 again.
 - `frame-time <n>` draws n frames as fast as possible and returns the milliseconds of one, to compare before and after a change.
@@ -397,8 +398,12 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Light and weather**: `World::environment` has hour, visibility, turbulence and cloud layers. Missions and menus write it, and the hour
   doesn't go on in a flight. Ask `environment_is_night()`, it's day from about 6 to 18.
   `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads: `light_dir` is the sun, or the moon at night. There
-  is more sun and less light of the sky high up, so it has both for the ground and for the camera, and `light_on()` mixes them. A layer up to `CLOUDS_OVERCAST` consists of
-  single clouds, each square of a grid always has the same one, and `cloud_density_at()` says how much one hides.
+  is more sun and less light of the sky high up, so it has both for the ground and for the camera, and `light_on()` mixes them.
+- **Clouds** are volumes: `cloud_cover_at()` and `cloud_depth()` of `src/shaders/clouds.h` are the only place that knows where one is, C++ and GLSL both compile it,
+  and only the picture adds billows. A layer up to `CLOUDS_OVERCAST` has holes. They stand still in a space that goes with the wind and repeats after `CLOUDS_PERIOD`.
+  At most `CLOUD_LAYERS_MAX` layers are drawn. For each view `clouds.frag` draws them alone, with their distance, before anything else. Whatever is drawn after that
+  asks `clouds_before(place)` for what of them is in front of it, which `through_air()` does, so nothing has to be sorted. `Atmosphere::sunlight` and `ambient`
+  are those of a clear sky, `sun_through_clouds()` and `ambient_at()` say what of them arrives at a place.
 - **Shadows**: `canvas_shadows_place()` puts four squares of growing size around the camera, seen from the sun. What throws a shadow is added
   with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself. `light_on()` reads them, for
   everything but the inside of the cockpit.
@@ -407,7 +412,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their
   place follows from their age. Both have a fixed budget, the new ones replace the old ones. Whatever leaves a trail keeps the
   serial of its end and gives it to `effects_trail()` in each step.
-- **Sprites**: smoke, fire and clouds are quads around the camera (`canvas::Sprite`), and `canvas_render_transparent` sorts them
+- **Sprites**: smoke and fire are quads around the camera (`canvas::Sprite`), and `canvas_render_transparent` sorts them
   together with the transparent faces of models. `glow` 1 only adds light, 0 covers what is behind and is lit by the sun.
 - **GPU**: only `gpu.h` talks to SDL_GPU. A pipeline is described where it's used, `gpu_pipeline_use()` keeps those that were made.
   What is drawn once and stays (`_view_begin`) needs a `gpu_frame_split()` after it. Vertices of one frame go by `gpu_stream()`, and nobody waits for the GPU but `gpu_wait()`. Without a device buffers and textures are empty, and
@@ -636,7 +641,7 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
 network_update          tell them what happened
 render_frame
   projection_update, camera_update, cached_matrices_recalc
-  scenery/nature/aircrafts/ground_objs/collisions/effects/clouds _prepare_render, canvas_render_*
+  scenery/nature/aircrafts/ground_objs/collisions/effects _prepare_render, canvas_render_*
   the same again from cached_matrices_recalc on for the sub window, if it's open
   hud, network and bomb sight _prepare_render, above both pictures
   imgui windows and shell_draw, swap, reset tmp memory
@@ -739,6 +744,7 @@ canvas_rendering_begin
   _land_textures_make, terrain_textures_make   once, when they are needed for the first time
   land_pictures_update          squares of the land map that the camera has come to
   _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
+  cloud_pictures_draw           clouds and their distances, to small pictures of their own
   begin a pass to Canvas::target, which has several samples of each pixel, and clear it
   → canvas_render_ground         sky, sun, moon, stars, and all flat land and water of the land map, no depth
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
@@ -746,8 +752,7 @@ canvas_rendering_begin
   → canvas_render_nature         houses, and trees whose leaves are cut out by the samples of a pixel
   → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
-  → canvas_render_clouds         both sides of overcast layers, and of all without settings.solid_clouds
-  → canvas_render_transparent    transparent faces and sprites (smoke, fire, single clouds), the farthest first
+  → canvas_render_transparent    transparent faces and sprites (smoke, fire), the farthest first
   → canvas_render_axes, _lines, _text       debug gizmos, force vectors and their labels
   → canvas_render_hud_geoms, _hud_text      HUD, [0,1] coordinates
 canvas_resolve                end of the pass, target.picture has one color for each pixel now
@@ -773,8 +778,9 @@ canvas_rendering_end          hand all to the GPU, which copies it to the window
 Canvas {
   arena (mu::memory::Arena — per-frame reset)
   target     { color and depth, picture, size, samples }
-  atmosphere { sun_dir, light_dir, sunlight, ambient, haze, stars, cloud around the camera }
+  atmosphere { sun_dir, light_dir, sunlight, ambient, haze, stars, clouds }
   sky        { tables of sky.cpp }
+  clouds     { CloudPictures: shape, shadow on the ground, what the camera sees }
 
   meshes:   { list_land, list_scenery, list_regular, list_cockpit, list_transparent }
   land:     { pictures of land_texture.frag, triangles of the cells of terrains, LandPictures }
@@ -798,7 +804,7 @@ Canvas {
 | `canvas_add_mesh()` | Mesh, matrix around the camera | Opaque faces, transparent faces and lights of a mesh |
 | `canvas::Mesh` | buf, buf_len, model (around the camera), texture, brightness, colors by height | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
-| `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail or cloud |
+| `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail |
 | `canvas::Spot` | position, direction | Landing light |
 | `canvas::Shadow` | buf, buf_len, model, cascades (bits) | Something that throws a shadow |
 | `canvas::Trees`, `canvas::Houses` | buf, count, place, level, cascades (bits) | Trees of a square, houses of a village |
@@ -904,7 +910,9 @@ src/gpu.h:
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
 - Where the areas (`PST`) and the pictures of a file disagree one can stand on what looks like water, most in HAWAII.
 - How much forest there is, how high trees are, and all of the villages is invented.
-- Clouds throw no shadows, and lamps and transparent faces don't either.
+- Lamps and transparent faces throw no shadows.
+- How big clouds are and how they look is guessed, files only have their altitudes. One sees through them only as a whole: what is behind some of a cloud and
+  in front of the rest is hidden by a share that follows from the mean distance.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
   ground, and wrecks are the same model, burnt and crushed.
 - `GNDSPECULAR` and `SPEC` are read and not used, because all water mirrors the sun. How high waves are, how deep water is and how wide beaches are is guessed.

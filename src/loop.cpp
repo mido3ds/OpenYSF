@@ -146,7 +146,6 @@ static void _view_prepare(World& world) {
 	sys::carriers_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::effects_prepare_render(world);
-	sys::clouds_prepare_render(world);
 }
 
 // same, to the picture
@@ -157,7 +156,6 @@ static void _view_draw(World& world) {
 	sys::canvas_render_nature(world);
 	sys::canvas_render_meshes(world);
 	sys::canvas_render_zlpoints(world);
-	sys::canvas_render_clouds(world);
 	sys::canvas_render_transparent(world);
 	sys::canvas_render_axes(world);
 	sys::canvas_render_lines(world);

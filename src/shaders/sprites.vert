@@ -1,4 +1,4 @@
-// smoke, fire, trails and clouds
+// smoke, fire and trails
 #include "world.glsl"
 
 layout(location = 0) in vec3 position; // around the camera

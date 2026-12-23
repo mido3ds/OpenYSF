@@ -28,7 +28,10 @@ vec3 linear(vec3 color) {
 
 layout(set = 2, binding = 0) uniform sampler2D sky_table;
 layout(set = 2, binding = 1) uniform sampler2DShadow shadow_texture;
-#define TEXTURE(number) layout(set = 2, binding = number + 2) uniform
+layout(set = 2, binding = 2) uniform sampler2D clouds_light; // see clouds.frag
+layout(set = 2, binding = 3) uniform sampler2D clouds_distance;
+layout(set = 2, binding = 4) uniform sampler2D clouds_shadow; // see clouds_shadow.frag
+#define TEXTURE(number) layout(set = 2, binding = number + 5) uniform
 
 // Colors up to 0.76 stay, brighter ones come nearer and nearer to white. By the "PBR Neutral" tone mapper of Khronos
 vec3 shown(vec3 light) {
@@ -49,7 +52,7 @@ float air_left(vec3 place) {
 	const float HAZE_HEIGHT = 1500.0; // metres, where it's a third
 	float from = -frame.camera_pos.y / HAZE_HEIGHT, change = -place.y / HAZE_HEIGHT;
 	float mean = abs(change) < 0.001 ? exp(-from) : (exp(-from) - exp(-from - change)) / change;
-	float d = length(place) * max(frame.haze_density * mean, frame.cloud_density);
+	float d = length(place) * frame.haze_density * mean;
 	return exp(-d * d);
 }
 
@@ -66,19 +69,41 @@ vec3 sky_light(vec3 dir) {
 	return light + frame.sky_night * (1.0 - 0.6 * smoothstep(0.0, 0.5, above));
 }
 
-// what one sees where the air leaves nothing: the sky behind it, at the horizon or higher up, or the cloud around the camera
+// what one sees where the air leaves nothing: the sky behind it, which is gray below clouds
 vec3 air_light(vec3 dir) {
-	return mix(sky_light(dir), frame.ambient * 1.2 + frame.sunlight * 0.3, frame.in_cloud);
+	return mix(sky_light(dir), frame.clouds_ambient, frame.clouds_hide);
 }
 
-// light that comes from there, with the air on its way to the camera
+// light of all clouds that one sees through this pixel, and how much they hide
+vec4 clouds_all() {
+	return frame.clouds_count > 0.0 ? textureLod(clouds_light, (gl_FragCoord.xy - frame.clouds_view.xy) * frame.clouds_view.zw, 0.0) : vec4(0.0);
+}
+
+// Same of those that are nearer than a place. Most of a cloud is around its mean distance, by a normal distribution of the logarithm
+vec4 clouds_before(vec3 place) {
+	vec4 all = clouds_all();
+	if (all.a > 0.0) {
+		vec2 at = textureLod(clouds_distance, (gl_FragCoord.xy - frame.clouds_view.xy) * frame.clouds_view.zw, 0.0).rg;
+		all /= 1.0 + exp(-1.7 * (log(max(length(place), 0.001)) - at.x) / max(at.y, 0.03));
+	}
+	return all;
+}
+
+// light that comes from there, with the air and the clouds on its way to the camera
 vec3 through_air(vec3 light, vec3 place) {
-	return mix(air_light(normalize(place)), light, air_left(place));
+	vec4 clouds = clouds_before(place);
+	return mix(air_light(normalize(place)), light, air_left(place)) * (1.0 - clouds.a) + clouds.rgb;
 }
 
-// Same for what shines by itself: its color is for the eye already, and stays as it is in the file. Ready to show
+// how much of a light that is there arrives, for what only adds light
+float light_left(vec3 place) {
+	return air_left(place) * (1.0 - clouds_before(place).a);
+}
+
+// Same as through_air() for what shines by itself: its color is for the eye already, and stays as it is in the file. Ready to show
 vec3 shining_through_air(vec3 color, vec3 place) {
-	return mix(shown(air_light(normalize(place))), color, air_left(place));
+	vec4 clouds = clouds_before(place);
+	return mix(mix(shown(air_light(normalize(place))), color, air_left(place)), shown(clouds.rgb / max(clouds.a, 0.001)), clouds.a);
 }
 
 ///////////////////////////// light /////////////////////////////
@@ -87,9 +112,29 @@ float _noise(vec2 pixel) {
 	return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
+// how much of the sun clouds leave
+float sun_through_clouds(vec3 place) {
+	if (frame.clouds_count == 0.0) {
+		return 1.0;
+	}
+	float altitude = -frame.camera_pos.y - place.y;
+	vec3 hides = textureLod(clouds_shadow, (frame.clouds_origin + place.xz - frame.clouds_slope * altitude) / CLOUDS_PERIOD, 0.0).rgb;
+	return 1.0 - hides.r * (1.0 - smoothstep(-1.7, 1.7, (altitude * 0.001 - hides.g) / max(hides.b, 0.01)));
+}
+
+// how much of the sky they hide
+float clouds_above(vec3 place) {
+	float altitude = -frame.camera_pos.y - place.y, left = 1.0;
+	for (int i = 0; i < int(frame.clouds_count); i++) {
+		left *= 1.0 - frame.clouds[i].w * (1.0 - smoothstep(frame.clouds[i].x, frame.clouds[i].y, altitude));
+	}
+	return 1.0 - left;
+}
+
 // how much of the sun reaches the surface
 float sunlit(vec3 place, vec3 normal) {
 	int count = int(frame.shadows_count);
+	float clouds = sun_through_clouds(place);
 	for (int i = 0; i < count; i++) {
 		float texel = frame.shadows_texel[i];
 		// from there none of the texels below is behind the surface itself, however slanted it is
@@ -108,9 +153,9 @@ float sunlit(vec3 place, vec3 normal) {
 				light += textureLod(shadow_texture, vec3(uv + vec2(x, y) * step_uv, depth), 0.0);
 			}
 		}
-		return is_last ? mix(light / 9.0, 1.0, smoothstep(0.8, 0.98, side)) : light / 9.0;
+		return clouds * (is_last ? mix(light / 9.0, 1.0, smoothstep(0.8, 0.98, side)) : light / 9.0);
 	}
-	return 1.0;
+	return clouds;
 }
 
 // what landing lights add, the slope of the surface doesn't matter
@@ -131,15 +176,19 @@ float height_part(vec3 place) {
 	return clamp(1.0 + place.y / min(frame.camera_pos.y, -1.0), 0.0, 1.0);
 }
 
+// light of the sky on what looks up
+vec3 ambient_at(vec3 place) {
+	return mix(mix(frame.ambient_ground, frame.ambient, height_part(place)), frame.clouds_ambient, clouds_above(place));
+}
+
 // all that shines on a surface
 vec3 light_on(vec3 place, vec3 normal, bool has_shadows) {
 	float facing = max(dot(normal, frame.light_dir), 0.0);
 	if (facing > 0.0 && has_shadows) {
 		facing *= sunlit(place, normal);
 	}
-	float up = height_part(place);
-	vec3 ambient = mix(mix(frame.ambient_ground, frame.ambient, up), frame.ambient_below, 0.5 + 0.5 * normal.y);
-	return ambient + mix(frame.sunlight_ground, frame.sunlight, up) * facing + spot_light(place);
+	vec3 ambient = mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * normal.y);
+	return ambient + mix(frame.sunlight_ground, frame.sunlight, height_part(place)) * facing + spot_light(place);
 }
 
 #endif

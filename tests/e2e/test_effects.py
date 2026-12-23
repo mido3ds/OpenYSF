@@ -135,12 +135,8 @@ class Effects(unittest.TestCase):
         clear = self.pixels(game)
         game.set("environment.clouds", 0.5, 600, 1200)
         solid = self.pixels(game)
-        game.set("settings.solid_clouds", False)
-        flat = self.pixels(game)
-        for name, a, b in (("solid", clear, solid), ("flat", clear, flat), ("their difference", solid, flat)):
-            self.assertGreater(sum(p != q for p, q in zip(a, b)), WIDTH * HEIGHT / 20, name)
+        self.assertGreater(sum(p != q for p, q in zip(clear, solid)), WIDTH * HEIGHT / 20)
 
-        game.set("settings.solid_clouds", True)
         game.set("wind", 50, 0, 0)
         game.step(20 * 60)
         self.eye_at(game, 2000, pitch=-30)

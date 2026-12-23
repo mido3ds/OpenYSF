@@ -54,9 +54,9 @@ void main() {
 		if (map.land < 1.0) {
 			light += (1.0 - map.land) * water_light(place, dx, dy, max(-map.shore, 0.0), map.shallow, map.open);
 		}
-		out_color = vec4(shown(mix(air_light(dir), light, air_left(place))), 1.0);
+		out_color = vec4(shown(through_air(light, place)), 1.0);
 	} else {
-		// in a cloud there is no sky
-		out_color = vec4(shown(mix(sky, air_light(dir), frame.in_cloud)), 1.0);
+		vec4 clouds = clouds_all();
+		out_color = vec4(shown(sky * (1.0 - clouds.a) + clouds.rgb), 1.0);
 	}
 }

@@ -54,7 +54,6 @@ struct Settings {
 		bool shadows = true;
 		bool clouds = true;
 		int models = 0; // coarse ones of what is far away, or 1 -> never, 2 -> always. See coarse_model_size()
-		bool solid_clouds = true; // CLOUDTYPE SOLID of config/flight.cfg, else they are flat
 		float smoke_secs = 30; // SMOKETIME, how long the smoke stays that pilots draw in the sky
 		int smoke_steps = 4;   // SMOKESTEP, less makes smooth curves of it, but the budget of trails is gone sooner
 		int detail = 1; // GraphicsQuality of all that is made by code, like shadows

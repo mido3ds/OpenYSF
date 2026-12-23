@@ -24,7 +24,7 @@ static constexpr bool _same_size(const GpuShader& shader, int slot) {
 static_assert(_same_size<uniforms::Frame>(shaders::MESHES_FRAG, 0) && _same_size<uniforms::Placement>(shaders::MESHES_VERT, 1)
 	&& _same_size<uniforms::MeshLook>(shaders::MESHES_FRAG, 1) && _same_size<uniforms::Placement>(shaders::SHADOWS_VERT, 0)
 	&& _same_size<uniforms::PictureColors>(shaders::PICTURES_VERT, 2) && _same_size<uniforms::PictureLook>(shaders::PICTURES_FRAG, 1)
-	&& _same_size<uniforms::LandMapLook>(shaders::LAND_MAP_FRAG, 0) && _same_size<uniforms::CloudLook>(shaders::CLOUDS_FRAG, 1)
+	&& _same_size<uniforms::LandMapLook>(shaders::LAND_MAP_FRAG, 0)
 	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2)
 	&& _same_size<uniforms::TerrainLook>(shaders::TERRAIN_VERT, 2) && _same_size<uniforms::TerrainFaces>(shaders::TERRAIN_FRAG, 1)
 	&& _same_size<uniforms::NatureLook>(shaders::TREES_VERT, 1) && _same_size<uniforms::NatureLook>(shaders::HOUSES_VERT, 1)
@@ -86,7 +86,7 @@ float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, 
 	const float altitude = -world.camera.position.y;
 	const float haze = atmosphere.haze_density * _haze_mean(altitude, altitude - highest_y);
 	if (std::any_of(std::begin(outside), std::end(outside), [](int count) { return count == 8; })
-		|| nearest * std::max(haze, atmosphere.cloud_density) > FOG_INVISIBLE) {
+		|| nearest * haze > FOG_INVISIBLE) {
 		return 0;
 	}
 	if (behind) {
@@ -241,35 +241,33 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 	// shortcut: always a full moon, which is where the sun was twelve hours before
 	const bool is_moon = _luminance(here.sun) * exposure < 0.0001f;
 	self.light_dir = is_moon ? -self.sun_dir : self.sun_dir;
-	const auto light = [&](const Light& of, float altitude, glm::vec3& sunlight, glm::vec3& ambient) {
+	const auto light = [&](const Light& of, glm::vec3& sunlight, glm::vec3& ambient) {
 		sunlight = is_moon ? glm::vec3{0.028f, 0.037f, 0.056f} * glm::smoothstep(0.05f, 0.2f, -sun_up) : of.sun * exposure;
 		ambient = of.blue * exposure + glm::vec3{0.018f, 0.028f, 0.050f} * glm::smoothstep(0.0f, 0.2f, -sun_up);
-		float direct = 1;
-		// shortcut: a cloud layer dims all below it evenly
-		for (const auto& layer : environment.clouds) {
-			if (altitude < layer.bottom && settings.clouds) {
-				const float coverage = glm::clamp(layer.coverage, 0.0f, 1.0f);
-				const float left = coverage > CLOUDS_OVERCAST ? 1 - coverage : 1 - 0.5f * coverage;
-				ambient += glm::vec3(_luminance(sunlight) * std::abs(self.light_dir.y) * (1 - left) * 0.4f);
-				sunlight *= left;
-				direct *= left;
-			}
-		}
-		return direct;
 	};
-	light(on_ground, 0, self.sunlight_ground, self.ambient_ground);
-	self.direct = light(here, altitude, self.sunlight, self.ambient);
+	light(on_ground, self.sunlight_ground, self.ambient_ground);
+	light(here, self.sunlight, self.ambient);
+
+	float sun_left = 1, sky_left = 1; // on the ground, on average, and at the camera
+	for (const auto& layer : environment.clouds) {
+		if (!settings.clouds || !(layer.coverage > 0) || !(layer.top > layer.bottom) || self.clouds_count == (int) self.clouds.size()) {
+			continue; // shortcut: only the first ones are drawn, all original missions have one
+		}
+		const float coverage = std::min(layer.coverage, 1.0f), hides = coverage > CLOUDS_OVERCAST ? coverage : 0.5f * coverage;
+		self.clouds[self.clouds_count++] = {layer.bottom, std::max(layer.top, layer.bottom + 10), coverage, hides};
+		sun_left *= 1 - hides;
+		sky_left *= 1 - hides * (1 - glm::smoothstep(layer.bottom, layer.top, altitude)); // same as clouds_above() in world.glsl
+	}
+	self.clouds_hide = 1 - sky_left;
+	std::sort(self.clouds.begin(), self.clouds.begin() + self.clouds_count, [](const auto& a, const auto& b) { return a.x < b.x; });
+	const auto in_clouds = glm::dvec2(world.camera.position.x, world.camera.position.z) - glm::dvec2(world.wind.x, world.wind.z) * world.sim.time;
+	self.clouds_origin = glm::mod(in_clouds, double(uniforms::CLOUDS_PERIOD));
+	self.clouds_slope = glm::vec2{self.light_dir.x, self.light_dir.z} / std::max(-self.light_dir.y, 0.1f);
+	const float sun_on_top = _luminance(self.sunlight_ground) * std::abs(self.light_dir.y);
+	self.clouds_ambient = glm::vec3(0.4f * sun_on_top + 0.7f * _luminance(self.ambient_ground));
 
 	constexpr glm::vec3 GROUND_REFLECTS {0.20f, 0.21f, 0.17f};
-	self.ambient_below = (self.sunlight_ground * std::abs(self.light_dir.y) + self.ambient_ground) * GROUND_REFLECTS;
-
-	constexpr float VISIBILITY_IN_CLOUDS = 80; // metres
-	if (const float density = settings.clouds ? cloud_density_at(world, world.camera.position) : 0; density > 0) {
-		self.in_cloud = density;
-		// from kilometres to metres over the edge of the cloud, evenly to the eye
-		const float haze = FIVE_PERCENT / std::max(environment.visibility, 1.0f);
-		self.cloud_density = haze * std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / haze, density);
-	}
+	self.ambient_below = (self.sunlight_ground * std::abs(self.light_dir.y) * sun_left + glm::mix(self.clouds_ambient, self.ambient_ground, sun_left)) * GROUND_REFLECTS;
 	return self;
 }
 
@@ -292,7 +290,7 @@ static void _frame_uniforms_set(World& world) {
 		.sunlight = lighting ? atmosphere.sunlight : glm::vec3{},
 		.haze_density = atmosphere.haze_density,
 		.ambient = lighting ? atmosphere.ambient : glm::vec3{1, 1, 1},
-		.cloud_density = atmosphere.cloud_density,
+		.clouds_count = float(atmosphere.clouds_count),
 		.ambient_below = lighting ? atmosphere.ambient_below : glm::vec3{1, 1, 1},
 		.altitude = std::clamp(-world.camera.position.y / 1000, 0.002f, 90.0f), // the table of the sky ends there
 		.sun_dir = atmosphere.sun_dir,
@@ -300,14 +298,23 @@ static void _frame_uniforms_set(World& world) {
 		.sky_scale = atmosphere.sky_scale / uniforms::SKY_TABLE_SCALE,
 		.stars = atmosphere.stars,
 		.sky_night = atmosphere.sky_night,
-		.in_cloud = atmosphere.in_cloud,
 		.detail = float(world.settings.rendering.detail),
 		.sunlight_ground = lighting ? atmosphere.sunlight_ground : glm::vec3{},
 		.time = float(world.sim.time),
 		.ambient_ground = lighting ? atmosphere.ambient_ground : glm::vec3{1, 1, 1},
 		.trees_end = std::max(world.canvas.nature.trees_end, 1.0f),
 		.tile_origin = glm::mod(world.camera.position, 16384.0f),
+		.clouds_ambient = lighting ? atmosphere.clouds_ambient : glm::vec3{1, 1, 1},
+		.clouds_hide = atmosphere.clouds_hide,
+		.clouds_origin = atmosphere.clouds_origin,
+		.clouds_slope = atmosphere.clouds_slope,
 	};
+	std::copy(atmosphere.clouds.begin(), atmosphere.clouds.end(), frame.clouds);
+	if (atmosphere.clouds_count > 0) {
+		const auto& target = world.canvas.target;
+		const auto part = glm::vec2(cloud_pictures_view_size(target.view_size, world.settings.rendering.detail)) / glm::vec2(world.canvas.clouds.size);
+		frame.clouds_view = {target.view_corner, part / glm::vec2(target.view_size)};
+	}
 	for (int i = 0; i < shadows.count; i++) {
 		frame.shadows[i] = shadows.cascades[i].from_place;
 		frame.shadows_texel[i] = shadows.cascades[i].texel;
@@ -335,16 +342,20 @@ static GpuTexture _or_white(const World& world, const GpuTexture& texture) {
 	return texture.handle ? texture : world.canvas.white_texture;
 }
 
-// for shaders with world.glsl, which has two textures itself
+// for shaders with world.glsl, which has five textures itself
 static void _textures_use(World& world, GpuTexture a = {}) {
 	const auto& canvas = world.canvas;
-	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, a)});
+	const auto& clouds = canvas.clouds;
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow),
+		_or_white(world, a)});
 }
 
 // for shaders with land.glsl, which has four more
 static void _land_textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}, GpuTexture c = {}) {
 	const auto& canvas = world.canvas;
-	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, canvas.land.colors, canvas.land.bumps, canvas.land.map.colors, canvas.land.map.shore,
+	const auto& clouds = canvas.clouds;
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow),
+		canvas.land.colors, canvas.land.bumps, canvas.land.map.colors, canvas.land.map.shore,
 		_or_white(world, a), _or_white(world, b), _or_white(world, c)});
 }
 
@@ -513,6 +524,7 @@ static void _target_update(World& world) {
 		self.depth = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT, .size = size, .samples = samples, .is_target = true });
 		self.picture = gpu_texture_new({ .size = size, .repeats_x = false, .repeats_y = false, .is_target = true });
 	}
+	self.view_corner = {0, 0};
 	self.view_size = size;
 }
 
@@ -717,6 +729,7 @@ static void _view_begin(World& world, bool is_first) {
 	if (is_first) {
 		is_new |= land_pictures_update(canvas.land.map, world.scenery.land_map, {world.camera.position.x, world.camera.position.z}, world.settings.rendering.detail);
 	}
+	is_new |= cloud_pictures_update(canvas.clouds, atmosphere.clouds, atmosphere.clouds_count, atmosphere.clouds_slope, canvas.target.size, world.settings.rendering.detail);
 	for (auto& terrain : canvas.list_terrains) {
 		if (terrain.mesh->shape.heights.handle == nullptr) {
 			terrain_textures_make(*terrain.mesh);
@@ -730,6 +743,14 @@ static void _view_begin(World& world, bool is_first) {
 		canvas.sky.altitude = NAN; // make it again for the next one
 	}
 	_shadows_draw(world);
+	_frame_uniforms_set(world);
+	if (atmosphere.clouds_count > 0) {
+		constexpr float RANGE = 90000; // metres
+		const auto& settings = world.settings.rendering;
+		// the haze leaves a hundredth there
+		cloud_pictures_draw(canvas.clouds, canvas.target.view_size, settings.detail, settings.fog_enabled ? std::min(RANGE, 1.3f * world.environment.visibility) : RANGE,
+			canvas.sky.view, canvas.shadows.texture, canvas.white_texture);
+	}
 }
 
 // is_last: nothing else is drawn to it after this pass
@@ -772,6 +793,7 @@ namespace sys {
 		_target_free(self);
 		sky_tables_free(self.sky);
 		land_pictures_free(self.land.map);
+		cloud_pictures_free(self.clouds);
 		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.land.colors, &self.land.bumps, &self.nature.leaves, &self.text.texture, &self.sprites.texture}) {
 			gpu_texture_free(*texture);
 		}
@@ -790,7 +812,6 @@ namespace sys {
 		gpu_frame_begin();
 		_view_begin(world, true);
 		_target_pass_begin(world, true, !sub_window_is_shown(world));
-		_frame_uniforms_set(world);
 	}
 
 	static void _lines_draw(const mu::Vec<LineVertex>& vertices, bool on_top) {
@@ -808,11 +829,13 @@ namespace sys {
 
 		constexpr int BORDER = 2; // pixels
 		auto& self = world.canvas.target;
+		const auto corner = self.size - size;
+		self.view_corner = corner;
+		self.view_size = size;
 		gpu_pass_end();
 		_view_begin(world, false);
 		_target_pass_begin(world, false, true); // forgets the depth of the big picture
 
-		const auto corner = self.size - size;
 		gpu_viewport_set(corner - BORDER, size + BORDER);
 		mu::Vec<LineVertex> border(mu::memory::tmp());
 		for (const auto& p : {glm::vec2{-1, -1}, {3, -1}, {-1, 3}}) {
@@ -820,15 +843,14 @@ namespace sys {
 		}
 		_lines_draw(border, true);
 
-		self.view_size = size;
 		gpu_viewport_set(corner, size);
-		_frame_uniforms_set(world);
 	}
 
 	void canvas_sub_window_end(World& world) {
 		DEF_SYSTEM
 
 		auto& self = world.canvas.target;
+		self.view_corner = {0, 0};
 		self.view_size = self.size;
 		gpu_viewport_set({0, 0}, self.size);
 	}
@@ -1317,43 +1339,6 @@ namespace sys {
 		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::GROUND_FRAG, .depth = GpuDepth::NONE });
 		_land_textures_use(world);
 		gpu_draw_nothing(3);
-	}
-
-	// shortcut: a closed layer is two flat sides, and so are all without settings.solid_clouds, draw volumes when somebody looks at
-	// the edge of one
-	void canvas_render_clouds(World& world) {
-		DEF_SYSTEM
-
-		struct Side {
-			float y, coverage;
-		};
-		mu::Vec<Side> sides(mu::memory::tmp());
-		for (const auto& layer : world.environment.clouds) {
-			if (world.settings.rendering.clouds && layer.coverage > (world.settings.rendering.solid_clouds ? CLOUDS_OVERCAST : 0)) { // see clouds_prepare_render()
-				sides.push_back(Side { -layer.bottom, std::min(layer.coverage, 1.0f) });
-				sides.push_back(Side { -layer.top,    std::min(layer.coverage, 1.0f) });
-			}
-		}
-		if (sides.empty()) {
-			return;
-		}
-
-		// the farthest first
-		const float camera_y = world.camera.position.y;
-		std::stable_sort(sides.begin(), sides.end(), [camera_y](const Side& a, const Side& b) {
-			return std::abs(a.y - camera_y) > std::abs(b.y - camera_y);
-		});
-
-		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::CLOUDS_FRAG, .depth = GpuDepth::TEST });
-		_textures_use(world);
-		for (const auto& side : sides) {
-			gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::CloudLook {
-				.altitude_y = side.y,
-				.coverage = side.coverage,
-				.from_above = float(camera_y < side.y), // white in the sun and gray below
-			});
-			gpu_draw_nothing(3);
-		}
 	}
 
 } // namespace sys

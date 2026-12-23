@@ -11,6 +11,7 @@
 
 #include <mu/utils.h>
 
+#include "clouds.h"
 #include "gpu.h"
 #include "land_map.h"
 #include "math.h"
@@ -154,7 +155,7 @@ namespace canvas {
 		float radius, texel;  // metres
 	};
 
-	// What smoke, fire, trails and clouds consist of: a quadrilateral that whoever adds it turns to the camera.
+	// What smoke, fire and trails consist of: a quadrilateral that whoever adds it turns to the camera.
 	struct Sprite {
 		struct Vertex {
 			glm::vec3 position; // around the camera
@@ -248,15 +249,18 @@ namespace canvas {
 	struct Atmosphere {
 		glm::vec3 sun_dir;   // to the sun
 		glm::vec3 light_dir; // to what shines, which is the moon by night
-		glm::vec3 sunlight, ambient, ambient_below;
+		glm::vec3 sunlight, ambient, ambient_below; // as if there were no clouds
 		glm::vec3 sunlight_ground, ambient_ground; // the others are at the camera
+		glm::vec3 clouds_ambient; // light below a sky that is full of clouds
 		glm::vec3 sky_scale, sky_night;
 		float stars;
 		float haze;          // see sky_haze()
 		float haze_density;  // near the sea, 0 without fog
-		float cloud_density; // same, of the cloud around the camera
-		float in_cloud;      // see cloud_density_at()
-		float direct;        // what clouds leave of the sun, 0..1
+		// see Frame in shaders/uniforms.h
+		mu::Arr<glm::vec4, 4> clouds;
+		int clouds_count;
+		glm::vec2 clouds_origin, clouds_slope;
+		float clouds_hide;
 	};
 
 	struct Vector {
@@ -285,7 +289,7 @@ struct Canvas {
 		GpuTexture color, depth; // with all samples
 		GpuTexture picture;      // the result
 		glm::ivec2 size;
-		glm::ivec2 view_size; // of what is drawn now, the whole picture or the sub window
+		glm::ivec2 view_corner, view_size; // of what is drawn now, the whole picture or the sub window
 		int samples;
 	} target;
 
@@ -305,6 +309,8 @@ struct Canvas {
 
 		mu::Vec<canvas::Sprite> list;
 	} sprites;
+
+	CloudPictures clouds;
 
 	mu::Vec<canvas::Spot> list_spots; // only the first uniforms::SPOTS_MAX shine
 

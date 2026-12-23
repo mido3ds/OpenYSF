@@ -12,5 +12,5 @@ void main() {
 	if (alpha == 0.0) {
 		discard;
 	}
-	out_color = vec4(color, alpha * strength * air_left(place));
+	out_color = vec4(color, alpha * strength * light_left(place));
 }

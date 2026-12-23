@@ -91,47 +91,4 @@ TEST_SUITE(test_weather_clouds) {
 	world.wind = {10, 0, 0};
 	world.sim.time = 300;
 	mu_test(almost_equal(cloud_density_at(world, pos + glm::vec3{3000, 0, 0}), density));
-
-	// and hide what is around the camera
-	world.camera.position = pos + glm::vec3{3000, 0, 0};
-	mu_test(canvas_atmosphere(world).cloud_density > 5 * canvas_atmosphere(world).haze_density);
-	world.camera.position.y = -5000;
-	mu_test(canvas_atmosphere(world).cloud_density == 0);
-}
-
-TEST_SUITE(test_weather_clouds_are_sprites) {
-	World world {};
-	world.headless = true;
-	world.projection.aspect = 1;
-	world.camera.aircraft = nullptr;
-	world.camera.position = {0, -3000, 0};
-	world.camera.front = {0, 0, 1};
-	world.camera.target_pos = world.camera.position + world.camera.front;
-	sys::cached_matrices_recalc(world);
-	const auto count = [&](float coverage) {
-		world.environment.clouds = {CloudLayer { .coverage = coverage, .bottom = 1000, .top = 1500 }};
-		world.canvas.sprites.list.clear();
-		sys::clouds_prepare_render(world);
-		return world.canvas.sprites.list.size();
-	};
-	mu_test(count(0) == 0);
-	mu_test(count(0.5f) > 100);
-	mu_test(count(0.9f) < 3000); // a budget too
-	mu_test(count(1) == 0); // drawn as a whole
-
-	// some have the camera exactly at their height, or above and below
-	for (int y = 1000; y < 1500; y += 2) {
-		world.camera.position = {0, -y, 0};
-		world.camera.target_pos = world.camera.position + world.camera.front;
-		sys::cached_matrices_recalc(world);
-		mu_test(count(0.8f) > 0);
-		for (const auto& sprite : world.canvas.sprites.list) {
-			for (const auto& vertex : sprite.vertices) {
-				mu_test(std::isfinite(glm::dot(vertex.position, vertex.position)));
-			}
-		}
-	}
-
-	world.settings.rendering.solid_clouds = false;
-	mu_test(count(0.5f) == 0);
 }

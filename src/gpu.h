@@ -59,6 +59,7 @@ struct GpuTextureInfo {
 	SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 	glm::ivec2 size {1, 1};
 	int layers = 1;    // more than one makes an array
+	bool is_cube = false; // its layers are one above the other in a space that repeats, for sampler3D
 	GpuFilter filter = GpuFilter::LINEAR;
 	bool repeats_x = true, repeats_y = true; // outside of 0..1, else its edge goes on
 	int samples = 1;
@@ -146,6 +147,7 @@ struct GpuPass {
 	SDL_GPUTexture* color; // may be null
 	SDL_GPUTextureFormat color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 	int color_layer = 0; // of an array
+	SDL_GPUTexture* second_color; // gets what the shader writes to location 1, of the same format and size. May be null
 	SDL_GPUTexture* resolve; // gets the picture without its samples, and what has them is gone. Null keeps them
 	SDL_GPUTexture* depth;
 	bool keeps_depth = false; // for a shader that reads it later

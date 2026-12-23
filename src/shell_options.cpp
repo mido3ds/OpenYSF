@@ -85,7 +85,6 @@ static void _draw_graphics(World& world) {
 	ui_toggle(ui, "Shadows", rendering.shadows);
 	ui_toggle(ui, "Fog", rendering.fog_enabled);
 	ui_toggle(ui, "Clouds", rendering.clouds);
-	ui_toggle(ui, "Solid clouds", rendering.solid_clouds, rendering.clouds);
 	ui_choice(ui, "Models", rendering.models, {"Coarse far away", "Always detailed", "Always coarse"});
 	ui_number(ui, "Smoke stays", rendering.smoke_secs, 5, 120, "%.0f seconds");
 }

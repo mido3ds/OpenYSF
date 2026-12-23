@@ -1,40 +1,92 @@
-// one side of a cloud layer
+// What one sees of all clouds through each pixel, as if nothing else were there: their light and how much they hide, and
+// how far away they are. Each surface puts in front of itself what is nearer than it, see clouds_before() in world.glsl.
 #include "world.glsl"
+#include "terrain.h"
+#include "clouds.h"
 
 layout(location = 0) in vec3 ray;
 
-UNIFORMS(1, CloudLook, cloud);
+TEXTURE(0) sampler2D cloud_map;
+TEXTURE(1) sampler3D cloud_billows;
+UNIFORMS(1, CloudLook, look);
 
-layout(location = 0) out vec4 out_color;
+layout(location = 0) out vec4 out_light;
+layout(location = 1) out vec4 out_distance; // mean of the logarithm of the distance, and its deviation
 
-float random(vec2 p) {
-	return fract(sin(dot(mod(p, 1024.0), vec2(12.9898, 78.233))) * 43758.5453);
+#include "clouds.glsl"
+
+// how much more light goes in a direction than in any other, 1 on average. By Henyey and Greenstein
+float phase(float cos_angle, float forward) {
+	float f = forward * forward;
+	return (1.0 - f) / pow(1.0 + f - 2.0 * forward * cos_angle, 1.5);
 }
 
-float noise(vec2 p) {
-	vec2 i = floor(p), f = p - i;
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(
-		mix(random(i), random(i + vec2(1, 0)), f.x),
-		mix(random(i + vec2(0, 1)), random(i + vec2(1, 1)), f.x), f.y);
+// Light that has been scattered once, and more and more often: it comes through more cloud, and from all sides.
+// By "Oz: the great and volumetric" of Wrenninge and others
+float scattered_light(float before, float cos_angle) {
+	float sum = 0.0, strength = 0.45, thin = 1.0, straight = 1.0;
+	for (int i = 0; i < 4; i++) {
+		sum += strength * exp(-before * thin) * mix(phase(cos_angle, -0.2 * straight), phase(cos_angle, 0.7 * straight), 0.5);
+		strength *= 0.6;
+		thin *= 0.3;
+		straight *= 0.4;
+	}
+	return sum;
 }
 
 void main() {
-	float t = (cloud.altitude_y - frame.camera_pos.y) / ray.y;
-	if (!(t > 0.0 && t < 1.0e6)) {
-		discard;
-	}
+	vec3 dir = normalize(ray);
+	dir.y = abs(dir.y) < 1e-5 ? 1e-5 : dir.y;
+	float altitude = -frame.camera_pos.y;
+	float end = min(dir.y > 0.0 ? max(altitude, 0.0) / dir.y : 1e9, look.range);
+	float cos_angle = dot(dir, frame.light_dir);
+	float jitter = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
 
-	vec3 place = ray * t;
-	vec2 pos = (frame.camera_pos.xz + place.xz) / 1500.0;
-	float density = (noise(pos) * 8.0 + noise(pos * 2.0) * 4.0 + noise(pos * 4.0) * 2.0 + noise(pos * 8.0)) / 15.0;
-	// noise is between 0.2 and 0.8 nearly everywhere
-	float alpha = smoothstep(-0.08, 0.08, density - mix(0.8, 0.1, cloud.coverage));
-	if (alpha == 0.0) {
-		discard;
+	float left = 1.0, mean = 0.0, square = 0.0;
+	vec3 light = vec3(0.0);
+	int steps = 0, count = int(frame.clouds_count);
+	for (int i = 0; i < count; i++) {
+		int number = dir.y < 0.0 ? i : count - 1 - i; // the nearest one first
+		vec3 layer = frame.clouds[number].xyz;
+		float a = (altitude - layer.x) / dir.y, b = (altitude - layer.y) / dir.y;
+		float t = max(min(a, b), 0.0), to = min(max(a, b), end);
+		t += jitter * (look.step_min + look.step_part * t);
+		while (t < to && steps < int(look.steps) && left > 0.01) {
+			steps++;
+			float step_size = look.step_min + look.step_part * t, away;
+			vec3 at = vec3(frame.clouds_origin.x + dir.x * t, altitude - dir.y * t, frame.clouds_origin.y + dir.z * t);
+			float density = cloud_density(layer, at, true, away);
+			if (density <= 0.0) {
+				t += step_size + away;
+				continue;
+			}
+			// what is between here and the sun
+			float before = 0.0, along = 0.0;
+			for (int k = 0; k < int(look.light_steps); k++) {
+				float size = 25.0 * exp2(float(k)), unused;
+				vec3 there = at + vec3(frame.light_dir.x, -frame.light_dir.y, frame.light_dir.z) * (along + 0.5 * size);
+				before += cloud_density(layer, there, false, unused) * size * EXTINCTION;
+				along += size;
+			}
+			float up = clamp((at.y - layer.x) / (layer.y - layer.x), 0.0, 1.0);
+			vec3 here = frame.sunlight * scattered_light(before, cos_angle) + mix(frame.ambient_below, frame.ambient, 0.35 + 0.65 * up);
+			float part = left * (1.0 - exp(-density * EXTINCTION * step_size)), far = log(t);
+			light += part * here;
+			mean += part * far;
+			square += part * far * far;
+			left -= part;
+			t += step_size;
+		}
 	}
-
-	vec3 light = frame.ambient * 1.2 + frame.sunlight * cloud.from_above * 0.7;
-	out_color = vec4(shown(through_air(light * (0.85 + 0.3 * density), place)), alpha);
-	gl_FragDepth = min(frame.near_plane / t, 1.0);
+	float hidden = 1.0 - left;
+	if (hidden < 0.001) {
+		out_light = vec4(0.0);
+		out_distance = vec4(log(look.range), 1.0, 0.0, 0.0);
+		return;
+	}
+	mean /= hidden;
+	float air = air_left(dir * exp(mean));
+	hidden = min(hidden / 0.99, 1.0);
+	out_light = vec4(light * air + air_light(dir) * (1.0 - air) * hidden, hidden);
+	out_distance = vec4(mean, sqrt(max(square / (1.0 - left) - mean * mean, 0.0)), 0.0, 0.0);
 }

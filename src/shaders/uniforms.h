@@ -6,6 +6,8 @@
 
 const int SPOTS_MAX = 4; // landing lights
 const int LAND_MAP_LEVELS = 5; // see land_map.h
+const int CLOUD_LAYERS_MAX = 4; // that are drawn
+const float CLOUDS_PERIOD = 65536.0f; // metres, the sky repeats after that along x and z
 const int SHADOWS_MAX = 4; // cells of the shadow texture, two rows of two. The first ones are finer and nearer
 
 // one for each view
@@ -21,7 +23,7 @@ struct Frame {
 	vec3 sunlight;            // on a surface that faces it
 	float haze_density;       // near the sea, 1 / distance where a third of the light is left
 	vec3 ambient;             // on what looks up, and on what looks down
-	float cloud_density;      // same as haze_density, of the cloud around the camera
+	float clouds_count;       // layers
 	vec3 ambient_below;
 	float altitude;           // kilometres
 	vec3 sun_dir;             // even if it's below the horizon
@@ -29,8 +31,6 @@ struct Frame {
 	vec3 sky_scale;           // from the table of the sky to light
 	float stars;              // how bright
 	vec3 sky_night;           // light of the sky that doesn't come from the sun
-	float in_cloud;           // 1 if the camera is in the middle of one
-	vec3 _unused3;
 	float detail;             // 0 to 2, see GraphicsQuality
 	vec3 sunlight_ground;     // same as sunlight and ambient, but at the ground and not at the camera
 	float time;               // seconds, for waves
@@ -38,6 +38,12 @@ struct Frame {
 	float trees_end;          // metres, forests farther away are only a picture on the ground
 	vec3 tile_origin;         // where the camera is in a cube of 16384 m, so that patterns are exact far away from the origin too
 	float _unused1;
+	vec3 clouds_ambient;      // same as ambient, where clouds hide the whole sky
+	float clouds_hide;        // how much of the sky they hide from the camera
+	vec4 clouds[CLOUD_LAYERS_MAX]; // bottom and top in metres, coverage, and how much of the sky it hides from what is below, the lowest first
+	vec2 clouds_origin;       // where the camera is in the air that moves with the clouds, see clouds.h
+	vec2 clouds_slope;        // to the sun: metres along x and z for each metre up
+	vec4 clouds_view;         // the view in clouds_light: its first pixel in the picture, and 1 / its size
 	vec4 spots_position[SPOTS_MAX], spots_direction[SPOTS_MAX];
 	mat4 shadows[SHADOWS_MAX]; // from a place to -1..1 in x and y, and to its depth in z
 	vec4 shadows_texel;       // metres that a texel of each is wide
@@ -118,10 +124,18 @@ struct NatureLook {
 	mat4 to_clip; // from a place
 };
 
+// how exact clouds are
 struct CloudLook {
-	float altitude_y;
-	float coverage;
-	float from_above;
+	float range;               // metres, none are farther away
+	float steps, light_steps;  // at most along a ray, and from each of them to the sun
+	float step_min, step_part; // metres, and more by that part of the distance
+	float _unused0, _unused1, _unused2;
+};
+
+struct CloudShadow {
+	vec4 layers[CLOUD_LAYERS_MAX]; // same as Frame::clouds
+	vec2 slope;                    // same as Frame::clouds_slope
+	float count;
 	float _unused0;
 };
 

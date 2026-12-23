@@ -494,7 +494,6 @@ namespace sys {
 
 	void effects_update(World& world);
 	void effects_prepare_render(World& world);
-	void clouds_prepare_render(World& world);
 
 	void canvas_init(World& world);
 	void canvas_free(World& world);
@@ -511,7 +510,6 @@ namespace sys {
 	void canvas_render_nature(World& world);
 	void canvas_render_meshes(World& world);
 	void canvas_render_transparent(World& world);
-	void canvas_render_clouds(World& world);
 	void canvas_render_axes(World& world);
 	void canvas_render_text(World& world);
 	void canvas_render_hud_text(World& world);

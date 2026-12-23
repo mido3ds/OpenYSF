@@ -50,7 +50,7 @@ vec3 water_light(vec3 place, vec3 dx, vec3 dy, float shore, float shallow, float
 
 	float lit = sunlit(place, vec3(0.0, -1.0, 0.0));
 	vec3 sun = frame.sunlight_ground * lit;
-	vec3 light = sky_light(normalize(mirrored)) * mirrors;
+	vec3 light = mix(sky_light(normalize(mirrored)), frame.clouds_ambient, clouds_above(place)) * mirrors;
 
 	// the sun on all the small waves that face it
 	vec3 half_way = normalize(view + frame.light_dir);
@@ -75,7 +75,7 @@ vec3 water_light(vec3 place, vec3 dx, vec3 dy, float shore, float shallow, float
 	float foam = clamp((row * smoothstep(0.35, 0.65, pattern) + edge * smoothstep(0.2, 0.5, pattern)) * open * open * 1.3, 0.0, 1.0);
 	foam *= 1.0 - smoothstep(3.0, 12.0, texel) * 0.6;
 
-	vec3 day = frame.ambient_ground + sun * max(-frame.light_dir.y, 0.0);
+	vec3 day = ambient_at(place) + sun * max(-frame.light_dir.y, 0.0);
 	float lamps = spot_light(place); // of aircraft, they come in so flat that little of it gets into the water
 	return mix(light + body * (1.0 - mirrors) * (day + 0.15 * lamps), vec3(0.75) * (day + lamps), foam * 0.85);
 }

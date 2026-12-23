@@ -114,7 +114,6 @@ static const SettingInfo SETTINGS[] = {
 	{"detail",              PLACE(rendering.detail), 0, 2},
 	{"shadows",             PLACE(rendering.shadows)},
 	{"clouds",              PLACE(rendering.clouds)},
-	{"solid_clouds",        PLACE(rendering.solid_clouds)},
 	{"fog",                 PLACE(rendering.fog_enabled)},
 	{"models",              PLACE(rendering.models), 0, 2},
 	{"smoke_seconds",       PLACE(rendering.smoke_secs), 1, 300},
@@ -277,8 +276,6 @@ static bool _ysflight_line(Settings& self, mu::StrView keyword, mu::StrView valu
 	} else if (keyword == "ENVIRONME") {
 		self.default_hour = value == "NIGHT" ? 0 : 12;
 		return value == "DAY" || value == "NIGHT";
-	} else if (keyword == "CLOUDTYPE") {
-		self.rendering.solid_clouds = value != "FLAT";
 	} else if (keyword == "SMOKETIME" || keyword == "SMOKESTEP") {
 		const bool ok = _parse_number(value, 1, 300, number);
 		if (ok) {
@@ -341,6 +338,5 @@ void settings_set_graphics(Settings& self, GraphicsQuality quality) {
 	rendering.samples = quality == GraphicsQuality::LOW ? 2 : 4;
 	rendering.shadows = rendering.fog_enabled = true;
 	rendering.clouds = true;
-	rendering.solid_clouds = quality != GraphicsQuality::LOW;
 	rendering.models = quality == GraphicsQuality::HIGH ? 1 : 0;
 }

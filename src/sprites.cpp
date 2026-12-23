@@ -1,4 +1,4 @@
-// The pictures of smoke, fire and clouds, see SPRITE_* in canvas.h
+// The pictures of smoke and fire, see SPRITE_* in canvas.h
 
 #include <filesystem>
 

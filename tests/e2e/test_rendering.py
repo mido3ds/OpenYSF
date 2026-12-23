@@ -454,7 +454,8 @@ class Rendering(unittest.TestCase):
 
         self.eye_at(game, 750)
         game.step()
-        self.assertLess(len(set(self.pixels(game))), 20, "inside there is nothing to see")
+        shades = [sum(pixel) / 3 for pixel in set(self.pixels(game))]
+        self.assertLess(max(shades) - min(shades), 25, "inside there is nothing to see")
 
         game.set("environment.clouds", 0.5, 600, 900)
         self.eye_at(game, 2000)
@@ -462,6 +463,38 @@ class Rendering(unittest.TestCase):
         pixels = self.pixels(game)[WIDTH * 80:]
         green = sum(pixel[2] < min(pixel[:2]) - 10 for pixel in pixels) / len(pixels)
         self.assertTrue(0.05 < green < 0.95, f"{green} of the ground can be seen between them")
+
+    def test_clouds_throw_shadows(self):
+        game = self.game()
+        self.eye_at(game, 500)  # below them
+        game.set("aircraft.0.attitude", 0, -90, 0)
+        lights = {}
+        for clouds in (0, 0.5):
+            game.set("environment.clouds", clouds, 2000, 2600)
+            found = []
+            for z in range(-12000, 12001, 2000):
+                game.set("aircraft.0.position", 0, -500, z)
+                game.step()
+                found.append(brightness([self.center(self.pixels(game), half=10)]))
+            lights[clouds] = found
+        ratios = [a / b for a, b in zip(lights[0.5], lights[0])]
+        self.assertGreater(max(ratios), 0.9, "the sun shines between them")
+        self.assertLess(min(ratios), 0.7, "and not below them")
+
+    def test_near_things_are_in_front_of_clouds(self):
+        game = self.game()
+        game.command("spawn", "TEST_PLANE")
+        self.eye_at(game, 750)
+        game.set("aircraft.0.attitude", 0, 0, 0)
+        game.set("environment.clouds", 1, 600, 900)
+        seen = {}
+        for distance in (15, 400):
+            game.set("aircraft.1.position", 0, -750, distance)
+            game.step()
+            pixels = self.pixels(game)
+            seen[distance] = sum(abs(brightness([pixel]) - brightness([pixels[0]])) > 15 for pixel in pixels)
+        self.assertGreater(seen[15], 50, "one sees a little way in a cloud")
+        self.assertEqual(seen[400], 0, "but not far")
 
     def test_anti_aliasing(self):
         triangle = face([(-8, -5, 0), (7, 6, 0), (8, -4, 0)], WHITE, (0, 0, -1), bright=True)

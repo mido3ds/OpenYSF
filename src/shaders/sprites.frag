@@ -15,7 +15,7 @@ void main() {
 	if (alpha < 0.002) {
 		discard;
 	}
-	vec3 light = frame.ambient + frame.sunlight * 0.6; // from all sides
+	vec3 light = ambient_at(place) + frame.sunlight * 0.6 * sun_through_clouds(place); // from all sides
 	vec3 smoke = shown(through_air(linear(color.rgb) * light, place));
-	out_color = vec4(mix(smoke, color.rgb * air_left(place), glow) * alpha, alpha * (1.0 - glow));
+	out_color = vec4(mix(smoke, color.rgb * light_left(place), glow) * alpha, alpha * (1.0 - glow));
 }

@@ -33,7 +33,8 @@ void main() {
 	vec3 facing = normalize(gl_FrontFacing ? normal : -normal), light;
 	if (look.is_inside != 0.0) {
 		// shortcut: a part of the sun everywhere, cockpits need walls and a roof to have shadows
-		light = mix(frame.ambient, frame.ambient_below, 0.5 + 0.5 * facing.y) + frame.sunlight * max(dot(facing, frame.light_dir), 0.0) * 0.35;
+		light = mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * facing.y)
+			+ frame.sunlight * max(dot(facing, frame.light_dir), 0.0) * 0.35 * sun_through_clouds(place);
 	} else {
 		light = light_on(place, facing, true);
 	}

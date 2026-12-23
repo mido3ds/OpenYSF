@@ -138,7 +138,6 @@ TEST_SUITE(test_shell_widgets_by_scripts) {
 	mu_test(settings.rendering.samples == 8);
 	mu_test(!test.act("Anti-aliasing", "3x").empty());
 	mu_test(test.act("Clouds", "false").empty());
-	mu_test(!test.act("Solid clouds", "false").empty()); // can't be used without clouds
 	mu_test(!test.act("Nobody").empty());
 
 	// Escape saves

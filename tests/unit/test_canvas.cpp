@@ -268,18 +268,29 @@ TEST_SUITE(test_canvas_atmosphere) {
 
 	world.environment.hour = 12;
 	world.environment.clouds.push_back(CloudLayer { .coverage = 1, .bottom = 500, .top = 900 });
-	const auto below = canvas_atmosphere(world);
-	mu_test(below.sunlight.r < 0.1f * day.sunlight.r && below.ambient.r > day.ambient.r);
-	mu_test(below.direct < 0.1f && below.cloud_density == 0);
-	world.camera.position.y = -700;
-	mu_test(canvas_atmosphere(world).cloud_density > 50 * day.haze_density);
-	world.camera.position.y = -1000;
-	const auto above = canvas_atmosphere(world);
-	mu_test(above.direct == 1 && above.cloud_density == 0);
-	mu_test(above.sunlight_ground.r < 0.1f * above.sunlight.r); // but the ground is below them
+	world.environment.clouds.push_back(CloudLayer { .coverage = 0.5f, .bottom = 200, .top = 300 });
+	const auto cloudy = canvas_atmosphere(world);
+	mu_test(cloudy.clouds_count == 2 && cloudy.clouds[0].x == 200 && cloudy.clouds[1].x == 500); // the lowest first
+	mu_test(cloudy.clouds[0].w < cloudy.clouds[1].w && cloudy.clouds[1].w == 1);
+	// the shaders know what is below them, so the sun is the same
+	mu_test(cloudy.sunlight == day.sunlight && cloudy.sunlight_ground == day.sunlight_ground);
+	// it's darker there, but not dark
+	mu_test(cloudy.clouds_ambient.g < 0.7f * (day.sunlight_ground.g + day.ambient_ground.g) && cloudy.clouds_ambient.g > day.ambient_ground.g);
+	mu_test(cloudy.ambient_below.g < day.ambient_below.g);
+
+	// they go with the wind, and repeat far away
+	world.wind = {10, 0, -20};
+	world.sim.time = 5;
+	const auto later = canvas_atmosphere(world).clouds_origin, sooner = cloudy.clouds_origin;
+	mu_test(_is_near(std::fmod(sooner.x - later.x + 65536, 65536), 50, 0.1f) && _is_near(std::fmod(later.y - sooner.y + 65536, 65536), 100, 0.1f));
+
+	// nobody draws what isn't there, and what makes no sense
+	world.environment.clouds = {{0, 100, 200}, {1, 300, 300}, {NAN, 100, 200}, {1, NAN, 200}, {2, 100, 200}};
+	mu_test(canvas_atmosphere(world).clouds_count == 1 && canvas_atmosphere(world).clouds[0].z == 1);
+	world.environment.clouds.assign(9, CloudLayer { 0.5f, 100, 200 });
+	mu_test(canvas_atmosphere(world).clouds_count == 4);
 	world.settings.rendering.clouds = false;
-	world.camera.position.y = -700;
-	mu_test(canvas_atmosphere(world).cloud_density == 0);
+	mu_test(canvas_atmosphere(world).clouds_count == 0);
 
 	// what the debug window can set
 	world.settings.rendering.light_dir = {0, 0, 0};

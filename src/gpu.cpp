@@ -39,7 +39,7 @@ struct Frame {
 struct Pipeline {
 	GpuPipeline info;
 	SDL_GPUTextureFormat color; // or invalid if there is none
-	bool has_depth;
+	bool has_second_color, has_depth;
 	int samples;
 	SDL_GPUGraphicsPipeline* handle;
 };
@@ -51,7 +51,7 @@ struct Shader {
 
 struct Sampler {
 	GpuFilter filter;
-	bool repeats_x, repeats_y;
+	bool repeats_x, repeats_y, repeats_z;
 	SDL_GPUSampler* handle;
 };
 
@@ -286,9 +286,9 @@ void gpu_buf_free(GpuBuf& self) {
 	self = {};
 }
 
-static SDL_GPUSampler* _sampler(GpuFilter filter, bool repeats_x, bool repeats_y) {
+static SDL_GPUSampler* _sampler(GpuFilter filter, bool repeats_x, bool repeats_y, bool repeats_z) {
 	for (const auto& sampler : g.samplers) {
-		if (sampler.filter == filter && sampler.repeats_x == repeats_x && sampler.repeats_y == repeats_y) {
+		if (sampler.filter == filter && sampler.repeats_x == repeats_x && sampler.repeats_y == repeats_y && sampler.repeats_z == repeats_z) {
 			return sampler.handle;
 		}
 	}
@@ -300,7 +300,7 @@ static SDL_GPUSampler* _sampler(GpuFilter filter, bool repeats_x, bool repeats_y
 		.mipmap_mode = filter == GpuFilter::MIPMAPS ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
 		.address_mode_u = outside(repeats_x),
 		.address_mode_v = outside(repeats_y),
-		.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+		.address_mode_w = outside(repeats_z),
 		.max_anisotropy = 8, // the ground is seen at a flat angle
 		.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,
 		.max_lod = filter == GpuFilter::MIPMAPS ? 1000.0f : 0.0f,
@@ -308,7 +308,7 @@ static SDL_GPUSampler* _sampler(GpuFilter filter, bool repeats_x, bool repeats_y
 		.enable_compare = filter == GpuFilter::COMPARE,
 	};
 	auto handle = _made(SDL_CreateGPUSampler(g.device, &info), "sampler");
-	g.samplers.push_back(Sampler { filter, repeats_x, repeats_y, handle });
+	g.samplers.push_back(Sampler { filter, repeats_x, repeats_y, repeats_z, handle });
 	return handle;
 }
 
@@ -328,7 +328,7 @@ GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels) {
 		usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
 	}
 	SDL_GPUTextureCreateInfo create {
-		.type = info.layers > 1 ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D,
+		.type = info.is_cube ? SDL_GPU_TEXTURETYPE_3D : info.layers > 1 ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D,
 		.format = info.format,
 		.usage = usage,
 		.width = (uint32_t) size.x,
@@ -345,7 +345,7 @@ GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels) {
 	_recorded_submit();
 	GpuTexture self {
 		.handle = _made(SDL_CreateGPUTexture(g.device, &create), "texture"),
-		.sampler = _sampler(info.filter, info.repeats_x, info.repeats_y),
+		.sampler = _sampler(info.filter, info.repeats_x, info.repeats_y, info.is_cube),
 	};
 	if (pixels != nullptr) {
 		const uint32_t layer_size = SDL_CalculateGPUTextureFormatSize(info.format, size.x, size.y, 1);
@@ -459,7 +459,7 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 	}
 
 	const auto from = info.blend == GpuBlend::PREMULTIPLIED ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-	const SDL_GPUColorTargetDescription color {
+	SDL_GPUColorTargetDescription colors[2] {{
 		.format = g.pass_info.color_format,
 		.blend_state = {
 			.src_color_blendfactor = from,
@@ -472,7 +472,8 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 			.enable_blend = info.blend != GpuBlend::NONE && info.blend != GpuBlend::COVERAGE,
 			.enable_color_write_mask = info.blend == GpuBlend::COVERAGE,
 		},
-	};
+	}};
+	colors[1] = colors[0];
 
 	const SDL_GPUGraphicsPipelineCreateInfo create {
 		.vertex_shader = _shader(*info.vertex),
@@ -503,8 +504,8 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 			.enable_depth_write = info.depth == GpuDepth::TEST_AND_WRITE,
 		},
 		.target_info = {
-			.color_target_descriptions = &color,
-			.num_color_targets = g.pass_info.color != nullptr,
+			.color_target_descriptions = colors,
+			.num_color_targets = uint32_t(g.pass_info.color != nullptr) + (g.pass_info.second_color != nullptr),
 			.depth_stencil_format = DEPTH_FORMAT,
 			.has_depth_stencil_target = g.pass_info.depth != nullptr,
 		},
@@ -514,16 +515,16 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 
 void gpu_pipeline_use(const GpuPipeline& info) {
 	const auto color = g.pass_info.color ? g.pass_info.color_format : SDL_GPU_TEXTUREFORMAT_INVALID;
-	const bool has_depth = g.pass_info.depth != nullptr;
+	const bool has_second_color = g.pass_info.second_color != nullptr, has_depth = g.pass_info.depth != nullptr;
 	const auto found = std::find_if(g.pipelines.begin(), g.pipelines.end(), [&](const Pipeline& p) {
-		return p.info == info && p.color == color && p.has_depth == has_depth && p.samples == g.pass_info.samples;
+		return p.info == info && p.color == color && p.has_second_color == has_second_color && p.has_depth == has_depth && p.samples == g.pass_info.samples;
 	});
 	if (found != g.pipelines.end()) {
 		SDL_BindGPUGraphicsPipeline(g.pass, found->handle);
 		return;
 	}
 	auto handle = _pipeline_new(info);
-	g.pipelines.push_back(Pipeline { info, color, has_depth, g.pass_info.samples, handle });
+	g.pipelines.push_back(Pipeline { info, color, has_second_color, has_depth, g.pass_info.samples, handle });
 	SDL_BindGPUGraphicsPipeline(g.pass, handle);
 }
 
@@ -635,14 +636,16 @@ void gpu_pass_begin(const GpuPass& info) {
 		_uploads_flush(); // else it would come after something was recorded
 	}
 	g.has_recorded = true;
-	const SDL_GPUColorTargetInfo color {
+	SDL_GPUColorTargetInfo colors[2] {{
 		.texture = info.color,
 		.layer_or_depth_plane = (uint32_t) info.color_layer,
 		.clear_color = {info.clear_color.r, info.clear_color.g, info.clear_color.b, info.clear_color.a},
 		.load_op = info.clears_color ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
 		.store_op = info.resolve ? SDL_GPU_STOREOP_RESOLVE : SDL_GPU_STOREOP_STORE,
 		.resolve_texture = info.resolve,
-	};
+	}};
+	colors[1] = colors[0];
+	colors[1].texture = info.second_color;
 	const SDL_GPUDepthStencilTargetInfo depth {
 		.texture = info.depth,
 		.clear_depth = 0, // infinitely far away
@@ -652,7 +655,7 @@ void gpu_pass_begin(const GpuPass& info) {
 		.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
 	};
 	g.pass_info = info;
-	g.pass = _made(SDL_BeginGPURenderPass(g.commands, &color, info.color != nullptr, info.depth ? &depth : nullptr), "render pass");
+	g.pass = _made(SDL_BeginGPURenderPass(g.commands, colors, uint32_t(info.color != nullptr) + (info.second_color != nullptr), info.depth ? &depth : nullptr), "render pass");
 }
 
 void gpu_pass_end() {

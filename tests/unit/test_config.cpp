@@ -60,7 +60,7 @@ TEST_SUITE(test_settings_from_ysflight) {
 		"VISIBILIT 5000.00m\r\n"
 		"RADARALTI 1000ft\r\n"
 		"ENVIRONME NIGHT\r\n"
-		"CLOUDTYPE FLAT\r\n"
+		"CLOUDTYPE FLAT\r\n" // there are only solid ones
 		"SMOKETIME 20\r\n"
 		"LIGHTSRCD 0.0 2.0 0.0\r\n"
 		"JSWARNING TRUE\r\n" // means nothing to us
@@ -73,7 +73,6 @@ TEST_SUITE(test_settings_from_ysflight) {
 	mu_test(self.default_visibility == 5000);
 	mu_test(std::abs(self.hud.radar_altitude_min - 304.8f) < 0.01f);
 	mu_test(self.default_hour == 0);
-	mu_test(!self.rendering.solid_clouds);
 	mu_test(self.rendering.smoke_secs == 20);
 	mu_test(self.rendering.light_dir == glm::vec3(0, -1, 0)); // up is -y here
 

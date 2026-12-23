@@ -66,6 +66,19 @@ streets and 10 to 40 houses along them come from random numbers of that square.
 
 What a mission, a game mode or a player brings gets a clearing, because no file knows of our trees.
 
+## Clouds
+
+A layer has a bottom, a top and a coverage. A map of 65 km, which repeats, says how much cloud there is at each place, and the coverage decides from which
+value on there is one. That is all the simulation knows. The picture adds billows of 300 m and less by noise in three dimensions.
+
+Rays go through the layers from each second or third pixel, with short steps inside of clouds and long ones outside. At each step a few more towards the sun
+tell how much of its light arrives. The result is light, how much it hides, and the mean and spread of the distance. Everything drawn later takes from these
+what is nearer than itself: aircraft vanish slowly in a cloud, mountains stand out of a closed layer, and the small window works in the same way.
+
+Shadows on the ground are a picture of the same 65 km, seen from the sun, with the altitude at which the light gets lost.
+
+Quality levels change the number of pixels and steps, not where clouds are.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before

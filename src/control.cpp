@@ -239,7 +239,6 @@ static const Property PROPERTIES[] = {
 	{"settings.detail",           1,  0, 2, WORLD_SETTER(world.settings.rendering.detail = v[0])}, // low, medium, high
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
 	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun at noon, +y is down
-	{"settings.solid_clouds",     1,  0, 1, WORLD_SETTER(world.settings.rendering.solid_clouds = v[0] != 0)},
 	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
 	{"settings.mid_air_collision", 1, 0, 1, WORLD_SETTER(world.settings.mid_air_collision = v[0] != 0)},

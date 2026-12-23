@@ -43,12 +43,12 @@ void main() {
 	}
 
 	// Leaves let some light through, and their own ball isn't between them and the sun.
-	float facing = clamp(mix(0.0, 0.25, is_leaf) + mix(1.0, 0.75, is_leaf) * dot(n, frame.light_dir), 0.0, 1.0), up = height_part(place);
+	float facing = clamp(mix(0.0, 0.25, is_leaf) + mix(1.0, 0.75, is_leaf) * dot(n, frame.light_dir), 0.0, 1.0);
 	if (facing > 0.0) {
 		// towards the sun and not along the normal, which goes into the next tree
 		facing *= sunlit(place + frame.light_dir * radius * 0.6 * is_leaf, is_leaf > 0.0 ? frame.light_dir : n);
 	}
-	vec3 light = mix(mix(frame.ambient_ground, frame.ambient, up), frame.ambient_below, 0.5 + 0.5 * n.y)
-		+ mix(frame.sunlight_ground, frame.sunlight, up) * facing + spot_light(place);
+	vec3 light = mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * n.y)
+		+ mix(frame.sunlight_ground, frame.sunlight, height_part(place)) * facing + spot_light(place);
 	out_color = vec4(shown(through_air(color * light, place)), alpha);
 }
