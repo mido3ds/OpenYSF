@@ -1,6 +1,7 @@
 #include <filesystem>
 #include <stdio.h>
 
+#include "src/assets_dir.h"
 #include "src/memory.h"
 #include "test.h"
 
@@ -52,6 +53,7 @@ int main(int argc, char* argv[]) {
 		exact = exact || suite.name == filter;
 	}
 
+	const auto assets_dir = assets_path(".");
 	int passed = 0, skipped = 0;
 	for (const auto& suite : _suites()) {
 		const mu::StrView name = suite.name;
@@ -60,6 +62,7 @@ int main(int argc, char* argv[]) {
 		}
 
 		test_skip_reason = nullptr;
+		assets_dir_set(assets_dir); // suites with fixtures change it
 		suite.fn();
 		if (test_skip_reason) {
 			fmt::print(stderr, "[SKIP] {}: {}\n", name, test_skip_reason);
