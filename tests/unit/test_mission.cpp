@@ -607,6 +607,7 @@ TEST_SUITE(test_mission_formation_takes_off) {
 TEST_SUITE(test_mission_defenders_take_off) {
 	World world {};
 	_world_init(world);
+	world.aircraft_templates["TEST_PLANE"].dat = fixture_path("weapons/fighter.dat"); // without weapons it goes home at once
 	auto mission = _mission_new();
 	mission.aircrafts.push_back(_aircraft_new("DEFENDER", 1, {0, 0, -1500}));
 	auto& defender = mission.aircrafts.back();
@@ -623,7 +624,7 @@ TEST_SUITE(test_mission_defenders_take_off) {
 	pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE});
 	sim_advance(world, 3);
 	mu_test(world.aircrafts[1].pilot.order.task == PilotTask::GO_TO);
-	airfield_put_in_air(world.aircrafts[0], {0, -2000, 8000}, 0, 150);
+	airfield_put_in_air(world.aircrafts[0], {0, -2000, 6000}, 0, 150);
 	pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE});
 	bool fights = false;
 	for (int i = 0; i < 90 && !fights; i++) {
