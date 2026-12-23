@@ -237,6 +237,22 @@ TEST_SUITE(test_hud_long_messages) {
 	mu_test(_shows(world, mu::Str(300, 'X')));
 }
 
+// the letters are ASCII, others lose their accents and are never more than one question mark
+TEST_SUITE(test_hud_messages_are_ascii) {
+	World world {};
+	const auto shown = [&](mu::StrView text) {
+		message_show(world, text);
+		return world.instruments.messages.back().text;
+	};
+	mu_test(shown("Plain text, 100%") == "Plain text, 100%");
+	mu_test(shown("Flieg nach K\u00f6ln, \u00dcbung f\u00fcr \u0141\u00f3d\u017a") == "Flieg nach Koln, Ubung fur Lodz");
+	mu_test(shown("\u201cDon\u2019t\u201d \u2013 na\u00efve") == "\"Don't\" - naive");
+	mu_test(shown("\u6226\u95d8\u6a5f") == "???");
+	mu_test(shown("\U0001F6E9") == "?");
+	mu_test(shown("end \xc3") == "end ?"); // cut in the middle of a letter
+	mu_test(shown("\xbf\xbf\xe3") == "?");
+}
+
 TEST_SUITE(test_hud_warnings) {
 	World world {};
 	auto& plane = _plane(world);

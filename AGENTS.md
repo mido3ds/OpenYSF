@@ -838,7 +838,7 @@ OpenGL wrappers (graphics.h):
   What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
 - Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. The pictures of a briefing are read and
-  not shown, letters that aren't ASCII are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
+  not shown, letters that aren't ASCII lose their accents or are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
   `READINESS`, the numbers of `LANDING_`, `IDANDTAG` and `STARTPOS` mean, they are read, kept and written.
 - Wingmen may touch each other when mountains push the formation up. Who waits on a ship for
   its catapult is moved there at once, nobody taxis on a deck.
