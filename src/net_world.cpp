@@ -19,7 +19,7 @@ double net_time(const World& world) {
 }
 
 NetAircraftState net_state_of(const World& world, const Aircraft& self) {
-	return NetAircraftState {
+	NetAircraftState out {
 		.time = net_time(world),
 		.position = self.translation,
 		.velocity = self.velocity,
@@ -33,6 +33,10 @@ NetAircraftState net_state_of(const World& world, const Aircraft& self) {
 		.smoke_on = self.weapons.smoke_on,
 		.weapon = self.weapons.selected,
 	};
+	for (const auto& turret : self.turrets) {
+		out.turrets.push_back(turret.actual);
+	}
+	return out;
 }
 
 NetPose net_state_at(const NetAircraftState& self, double time) {
@@ -109,6 +113,10 @@ void net_aircraft_advance(World& world, Aircraft& self) {
 	self.controls = controls;
 	aircraft_controls_advance(self.controls, DT);
 	self.engine.speed_percent = state.engine_speed;
+	for (size_t i = 0; i < std::min(self.turrets.size(), state.turrets.size()); i++) {
+		self.turrets[i].command = state.turrets[i];
+		turret_advance(self.turrets[i], DT);
+	}
 
 	// what others read: load factor, wheels on the ground, vapor
 	const float mass = aircraft_mass_total(self);

@@ -106,7 +106,14 @@ TEST_SUITE(test_network_players_see_each_other_fly) {
 	_fly(party.a, {500, -1000, 0}, 0, 100);
 	_fly(party.b, {-500, -1000, 0}, 0, 100);
 	party.wait([&] { return party.a.network.players.size() == 3 && party.b.network.players.size() == 3; });
-	party.run(2);
+	Turret turret {.min = {-3, -0.5f}, .max = {3, 1}};
+	_seen(party.b, "Anna").turrets = _seen(party.server, "Anna").turrets = {turret};
+	turret.command = turret.actual = {-2.5f, 0.75f};
+	_own(party.a).turrets = {turret};
+	party.run(3);
+	for (auto* world : {&party.server, &party.b}) { // where her gunner aims, B gets it from the server
+		mu_test(glm::distance(_seen(*world, "Anna").turrets[0].actual, turret.actual) < 0.01f);
+	}
 
 	for (auto* world : party.all) {
 		mu_test(world->aircrafts.size() == 3);
@@ -739,6 +746,30 @@ TEST_SUITE(test_network_guns) {
 	_run_straight(party, 1.5);
 	mu_test(_own(party.b).damage.destroyed && !_own(party.a).damage.destroyed);
 	mu_test(net_player_find(party.b, anna)->kills == 1 && net_player_find(party.a, bob)->deaths == 1);
+}
+
+// The guns on the ground aim in every world, and only those of the server fire.
+TEST_SUITE(test_network_guns_on_the_ground) {
+	Party party;
+	Turret turret {.min = {-RADIANS_MAX / 2, -1}, .max = {RADIANS_MAX / 2, 1.5f}};
+	turret.weapon = {.kind = WeaponKind::GUN, .rounds = 1000, .interval = 0.1f, .interval_max = 0.1f,
+		.power = 0, .range = 3000, .speed = 900};
+	turret.weapon.anti_air = true;
+	const auto place = party.server.ground_objs[0].translation;
+	for (auto* world : party.all) {
+		world->ground_objs[0].turrets = {turret};
+		world->ground_objs[0].spawn.iff = 3;
+		_fly(*world, place + glm::vec3{1500, -500, 0}, 0, 100);
+	}
+	party.run(3);
+	const auto& at_server = party.server.ground_objs[0].turrets[0];
+	mu_test(at_server.weapon.rounds < 1000);
+	mu_test(std::abs(at_server.actual.x) > 0.5f);
+	for (auto* world : {&party.a, &party.b}) {
+		const auto& here = world->ground_objs[0].turrets[0];
+		mu_test(here.weapon.rounds == 1000);
+		mu_test(glm::distance(here.actual, at_server.actual) < 0.1f);
+	}
 }
 
 TEST_SUITE(test_network_missiles_and_loadouts) {

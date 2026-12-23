@@ -74,7 +74,7 @@ namespace sys {
 			}
 		}
 
-		const bool is_quiet = net_is_client(world.network) || (world.mission.is_running && !world.mission.data.ground_fire);
+		const bool is_quiet = world.mission.is_running && !world.mission.data.ground_fire;
 		for (int i = 0; i < (int) world.ground_objs.size(); i++) {
 			auto& self = world.ground_objs[i];
 			if (self.turrets.empty() || self.damage.destroyed || !self.visible || is_quiet || self.id == world.vehicle.id) {
@@ -94,6 +94,7 @@ namespace sys {
 				} else {
 					turret.command = turret.neutral;
 				}
+				turret.weapon.trigger = turret.weapon.trigger && !net_is_client(world.network); // the server fires, here it only turns
 			}
 		}
 	}

@@ -192,6 +192,11 @@ void net_sync(NetStream& s, NetAircraftState& v) {
 	net_sync(s, v.on_ground);
 	net_sync(s, v.smoke_on);
 	net_sync_enum(s, v.weapon, WeaponKind::NONE);
+	_sync_count(s, v.turrets, NET_TURRETS_MAX);
+	for (auto& turret : v.turrets) {
+		net_sync_16(s, turret.x, -RADIANS_MAX, RADIANS_MAX);
+		net_sync_16(s, turret.y, -RADIANS_MAX, RADIANS_MAX);
+	}
 }
 
 void net_sync(NetStream& s, NetAircraft& v) {

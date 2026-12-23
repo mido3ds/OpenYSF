@@ -92,7 +92,7 @@ scenery (`GroundObj::scenery_index`), and those that came by other means from `G
 | `FLY` | client | x | This is my aircraft from now on: name, token, state. After each start and respawn |
 | `STOP_FLYING` | client | x | I have none |
 | `SELF_DAMAGE` | client | x | I crashed: points, cause |
-| `STATE` | both | | Time, place, speed, acceleration, turning, attitude, controls, team, selected weapon. 20 times a second |
+| `STATE` | both | | Time, place, speed, acceleration, turning, attitude, controls, team, selected weapon, where up to 8 turrets aim. 20 times a second |
 | `SHOT` | both | x | Something was fired: kind, time, place, speed, target. Without R if it's a round of a gun |
 | `LOADOUT` | both | x | What hangs under an aircraft, for the eyes and the radar. Once a second if it changed |
 | `CHAT` | both | x | Name and text. The server fills in the name |
@@ -155,5 +155,6 @@ sends.
 - Goals, score and gates of a mission or a game mode are only at the server. Everybody reads its messages and how it ended.
 - Ground objects without a path of the scenery, like the ones of a mission, move in steps of a metre at the clients.
 - A client can't give orders to aircraft of the server by the radio menu.
-- Turrets of others don't turn, and what a client drops as a tank doesn't hurt.
+- What a client drops as a tank doesn't hurt.
+- Turrets on the ground aim by themselves in every world. Where the driver of a vehicle aims is only seen by him.
 - `SVRRESETTM`, `SENDBLKOUT`, `GROUNDFIRE`, `USEMISSILE` and other rules of `network.cfg`.

@@ -16,7 +16,7 @@
 // ranges below, enums that exist and printable text.
 
 constexpr uint32_t NET_MAGIC = 0x4653594F; // "OYSF", at the start of each packet
-constexpr uint16_t NET_VERSION = 2;        // add 1 when anything in this file changes its meaning
+constexpr uint16_t NET_VERSION = 3;        // add 1 when anything in this file changes its meaning
 
 constexpr size_t NET_PACKET_MAX  = 1200; // bytes, fits in the MTU of all usual networks
 constexpr size_t NET_MESSAGE_MAX = 1000; // bytes of one message
@@ -27,6 +27,7 @@ constexpr size_t NET_REASON_MAX  = 120;
 constexpr size_t NET_ADDRESS_PROOF_SIZE = 256; // bytes of a HELLO at least, more than any answer to it, so nobody can use servers to flood others
 constexpr int NET_PLAYERS_MAX    = 17;   // with the host, as many as YSFLIGHT accepts
 constexpr int NET_CLOUDS_MAX     = 8;
+constexpr int NET_TURRETS_MAX    = 8;    // of one aircraft, no original has more
 
 constexpr float NET_POSITION_MAX = 1e7f, NET_SPEED_MAX = 1e4f, NET_ACCEL_MAX = 1000, NET_OMEGA_MAX = 50;
 
@@ -123,6 +124,7 @@ struct NetAircraftState {
 	int iff;
 	bool on_ground, smoke_on;
 	WeaponKind weapon = WeaponKind::NONE; // that is selected
+	mu::Vec<glm::vec2> turrets; // Turret::actual
 };
 
 struct NetAircraft {
