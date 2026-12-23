@@ -362,6 +362,27 @@ constexpr const char* CAMERA_MODES[] = { // same order as CameraMode
 };
 static_assert(std::size(CAMERA_MODES) == (size_t) CameraMode::COUNT);
 
+static void _put_mission(const World& world, mu::Str& out) {
+	const auto& mission = world.mission;
+	if (!mission.is_running) {
+		_put(out, "mission", nullptr);
+		return;
+	}
+	_open(out, "mission", '{');
+		_put(out, "title", mission.data.title);
+		_put(out, "file", mission.data.file_path);
+		_put(out, "time", world.sim.time - mission.start_time);
+		_open(out, "goals", '[');
+		for (size_t i = 0; i < mission.goals.size(); i++) {
+			_open(out, "", '{');
+				_put(out, "text", mission_goal_text(mission.data.goals[i]));
+				_put(out, "state", mission.goals[i] == MissionGoalState::DONE ? "done" : mission.goals[i] == MissionGoalState::FAILED ? "failed" : "pending");
+			out += '}';
+		}
+		out += ']';
+	out += '}';
+}
+
 static void _put_weapon(mu::Str& out, mu::StrView key, WeaponKind kind) {
 	if (kind == WeaponKind::NONE) {
 		_put(out, key, nullptr);
@@ -401,6 +422,25 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	} else {
 		_put(out, "player", player);
 	}
+
+	_open(out, "result", '{');
+		_put(out, "outcome", flight_outcome_name(world.flight_result.outcome));
+		_put(out, "reason", world.flight_result.reason);
+		_put(out, "score", world.flight_result.score);
+		_put(out, "aircraft_kills", world.flight_result.kills.aircraft);
+		_put(out, "ground_kills", world.flight_result.kills.ground_objs);
+		_put(out, "time", world.flight_result.time);
+	out += '}';
+
+	_put_mission(world, out);
+
+	const auto& replay = world.replay;
+	_open(out, "replay", '{');
+		_put(out, "is_on", replay.is_on);
+		_put(out, "time", replay.is_on ? replay.time - replay.begin : 0);
+		_put(out, "duration", std::max(replay.end - replay.begin, 0.0));
+		_put(out, "speed", replay.is_on ? replay.speed : 0);
+	out += '}';
 
 	const auto menu = menu_shown(world);
 	_open(out, "menu", '{');
@@ -904,7 +944,7 @@ static const Command COMMANDS[] = {
 	{"ground-objects", "", 0, 0, "all ground objects of the world, in the order of their indices", _cmd_ground},
 	{"runways", "", 0, 0, "all runways, both directions of each, and decks where they are now", _cmd_runways},
 
-	{"list", "aircraft|scenery|starts|ground", 1, 1, "names that spawn, load-scenery, start and spawn-ground take",
+	{"list", "aircraft|scenery|starts|ground|missions", 1, 1, "names that spawn, load-scenery, start, spawn-ground and load-mission take",
 		[](World& world, const Args& args, mu::Str& out) -> mu::Str {
 			mu::Vec<mu::Str> names;
 			if      (args[0] == "aircraft") { names = _sorted_names(world.aircraft_templates); }
@@ -913,6 +953,10 @@ static const Command COMMANDS[] = {
 			else if (args[0] == "starts") {
 				for (const auto& start : world.scenery.start_infos) {
 					names.push_back(start.name);
+				}
+			} else if (args[0] == "missions") {
+				for (const auto& path : mission_paths()) {
+					names.push_back(mu::Str(mu::file_get_base_name(path)));
 				}
 			} else {
 				return mu::str_format("no list '{}'", args[0]);
@@ -936,6 +980,60 @@ static const Command COMMANDS[] = {
 			world.scenery.should_be_loaded = true;
 			sim_load(world);
 			return {};
+		}},
+
+	{"load-mission", "<path.yfs>", 1, 1, "fly a mission from the beginning, one of assets/mission by its file name too",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			Mission mission;
+			if (!mission_from_yfs_file(mission_path_find(args[0]), mission)) {
+				return mu::str_format("can't read '{}'", args[0]);
+			}
+			if (!mission_start(world, mission)) {
+				return mu::str_format("'{}' needs a scenery or an aircraft that isn't there", args[0]);
+			}
+			sim_load(world);
+			return {};
+		}},
+
+	{"restart-mission", "", 0, 0, "fly the last mission again",
+		[](World& world, const Args&, mu::Str&) -> mu::Str {
+			if (world.mission.data.scenery.empty() || !mission_start(world, world.mission.data)) {
+				return "there was no mission";
+			}
+			sim_load(world);
+			return {};
+		}},
+
+	{"save-mission", "<path.yfs>", 1, 1, "save the flight as it is now, load-mission goes on with it",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			return mission_save(mission_from_world(world), args[0]) ? mu::Str() : mu::str_format("can't write '{}'", args[0]);
+		}},
+
+	{"replay", "<command>", 1, 1, "start, stop, play, pause, rewind, fast-rewind, fast-forward, very-fast-forward, begin, end, next-aircraft",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str {
+			constexpr std::pair<const char*, ReplayCommand> REPLAY_COMMANDS[] = {
+				{"play", ReplayCommand::PLAY}, {"pause", ReplayCommand::PAUSE}, {"rewind", ReplayCommand::REWIND},
+				{"fast-rewind", ReplayCommand::FAST_REWIND}, {"fast-forward", ReplayCommand::FAST_FORWARD},
+				{"very-fast-forward", ReplayCommand::VERY_FAST_FORWARD}, {"begin", ReplayCommand::TO_BEGIN},
+				{"end", ReplayCommand::TO_END}, {"next-aircraft", ReplayCommand::NEXT_AIRCRAFT},
+			};
+			if (args[0] == "start") {
+				return replay_start(world) ? "" : "there is nothing to replay, or it's shown already";
+			}
+			if (!world.replay.is_on) {
+				return "no replay is shown";
+			}
+			if (args[0] == "stop") {
+				replay_stop(world);
+				return {};
+			}
+			for (const auto& [name, command] : REPLAY_COMMANDS) {
+				if (args[0] == name) {
+					replay_command(world, command);
+					return {};
+				}
+			}
+			return mu::str_format("no command '{}'", args[0]);
 		}},
 
 	{"start", "<name>", 1, 1, "move the aircraft of the player to a start of the scenery",

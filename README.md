@@ -83,6 +83,23 @@ A game controller works like a joystick: left stick, right trigger for the throt
 Not in YSFLIGHT: Enter after a crash. F11 toggles full screen, and the mouse is free for the debug windows as long as the key left of 1 is held.
 The last two only if `ctlassign.cfg` gives them no function.
 
+# Missions
+`open-ysf EscortMission.yfs` flies a mission: a file, or the name of one in `<assets>/mission`.
+`-flyyfs EscortMission.yfs` does the same, as in YSFLIGHT.
+
+# Replay
+Every flight is recorded in memory. There is no menu to watch it yet, only the command `replay start` of `--control`.
+While it is shown these keys do something else than in a flight:
+
+| Key | Function |
+|-----|----------|
+| C, D | Play, pause |
+| X, Z | Rewind, faster |
+| V, B | Forward, faster |
+| Home, End | To the beginning, to the end |
+| F5 | See another aircraft |
+| Escape twice | Go on with the flight |
+
 # Tests
 ```sh
 cmake --build build -j

@@ -4,7 +4,8 @@
 
 static int _usage() {
 	fmt::print(stderr,
-		"usage: open-ysf [--assets <dir with YSFLIGHT files>] [--headless [--size <width>x<height>]] [--control]\n"
+		"usage: open-ysf [<mission.yfs>] [--assets <dir with YSFLIGHT files>] [--headless [--size <width>x<height>]] [--control]\n"
+		"  <mission.yfs>  fly it, a file or the name of one in assets/mission. `-flyyfs <mission.yfs>` is the same\n"
 		"  --headless  hidden window, no sound, draws to a picture of the given size\n"
 		"  --control   obey commands from stdin, one per line, send `help` to list them\n"
 	);
@@ -20,6 +21,7 @@ static bool _parse_size(const char* str, glm::ivec2& out) {
 int main(int argc, char* argv[]) {
 	World world {};
 	bool size_given = false;
+	mu::Str mission_path;
 
 	for (int i = 1; i < argc; i++) {
 		const mu::StrView arg = argv[i];
@@ -32,6 +34,10 @@ int main(int argc, char* argv[]) {
 			i++;
 		} else if (arg == "--control") {
 			world.controlled = true;
+		} else if (arg == "-flyyfs" && i+1 < argc) { // by the manual
+			mission_path = argv[++i];
+		} else if (arg.ends_with(".yfs")) {
+			mission_path = arg;
 		} else {
 			return _usage();
 		}
@@ -47,8 +53,16 @@ int main(int argc, char* argv[]) {
 
 	mu::log_global_logger = (mu::ILogger*) &world.imgui_window_logger;
 
+	Mission mission;
+	if (!mission_path.empty() && !mission_from_yfs_file(mission_path_find(mission_path), mission)) {
+		return 1;
+	}
+
 	game_init(world);
 	mu_defer(game_free(world));
+	if (!mission_path.empty() && mission_start(world, mission)) {
+		sim_load(world);
+	}
 
 	signal_listen(world.signals.quit);
 

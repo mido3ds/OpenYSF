@@ -662,7 +662,8 @@ namespace sys {
 	void aircrafts_load(World& world) {
 		DEF_SYSTEM
 
-		if (const int player = player_index(world); world.events.respawn && player != -1 && world.aircrafts[player].damage.destroyed) {
+		const bool may_respawn = !world.mission.is_running || world.mission.data.can_continue;
+		if (const int player = player_index(world); world.events.respawn && may_respawn && player != -1 && world.aircrafts[player].damage.destroyed) {
 			world.events.respawn = false;
 			world.events.radio_menu = false; // it has the same key
 			aircraft_respawn(world, player);
@@ -715,6 +716,7 @@ namespace sys {
 					aircraft_park(aircraft, ground);
 					aircraft.deck = ground.deck;
 					if (ground.deck != -1) {
+						aircraft.controls.wheel_brake = true; // else the wind blows it off as soon as the ship is fast
 						aircraft.velocity = aircraft.deck_velocity
 							= ground_obj_velocity_at(world.ground_objs[ground.deck], aircraft.translation);
 					}

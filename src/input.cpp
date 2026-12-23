@@ -336,6 +336,10 @@ namespace sys {
 					menus_close(world);
 					continue;
 				}
+				if (replay_takes_key(world, key)) {
+					input.quit_armed = false;
+					continue;
+				}
 				if (const int digit = _digit_of(key); digit != -1 && menu_takes_digit(world, digit)) {
 					self.menu_digit = digit;
 					sub_window_menu_choose(world);
@@ -343,6 +347,11 @@ namespace sys {
 					_button_changed(world, INPUT_KEYBOARD, key, true);
 				}
 
+				if (key == SDLK_ESCAPE && input.quit_armed && world.replay.is_on) {
+					replay_stop(world);
+					input.quit_armed = false;
+					continue;
+				}
 				if (key == SDLK_ESCAPE && input.quit_armed) {
 					signal_fire(world.signals.quit);
 				}
@@ -425,10 +434,17 @@ namespace sys {
 		}
 		if (world.camera.aircraft && world.camera.aircraft->damage.destroyed) {
 			add_message(mu::str_tmpf("DESTROYED: {}", damage_cause_name(world.camera.aircraft->damage.cause)), {0.36f, 0.65f});
-			add_message("Press Enter to start again", {0.27f, 0.60f});
+			if (!world.replay.is_on) {
+				add_message("Press Enter to start again", {0.27f, 0.60f});
+			}
 		}
 		if (world.input.quit_armed) {
-			add_message("Press Escape again to quit", {0.26f, 0.70f});
+			add_message(world.replay.is_on ? "Press Escape again to end the replay" : "Press Escape again to quit", {0.26f, 0.70f});
+		}
+		if (const auto& replay = world.replay; replay.is_on) {
+			const int at = replay.time - replay.begin, all = replay.end - replay.begin;
+			const auto speed = replay.speed == 0 ? mu::Str("PAUSE") : mu::str_format("x{}", replay.speed);
+			add_message(mu::str_tmpf("REPLAY {}:{:02d} / {}:{:02d}  {}", at / 60, at % 60, all / 60, all % 60, speed), {0.33f, 0.04f});
 		}
 	}
 

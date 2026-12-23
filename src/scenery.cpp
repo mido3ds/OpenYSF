@@ -1,6 +1,6 @@
 #include "world.h"
 
-#include "parser.h"
+#include "mission.h"
 
 Scenery scenery_new(const SceneryTemplate& scenery_template) {
 	return Scenery {
@@ -9,50 +9,14 @@ Scenery scenery_new(const SceneryTemplate& scenery_template) {
 	};
 }
 
-// .yfs is a flight, the one that comes with a scenery only has ground objects
-static mu::Vec<GroundObjSpawn> _ground_objs_from_yfs_file(mu::StrView path) {
-	mu::Vec<GroundObjSpawn> out;
-	parser_try(path, [&] {
-		auto parser = parser_from_file(path);
-		bool has_unknown = false;
-		bool in_object = false;
-		while (!parser_finished(parser)) {
-			const bool ok = parser_try(path, [&] {
-				if (parser_accept(parser, "GROUNDOB ")) {
-					in_object = false;
-					out.push_back(GroundObjSpawn { .name = parser_token_str(parser) });
-					in_object = true;
-				} else if (in_object && parser_accept(parser, "GNDPOSIT")) {
-					out.back().pos = parser_token_vec3(parser);
-					out.back().pos.y = -out.back().pos.y; // files have +y up
-				} else if (in_object && parser_accept(parser, "GNDATTIT")) {
-					out.back().rotation = glm::radians(parser_token_vec3(parser));
-				} else if (in_object && parser_accept(parser, "IDENTIFY")) {
-					while (parser_accept(parser, ' ')) {}
-					out.back().iff = parser_token_u8(parser);
-				} else if (in_object && parser_accept(parser, "PRTARGET")) {
-					out.back().is_primary_target = true;
-				} else if (!parser_peek(parser, '\n') && !has_unknown) {
-					has_unknown = true;
-					mu::log_warning("{}:{}: skip '{}', only ground objects are read", path, parser.curr_line+1, parser_token_str(parser));
-				}
-			});
-			if (!ok && in_object) { // nobody knows where it is, the others are fine
-				out.pop_back();
-				in_object = false;
-			}
-			parser_skip_after(parser, '\n');
-		}
-	});
-	return out;
-}
-
 void scenery_load(Scenery& self) {
 	self.ground = {}; // points into the old fields
 	self.root_fld = field_from_fld_file(self.scenery_template.fld);
 	field_load_to_gpu(self.root_fld);
 	if (!self.scenery_template.yfs.empty()) {
-		for (auto& gob : _ground_objs_from_yfs_file(self.scenery_template.yfs)) {
+		Mission mission; // a flight, the one that comes with a scenery only has ground objects
+		mission_from_yfs_file(self.scenery_template.yfs, mission);
+		for (auto& gob : mission.ground_objs) {
 			self.root_fld.gobs.push_back(std::move(gob));
 		}
 	}
@@ -219,6 +183,8 @@ namespace sys {
 		if (self.should_be_loaded) {
 			scenery_unload(self);
 			scenery_load(self);
+			mission_change_scenery(world);
+			replay_clear(world);
 			effects_clear(world);
 			signal_fire(world.signals.scenery_loaded);
 			world.projectiles.clear();

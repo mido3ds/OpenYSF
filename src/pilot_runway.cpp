@@ -85,6 +85,10 @@ float pilot_runway_cost(const World& world, int index, const Runway& runway, flo
 		+ (_clear_to_land(world, index, runway) ? 0 : BUSY_COST);
 }
 
+static float _speed_on_ground(const Aircraft& self) {
+	return glm::dot(self.velocity - self.deck_velocity, aircraft_angles(self).front);
+}
+
 static bool _clear_to_take_off(const World& world, int index) {
 	const auto& runway = world.aircrafts[index].pilot.runway;
 	const float own = _place(runway, world.aircrafts[index].translation).along;
@@ -95,7 +99,9 @@ static bool _clear_to_take_off(const World& world, int index) {
 		}
 		const auto place = _place(runway, other.translation);
 		const float height = runway.touchdown.y - other.translation.y;
-		if (_is_on(runway, place, 0) && height < 60 && (place.along > own - 30 || !aircraft_on_ground(other))) {
+		// a formation waits side by side, and who stands beside or behind isn't in the way
+		const float ahead = _speed_on_ground(other) < SPEED_STOPPED ? 10 : -30;
+		if (_is_on(runway, place, 0) && height < 60 && (place.along > own + ahead || !aircraft_on_ground(other))) {
 			return false;
 		}
 		if (other.pilot.order.task != PilotTask::NONE && other.pilot.phase == PilotPhase::FINAL
@@ -123,10 +129,6 @@ static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 static glm::vec3 _runway_ahead(const Aircraft& self, const Runway& runway, float speed) {
 	const float ahead = std::max(3 * speed, 4 * self.landing_gear.wheelbase);
 	return runway.touchdown + (_place(runway, self.translation).along + ahead) * runway.dir;
-}
-
-static float _speed_on_ground(const Aircraft& self) {
-	return glm::dot(self.velocity - self.deck_velocity, aircraft_angles(self).front);
 }
 
 static void _stand(Aircraft& self) {
@@ -255,7 +257,11 @@ static bool _plan_departure(const World& world, int index, const FlightState& st
 	for (const auto& runway : world.airports.runways) {
 		const auto place = _place(runway, pos);
 		if (_is_on(runway, place, 0) && glm::dot(front, runway.dir) > 0.98f && runway.after - place.along > run) {
+			// from where it stands, because a formation takes off side by side
 			pilot.runway = runway;
+			pilot.runway.touchdown += place.along * runway.dir + place.across * glm::vec3{runway.dir.z, 0, -runway.dir.x};
+			pilot.runway.before += place.along;
+			pilot.runway.after -= place.along;
 			return true;
 		}
 	}

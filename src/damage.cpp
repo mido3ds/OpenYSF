@@ -215,6 +215,7 @@ void aircraft_respawn(World& world, int index) {
 			other.pilot.order.target = fresh.id; // its wingmen come back to it, and its enemies too
 		}
 	}
+	mission_aircraft_respawned(world, self.id, fresh.id);
 	fresh.tag = self.tag;
 	fresh.is_traffic = self.is_traffic;
 	if (index != player_index(world)) {
