@@ -326,13 +326,15 @@ namespace sys {
 				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
 				: glm::translate(translation - gro.translation - world.camera.position);
 
-			// shortcut: the ground around the object is flat and as high as its origin, clip it by the terrain when shadows on
-			// slopes look wrong
+			// shortcut: the ground around the object is a plane through its origin, clip it by the terrain when shadows on hills
+			// look wrong
 			glm::mat4 to_ground;
-			const bool has_shadow = gro.has_shadow && size > SHADOW_MODEL_SIZE && world.settings.rendering.shadows
-				&& world.canvas.atmosphere.shadow_strength > 0.01f
-				&& canvas_shadow_matrix(world, translation, {0, -1, 0}, to_ground);
+			bool has_shadow = gro.has_shadow && size > SHADOW_MODEL_SIZE && world.settings.rendering.shadows
+				&& world.canvas.atmosphere.shadow_strength > 0.01f;
 			if (has_shadow) {
+				const auto surface = scenery_surface_at(world.scenery, translation.x, translation.z);
+				const bool stands_on_it = std::abs(surface.y - translation.y) < 3; // and not on a deck or a roof
+				has_shadow = canvas_shadow_matrix(world, translation, stands_on_it ? surface.normal : glm::vec3{0, -1, 0}, to_ground);
 				to_ground = world.mats.projection_rotation * to_ground;
 			}
 

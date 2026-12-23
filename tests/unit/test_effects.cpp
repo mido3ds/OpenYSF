@@ -1,4 +1,4 @@
-#include "tests/fixtures.h"
+#include "tests/airfield.h"
 #include "tests/test.h"
 
 // a plane high in the air with two smoke generators and tips of wings that leave vapor
@@ -67,6 +67,53 @@ TEST_SUITE(test_effects_trail_is_a_chain) {
 	mu_test(effects_count_trail_points(world) > 0);
 	world.sim.time += 3;
 	mu_test(effects_count_trail_points(world) == 0);
+}
+
+// what a trail looks like: the alpha at both ends and the highest one
+struct TrailLook {
+	float first, last, highest;
+};
+
+static TrailLook _trail_look(World& world) {
+	world.canvas.sprites.list.clear();
+	sys::effects_prepare_render(world);
+	TrailLook out {-1, -1, 0};
+	float nearest = INFINITY, farthest = -INFINITY;
+	for (const auto& sprite : world.canvas.sprites.list) {
+		for (const auto& vertex : sprite.vertices) {
+			if (vertex.position.z < nearest) {
+				nearest = vertex.position.z;
+				out.first = vertex.color.a;
+			}
+			if (vertex.position.z > farthest) {
+				farthest = vertex.position.z;
+				out.last = vertex.color.a;
+			}
+			out.highest = std::max(out.highest, vertex.color.a);
+		}
+	}
+	return out;
+}
+
+TEST_SUITE(test_effects_trail_ends_fade) {
+	World world {};
+	world.headless = true;
+	world.projection.aspect = 1;
+	world.camera.aircraft = nullptr;
+	world.camera.position = {20, 0, -50};
+	world.camera.front = {0, 0, 1};
+	world.camera.target_pos = world.camera.position + world.camera.front;
+	sys::cached_matrices_recalc(world);
+	uint32_t end = 0;
+	for (int i = 0; i <= 60; i++) {
+		world.sim.time += SIM_DT;
+		effects_trail(world, end, { .life = 5, .radius = 1, .growth = 0.5f, .steps = 4 }, {0, 0, 2.0f * i}, {0, 0, 120}, {1, 1, 1, 1});
+	}
+	auto look = _trail_look(world);
+	mu_test(look.first == 0 && look.last > 0.9f && look.highest > 0.9f); // the source is at the last one
+	world.sim.time += 0.1;
+	look = _trail_look(world);
+	mu_test(look.first == 0 && look.last == 0 && look.highest > 0.8f);
 }
 
 TEST_SUITE(test_effects_budget) {
@@ -224,6 +271,40 @@ TEST_SUITE(test_effects_ground_object_shadow) {
 	_step(world, 1);
 	mu_test(world.ground_objs[0].damage.strength == 5);
 	mu_test(count_shadows() == 0);
+}
+
+// on the side of a hill
+TEST_SUITE(test_effects_shadow_on_slope) {
+	World world {};
+	airfield_world_init(world);
+	world.headless = true; // draws things where they are, not on the way from the last step
+	const auto surface = scenery_surface_at(world.scenery, 14000, 0);
+	mu_assert(surface.normal.y > -0.995f);
+	const glm::vec3 place {14000, surface.y, 0};
+	world.ground_objs.push_back(ground_obj_new(world.ground_obj_templates["TEST_TRUCK"], transformation_matrix(place, {})));
+	sim_load(world);
+	world.ground_objs.erase(world.ground_objs.begin(), world.ground_objs.end() - 1);
+	const auto shadow_height = [&](glm::vec3 normal) { // of its highest point above that plane
+		world.camera.aircraft = nullptr;
+		world.camera.position = world.ground_objs[0].translation + glm::vec3{0, -1, -10};
+		world.camera.front = {0, 0, 1};
+		world.camera.target_pos = world.camera.position + world.camera.front;
+		sys::cached_matrices_recalc(world);
+		world.canvas.atmosphere = canvas_atmosphere(world);
+		world.canvas.shadows.list.clear();
+		sys::ground_objs_prepare_render(world);
+		mu_assert(world.canvas.shadows.list.size() == 1);
+		const auto to_eye = glm::inverse(world.mats.projection_rotation) * world.canvas.shadows.list[0].projection_view_model;
+		float highest = 0;
+		for (const auto& vertex : world.ground_objs[0].model.meshes[0].vertices) {
+			const auto p = glm::vec3(to_eye * glm::vec4{vertex, 1}) + world.camera.position;
+			highest = std::max(highest, std::abs(glm::dot(p - world.ground_objs[0].translation, normal)));
+		}
+		return highest;
+	};
+	mu_test(shadow_height(surface.normal) < 0.05f);
+	world.ground_objs[0].translation.y -= 20; // on a roof
+	mu_test(shadow_height({0, -1, 0}) < 0.05f);
 }
 
 TEST_SUITE(test_effects_smoke) {
