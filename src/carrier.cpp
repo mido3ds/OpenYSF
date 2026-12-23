@@ -72,9 +72,9 @@ bool carrier_on_catapult(const World& world, const Aircraft& self) {
 	return _is_over(ship.carrier.catapult, _on_ship(ship, self.translation)) && glm::dot(aircraft_angles(self).front, ship.angles.front) > AIMED;
 }
 
-bool carrier_bring_to_take_off(World& world, Aircraft& self) {
+DeckPlace carrier_bring_to_take_off(World& world, Aircraft& self) {
 	if (self.deck == -1 || self.rotor.exists || self.damage.destroyed) {
-		return false;
+		return DeckPlace::NONE;
 	}
 	const auto& ship = world.ground_objs[self.deck];
 	const auto to_world = local_euler_angles_matrix(ship.angles, ship.translation);
@@ -89,6 +89,13 @@ bool carrier_bring_to_take_off(World& world, Aircraft& self) {
 		const bool lands_to_front = glm::dot(runway.dir, ship.angles.front) > 0;
 		places.push_back(runway.touchdown + (lands_to_front ? FROM_EDGE - runway.before : runway.after - FROM_EDGE) * runway.dir);
 	}
+	const bool stands_there = std::any_of(places.begin(), places.end(), [&self](const glm::vec3& pos) {
+		constexpr float NEAR = 5; // m
+		return glm::length(glm::vec2(pos.x, pos.z) - glm::vec2(self.translation.x, self.translation.z)) < NEAR;
+	});
+	if (places.empty() || stands_there) {
+		return DeckPlace::NONE;
+	}
 	for (const auto& pos : places) {
 		const bool is_free = std::none_of(world.aircrafts.begin(), world.aircrafts.end(), [&](const Aircraft& other) {
 			constexpr float MARGIN = 3; // m
@@ -101,10 +108,10 @@ bool carrier_bring_to_take_off(World& world, Aircraft& self) {
 			self.velocity = self.deck_velocity = ground_obj_velocity_at(ship, pos);
 			self.angular_velocity = {};
 			self.step_start = {self.translation, self.velocity, self.orientation}; // it touched nobody on the way
-			return true;
+			return DeckPlace::THERE;
 		}
 	}
-	return false;
+	return DeckPlace::OCCUPIED;
 }
 
 // m of the deck in front of it

@@ -236,6 +236,45 @@ TEST_SUITE(test_carrier_long_way) {
 	mu_test(std::abs(glm::length(ship.angles.front) - 1) < 1e-6f && std::abs(glm::length(ship.angles.up) - 1) < 1e-6f);
 }
 
+// Who asks the autopilot to take off reads why it doesn't, but only if it never will.
+TEST_SUITE(test_carrier_autopilot_says_why) {
+	constexpr mu::StrView TOO_SHORT = "NO RUNWAY HERE IS LONG ENOUGH";
+	World world {};
+	const int ship = _carrier_world_init(world, 15);
+	world.ground_objs[ship].carrier.catapult = {};
+	pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE});
+	const auto seconds_until_told = [&](World& world, int seconds) {
+		int i = 0;
+		for (; i < seconds && !_was_told(world, TOO_SHORT); i++) {
+			sim_advance(world, 1);
+		}
+		return i;
+	};
+	const int told = seconds_until_told(world, 30);
+	fmt::print(stderr, "told after {} s\n", told);
+	mu_test(told > 4 && told < 15); // it's brought to the end of the deck before that
+	mu_test(world.aircrafts[0].deck == ship);
+
+	// somebody else stands on the only place of the catapult, whoever wants to it waits
+	World busy {};
+	const int carrier = _carrier_world_init(busy, 15);
+	auto& catapult = busy.ground_objs[carrier].carrier.catapult.vertices;
+	catapult.resize(3);
+	busy.aircrafts.push_back(aircraft_new(busy.aircrafts[0].aircraft_template));
+	busy.camera.aircraft = &busy.aircrafts[1];
+	sim_load(busy);
+	busy.aircrafts[0].translation = glm::vec3(local_euler_angles_matrix(busy.ground_objs[carrier].angles, busy.ground_objs[carrier].translation)
+		* glm::vec4((catapult[0] + catapult[1] + catapult[2]) / 3.0f, 1)) - glm::vec3{0, 1, 0};
+	busy.aircrafts[1].translation = busy.ground_objs[carrier].translation + glm::vec3{0, -22, -30};
+	busy.aircrafts[0].should_be_parked = busy.aircrafts[1].should_be_parked = true;
+	sim_advance(busy, SIM_DT);
+	mu_test(busy.aircrafts[0].deck == carrier && busy.aircrafts[1].deck == carrier);
+	pilot_command(busy.aircrafts[1], {.task = PilotTask::CIRCLE});
+	mu_test(seconds_until_told(busy, 20) == 20 && !carrier_on_catapult(busy, busy.aircrafts[1]));
+	busy.aircrafts[0].should_be_removed = true;
+	mu_test(seconds_until_told(busy, 40) == 40 && !aircraft_on_ground(busy.aircrafts[0]));
+}
+
 // a deck without a catapult is long enough for a Harrier, others wait
 TEST_SUITE(test_carrier_harrier) {
 	for (const bool has_nozzle : {false, true}) {
