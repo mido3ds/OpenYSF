@@ -20,7 +20,8 @@ class Modes(unittest.TestCase):
         jet = (assets / "aircraft/jet.dat").read_text().replace("TEST_JET", "TEST_NAVY_JET")
         (assets / "modes/navy_jet.dat").write_text(jet + "ARRESTER 0m -2m -4m\n")
         with open(assets / "aircraft/air_modes.lst", "a") as file:
-            file.write("modes/navy_jet.dat aircraft/plane.dnm aircraft/tetra.srf aircraft/tetra.srf\n")
+            for dat in ("modes/navy_jet.dat", "weapons/fighter.dat"):
+                file.write(f"{dat} aircraft/plane.dnm aircraft/tetra.srf aircraft/tetra.srf\n")
         self.game = harness.fixture_game(assets=assets)
         self.addCleanup(self.game.close)
 
@@ -112,6 +113,14 @@ class Modes(unittest.TestCase):
         self.assert_outcome(state, "success", "ALL ENEMIES ARE SHOT DOWN")
         self.assertEqual(state["result"]["aircraft_kills"], 3)
         self.assertEqual(state["result"]["score"], 800)
+
+    def test_air_combat_by_real_guns(self):
+        """the autopilot against a weaker one of the same kind"""
+        self.begin("air-combat", aircraft="TEST_FIGHTER", opponent="TEST_FIGHTER", opponent_level=1)
+        self.order("dogfight")
+        state = self.play(600)
+        self.assert_outcome(state, "success", "ALL ENEMIES ARE SHOT DOWN")
+        self.assertEqual(state["result"]["aircraft_kills"], 1)
 
     def test_air_combat_lost(self):
         state = self.begin("air-combat")

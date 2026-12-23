@@ -200,6 +200,21 @@ TEST_SUITE(test_mode_intercept_ends) {
 	_start(quiet, {.kind = ModeKind::INTERCEPT, .minutes = 0.2f});
 	sim_advance(quiet, 13);
 	mu_test(quiet.flight_result.outcome == FlightOutcome::SUCCESS && quiet.flight_result.reason == "THE BASE IS SAFE");
+
+	// guns of the base are silent, the player has to do it
+	World guarded {};
+	_init(guarded);
+	guarded.ground_obj_templates["TEST_HOUSE"].dat = fixture_path("modes/flak.dat");
+	mu_test(mode_start(guarded, {.kind = ModeKind::INTERCEPT, .scenery = "TEST_BASE", .aircraft = "TEST_JET"}).empty());
+	sim_advance(guarded, SIM_DT);
+	int guns = 0;
+	for (const auto& ground_obj : guarded.ground_objs) {
+		for (const auto& turret : ground_obj.turrets) {
+			guns++;
+			mu_test(turret.weapon.rounds == 0);
+		}
+	}
+	mu_test(guns == 3);
 }
 
 TEST_SUITE(test_mode_close_air_support) {

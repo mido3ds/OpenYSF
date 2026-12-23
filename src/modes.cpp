@@ -261,7 +261,7 @@ static void _wave_of_aircraft(World& world) {
 		const bool at_player = from_ground && i == 0;
 		_opponent_add(world, name, _in_the_air(place(i), inbound, _speed(self, name)), {
 			.task = is_heavy || settings.attackers.bombs ? PilotTask::BOMBING : PilotTask::GROUND_ATTACK,
-			.target = at_player ? self.player : _next_target(world),
+			.target = at_player ? self.player : _next_target(world), .speed = 0.8f * _speed(self, name),
 		});
 	}
 	for (int i = 0; i < (settings.attackers.escort ? 2 : 0); i++) {
@@ -412,10 +412,13 @@ static void _place_all(World& world) {
 	self.enemy_iff = self.iff == 1 ? 0 : 1;
 
 	if (_has_base(settings.kind)) {
-		for (const auto& other : world.ground_objs) {
+		for (auto& other : world.ground_objs) {
 			if (other.id != self.player && other.spawn.iff == self.iff && other.can_be_target && other.visible && other.race_gate_radius == 0
 				&& other.motion.path.empty() && glm::distance(other.translation, self.base) < BASE_RADIUS) {
 				self.facilities.push_back(other.id);
+				for (auto& turret : other.turrets) {
+					turret.weapon.rounds = 0; // else they win without the player
+				}
 			}
 		}
 		self.wave_time = world.sim.time;

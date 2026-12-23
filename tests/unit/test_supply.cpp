@@ -68,4 +68,22 @@ TEST_SUITE(test_supply_carrier) {
 	self.mass.fuel = 0;
 	_press_home(world);
 	mu_test(self.mass.fuel > 1999 && world.instruments.messages[0].text == "REFUELED AND RELOADED");
+
+	// as many weapons as in the beginning, and not twice
+	self.aircraft_template.dat = fixture_path("weapons/fighter.dat");
+	self.should_be_loaded = self.should_be_parked = true;
+	sim_advance(world, 1);
+	const auto full = self.weapons;
+	mu_test(full.gun_rounds > 0 && full.counts[(int) WeaponKind::AIM9X] > 0 && full.flares > 0);
+	const float mass = aircraft_mass_total(self);
+	aircraft_select_weapon(self, WeaponKind::AIM9X);
+	aircraft_unload_weapons(self);
+	self.weapons.gun_rounds = 0;
+	mu_test(aircraft_mass_total(self) < mass);
+	_press_home(world);
+	mu_test(self.weapons.gun_rounds == full.gun_rounds && self.weapons.flares == full.flares);
+	for (int i = 0; i < WEAPON_KINDS; i++) {
+		mu_test(self.weapons.counts[i] == full.counts[i]);
+	}
+	mu_test(self.weapons.selected == WeaponKind::AIM9X && std::abs(aircraft_mass_total(self) - mass) < 1);
 }
