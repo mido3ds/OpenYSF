@@ -466,12 +466,12 @@ static void _place_all(World& world) {
 	}
 
 	if (settings.kind == ModeKind::AIR_COMBAT || settings.kind == ModeKind::ENDURANCE) {
-		const auto& leader = world.aircrafts[player];
-		const float heading = heading_of(aircraft_angles(leader).front);
-		for (int i = 0; i < settings.opponents; i++) {
+		const float heading = heading_of(aircraft_angles(world.aircrafts[player]).front);
+		const bool is_flying = glm::length(world.aircrafts[player].velocity) > 1;
+		for (int i = 0; i < settings.opponents; i++) { // no references, World::aircrafts moves
 			const auto name = _pick(self, {"FIGHTER", "WW2FIGHTER"});
 			auto start = _start_around_player(world, name);
-			if (glm::length(leader.velocity) > 1) { // they meet head-on
+			if (is_flying) { // they meet head-on
 				const auto ahead = world.aircrafts[player].translation + 8000.0f * heading_dir(heading) + 300.0f * (float) i * heading_dir(heading + RADIANS_MAX / 4);
 				start.position = _above(world, ahead, 500);
 				start.position.y = std::min(start.position.y, world.aircrafts[player].translation.y);
