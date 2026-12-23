@@ -320,6 +320,14 @@ static void _prepare(World& world, ShellScreen screen) {
 	case ShellScreen::MAIN: case ShellScreen::NEW_FLIGHT:
 		self.setup.mode = FlightMode::FREE;
 		break;
+	case ShellScreen::NETWORK:
+		self.setup.mode = FlightMode::FREE;
+		[[fallthrough]];
+	case ShellScreen::PLAYERS:
+		if (self.network.user_name.empty()) {
+			self.network = hook_network_form();
+		}
+		break;
 	case ShellScreen::AIR_COMBAT:        self.setup.mode = FlightMode::COMBAT; break;
 	case ShellScreen::ENDURANCE:         self.setup.mode = FlightMode::ENDURANCE; break;
 	case ShellScreen::INTERCEPT:         self.setup.mode = FlightMode::INTERCEPT; break;
@@ -343,11 +351,6 @@ static void _prepare(World& world, ShellScreen screen) {
 			self.supply.fuel = 100;
 		} else if (const int player = player_index(world); player != -1) {
 			self.supply = supply_usual(world, player);
-		}
-		break;
-	case ShellScreen::NETWORK: case ShellScreen::PLAYERS:
-		if (self.network.user_name.empty()) {
-			self.network = hook_network_form();
 		}
 		break;
 	case ShellScreen::CONTROLS:

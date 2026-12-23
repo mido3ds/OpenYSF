@@ -160,6 +160,17 @@ mu::Str mode_start(World& world, const ModeSettings& settings) {
 	return {};
 }
 
+// guns and missiles on the ground of his own team, else they win without the player
+static void _silence_ground(World& world) {
+	for (auto& ground_obj : world.ground_objs) {
+		if (ground_obj.id != world.mode.player && ground_obj.spawn.iff == world.mode.iff) {
+			for (auto& turret : ground_obj.turrets) {
+				turret.weapon.rounds = 0;
+			}
+		}
+	}
+}
+
 void mode_judge_combat(World& world, const mu::Vec<ObjectId>& opponents) {
 	const auto& player = *world.camera.aircraft;
 	auto& self = world.mode;
@@ -174,6 +185,7 @@ void mode_judge_combat(World& world, const mu::Vec<ObjectId>& opponents) {
 		self.opponents.push_back({ .id = id });
 		self.enemy_iff = world.aircrafts[world_find_aircraft(world, id)].iff;
 	}
+	_silence_ground(world);
 }
 
 void mode_end(World& world) {
@@ -426,15 +438,15 @@ static void _place_all(World& world) {
 		}
 	}
 	self.enemy_iff = self.iff == 1 ? 0 : 1;
+	if (settings.kind != ModeKind::FREE_FLIGHT) {
+		_silence_ground(world);
+	}
 
 	if (_has_base(settings.kind)) {
 		for (auto& other : world.ground_objs) {
 			if (other.id != self.player && other.spawn.iff == self.iff && other.can_be_target && other.visible && other.race_gate_radius == 0
 				&& other.motion.path.empty() && glm::distance(other.translation, self.base) < BASE_RADIUS) {
 				self.facilities.push_back(other.id);
-				for (auto& turret : other.turrets) {
-					turret.weapon.rounds = 0; // else they win without the player
-				}
 			}
 		}
 		self.wave_time = world.sim.time;
@@ -708,7 +720,7 @@ void mode_draw(World& world, const HudPen& pen) {
 	if (text.empty()) {
 		return;
 	}
-	pen_text(pen, text, {-1.2f, 0.92f}, 0.045f);
+	pen_text(pen, text, {0, 0.95f}, 0.04f, PenAlign::CENTER); // above the damage, and beside the weapons
 	if (world.mode.settings.kind == ModeKind::RACE) {
 		race_draw(world, world.mode.race, pen);
 	}

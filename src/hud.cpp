@@ -465,7 +465,7 @@ constexpr glm::vec4 NOTE_COLOR {1, 1, 1, 0.95f};
 // what the player reads whatever he looks at, without an aircraft too
 static void _notes(World& world) {
 	const auto pen = hud_pen_on_picture(world, NOTE_COLOR, _layout_scale(world));
-	float y = 0.83f;
+	float y = 0.81f;
 	for (const auto& message : world.instruments.messages) {
 		pen_text(pen, message.text, {0, y}, 0.045f, PenAlign::CENTER);
 		y -= 0.07f;
@@ -553,7 +553,7 @@ namespace sys {
 		// whatever the player looks at
 		if (world.settings.hud.enabled && aircraft.visible && aircraft.damage.taken > 0) {
 			pen_text(_warning(pen_with(on_picture, NOTE_COLOR)), mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft.damage.taken / aircraft.damage.strength, 100.0f),
-				damage_cause_name(aircraft.damage.cause)), {0, 0.92f}, 0.045f, PenAlign::CENTER);
+				damage_cause_name(aircraft.damage.cause)), {0, 0.88f}, 0.045f, PenAlign::CENTER);
 		}
 		_notes(world);
 	}
