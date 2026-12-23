@@ -28,6 +28,16 @@ static void _button_for(Shell& self, const char* label, ShellRequest request, bo
 	}
 }
 
+static void _button_to_save(World& world) {
+	const auto why_not = hook_flight_why_not_saved(world);
+	if (ui_button(world.shell.ui, "Save flight", why_not.empty())) {
+		shell_open(world, ShellScreen::SAVE);
+	}
+	if (!why_not.empty()) {
+		ui_note(world.shell.ui, why_not);
+	}
+}
+
 static void _draw_main(World& world) {
 	auto& self = world.shell;
 	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0, 0.5f});
@@ -58,7 +68,7 @@ static void _draw_pause(World& world) {
 	if (ui_button(self.ui, "Refuel and reload", hook_supply(world).why_not.empty())) {
 		shell_open(world, ShellScreen::SUPPLY);
 	}
-	_button_to(world, "Save flight", ShellScreen::SAVE);
+	_button_to_save(world);
 	_button_to(world, "Players", ShellScreen::PLAYERS);
 	_button_to(world, "Options", ShellScreen::OPTIONS);
 	_button_to(world, "Keys and joysticks", ShellScreen::CONTROLS);
@@ -98,7 +108,7 @@ static void _draw_result(World& world) {
 	_button_for(self, "Fly again", ShellRequest::RETRY);
 	_button_for(self, "Go on flying", ShellRequest::RESUME, player && !player->damage.destroyed);
 	_button_for(self, "Replay", ShellRequest::REPLAY);
-	_button_to(world, "Save flight", ShellScreen::SAVE);
+	_button_to_save(world);
 }
 
 constexpr mu::StrView OWN_FLIGHT = "My flights/";
