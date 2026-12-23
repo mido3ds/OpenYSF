@@ -3,7 +3,7 @@ Last updated: 2026-12-23
 
 ## Project Overview
 OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
-- Reads native YS formats: `.fld` (terrain), `.stp` (starts), `.dat` (params), `.dnm` (model), `.srf` (mesh)
+- Reads native YS formats: `.fld` (terrain), `.stp` (starts), `.dat` (params), `.dnm` (model), `.srf` (mesh), `.yfs` (missions)
 - Implements full flight model (lift/drag/thrust/weight), CLA/STA animation, scenery hierarchy
 - Stack: SDL2 + OpenGL 3.3 + ImGui + ImPlot + GLAD + FreeType + glm + mu (custom util lib)
 - Main contributor: Mahmoud Adas.
@@ -55,6 +55,10 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/pilot_menu.{h,cpp}` | Autopilot and radio menus |
 | `src/gunners.cpp` | Targets of turrets, those of aircraft and those on the ground |
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
+| `src/mission.{h,cpp}` | `Mission`: read and write `.yfs` files, knows nothing of the world |
+| `src/mission_run.cpp` | `World::mission`: place all of a mission, its crews, events, controller and goals, and make one of the flight as it is now |
+| `src/flight_result.h` | `World::flight_result`: how the flight ended, kills and score |
+| `src/replay.{h,cpp}` | `World::replay`: records every flight in memory and shows it again |
 | `src/weapons.{h,cpp}` | What each weapon is like (`weapon_spec`), lock on, aim, fire, the keys |
 | `src/loadout.cpp` | What aircraft and ground objects carry: `HRDPOINT`, `LOADWEPN`, `INIT*`, turrets, `AAA`, `SAM` and cannons |
 | `src/projectiles.cpp` | How rounds, missiles, bombs and flares fly, seekers, fuses, what they hit, `aircraft_bomb_impact` |
@@ -125,6 +129,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   its `.lst` files into a copy of `tests/fixtures`.
 - `tests/fixtures/weapons/` has a fighter, a bomber, a gunship and an anti-aircraft gun, `tests/weapons.h` puts them in an empty world.
   Guns on the ground and gunners fire by themselves when `iff` differs. `test_assets_weapons` fires all that the original files carry.
+- `tests/fixtures/missions/all_tokens.yfs` has every keyword of missions, `tests/fixtures/mission/` is the directory that the game
+  finds missions in. `test_assets_missions` flies all original ones for a minute, saves them and loads them again.
 - What is on the HUD is in `tests/unit/test_hud.cpp`: `canvas.hud_geoms.list_texts` and `list_lines`, no window needed.
 - Never commit an original file, or a part or a screenshot of one.
 
@@ -155,6 +161,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `ground-objects` what there is to attack. `set aircraft.<index>.iff` (0 to 3) makes enemies of those that have another one.
 - `select-weapon <index> <name>`, `load-weapon <index> <name> <count>` (`none` takes all off but the gun) and `fire <index> [name]` are for
   any aircraft. `state` has `weapons` of each one (selected, counts, locked, kills) and all `projectiles`.
+- `load-mission <path or name>` flies a `.yfs` file, `restart-mission` begins it again, `save-mission <path>` writes the flight as it is
+  now, `list missions` has the names. `state` has `mission` (time, and each goal with its state) and `result`.
+- `replay start` shows the flight again from the beginning, `replay stop` goes on with it, `help` has the rest. While it's on, `step`
+  moves the replay, and `state` is what it shows.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
 - `surface <x> <z>` tells what `scenery_surface_at` knows about a point.
 - `environment.night`, `environment.visibility`, `environment.turbulence` and `environment.clouds` (coverage 0..1, bottom and top in
@@ -173,6 +183,17 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Pilots**: `pilot_command(aircraft, order)` lets a computer fly, `pilot_disengage` ends it. Who moves the stick of the player
   ends it too. Pilots only write `controls`, the commands of turrets and `weapons`, never the place or the speed of an aircraft.
   A new task has a case in `sys::pilots_update`, bends the path by `pilot_steer` or `pilot_follow`, and stays away from the ground.
+- **Missions**: `mission_start(world, mission)` begins one, it brings the scenery and all aircraft with the next `sim_load()`. The
+  mission gives its orders by `pilot_command()`, and leaves a pilot alone who got another one. What it allows and loads is on
+  the aircraft, so nobody has to ask it. It ends when anything else loads a scenery. `mission_from_world()` and `mission_save()`
+  save a flight, with a mission or without.
+- **Result**: `World::flight_result` is the only place that says how a flight ended, for menus and other modes too. Who judges it
+  sets `outcome` once.
+- **Replay**: `replay_record` is the last system of a step. A replay puts the recorded state in the real aircraft and ground
+  objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
+  visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end.
+- **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
+  Pilots don't get out of the way of their own leader.
 - **Ids**: `Aircraft::id` and `GroundObj::id` name one that may be gone, `world_find_aircraft` and `world_find_ground_obj` find it. Indices
   change when something is removed. A respawned aircraft has a new id, and orders about it follow.
 - **Friend or foe**: `iff` of aircraft and ground objects, two are hostile when it differs. That goes for traffic and the radar too.
@@ -316,6 +337,9 @@ struct World {
   Signals                                  // quit, wnd_configs_changed, scenery_loaded
   Events                                   // input (keyboard/mouse/scripts)
   Instruments                              // stations, OBS, warnings, messages of the player
+  MissionRun mission                       // the .yfs file that is flown, and how far it is
+  FlightResult flight_result
+  Replay replay                            // recording of this flight
   Settings                                 // fullscreen, fps limit, rendering options
   Environment { night, visibility, clouds, turbulence }
 
@@ -425,13 +449,16 @@ GroundObj { GroundObjTemplate; Model; DATMap
 loop_timer_update       real time since the last frame, at most 0.25 s
 events_collect          SDL events to Events
 sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
+  replay_advance          in a replay this and nothing else
   sim_load
     scenery_update        load, place fields, fire `scenery_loaded`
     aircrafts_load        start positions, reload, remove
     ground_objs_load      spawn from Field.gobs, reload, remove
+    mission_load          aircraft, loads and weather of a new mission
     airports_load         runways of a new scenery, its traffic
     aircrafts_park        put aircraft on their wheels, on the ground or a deck
   collisions_begin_step   remember where everything is, in step_start
+  mission_update          orders to pilots, events, controller, goals
   aircrafts_update        user controls, menus, pilots, gunners, physics, animation
   ground_objs_update      move ships and vehicles, and who stands on them
   models_handle_collision who touched whom to World::collisions, damage
@@ -440,6 +467,7 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
   weapons_update          lock on, fire what the triggers want
   instruments_update      keys of receivers, menu, radar and HUD, strain by g, warnings, old messages
   effects_update          smoke, fire and trails of all that happened, after everybody else
+  replay_record           what a replay needs, every third step
 render_frame
   projection_update, camera_update, cached_matrices_recalc
   scenery/aircrafts/hud/ground_objs/collisions/effects/clouds _prepare_render
@@ -673,7 +701,8 @@ parser.h → Parser (str, pos, line) + accept/peek/expect/panic/fork
   .fld  → Field tree (recursive: FIELD → GND, SKY..., PCK {TerrMesh/Pict2/FIELD/Surf}, items that place them or have their own data)
           src/field.cpp has a function for each kind of block, keywords can have any order, unknown lines log a warning
   .stp  → StartInfo[] (N ← P IFF/CARRIER ← C POSITION/ATTITUDE/INITSPED/CTLTHROT/CTLLDGEA)
-  .yfs  → GroundObjSpawn[] (GROUNDOB, GNDPOSIT, GNDATTIT, IDENTIFY, PRTARGET), only the file that a scenery has in its list
+  .yfs  → Mission (field, weather, goals, events, aircraft with their loads and intentions, ground objects), a scenery can have one in
+          its list that only brings ground objects
   .dat  → DATMap (key → raw Str; REALPROP n KEY and EXCAMERA "name" folded into key)
   .dnm  → Model (PCK → SRF blocks with FIL/CLA/NST/STA/POS/CNT/REL DEP/NCH)
   .srf  → Mesh (single SURF block: V, F, ZA/GF/ZL/ZZ)
@@ -708,6 +737,12 @@ OpenGL wrappers (graphics.h):
   mountains.
 - Pilots don't fly helicopters, don't use catapults and wires, and don't see ground objects in their way when they taxi.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
+- Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. The pictures of a briefing are read and
+  not shown, letters that aren't ASCII are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
+  `READINESS`, the numbers of `LANDING_`, `IDANDTAG` and `STARTPOS` mean, they are read, kept and written.
+- Wingmen may touch each other when mountains push the formation up. Computer pilots don't leave carriers, the deck is too short.
+- A replay is only in memory, there is no file format for it in the original files. It has no turrets, and after a jump no smoke until
+  some seconds later.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - The start scenery and aircraft are hard coded to `SMALL_MAP` and `YS-11`, or the first by name without them.

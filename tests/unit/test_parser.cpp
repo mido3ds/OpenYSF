@@ -74,6 +74,15 @@ TEST_SUITE(test_parser) {
 	parser_expect(parser, ' ');
 	mu_test(std::abs(parser_token_float(parser) * parser_accept_unit(parser) - 10) < 0.001f);
 	mu_test(parser_finished(parser));
+
+	// of missions: statute miles, seconds, and angles in degrees
+	parser = parser_from_str("10SM 90sec 3.14159265rad", mu::memory::tmp());
+	mu_test(std::abs(parser_token_float(parser) * parser_accept_unit(parser) - 16093.44) < 0.01);
+	parser_expect(parser, ' ');
+	mu_test(parser_token_float(parser) * parser_accept_unit(parser) == 90);
+	parser_expect(parser, ' ');
+	mu_test(std::abs(parser_token_float(parser) * parser_accept_unit(parser) - 180) < 0.001);
+	mu_test(parser_finished(parser));
 }
 
 TEST_SUITE(test_parser_fork) {
