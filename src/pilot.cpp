@@ -193,6 +193,20 @@ void pilot_avoid_terrain(const World& world, Aircraft& self, const FlightState& 
 	}
 }
 
+// who leads the formation that it flies in, itself if it's alone
+static ObjectId _formation_leader(const World& world, const Aircraft& self) {
+	const Aircraft* leader = &self;
+	for (int i = 0; i < (int) world.aircrafts.size(); i++) { // not forever, two may follow each other
+		const auto& order = leader->pilot.order;
+		const int next = order.task == PilotTask::FORMATION || order.task == PilotTask::COVER ? world_find_aircraft(world, order.target) : -1;
+		if (next == -1) {
+			break;
+		}
+		leader = &world.aircrafts[next];
+	}
+	return leader->id;
+}
+
 // Go over or under who comes too near. by_plan: id of one that it wants to be near
 static void _avoid_aircraft(const World& world, int index, Course& course, ObjectId by_plan) {
 	const auto& self = world.aircrafts[index];
@@ -209,7 +223,7 @@ static void _avoid_aircraft(const World& world, int index, Course& course, Objec
 			continue;
 		}
 		const float time = closing / glm::length2(velocity);
-		if (time < SECONDS && glm::length(way + time * velocity) < DISTANCE) {
+		if (time < SECONDS && glm::length(way + time * velocity) < DISTANCE && _formation_leader(world, self) != _formation_leader(world, other)) {
 			const bool goes_up = way.y > 0 || (way.y == 0 && self.id > other.id); // y is down
 			course.climb = goes_up ? std::max(course.climb, 0.0f) + 6 : std::min(course.climb, 0.0f) - 6;
 			course.track += 0.4f;
@@ -346,7 +360,14 @@ static void _fly_formation(World& world, int index, const FlightState& state) {
 	const auto front = heading_dir(heading_of(leader.velocity));
 	const auto right = glm::vec3{front.z, 0, -front.x};
 	const auto offset = pilot.order.position.x * right + pilot.order.position.y * glm::vec3{0, 1, 0} + pilot.order.position.z * front;
-	const auto way = leader.translation + offset - self.translation;
+	auto way = leader.translation + offset - self.translation;
+
+	// Each one comes from another height above the leader, because they don't get out of the way of each other.
+	constexpr float LAYER = 25, IN_PLACE = 25, FAR = 125;
+	const auto formation = _formation_leader(world, self);
+	const int before = std::count_if(world.aircrafts.begin(), world.aircrafts.begin() + index,
+		[&](const auto& other) { return _formation_leader(world, other) == formation; });
+	way.y -= LAYER * std::max(before, 1) * clamp((glm::length(glm::vec2(way.x, way.z)) - IN_PLACE) / (FAR - IN_PLACE), 0.0f, 1.0f);
 	const float distance = glm::length(way);
 
 	constexpr float NEAR = 800;
