@@ -395,6 +395,43 @@ TEST_SUITE(test_network_other_scenery) {
 	mu_test(net_is_client(party.b.network));
 }
 
+// Whoever joins in the step after another scenery came must not get what was in the old one.
+TEST_SUITE(test_network_join_while_the_scenery_changes) {
+	Party party(1);
+	auto& server = party.server;
+	auto& templates = server.scenery_templates;
+	const auto airfield = templates["TEST_AIRFIELD"];
+	auto field = templates["TEST_FIELD"];
+	field.name = "TEST_FIELD";
+	field.fld = fixture_path("scenery/hills.fld"); // has no ground objects at all
+	for (auto* world : {&server, &party.a}) {
+		world->scenery_templates["TEST_FIELD"] = field;
+	}
+	for (int i = 0; i < 6; i++) {
+		World late {};
+		Party::init_world(late);
+		late.scenery_templates["TEST_FIELD"] = field;
+		mu_test(net_join(late, {.name = "Late", .host = "127.0.0.1", .port = server.network.options.port}).empty());
+		party.all.push_back(&late);
+		for (int frame = 0; frame < 200 && server.network.server.peers.size() < 2; frame++) {
+			// another one in each frame, that is there already when the packet comes, or only chosen
+			server.scenery.scenery_template = server.scenery.scenery_template.name == "TEST_FIELD" ? airfield : field;
+			server.scenery.should_be_loaded = true;
+			if ((frame + i) % 3 != 0) {
+				sim_load(server);
+			}
+			party.frame();
+			time_delay_millis(1);
+		}
+		mu_test(server.network.server.peers.size() == 2);
+		party.wait([&] { return late.scenery.scenery_template.name == server.scenery.scenery_template.name && net_is_client(late.network)
+			&& late.ground_objs.size() == server.ground_objs.size() && party.a.ground_objs.size() == server.ground_objs.size(); });
+		net_leave(late);
+		party.all.pop_back();
+		party.wait([&] { return server.network.server.peers.size() == 1; });
+	}
+}
+
 template<typename T>
 static std::pair<NetMessage, mu::Vec<uint8_t>> _message(NetMessage kind, T message) {
 	mu::Vec<uint8_t> bytes;

@@ -144,6 +144,55 @@ static void _peers_remove_gone(World& world) {
 	}
 }
 
+// Ground objects that came or are gone, whatever made them. tell: the clients, else only remember them
+static void _ground_objs_update(World& world, bool tell = true) {
+	auto& net = world.network;
+	auto& known = net.server.known_ground;
+	const bool is_same = std::equal(known.begin(), known.end(), world.ground_objs.begin(), world.ground_objs.end(),
+		[](const NetKnownGround& a, const GroundObj& b) { return a.id == b.id && !b.should_be_removed; });
+	if (is_same) {
+		return;
+	}
+	mu::Vec<NetKnownGround> now;
+	for (auto& ground_obj : world.ground_objs) {
+		if (ground_obj.should_be_removed) {
+			continue;
+		}
+		const bool is_new = std::none_of(known.begin(), known.end(), [&](const NetKnownGround& other) { return other.id == ground_obj.id; });
+		if (ground_obj.scenery_index == -1) {
+			ground_obj.scenery_index = GROUND_OBJ_NEW + ground_obj.id;
+		}
+		if (is_new && tell) {
+			_tell_all(net, NetMessage::GROUND_OBJ, _ground_obj_message(ground_obj));
+		}
+		now.push_back({.id = ground_obj.id, .index = ground_obj.scenery_index});
+	}
+	for (const auto& gone : known) {
+		if (tell && std::none_of(now.begin(), now.end(), [&](const NetKnownGround& other) { return other.id == gone.id; })) {
+			_tell_all(net, NetMessage::GROUND_OBJ_GONE, (uint32_t) gone.index);
+		}
+	}
+	known = std::move(now);
+}
+
+// everybody has to load another scenery
+static void _scenery_update(World& world) {
+	auto& net = world.network;
+	auto& self = net.server;
+	if (self.scenery_loads == world.scenery.loads) {
+		return;
+	}
+	self.scenery_loads = world.scenery.loads;
+	self.known.clear(); // they are sent again
+	self.known_ground.clear();
+	_ground_objs_update(world, false); // it's a part of the welcome
+	net.shots.clear();
+	for (auto& peer : self.peers) {
+		_puppet_remove(world, peer); // they come back when they are there
+		_welcome_send(world, peer);
+	}
+}
+
 ///////////////////////////// join /////////////////////////////
 
 // Only who gets the packets of an address can know it, so nobody can join in the name of another one.
@@ -183,6 +232,9 @@ static void _handle_join(World& world, const NetAddress& from, uint64_t salt, ui
 	if (cookie != _cookie(net, from, salt, period) && (period == 0 || cookie != _cookie(net, from, salt, period - 1))) {
 		return;
 	}
+	if (world.scenery.should_be_loaded) {
+		return; // he asks again, and gets that one
+	}
 	for (auto& peer : self.peers) {
 		if (peer.address == from) {
 			if (peer.salt != salt) {
@@ -209,6 +261,7 @@ static void _handle_join(World& world, const NetAddress& from, uint64_t salt, ui
 		return;
 	}
 
+	_scenery_update(world); // this step may have loaded another one, the others have to know before he does
 	net.players.push_back(NetPlayer { .id = id, .name = _name_free(net, net_text_clean(name, NET_NAME_MAX, "Pilot")) });
 	auto& peer = self.peers.emplace_back(NetPeer { .address = from, .salt = salt, .player = id });
 	peer.channel.session = cookie;
@@ -407,55 +460,6 @@ void net_server_receive(World& world, const NetAddress& from, NetPacketKind kind
 }
 
 ///////////////////////////// frame /////////////////////////////
-
-// Ground objects that came or are gone, whatever made them. tell: the clients, else only remember them
-static void _ground_objs_update(World& world, bool tell = true) {
-	auto& net = world.network;
-	auto& known = net.server.known_ground;
-	const bool is_same = std::equal(known.begin(), known.end(), world.ground_objs.begin(), world.ground_objs.end(),
-		[](const NetKnownGround& a, const GroundObj& b) { return a.id == b.id && !b.should_be_removed; });
-	if (is_same) {
-		return;
-	}
-	mu::Vec<NetKnownGround> now;
-	for (auto& ground_obj : world.ground_objs) {
-		if (ground_obj.should_be_removed) {
-			continue;
-		}
-		const bool is_new = std::none_of(known.begin(), known.end(), [&](const NetKnownGround& other) { return other.id == ground_obj.id; });
-		if (ground_obj.scenery_index == -1) {
-			ground_obj.scenery_index = GROUND_OBJ_NEW + ground_obj.id;
-		}
-		if (is_new && tell) {
-			_tell_all(net, NetMessage::GROUND_OBJ, _ground_obj_message(ground_obj));
-		}
-		now.push_back({.id = ground_obj.id, .index = ground_obj.scenery_index});
-	}
-	for (const auto& gone : known) {
-		if (tell && std::none_of(now.begin(), now.end(), [&](const NetKnownGround& other) { return other.id == gone.id; })) {
-			_tell_all(net, NetMessage::GROUND_OBJ_GONE, (uint32_t) gone.index);
-		}
-	}
-	known = std::move(now);
-}
-
-// everybody has to load another scenery
-static void _scenery_update(World& world) {
-	auto& net = world.network;
-	auto& self = net.server;
-	if (self.scenery_loads == world.scenery.loads) {
-		return;
-	}
-	self.scenery_loads = world.scenery.loads;
-	self.known.clear(); // they are sent again
-	self.known_ground.clear();
-	_ground_objs_update(world, false); // it's a part of the welcome
-	net.shots.clear();
-	for (auto& peer : self.peers) {
-		_puppet_remove(world, peer); // they come back when they are there
-		_welcome_send(world, peer);
-	}
-}
 
 // aircraft that came or are gone, whatever made them
 static void _aircraft_update(World& world) {
