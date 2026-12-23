@@ -110,7 +110,7 @@ static const ButtonFunction BUTTON_FUNCTIONS[] = {
 	{"OPENAUTOPILOTMENU", &Events::autopilot_menu,        ButtonFunction::ONCE},
 	{"OPENRADIOCOMMMENU", &Events::radio_menu,            ButtonFunction::ONCE},
 	{"OPENSUBWINDOWMENU", &Events::sub_window_menu,       ButtonFunction::ONCE_CAMERA},
-	{"OPENSUPPLYDLG"},
+	{"OPENSUPPLYDLG",     &Events::supply,                ButtonFunction::ONCE},
 	{"INFLIGHTCFG"},
 	{"INFLTMESSAGE"},
 };

@@ -57,6 +57,9 @@ struct GroundObj {
 	mu::Vec<Turret> turrets; // and guns, cannon and launchers
 	bool can_be_target = true; // GAMEOBJE of .dat, trees aren't
 	glm::vec3 aim_at;        // in it, where to shoot at
+	struct {
+		bool fuel, ammo;     // SPLYFUEL and SPLYAMMO of .dat, for who stands next to it or on its deck
+	} supplies;
 	float min_damage; // MINIDAMG of .dat, hits that aren't stronger do nothing
 
 	// when the current simulation step began, see Aircraft::step_start

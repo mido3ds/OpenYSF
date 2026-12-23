@@ -85,6 +85,7 @@ struct Events {
 	bool nav_menu, adf_menu, nav_switch; // stations of NAV1, NAV2, ADF and heading bug in turn, or of ADF. NAV1 or NAV2 is current
 	bool hud_color_cycle, velocity_vector_toggle;
 	int turret_mouse_dx, turret_mouse_dy;
+	bool supply;  // fuel and weapons for the player
 	bool respawn; // the player, if it's destroyed
 	bool autopilot_menu, radio_menu;
 	std::optional<int> menu_digit; // 0..9, for the menu that is open, see menu_takes_digit(). Then the key does nothing else
@@ -441,6 +442,7 @@ namespace sys {
 	void weapons_prepare_render(World& world);
 	void weapons_free(World& world);
 
+	void supply_update(World& world);
 	void instruments_update(World& world);
 	void hud_prepare_render(World& world);
 

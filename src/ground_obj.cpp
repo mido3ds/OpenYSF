@@ -54,6 +54,9 @@ void ground_obj_load(GroundObj& self) {
 	self.has_shadow = !datmap_get_bool(self.dat, "NOSHADOW", false);
 	self.glide_slope = glide_slope_from_nav_aid(self.nav_aid, self.deck);
 	self.carrier = carrier_gear_from_dat(self.dat);
+	// SPLYFUEL TRUE
+	// SPLYAMMO TRUE
+	self.supplies = {datmap_get_bool(self.dat, "SPLYFUEL", false), datmap_get_bool(self.dat, "SPLYAMMO", false)};
 	_motion_load(self);
 
 	self.should_be_loaded = false;
