@@ -111,7 +111,7 @@ glm::vec3 carrier_pull(World& world, Aircraft& self) {
 			break;
 		}
 		if (ready && !pull.was_ready && speed < STANDS) {
-			_say(world, self, "ON THE CATAPULT: FULL THROTTLE, THEN RELEASE THE BRAKE");
+			_say(world, self, controls.wheel_brake ? "ON THE CATAPULT: FULL THROTTLE, THEN RELEASE THE BRAKE" : "ON THE CATAPULT: FULL THROTTLE TO LAUNCH");
 		}
 		pull.was_ready = ready;
 
