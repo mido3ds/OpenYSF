@@ -16,7 +16,7 @@ mu::StrView pilot_task_name(PilotTask task) {
 			return pair.name;
 		}
 	}
-	mu_unreachable();
+	return "";
 }
 
 PilotTask pilot_task_from_name(mu::StrView name) {

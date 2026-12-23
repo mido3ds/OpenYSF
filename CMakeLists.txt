@@ -185,6 +185,7 @@ target_link_libraries(open-ysf-tests PRIVATE open-ysf-lib)
 # not src/ itself, its math.h would hide the standard one
 target_include_directories(open-ysf-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(open-ysf-tests PRIVATE OPENYSF_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+target_compile_options(open-ysf-tests PRIVATE -UNDEBUG) # mu_assert() of the tests must check in a Release build too
 
 # the executable lists its own suites, one ctest test for each
 enable_testing()
