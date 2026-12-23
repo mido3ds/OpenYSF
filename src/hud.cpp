@@ -469,6 +469,7 @@ static void _notes(World& world) {
 		pen_text(pen, message.text, {0, y}, 0.045f, PenAlign::CENTER);
 		y -= 0.07f;
 	}
+	mode_draw(world, pen);
 	if (const auto menu = menu_shown(world); !menu.rows.empty()) {
 		_menu(pen, menu);
 	}

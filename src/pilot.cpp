@@ -5,7 +5,7 @@
 
 constexpr struct { PilotTask task; mu::StrView name; } TASK_NAMES[] = {
 	{PilotTask::NONE, "none"}, {PilotTask::CIRCLE, "circle"}, {PilotTask::STRAIGHT, "straight"},
-	{PilotTask::HEADING, "heading"}, {PilotTask::GO_TO, "go-to"}, {PilotTask::ROUTE, "route"},
+	{PilotTask::HEADING, "heading"}, {PilotTask::GO_TO, "go-to"}, {PilotTask::FLY_OVER, "fly-over"}, {PilotTask::ROUTE, "route"},
 	{PilotTask::LAND, "land"}, {PilotTask::FORMATION, "formation"}, {PilotTask::DOGFIGHT, "dogfight"},
 	{PilotTask::COVER, "cover"}, {PilotTask::GROUND_ATTACK, "ground-attack"}, {PilotTask::BOMBING, "bombing"},
 };
@@ -413,6 +413,15 @@ static void _fly(World& world, int index, const FlightState& state) {
 		pilot_hold(world, index, state, pilot.center, pilot.altitude,
 			pilot.order.task == PilotTask::GO_TO && pilot.order.speed <= 0 ? pilot_cruise_speed(pilot, state) : speed);
 		break;
+
+	case PilotTask::FLY_OVER: {
+		const float fast = pilot.order.speed > 0 ? speed : pilot_cruise_speed(pilot, state);
+		pilot_follow_safely(world, index, state, {
+			.track = heading_of(pilot.order.position - self.translation), .climb = pilot_climb_to(state, pilot.altitude, fast), .speed = fast,
+			.bank_max = 1.1f, .may_use_afterburner = true,
+		}, 60);
+		break;
+	}
 
 	case PilotTask::STRAIGHT:
 	case PilotTask::HEADING: {

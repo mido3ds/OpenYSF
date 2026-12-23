@@ -48,6 +48,12 @@ void ground_obj_load(GroundObj& self) {
 	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
 	ground_obj_load_crash(self);
+	// RACECHKP TRUE                 of a gate, HTRADIUS is its size
+	self.race_gate_radius = 0;
+	if (datmap_get_bool(self.dat, "RACECHKP", false)) {
+		datmap_get_floats(self.dat, "HTRADIUS", {&self.race_gate_radius});
+		self.collision_model = {};
+	}
 	self.nav_aid = nav_aid_from_dat(self.dat);
 	self.burning = 0;
 	// NOSHADOW TRUE

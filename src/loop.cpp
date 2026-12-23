@@ -53,10 +53,14 @@ void game_free(World& world) {
 }
 
 void sim_load(World& world) {
+	if (world.scenery.should_be_loaded && !world.mode.should_be_placed) {
+		mode_end(world); // it's another flight
+	}
 	sys::scenery_update(world);
 	sys::aircrafts_load(world);
 	sys::ground_objs_load(world);
 	sys::airports_load(world);
+	sys::mode_load(world);
 	sys::aircrafts_park(world); // on decks too
 
 	world.collisions.clear(); // has indices of what may be gone
@@ -71,6 +75,7 @@ static void _sim_step(World& world) {
 	sys::models_handle_collision(world);
 	sys::aircrafts_handle_crashes(world);
 	sys::supply_update(world);
+	sys::mode_update(world); // after all that damages
 	sys::instruments_update(world);
 	sys::effects_update(world);
 

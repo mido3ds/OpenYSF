@@ -1,0 +1,5 @@
+REM a made up gate of a race, not from YSFLIGHT
+IDENTIFY TEST_GATE
+STRENGTH 1
+HTRADIUS 300m
+RACECHKP TRUE

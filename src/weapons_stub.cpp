@@ -14,6 +14,9 @@ bool aircraft_select_weapon(Aircraft& self, WeaponKind kind) {
 void aircraft_load_weapons(Aircraft&) {
 }
 
+void aircraft_unload_weapons(Aircraft&) {
+}
+
 bool world_target_at(const World& world, ObjectId target, glm::vec3& position, glm::vec3& velocity) {
 	if (const int i = world_find_aircraft(world, target); i != -1 && !world.aircrafts[i].damage.destroyed) {
 		position = world.aircrafts[i].translation;

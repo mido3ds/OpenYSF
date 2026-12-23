@@ -17,6 +17,7 @@ enum class PilotTask {
 	STRAIGHT,      // and level
 	HEADING,       // to PilotOrder::heading
 	GO_TO,         // to PilotOrder::position, and circle there
+	FLY_OVER,      // to PilotOrder::position by the shortest way and with steep turns, for races
 	ROUTE,         // from one point of AirRoute PilotOrder::name to the next forever, lands at its airports
 	LAND,          // on the runway or ship PilotOrder::name, or on the nearest one, and stay there
 	FORMATION,     // fly at PilotOrder::position from the aircraft PilotOrder::target
@@ -62,6 +63,7 @@ mu::StrView pilot_phase_name(PilotPhase phase);
 struct Pilot {
 	PilotOrder order;
 	bool ignores_radio;  // AIRFLAGS 1: traffic of the scenery
+	float skill = 1;     // of the g that the aircraft can, how much it dares in a fight
 	bool returns_to_base = true; // lands when fuel or weapons run out, unless it's the autopilot of the player
 
 	PilotPhase phase;
