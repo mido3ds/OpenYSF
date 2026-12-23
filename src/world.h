@@ -19,6 +19,7 @@
 #include "ground_obj.h"
 #include "aircraft.h"
 #include "effects.h"
+#include "flight_result.h"
 #include "instruments.h"
 #include "pilot_menu.h"
 #include "airport.h"
@@ -283,6 +284,7 @@ struct World {
 	glm::vec3 wind; // m/s, where the air goes to, without turbulence, see wind_at()
 	Environment environment;
 	Instruments instruments; // of the player
+	FlightResult flight_result;
 
 	mu::Vec<Collision> collisions; // of the last simulation step
 	Effects effects;

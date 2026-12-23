@@ -383,6 +383,15 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "player", player);
 	}
 
+	_open(out, "result", '{');
+		_put(out, "outcome", flight_outcome_name(world.flight_result.outcome));
+		_put(out, "reason", world.flight_result.reason);
+		_put(out, "score", world.flight_result.score);
+		_put(out, "aircraft_kills", world.flight_result.kills.aircraft);
+		_put(out, "ground_kills", world.flight_result.kills.ground_objs);
+		_put(out, "time", world.flight_result.time);
+	out += '}';
+
 	const auto menu = pilot_menu_text(world);
 	_open(out, "pilot_menu", '{');
 		_put(out, "title", menu.title);
