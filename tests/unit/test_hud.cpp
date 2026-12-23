@@ -417,6 +417,18 @@ TEST_SUITE(test_hud_panel_draws) {
 	}
 	mu_test(!_shows(world, "GEAR DOWN")); // no HUD
 
+	// INITZOOM doesn't cut gauges off, the wheel of the mouse does
+	const auto scale = [&] {
+		sys::cached_matrices_recalc(world);
+		return world.mats.projection[1][1];
+	};
+	const float fits = scale();
+	plane.initial_zoom = 2;
+	mu_test(almost_equal(scale(), fits));
+	world.camera.zoom_steps[(int) CameraMode::Cockpit] = 7;
+	mu_test(scale() > 1.9f * fits);
+	world.camera.zoom_steps[(int) CameraMode::Cockpit] = 0;
+
 	// what the panel doesn't have is next to it
 	world.ground_objs.push_back(ground_obj_new(GroundObjTemplate {
 		.short_name = "VD", .dat = fixture_path("instruments/vordme.dat"), .main = fixture_path("aircraft/tetra.srf"),

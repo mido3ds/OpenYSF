@@ -575,7 +575,11 @@ namespace sys {
 		self.view_inverse = glm::inverse(self.view);
 
 		auto lens = proj;
-		lens.fovy = hud_panel_in_view(world) ? hud_panel_fovy(world) : proj.fovy;
+		if (hud_panel_in_view(world)) {
+			lens.fovy = hud_panel_fovy(world);
+			proj.magnification /= camera.aircraft->initial_zoom; // INITZOOM would cut the gauges off, that fit in now
+			lens.magnification = proj.magnification;
+		}
 		self.projection = projection_calc_mat(lens);
 		self.projection_inverse = glm::inverse(self.projection);
 
