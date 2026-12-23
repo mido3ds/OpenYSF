@@ -239,10 +239,10 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 	self.stars = glm::smoothstep(0.1f, 0.25f, -sun_up);
 
 	// shortcut: always a full moon, which is where the sun was twelve hours before
-	const bool is_moon = _luminance(here.sun) * exposure < 0.0001f;
+	const bool is_moon = sun_up < -0.08f; // from 20 km high one doesn't see the sun anymore. The same for all altitudes, both views share shadows
 	self.light_dir = is_moon ? -self.sun_dir : self.sun_dir;
 	const auto light = [&](const Light& of, glm::vec3& sunlight, glm::vec3& ambient) {
-		sunlight = is_moon ? glm::vec3{0.028f, 0.037f, 0.056f} * glm::smoothstep(0.05f, 0.2f, -sun_up) : of.sun * exposure;
+		sunlight = is_moon ? glm::vec3{0.028f, 0.037f, 0.056f} * glm::smoothstep(0.08f, 0.2f, -sun_up) : of.sun * exposure;
 		ambient = of.blue * exposure + glm::vec3{0.018f, 0.028f, 0.050f} * glm::smoothstep(0.0f, 0.2f, -sun_up);
 	};
 	light(on_ground, self.sunlight_ground, self.ambient_ground);
@@ -745,11 +745,7 @@ static void _view_begin(World& world, bool is_first) {
 	_shadows_draw(world);
 	_frame_uniforms_set(world);
 	if (atmosphere.clouds_count > 0) {
-		constexpr float RANGE = 90000; // metres
-		const auto& settings = world.settings.rendering;
-		// the haze leaves a hundredth there
-		cloud_pictures_draw(canvas.clouds, canvas.target.view_size, settings.detail, settings.fog_enabled ? std::min(RANGE, 1.3f * world.environment.visibility) : RANGE,
-			canvas.sky.view, canvas.shadows.texture, canvas.white_texture);
+		cloud_pictures_draw(canvas.clouds, canvas.target.view_size, world.settings.rendering.detail, canvas.sky.view, canvas.shadows.texture, canvas.white_texture);
 	}
 }
 

@@ -1,3 +1,7 @@
+#include <SDL3/SDL.h>
+#include <glm/gtc/packing.hpp>
+
+#include "src/clouds.h"
 #include "tests/fixtures.h"
 #include "tests/test.h"
 
@@ -91,4 +95,51 @@ TEST_SUITE(test_weather_clouds) {
 	world.wind = {10, 0, 0};
 	world.sim.time = 300;
 	mu_test(almost_equal(cloud_density_at(world, pos + glm::vec3{3000, 0, 0}), density));
+}
+
+// The shadows of clouds from straight above show where the shaders think that they are.
+TEST_SUITE(test_weather_picture_of_clouds_agrees_with_the_simulation) {
+	mu_test(SDL_Init(SDL_INIT_VIDEO));
+	mu_test(gpu_init(nullptr).empty());
+	CloudPictures pictures {};
+	const auto shadows_of = [&](const mu::Arr<glm::vec4, 4>& layers, int count) {
+		gpu_frame_begin();
+		cloud_pictures_update(pictures, layers, count, {0, 0}, {64, 64}, 0);
+		gpu_frame_split();
+		gpu_frame_end(nullptr, {});
+		mu::Vec<uint8_t> bytes;
+		gpu_frame_begin();
+		mu_test(gpu_frame_end_and_read(pictures.shadow.handle, {1024, 1024}, bytes, 8));
+		return bytes;
+	};
+	// red, green and blue, see clouds_shadow.frag
+	const auto pixel = [](const mu::Vec<uint8_t>& bytes, int x, int y) {
+		uint16_t halves[4];
+		memcpy(halves, &bytes[(y * 1024 + x) * 8], 8);
+		return glm::vec3{glm::unpackHalf1x16(halves[0]), glm::unpackHalf1x16(halves[1]), glm::unpackHalf1x16(halves[2])};
+	};
+
+	World world {};
+	world.environment.clouds.push_back(CloudLayer { .coverage = 0.5f, .bottom = 1000, .top = 2000 });
+	const auto shadows = shadows_of({glm::vec4{1000, 2000, 0.5f, 0.25f}}, 1);
+	int same = 0, count = 0, clouds = 0;
+	for (int y = 5; y < 1024; y += 37) {
+		for (int x = 5; x < 1024; x += 37) {
+			const glm::vec2 at = (glm::vec2(x, y) + 0.5f) * 64.0f;
+			const bool is_cloud = cloud_density_at(world, {at.x, -1150, at.y}) > 0.5f;
+			same += is_cloud == (pixel(shadows, x, y).r > 0.5f);
+			clouds += is_cloud;
+			count++;
+		}
+	}
+	mu_test(clouds > 0.2f * count && clouds < 0.8f * count);
+	mu_test(same > 0.85f * count);
+
+	// the upper one of two takes the sun, so there is none between them
+	const auto both = shadows_of({glm::vec4{500, 1000, 1, 1}, glm::vec4{6000, 7000, 1, 1}}, 2);
+	const auto middle = pixel(both, 300, 700);
+	mu_test(middle.r > 0.95f && middle.g > 6 && middle.b < 1);
+
+	cloud_pictures_free(pictures);
+	gpu_free();
 }

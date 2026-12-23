@@ -51,6 +51,12 @@ void main() {
 		float a = (altitude - layer.x) / dir.y, b = (altitude - layer.y) / dir.y;
 		float t = max(min(a, b), 0.0), to = min(max(a, b), end);
 		t += jitter * (look.step_min + look.step_part * t);
+		// others hide the sun from its top
+		float below = 1.0;
+		for (int k = 0; k < count; k++) {
+			below *= k == number ? 1.0 : 1.0 - frame.clouds[k].w * (1.0 - smoothstep(frame.clouds[k].x, frame.clouds[k].y, layer.y));
+		}
+		vec3 sunlight = frame.sunlight * below, ambient = mix(frame.clouds_ambient, frame.ambient, below);
 		while (t < to && steps < int(look.steps) && left > 0.01) {
 			steps++;
 			float step_size = look.step_min + look.step_part * t, away;
@@ -69,8 +75,8 @@ void main() {
 				along += size;
 			}
 			float up = clamp((at.y - layer.x) / (layer.y - layer.x), 0.0, 1.0);
-			vec3 here = frame.sunlight * scattered_light(before, cos_angle) + mix(frame.ambient_below, frame.ambient, 0.35 + 0.65 * up);
-			float part = left * (1.0 - exp(-density * EXTINCTION * step_size)), far = log(t);
+			vec3 here = sunlight * scattered_light(before, cos_angle) + mix(frame.ambient_below, ambient, 0.35 + 0.65 * up);
+			float part = left * (1.0 - exp(-density * EXTINCTION * step_size)), far = log(max(t, 0.1));
 			light += part * here;
 			mean += part * far;
 			square += part * far * far;

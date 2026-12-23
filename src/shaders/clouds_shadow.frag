@@ -16,11 +16,11 @@ const float SIZE = 1024.0;
 void main() {
 	vec2 ground = gl_FragCoord.xy / SIZE * CLOUDS_PERIOD;
 	float left = 1.0, mean = 0.0, square = 0.0;
-	for (int i = 0; i < int(look.count); i++) {
+	for (int i = int(look.count) - 1; i >= 0; i--) { // the way that the light takes
 		vec3 layer = look.layers[i].xyz;
-		const int STEPS = 24;
+		const int STEPS = 64;
 		float size = (layer.y - layer.x) / float(STEPS), along = size * length(vec3(look.slope, 1.0)), away;
-		for (int k = 0; k < STEPS; k++) {
+		for (int k = STEPS - 1; k >= 0; k--) {
 			float altitude = layer.x + (float(k) + 0.5) * size;
 			vec3 at = vec3(ground + look.slope * altitude, altitude).xzy;
 			float part = left * (1.0 - exp(-cloud_density(layer, at, false, away) * EXTINCTION * along));

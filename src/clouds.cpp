@@ -10,7 +10,8 @@ namespace uniforms {
 	using glm::vec2, glm::vec3, glm::vec4, glm::mat4;
 	#include "shaders/uniforms.h"
 }
-static_assert(sizeof(uniforms::CloudLook) == shaders::CLOUDS_FRAG.uniform_sizes[1] && sizeof(uniforms::CloudShadow) == shaders::CLOUDS_SHADOW_FRAG.uniform_sizes[0]
+static_assert(sizeof(uniforms::CloudLook) == shaders::CLOUDS_FRAG.uniform_sizes[1] && sizeof(uniforms::CloudView) == shaders::CLOUDS_SMOOTH_FRAG.uniform_sizes[1]
+	&& sizeof(uniforms::CloudShadow) == shaders::CLOUDS_SHADOW_FRAG.uniform_sizes[0]
 	&& std::tuple_size_v<decltype(CloudPictures::shadow_of.layers)> == uniforms::CLOUD_LAYERS_MAX, "C++ and GLSL have to read uniforms.h the same way");
 
 static int _pixels_of_one(int detail) {
@@ -69,18 +70,19 @@ bool cloud_pictures_update(CloudPictures& self, const mu::Arr<glm::vec4, 4>& lay
 	return is_new;
 }
 
-void cloud_pictures_draw(const CloudPictures& self, glm::ivec2 view_size, int detail, float range, const GpuTexture& sky, const GpuTexture& shadows,
+void cloud_pictures_draw(const CloudPictures& self, glm::ivec2 view_size, int detail, const GpuTexture& sky, const GpuTexture& shadows,
 		const GpuTexture& white) {
-	const auto begin = [&](const GpuTexture& light, const GpuTexture& distance) {
+	const auto size = cloud_pictures_view_size(view_size, detail);
+	const auto begin = [&](const GpuTexture& light, const GpuTexture& distance, glm::ivec2 size) {
 		gpu_pass_begin({ .color = light.handle, .color_format = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, .second_color = distance.handle, .clears_color = true });
-		gpu_viewport_set({0, 0}, cloud_pictures_view_size(view_size, detail));
+		gpu_viewport_set({0, 0}, size);
 	};
-	begin(self.rough[0], self.rough[1]);
+	begin(self.rough[0], self.rough[1], size);
 	gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::CLOUDS_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
 	const float quality = std::clamp(detail, 0, 2) / 2.0f;
 	gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::CloudLook {
-		.range = range,
-		.steps = glm::mix(96.0f, 320.0f, quality),
+		.range = 200000, // metres, high up haze hides them only there
+		.steps = glm::mix(384.0f, 1280.0f, quality),
 		.light_steps = glm::mix(3.0f, 5.0f, quality),
 		.step_min = glm::mix(12.0f, 4.0f, quality),
 		.step_part = glm::mix(0.01f, 0.003f, quality),
@@ -89,8 +91,9 @@ void cloud_pictures_draw(const CloudPictures& self, glm::ivec2 view_size, int de
 	gpu_draw_nothing(3);
 	gpu_pass_end();
 
-	begin(self.light, self.distance);
+	begin(self.light, self.distance, glm::min(size + 1, self.size)); // one more, who reads it mixes four pixels
 	gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::CLOUDS_SMOOTH_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
+	gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::CloudView { .size = size });
 	gpu_textures_use({self.rough[0], self.rough[1]});
 	gpu_draw_nothing(3);
 	gpu_pass_end();

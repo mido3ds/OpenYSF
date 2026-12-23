@@ -137,8 +137,8 @@ void gpu_frame_split();
 // Hands everything to the GPU. picture: copied to the window if there is one, may be null
 void gpu_frame_end(SDL_GPUTexture* picture, glm::ivec2 size);
 
-// Same, and waits for the pixels, 4 bytes for each. False if it failed.
-bool gpu_frame_end_and_read(SDL_GPUTexture* picture, glm::ivec2 size, mu::Vec<uint8_t>& out_rgba);
+// Same, and waits for the pixels. False if it failed.
+bool gpu_frame_end_and_read(SDL_GPUTexture* picture, glm::ivec2 size, mu::Vec<uint8_t>& out_rgba, int bytes_of_pixel = 4);
 
 SDL_GPUCommandBuffer* gpu_commands(); // for ImGui, outside of a pass
 SDL_GPURenderPass* gpu_pass();        // same, inside of one

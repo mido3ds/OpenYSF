@@ -476,6 +476,19 @@ class Rendering(unittest.TestCase):
         green = sum(pixel[2] < min(pixel[:2]) - 10 for pixel in pixels) / len(pixels)
         self.assertTrue(0.05 < green < 0.95, f"{green} of the ground can be seen between them")
 
+    def test_clouds_up_to_the_horizon(self):
+        game = self.sea()
+        game.set("environment.visibility", 5000)  # the air is clear up there all the same
+        game.set("environment.clouds", 1, 500, 1000)
+        for pitch in (-90, -12):
+            self.eye_at(game, 9000)
+            game.set("aircraft.0.attitude", 0, pitch, 0)
+            game.step()
+            pixels = self.pixels(game)
+            r, g, b = self.center(pixels, half=10)
+            self.assertLess(b - r, 40, "it's white and not the sea")
+            self.assertGreater(g, 120)
+
     def test_clouds_throw_shadows(self):
         game = self.game()
         self.eye_at(game, 500)  # below them

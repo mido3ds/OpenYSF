@@ -600,8 +600,8 @@ void gpu_frame_end(SDL_GPUTexture* picture, glm::ivec2 size) {
 	g.has_recorded = false;
 }
 
-bool gpu_frame_end_and_read(SDL_GPUTexture* picture, glm::ivec2 size, mu::Vec<uint8_t>& out_rgba) {
-	const uint32_t bytes = (uint32_t) size.x * size.y * 4;
+bool gpu_frame_end_and_read(SDL_GPUTexture* picture, glm::ivec2 size, mu::Vec<uint8_t>& out_rgba, int bytes_of_pixel) {
+	const uint32_t bytes = (uint32_t) size.x * size.y * bytes_of_pixel;
 	const SDL_GPUTransferBufferCreateInfo info { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = bytes };
 	auto memory = _made(SDL_CreateGPUTransferBuffer(g.device, &info), "transfer buffer");
 	mu_defer(SDL_ReleaseGPUTransferBuffer(g.device, memory));

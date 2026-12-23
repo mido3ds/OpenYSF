@@ -13,16 +13,17 @@ float cloud_density(vec3 layer, vec3 at, bool is_fine, out float out_away) {
 	float depth = cloud_depth(layer, cover, at.y);
 	float size = min((layer.y - layer.x) * 0.6, 300.0); // of the biggest billows
 	// It changes by not more than that for each metre
-	float left = 1.05 - (at.y - layer.x) / (layer.y - layer.x);
-	float steepest = 1.2 + (layer.z > CLOUDS_OVERCAST ? 0.0 : 126.0 / ((layer.y - layer.x) * left * left));
+	float thickness = layer.y - layer.x, left = 1.05 - (at.y - layer.x) / thickness;
+	float steepest = 1.2 + (layer.z > CLOUDS_OVERCAST ? 0.0006 * thickness : 126.0 / (thickness * left * left));
 	out_away = max((-depth - size * 0.7) / steepest, 0.0);
 	if (out_away > 0.0) {
 		return 0.0;
 	}
-	float billow = textureLod(cloud_billows, at / 2048.0, 0.0).r;
+	// Turned against the grid of the noise, by whole numbers so that it still repeats after CLOUDS_PERIOD. 1830 and 570 m wide
+	float billow = textureLod(cloud_billows, vec3(2.0 * at.x + at.z, 2.2 * at.y, 2.0 * at.z - at.x) / 4096.0, 0.0).r;
 	depth += (billow - 0.5) * size;
 	if (is_fine) {
-		depth += (textureLod(cloud_billows, at / 512.0 + 0.3, 0.0).r - 0.5) * size * 0.4;
+		depth += (textureLod(cloud_billows, vec3(3.0 * at.x - 2.0 * at.z, 3.6 * at.y, 3.0 * at.z + 2.0 * at.x) / 2048.0 + 0.3, 0.0).r - 0.5) * size * 0.4;
 	}
 	depth = min(depth, (at.y - layer.x) * 1.5 - billow * size * 0.3); // the bottom of a cloud is nearly flat
 	return clamp(depth / cloud_edge(layer), 0.0, 1.0);

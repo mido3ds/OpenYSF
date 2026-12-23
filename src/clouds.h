@@ -27,7 +27,7 @@ bool cloud_pictures_update(CloudPictures& self, const mu::Arr<glm::vec4, 4>& lay
 glm::ivec2 cloud_pictures_view_size(glm::ivec2 view_size, int detail);
 
 // Draws clouds as the camera of the Frame uniforms sees them. sky, shadows, white: what world.glsl needs
-void cloud_pictures_draw(const CloudPictures& self, glm::ivec2 view_size, int detail, float range, const GpuTexture& sky, const GpuTexture& shadows,
+void cloud_pictures_draw(const CloudPictures& self, glm::ivec2 view_size, int detail, const GpuTexture& sky, const GpuTexture& shadows,
 	const GpuTexture& white);
 
 void cloud_pictures_free(CloudPictures& self);

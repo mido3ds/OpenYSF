@@ -124,6 +124,11 @@ struct NatureLook {
 	mat4 to_clip; // from a place
 };
 
+struct CloudView {
+	vec2 size; // pixels of the picture that have clouds
+	float _unused0, _unused1;
+};
+
 // how exact clouds are
 struct CloudLook {
 	float range;               // metres, none are farther away
