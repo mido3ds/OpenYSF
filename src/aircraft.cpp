@@ -393,6 +393,7 @@ void aircraft_load(Aircraft& self) {
 	self.engine.propeller_power = get("PROPELLR", 0) * get("PROPEFCY", 1);
 	// PROPVMIN 20m/s                #Minimum speed that T=P/V becomes valid
 	self.engine.propeller_min_speed = std::max(get("PROPVMIN", 60), 1.0f);
+	self.engine.propeller_landing_speed = get("REFVLAND", 0);
 	self.engine.propellers = propellers_from_dat(self.dat);
 	// THRSTREV 0.2                  #EFFICIENCY OF THRUST REVERSER
 	self.engine.reverser_efficiency = get("THRSTREV", 0);

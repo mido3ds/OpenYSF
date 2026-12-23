@@ -215,7 +215,8 @@ struct Aircraft {
 		float thrust_mili;          // newtons
 		float thrust_abrn;          // newtons with afterburner, 0 if it has none
 		float propeller_power;      // watts
-		float propeller_min_speed;  // m/s, thrust is the same below it
+		float propeller_min_speed;  // m/s, T=P/V from there on
+		float propeller_landing_speed; // m/s, slower it pulls more, see aircraft_calc_thrust()
 		float reverser_efficiency;  // of thrust, 0 if it has none
 		glm::vec3 nozzle_dirs[2];   // to where thrust pushes the aircraft, at nozzle 0 and 1
 

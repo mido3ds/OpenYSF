@@ -99,9 +99,16 @@ float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburne
 		}
 		return force;
 	}
-	const float force = engine.propeller_power > 0
-		? engine.propeller_power / std::max(speed, engine.propeller_min_speed) // T=P/V
-		: afterburner ? engine.thrust_abrn : engine.thrust_mili;
+	float force = afterburner ? engine.thrust_abrn : engine.thrust_mili;
+	if (engine.propeller_power > 0) {
+		// T=P/V
+		force = engine.propeller_power / std::max(speed, engine.propeller_min_speed);
+		// shortcut: guessed, files don't tell what is below PROPVMIN, and heavy bombers would need a minute to take off if it
+		// stayed the same. It pulls twice as strong when it stands, and in the air it's what the reference values are made of.
+		if (speed < engine.propeller_landing_speed) {
+			force *= 2 - speed / engine.propeller_landing_speed;
+		}
+	}
 	return throttle * force * air_density / air_density_at(0);
 }
 
