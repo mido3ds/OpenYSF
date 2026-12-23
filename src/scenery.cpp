@@ -9,10 +9,72 @@ Scenery scenery_new(const SceneryTemplate& scenery_template) {
 	};
 }
 
+// Places in the world that the ground must stay below as it is in the files: what stands there was put on its triangles.
+static void _collect_kept(mu::Vec<glm::vec3>& out, const Field& field, const glm::mat4& around) {
+	const auto m = around * transformation_matrix(field.translation, field.rotation);
+	const auto add = [&](const glm::mat4& of, const glm::vec3& p) { out.push_back(of * glm::vec4{p, 1}); };
+	const auto add_box = [&](const glm::mat4& of, glm::vec2 min, glm::vec2 max) {
+		const auto steps = glm::clamp(glm::ceil((max - min) / TERRAIN_CELL_MIN), 1.0f, 100.0f);
+		for (float x = 0; x <= steps.x; x++) {
+			for (float z = 0; z <= steps.y; z++) {
+				const auto p = glm::mix(min, max, glm::vec2{x, z} / steps);
+				add(of, {p.x, 0, p.y});
+			}
+		}
+	};
+	for (const auto& gob : field.gobs) {
+		add(m, gob.pos);
+	}
+	for (const auto& region : field.regions) {
+		add_box(m * region.transformation, glm::min(region.min, region.max), glm::max(region.min, region.max));
+	}
+	for (const auto& path : field.ground_paths) {
+		for (const auto& point : path.points) {
+			add(m * transformation_matrix(path.pos, path.rotation), point);
+		}
+	}
+	for (const auto& picture : field.pictures) { // on a terrain, those at 0 are below all of them
+		if (const auto of = m * transformation_matrix(picture.translation, picture.rotation); std::abs(of[3].y) > 0.01f) {
+			for (const auto& primitive : picture.primitives) {
+				glm::vec2 min {INFINITY}, max {-INFINITY};
+				for (const auto& vertex : primitive.vertices) {
+					min = glm::min(min, vertex);
+					max = glm::max(max, vertex);
+				}
+				if (min.x <= max.x) {
+					add_box(of, min, max);
+				}
+			}
+		}
+	}
+	for (const auto& mesh : field.meshes) {
+		add(m, mesh.translation);
+	}
+	for (const auto& subfield : field.subfields) {
+		_collect_kept(out, subfield, m);
+	}
+}
+
+static void _terrains_shape(Field& field, const glm::mat4& around, const mu::Vec<glm::vec3>& kept) {
+	const auto m = around * transformation_matrix(field.translation, field.rotation);
+	mu::Vec<glm::vec2> keep(mu::memory::tmp());
+	for (auto& mesh : field.terr_meshes) {
+		const auto to_mesh = glm::inverse(m * transformation_matrix(mesh.translation, mesh.rotation));
+		keep.clear();
+		for (const auto& place : kept) {
+			const auto p = to_mesh * glm::vec4{place, 1};
+			keep.push_back({p.x, p.z});
+		}
+		terrain_shape_make(mesh, keep);
+	}
+	for (auto& subfield : field.subfields) {
+		_terrains_shape(subfield, m, kept);
+	}
+}
+
 void scenery_load(Scenery& self) {
 	self.ground = {}; // points into the old fields
 	self.root_fld = field_from_fld_file(self.scenery_template.fld);
-	field_load_to_gpu(self.root_fld);
 	if (!self.scenery_template.yfs.empty()) {
 		Mission mission; // a flight, the one that comes with a scenery only has ground objects
 		mission_from_yfs_file(self.scenery_template.yfs, mission);
@@ -35,6 +97,16 @@ void scenery_load(Scenery& self) {
 	}
 
 	self.start_infos = start_info_from_stp_file(self.scenery_template.stp);
+
+	// Before a mission adds something, because the ground has to be the same on all computers that load this scenery.
+	mu::Vec<glm::vec3> kept(mu::memory::tmp());
+	_collect_kept(kept, self.root_fld, glm::mat4(1));
+	for (const auto& start : self.start_infos) {
+		kept.push_back(start.position);
+	}
+	_terrains_shape(self.root_fld, glm::mat4(1), kept);
+	field_load_to_gpu(self.root_fld);
+
 	self.should_be_loaded = false;
 	self.loads++;
 }
@@ -86,6 +158,9 @@ static void _ground_add(SceneryGround& self, const Field& field) {
 					self.top = std::min(self.top, m[3].y - height);
 				}
 			}
+			for (const auto& heights : mesh.shape.cell_heights) {
+				self.top = std::min(self.top, m[3].y - heights.y);
+			}
 		}
 	}
 
@@ -113,6 +188,22 @@ static void _ground_add(SceneryGround& self, const Field& field) {
 		}
 		self.areas.push_back(std::move(area));
 	}
+}
+
+float scenery_raised_at(const Scenery& self, const glm::vec3& pos) {
+	const float refined = scenery_surface_at(self, pos.x, pos.z).y;
+	float in_file = 0;
+	for (const auto& terrain : self.ground.terrains) {
+		if (_box_has(terrain.bounds.min, terrain.bounds.max, {pos.x, pos.z})) {
+			const auto p = terrain.inverse * glm::vec4{pos.x, 0, pos.z, 1};
+			float y;
+			glm::vec3 normal;
+			if (terr_mesh_surface_at(*terrain.mesh, {p.x, p.z}, y, normal, false)) {
+				in_file = std::min(in_file, y + terrain.transformation[3].y);
+			}
+		}
+	}
+	return std::abs(pos.y - in_file) < std::abs(pos.y - refined) ? refined - in_file : 0;
 }
 
 GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
@@ -305,6 +396,7 @@ namespace sys {
 					.gradient_enabled = primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS,
 					.gradient_color2 = primitive.gradient_color2,
 					.specular = primitive.specular,
+					.is_land = primitive.is_land,
 				};
 
 				if (primitive.tex_name.size() > 0 && fld.textures.contains(primitive.tex_name)) {
@@ -329,7 +421,7 @@ namespace sys {
 			.specular = world.scenery.root_fld.ground_specular,
 		});
 
-		for (const Field* fld : all_fields) {
+		for (Field* fld : all_fields) {
 			if (fld->visible == false) {
 				continue;
 			}
@@ -337,13 +429,14 @@ namespace sys {
 			_pictures_prepare_render(world, *fld);
 
 			// terrains
-			for (const auto& terr_mesh : fld->terr_meshes) {
+			for (auto& terr_mesh : fld->terr_meshes) {
 				if (terr_mesh.visible == false) {
 					continue;
 				}
 
 				const auto model_transformation = fld->transformation * transformation_matrix(terr_mesh.translation, terr_mesh.rotation);
 				const auto around_camera = canvas_around_camera(world, model_transformation);
+				terrain_prepare_render(world, *fld, terr_mesh, around_camera);
 				canvas_add(world.canvas, canvas::Shadow { terr_mesh.gpu_buf.handle, terr_mesh.gpu_buf.len, around_camera,
 					canvas_shadow_cascades(world, around_camera, terr_mesh.bounds) });
 				if (canvas_size_on_screen(world, around_camera, terr_mesh.bounds) < TINY_MODEL_SIZE) {
@@ -354,6 +447,7 @@ namespace sys {
 					.buf = terr_mesh.gpu_buf.handle,
 					.buf_len = terr_mesh.gpu_buf.len,
 					.model = around_camera,
+					.is_land = std::min(terr_mesh.scale.x, terr_mesh.scale.y) >= TERRAIN_CELL_MIN,
 				};
 				if (terr_mesh.gradient.enabled) {
 					mesh.gradient_bottom_y = terr_mesh.gradient.bottom_y;
@@ -363,7 +457,7 @@ namespace sys {
 				} else if (const auto it = fld->textures.find(terr_mesh.tex_name); it != fld->textures.end()) {
 					mesh.texture = it->second;
 				}
-				world.canvas.meshes.list_scenery.push_back(std::move(mesh));
+				world.canvas.meshes.list_land.push_back(std::move(mesh));
 			}
 
 			// meshes

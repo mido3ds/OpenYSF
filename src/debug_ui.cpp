@@ -465,7 +465,6 @@ namespace sys {
 						{AreaKind::WATER, "WATER"},
 						{AreaKind::NOAREA, "NOAREA"},
 					});
-					ImGui::ColorEdit3("Sky Color", glm::value_ptr(field.sky_color));
 					ImGui::ColorEdit3("GND Color", glm::value_ptr(field.ground_color));
 					ImGui::Checkbox("GND Specular", &field.ground_specular);
 

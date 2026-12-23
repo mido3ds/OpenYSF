@@ -1,9 +1,7 @@
 // sky and endless ground
-#include "world.glsl"
+#include "land.glsl"
 
 layout(location = 0) in vec3 ray;
-
-TEXTURE(0) sampler2D tile_texture;
 
 UNIFORMS(1, GroundLook, ground);
 
@@ -48,10 +46,10 @@ void main() {
 	// the ground is at y=0, and +y is down
 	float t = dir.y == 0.0 ? 0.0 : -frame.camera_pos.y / dir.y;
 	vec3 place = vec3(dir.xz * clamp(t, 0.0, 1e6), -frame.camera_pos.y).xzy;
-	vec3 tile = texture(tile_texture, (frame.camera_pos.xz + place.xz) / 600.0).rrr; // not in the branch, derivatives are undefined there
+	Land land = land_at(ground.color, place, vec3(0.0, -1.0, 0.0), 0.5); // not in the branch, derivatives are undefined there
 	if (t > 0.0) {
-		vec3 light = ground.color * light_on(place, vec3(0.0, -1.0, 0.0), true) + (ground.specular != 0.0 ? glint(place) : vec3(0.0));
-		out_color = vec4(shown(mix(air_light(dir), light * linear(tile), air_left(place))), 1.0);
+		vec3 light = land_light(land, place, 0.5) + (ground.specular != 0.0 ? glint(place) : vec3(0.0));
+		out_color = vec4(shown(mix(air_light(dir), light, air_left(place))), 1.0);
 	} else {
 		// in a cloud there is no sky
 		out_color = vec4(shown(mix(sky, air_light(dir), frame.in_cloud)), 1.0);

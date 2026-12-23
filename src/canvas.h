@@ -17,6 +17,7 @@
 
 struct World;
 struct Mesh;
+struct TerrMesh;
 
 // Clouds between two altitudes in metres above y=0, from weather to rendering: put them in Environment::clouds.
 struct CloudLayer {
@@ -88,6 +89,24 @@ namespace canvas {
 		// the color by the height, where bottom and top differ
 		float gradient_bottom_y = 0, gradient_top_y = 0;
 		glm::vec3 gradient_bottom_color {}, gradient_top_color {};
+
+		bool is_land = false; // of list_land: grass, rock and so on, else somebody has built it
+	};
+
+	// refined cells of a TerrMesh, see terrain.h
+	struct Terrain {
+		TerrMesh* mesh;
+		glm::mat4 model; // around the camera
+		GpuTexture picture {}; // may be none
+
+		struct Chunk { // a cell
+			glm::vec2 cell; // x, z
+			float quads;    // along each side, a power of 2
+			float skirt;    // metres
+			bool is_visible;
+			int cascades;   // see Shadow
+		};
+		mu::Vec<Chunk> chunks;
 	};
 
 	// drawn after all that isn't transparent, the farthest first
@@ -97,6 +116,7 @@ namespace canvas {
 		glm::mat4 model; // around the camera
 		float brightness = 1;
 		float distance; // to the camera
+		bool is_inside; // of the cockpit
 	};
 
 	// what the sun doesn't shine through
@@ -150,6 +170,7 @@ namespace canvas {
 			bool gradient_enabled;
 			glm::vec3 gradient_color2;
 			bool specular;
+			bool is_land; // or water, else it's as in the file
 
 			GpuTexture texture {}; // may be none
 		};
@@ -214,6 +235,7 @@ namespace canvas {
 		glm::vec3 sun_dir;   // to the sun
 		glm::vec3 light_dir; // to what shines, which is the moon by night
 		glm::vec3 sunlight, ambient, ambient_below;
+		glm::vec3 sunlight_ground, ambient_ground; // the others are at the camera
 		glm::vec3 sky_scale, sky_night;
 		float stars;
 		float haze;          // see sky_haze()
@@ -255,7 +277,8 @@ struct Canvas {
 	GpuTexture white_texture; // for what has no texture, a shader always needs one
 
 	struct {
-		mu::Vec<canvas::Mesh> list_scenery; // drawn first
+		mu::Vec<canvas::Mesh> list_land;    // faces of terrains, drawn first
+		mu::Vec<canvas::Mesh> list_scenery;
 		mu::Vec<canvas::Mesh> list_regular;
 		mu::Vec<canvas::Mesh> list_cockpit;
 		mu::Vec<canvas::TransparentFace> list_transparent;
@@ -280,10 +303,16 @@ struct Canvas {
 		mu::Vec<canvas::Shadow> list;
 	} shadows;
 
+	mu::Vec<canvas::Terrain> list_terrains;
+
+	// pictures of what the ground consists of, made by land_texture.frag
+	struct {
+		GpuTexture colors, bumps;
+		mu::Vec<GpuBuf> grids; // triangles of a cell with 1, 2, 4... quads along each side
+	} land;
+
 	// sky and ground, both are endless
 	struct {
-		GpuTexture tile_texture;
-
 		// we currently only render last ground in loaded fields
 		canvas::Ground last_gnd;
 	} ground;

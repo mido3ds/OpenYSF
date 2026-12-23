@@ -30,6 +30,12 @@ void main() {
 		return;
 	}
 	// everything is drawn from both sides
-	vec3 light = light_on(place, normalize(gl_FrontFacing ? normal : -normal), look.is_inside == 0.0);
+	vec3 facing = normalize(gl_FrontFacing ? normal : -normal), light;
+	if (look.is_inside != 0.0) {
+		// shortcut: a part of the sun everywhere, cockpits need walls and a roof to have shadows
+		light = mix(frame.ambient, frame.ambient_below, 0.5 + 0.5 * facing.y) + frame.sunlight * max(dot(facing, frame.light_dir), 0.0) * 0.35;
+	} else {
+		light = light_on(place, facing, true);
+	}
 	out_color = vec4(shown(through_air(linear(c.rgb) * look.brightness * light, place)), c.a);
 }

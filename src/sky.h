@@ -6,7 +6,7 @@
 
 #include "gpu.h"
 
-// What haze of shaders/atmosphere.h leaves 5% of the colors that far away. visibility: metres
+// Haze of shaders/atmosphere.h for a visibility in metres. The sky is a bit clearer than what things vanish in, or it would be white
 float sky_haze(float visibility);
 
 // where the sun is at that hour (0 to 24), if at noon it is there. It rises in the east at 6 and sets in the west at 18
@@ -25,6 +25,6 @@ struct SkyTables {
 	float haze = -1, up, altitude; // that they are for
 };
 
-// Outside of a pass. Does nothing if they are for the same sky already
-void sky_tables_update(SkyTables& self, float up, float haze, float altitude);
+// Outside of a pass. Does nothing if they are for the same sky already, else true
+bool sky_tables_update(SkyTables& self, float up, float haze, float altitude);
 void sky_tables_free(SkyTables& self);

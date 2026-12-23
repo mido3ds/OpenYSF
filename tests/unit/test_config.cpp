@@ -44,6 +44,8 @@ TEST_SUITE(test_settings_file) {
 	mu_test(mixed.rendering.samples == defaults.rendering.samples);
 	mu_test(mixed.rendering.shadows == defaults.rendering.shadows);
 
+	mu_test(_parsed("night true").default_hour == 0 && _parsed("night false").default_hour == 12); // of an older version
+
 	mu_test(settings_to_str(_parsed(mu::Str(100000, 'x'))) == settings_to_str(defaults));
 	mu_test(settings_to_str(_parsed(mu::StrView("\0\0sound false\0", 14))) == settings_to_str(defaults));
 }

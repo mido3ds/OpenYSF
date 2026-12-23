@@ -37,6 +37,9 @@ struct GpuBuf {
 GpuBuf gpu_buf_new(const void* data, size_t len, size_t size_of_one);
 void gpu_buf_free(GpuBuf& self);
 
+// which vertices make triangles, in place of one after the other
+GpuBuf gpu_index_buf_new(const mu::Vec<uint16_t>& indices);
+
 template<typename T>
 GpuBuf gpu_buf_new(const mu::Vec<T>& vertices) {
 	return gpu_buf_new(vertices.data(), vertices.size(), sizeof(T));
@@ -67,6 +70,9 @@ GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels = null
 // smaller if it's too big for the GPU
 GpuTexture gpu_texture_from_surface(SDL_Surface& rgba, GpuFilter filter = GpuFilter::LINEAR);
 void gpu_texture_free(GpuTexture& self);
+
+// smaller versions of what was drawn to a texture with GpuFilter::MIPMAPS, outside of a pass
+void gpu_mipmaps_make(const GpuTexture& self);
 
 // the greatest one that the device has up to `wanted`
 int gpu_samples_supported(int wanted);
@@ -121,6 +127,10 @@ struct GpuPipeline {
 // Waits until the GPU has finished the frame before the last one.
 void gpu_frame_begin();
 
+// What was drawn until now goes to the GPU before all that comes later. For textures that stay when the frame is over: SDL may move
+// one whenever something is submitted, and would copy it as it was before. Outside of a pass, and before the first gpu_stream()
+void gpu_frame_split();
+
 // Hands everything to the GPU. picture: copied to the window if there is one, may be null
 void gpu_frame_end(SDL_GPUTexture* picture, glm::ivec2 size);
 
@@ -133,6 +143,7 @@ SDL_GPURenderPass* gpu_pass();        // same, inside of one
 struct GpuPass {
 	SDL_GPUTexture* color; // may be null
 	SDL_GPUTextureFormat color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+	int color_layer = 0; // of an array
 	SDL_GPUTexture* resolve; // gets the picture without its samples, and what has them is gone. Null keeps them
 	SDL_GPUTexture* depth;
 	bool keeps_depth = false; // for a shader that reads it later
@@ -163,6 +174,8 @@ void gpu_uniforms_set(GpuStage stage, uint32_t slot, const T& data) {
 
 // of the fragment shader, from binding 0 on
 void gpu_textures_use(std::initializer_list<GpuTexture> textures);
+// same, of the vertex shader
+void gpu_vertex_textures_use(std::initializer_list<GpuTexture> textures);
 
 // vertices that only live until the end of the frame
 struct GpuSlice {
@@ -174,6 +187,7 @@ GpuSlice gpu_stream(const void* data, size_t size);
 void gpu_draw(SDL_GPUBuffer* vertices, size_t first, size_t count);
 void gpu_draw(const GpuSlice& vertices, size_t first, size_t count);
 void gpu_draw_instances(const GpuSlice& instances, size_t vertices_of_one, size_t count);
+void gpu_draw_instances(const GpuSlice& instances, const GpuBuf& indices_of_one, size_t first, size_t count);
 void gpu_draw_nothing(size_t vertices); // the shader makes them up
 
 template<typename T>

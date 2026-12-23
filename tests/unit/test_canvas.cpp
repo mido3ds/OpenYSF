@@ -252,6 +252,20 @@ TEST_SUITE(test_canvas_atmosphere) {
 	mu_test(night.light_dir == -night.sun_dir && night.light_dir.y < -0.8f && night.stars == 1); // the moon
 	mu_test(almost_equal(_level_light(at(24)), _level_light(night)));
 
+	// from high up the ground looks the same, and what faces the sun isn't too bright on any evening
+	for (const float altitude : {3000.0f, 10000.0f, 200000.0f}) {
+		world.camera.position.y = -altitude;
+		const auto high = at(12);
+		mu_test(_is_near(high.ambient_ground.r, day.ambient_ground.r, 0.1f * day.ambient_ground.r));
+		mu_test(_is_near(high.sunlight_ground.r, day.sunlight_ground.r, 0.1f * day.sunlight_ground.r));
+		for (float hour = 12; hour < 24; hour += 0.1f) {
+			const auto now = at(hour);
+			const auto most = glm::max(now.sunlight, now.sunlight_ground);
+			mu_test(std::max({most.r, most.g, most.b}) < 5);
+		}
+	}
+	world.camera.position.y = -100;
+
 	world.environment.hour = 12;
 	world.environment.clouds.push_back(CloudLayer { .coverage = 1, .bottom = 500, .top = 900 });
 	const auto below = canvas_atmosphere(world);
@@ -262,6 +276,7 @@ TEST_SUITE(test_canvas_atmosphere) {
 	world.camera.position.y = -1000;
 	const auto above = canvas_atmosphere(world);
 	mu_test(above.direct == 1 && above.cloud_density == 0);
+	mu_test(above.sunlight_ground.r < 0.1f * above.sunlight.r); // but the ground is below them
 	world.settings.rendering.clouds = false;
 	world.camera.position.y = -700;
 	mu_test(canvas_atmosphere(world).cloud_density == 0);

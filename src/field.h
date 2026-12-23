@@ -5,6 +5,7 @@
 #include <mu/utils.h>
 
 #include "gpu.h"
+#include "terrain.h"
 #include "math.h"
 #include "model.h"
 
@@ -37,8 +38,11 @@ struct TerrMesh {
 
 	bool specular; // SPEC, not used: only pictures of lakes have TRUE
 
+	TerrainShape shape;
+
+	// Both are set by terr_mesh_load_to_gpu(). Faces that aren't refined, and the walls
 	GpuBuf gpu_buf;
-	AABB bounds; // set by terr_mesh_load_to_gpu()
+	AABB bounds;
 
 	mu::Str tex_name;
 
@@ -49,7 +53,8 @@ struct TerrMesh {
 
 // Height and normal of the mesh at point (x,z), all in the coordinates of the mesh.
 // False if there is nothing: outside of the mesh, or in a face that is hidden.
-bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal);
+// is_refined: false for the triangles of the file
+bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal, bool is_refined = true);
 
 void terr_mesh_load_to_gpu(TerrMesh& self);
 
@@ -73,6 +78,7 @@ struct Primitive2D {
 
 	float max_distance; // DST, metres. Not drawn when the camera is farther, 0 is without a limit
 	bool specular;      // SPEC, mirrors the sun
+	bool is_land;       // or water, set by primitive2d_load_to_gpu(). Else it's paint, a road or a runway, as in the file
 
 	// (X,Z), y=0. Whole triangles for all kinds but points and lines, none if the shape has no area
 	mu::Vec<glm::vec2> vertices;

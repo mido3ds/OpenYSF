@@ -244,17 +244,25 @@ void gpu_wait() {
 	}
 }
 
-GpuBuf gpu_buf_new(const void* data, size_t len, size_t size_of_one) {
+static GpuBuf _buf_new(const void* data, size_t len, size_t size_of_one, SDL_GPUBufferUsageFlags usage) {
 	GpuBuf self { .len = len };
 	const uint32_t size = len * size_of_one;
 	if (!gpu_exists() || size == 0) {
 		return self;
 	}
-	const SDL_GPUBufferCreateInfo info { .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = size };
+	const SDL_GPUBufferCreateInfo info { .usage = usage, .size = size };
 	self.handle = _made(SDL_CreateGPUBuffer(g.device, &info), "buffer");
 	const uint32_t offset = _upload_push(data, size);
 	g.uploads.push_back(Upload { .buffer = self.handle, .offset = offset, .size = size });
 	return self;
+}
+
+GpuBuf gpu_buf_new(const void* data, size_t len, size_t size_of_one) {
+	return _buf_new(data, len, size_of_one, SDL_GPU_BUFFERUSAGE_VERTEX);
+}
+
+GpuBuf gpu_index_buf_new(const mu::Vec<uint16_t>& indices) {
+	return _buf_new(indices.data(), indices.size(), sizeof(uint16_t), SDL_GPU_BUFFERUSAGE_INDEX);
 }
 
 void gpu_buf_free(GpuBuf& self) {
@@ -280,8 +288,10 @@ static SDL_GPUSampler* _sampler(GpuFilter filter, bool repeats_x, bool repeats_y
 		.address_mode_u = outside(repeats_x),
 		.address_mode_v = outside(repeats_y),
 		.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+		.max_anisotropy = 8, // the ground is seen at a flat angle
 		.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,
 		.max_lod = filter == GpuFilter::MIPMAPS ? 1000.0f : 0.0f,
+		.enable_anisotropy = filter == GpuFilter::MIPMAPS,
 		.enable_compare = filter == GpuFilter::COMPARE,
 	};
 	auto handle = _made(SDL_CreateGPUSampler(g.device, &info), "sampler");
@@ -358,6 +368,10 @@ void gpu_texture_free(GpuTexture& self) {
 		SDL_ReleaseGPUTexture(g.device, self.handle);
 	}
 	self = {};
+}
+
+void gpu_mipmaps_make(const GpuTexture& self) {
+	SDL_GenerateMipmapsForGPUTexture(g.commands, self.handle);
 }
 
 int gpu_samples_supported(int wanted) {
@@ -515,6 +529,12 @@ void gpu_frame_begin() {
 	g.commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
 }
 
+void gpu_frame_split() {
+	_uploads_flush();
+	_check(SDL_SubmitGPUCommandBuffer(g.commands), "draw");
+	g.commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
+}
+
 // All data has to be there before the first drawing command that needs it.
 static void _streams_flush() {
 	auto commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
@@ -593,6 +613,7 @@ SDL_GPURenderPass* gpu_pass() {
 void gpu_pass_begin(const GpuPass& info) {
 	const SDL_GPUColorTargetInfo color {
 		.texture = info.color,
+		.layer_or_depth_plane = (uint32_t) info.color_layer,
 		.clear_color = {info.clear_color.r, info.clear_color.g, info.clear_color.b, info.clear_color.a},
 		.load_op = info.clears_color ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
 		.store_op = info.resolve ? SDL_GPU_STOREOP_RESOLVE : SDL_GPU_STOREOP_STORE,
@@ -632,13 +653,22 @@ void gpu_uniforms_set(GpuStage stage, uint32_t slot, const void* data, size_t si
 	}
 }
 
-void gpu_textures_use(std::initializer_list<GpuTexture> textures) {
+template<typename F>
+static void _textures_bind(F bind, std::initializer_list<GpuTexture> textures) {
 	SDL_GPUTextureSamplerBinding bindings[16];
 	uint32_t count = 0;
 	for (const auto& texture : textures) {
 		bindings[count++] = { .texture = texture.handle, .sampler = texture.sampler };
 	}
-	SDL_BindGPUFragmentSamplers(g.pass, 0, bindings, count);
+	bind(g.pass, 0, bindings, count);
+}
+
+void gpu_textures_use(std::initializer_list<GpuTexture> textures) {
+	_textures_bind(SDL_BindGPUFragmentSamplers, textures);
+}
+
+void gpu_vertex_textures_use(std::initializer_list<GpuTexture> textures) {
+	_textures_bind(SDL_BindGPUVertexSamplers, textures);
 }
 
 void gpu_draw(const GpuSlice& vertices, size_t first, size_t count) {
@@ -655,6 +685,14 @@ void gpu_draw_instances(const GpuSlice& instances, size_t vertices_of_one, size_
 	const SDL_GPUBufferBinding binding { .buffer = instances.handle, .offset = instances.offset };
 	SDL_BindGPUVertexBuffers(g.pass, 0, &binding, 1);
 	SDL_DrawGPUPrimitives(g.pass, vertices_of_one, count, 0, 0);
+}
+
+void gpu_draw_instances(const GpuSlice& instances, const GpuBuf& indices_of_one, size_t first, size_t count) {
+	const SDL_GPUBufferBinding binding { .buffer = instances.handle, .offset = instances.offset };
+	const SDL_GPUBufferBinding indices { .buffer = indices_of_one.handle };
+	SDL_BindGPUVertexBuffers(g.pass, 0, &binding, 1);
+	SDL_BindGPUIndexBuffer(g.pass, &indices, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+	SDL_DrawGPUIndexedPrimitives(g.pass, indices_of_one.len, count, 0, 0, first);
 }
 
 void gpu_draw_nothing(size_t vertices) {

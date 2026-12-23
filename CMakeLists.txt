@@ -164,6 +164,11 @@ list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES} ${OPENYSF_SHADERS_DIR}/shaders.gen.h)
 target_include_directories(open-ysf-lib PRIVATE ${OPENYSF_SHADERS_DIR})
 
+# The simulation asks for heights thousands of times in each step.
+if (NOT MSVC)
+	set_source_files_properties(src/terrain.cpp PROPERTIES COMPILE_OPTIONS $<$<CONFIG:Debug>:-O2>)
+endif()
+
 # a bad index stops a debug build, and any test, instead of reading what is there (libc++ and libstdc++, MSVC does it by itself)
 target_compile_definitions(open-ysf-lib PUBLIC
 	$<$<CONFIG:Debug>:_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST>

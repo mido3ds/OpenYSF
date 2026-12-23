@@ -25,23 +25,9 @@ static_assert(_same_size<uniforms::Frame>(shaders::MESHES_FRAG, 0) && _same_size
 	&& _same_size<uniforms::MeshLook>(shaders::MESHES_FRAG, 1) && _same_size<uniforms::Placement>(shaders::SHADOWS_VERT, 0)
 	&& _same_size<uniforms::PictureColors>(shaders::PICTURES_VERT, 2) && _same_size<uniforms::PictureLook>(shaders::PICTURES_FRAG, 1)
 	&& _same_size<uniforms::GroundLook>(shaders::GROUND_FRAG, 1) && _same_size<uniforms::CloudLook>(shaders::CLOUDS_FRAG, 1)
-	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2), "C++ and GLSL have to read uniforms.h the same way");
-
-// 4 bytes for each pixel, all white if the file is malformed
-static SDL_Surface* _surface_load(mu::StrView relative_path) {
-	SDL_Surface* file = SDL_LoadPNG(assets_path(relative_path).c_str());
-	SDL_Surface* self = file ? SDL_ConvertSurface(file, SDL_PIXELFORMAT_RGBA32) : nullptr;
-	SDL_DestroySurface(file);
-	if (self == nullptr) {
-		mu::log_error("failed to load '{}', err: {}", relative_path, SDL_GetError());
-		self = SDL_CreateSurface(1, 1, SDL_PIXELFORMAT_RGBA32);
-		if (self == nullptr) {
-			mu::panic("no memory for a picture: {}", SDL_GetError());
-		}
-		SDL_FillSurfaceRect(self, nullptr, 0xFFFFFFFF);
-	}
-	return self;
-}
+	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2)
+	&& _same_size<uniforms::TerrainLook>(shaders::TERRAIN_VERT, 2) && _same_size<uniforms::TerrainFaces>(shaders::TERRAIN_FRAG, 1)
+	&& _same_size<uniforms::LandTexture>(shaders::LAND_TEXTURE_FRAG, 0), "C++ and GLSL have to read uniforms.h the same way");
 
 ///////////////////////////// what others put on the canvas /////////////////////////////
 
@@ -62,7 +48,7 @@ constexpr float FOG_INVISIBLE = 2.5f; // sqrt(-ln(1/512))
 static float _haze_mean(float from, float to) {
 	constexpr float HAZE_HEIGHT = 1500; // metres, where it's a third
 	const float change = (to - from) / HAZE_HEIGHT;
-	return std::exp(-from / HAZE_HEIGHT) * (std::abs(change) < 0.001f ? 1 : (1 - std::exp(-change)) / change);
+	return std::abs(change) < 0.001f ? std::exp(-from / HAZE_HEIGHT) : (std::exp(-from / HAZE_HEIGHT) - std::exp(-to / HAZE_HEIGHT)) / change;
 }
 
 float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, const AABB& box) {
@@ -128,6 +114,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.model = around_camera,
 			.brightness = brightness,
 			.distance = (world.mats.projection_rotation * around_camera * glm::vec4{face.center, 1}).w,
+			.is_inside = kind == CanvasMeshKind::COCKPIT,
 		});
 	}
 
@@ -178,7 +165,8 @@ void canvas_shadows_place(World& world) {
 	const auto right = glm::normalize(glm::cross(to_sun, std::abs(to_sun.y) < 0.99f ? glm::vec3{0, 1, 0} : glm::vec3{1, 0, 0}));
 	const auto up = glm::cross(right, to_sun);
 	const glm::vec3 forward = -glm::vec3(world.mats.view_inverse[2]);
-	const float higher = std::max(-world.camera.position.y / 3000, 1.0f); // from there more is in the picture
+	// From there more is in the picture. In steps, or the texels would never stay where they are.
+	const float higher = std::exp2(std::ceil(std::log2(std::max(-world.camera.position.y / 3000, 1.0f))));
 
 	constexpr float RADIUS[] {35, 220, 1400, 9000}; // metres
 	static_assert(std::size(RADIUS) == std::extent_v<decltype(self.cascades)> && std::size(RADIUS) <= uniforms::SHADOWS_MAX);
@@ -226,48 +214,53 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 		.sun_dir = sky_sun_dir(environment.hour, settings.light_dir),
 		.haze = sky_haze(environment.visibility),
 		.haze_density = settings.fog_enabled ? FIVE_PERCENT / std::max(environment.visibility, 1.0f) : 0,
-		.direct = 1,
 	};
 	const float sun_up = -self.sun_dir.y;
 	// Grass and roads of the files are about twice as bright as real ones, so the sky has to be too.
 	constexpr float SKY_BRIGHTER = 2;
-	auto light = sky_light(sun_up, self.haze, altitude);
-	auto on_ground = sky_light(sun_up, self.haze, 0);
-	light.blue *= SKY_BRIGHTER;
-	on_ground.blue *= SKY_BRIGHTER;
+	struct Light {
+		glm::vec3 sun, blue;
+	};
+	const auto light_at = [&](float altitude) {
+		const auto light = sky_light(sun_up, self.haze, altitude);
+		return Light { light.sun, light.blue * SKY_BRIGHTER };
+	};
+	const auto here = light_at(altitude), on_ground = light_at(0);
 
 	// The eye gets used to less light, but not to all of it: evenings are darker than noon, or nobody would notice them.
+	// Late in the evening there is still much of it high up, on what faces the sun.
 	constexpr float NOON = 0.92f; // on a level surface, of the sun outside of the air
-	const float level = std::max(_luminance(on_ground.sun * std::max(sun_up, 0.0f) + on_ground.blue), 1e-7f) / NOON;
+	const auto level_of = [&](const Light& light) { return _luminance(light.sun * std::max(sun_up, 0.2f) + light.blue); };
+	const float level = std::max({level_of(here), level_of(on_ground), 1e-7f}) / NOON;
 	const float exposure = std::pow(std::min(level, 1.0f), 0.2f) * glm::smoothstep(-0.22f, 0.02f, sun_up) / (level * NOON);
-	self.sunlight = light.sun * exposure;
-	self.ambient = light.blue * exposure;
 	self.sky_scale = glm::vec3(exposure * SKY_BRIGHTER * glm::pi<float>()); // a white surface spreads what it gets over a half sphere
-	self.light_dir = self.sun_dir;
-
-	// shortcut: always a full moon, which is where the sun was twelve hours before
-	const float night = glm::smoothstep(0.0f, 0.2f, -sun_up);
-	if (_luminance(self.sunlight) < 0.0001f) {
-		self.light_dir = -self.sun_dir;
-		self.sunlight = glm::vec3{0.028f, 0.037f, 0.056f} * glm::smoothstep(0.05f, 0.2f, -sun_up);
-	}
-	self.ambient += glm::vec3{0.018f, 0.028f, 0.050f} * night;
-	self.sky_night = glm::vec3{0.0035f, 0.0070f, 0.0160f} * night;
+	self.sky_night = glm::vec3{0.0035f, 0.0070f, 0.0160f} * glm::smoothstep(0.0f, 0.2f, -sun_up);
 	self.stars = glm::smoothstep(0.1f, 0.25f, -sun_up);
 
-	// shortcut: a cloud layer dims all below it evenly
-	for (const auto& layer : environment.clouds) {
-		if (altitude < layer.bottom && settings.clouds) {
-			const float coverage = glm::clamp(layer.coverage, 0.0f, 1.0f);
-			const float left = coverage > CLOUDS_OVERCAST ? 1 - coverage : 1 - 0.5f * coverage;
-			self.ambient += glm::vec3(_luminance(self.sunlight) * std::abs(self.light_dir.y) * (1 - left) * 0.4f);
-			self.sunlight *= left;
-			self.direct *= left;
+	// shortcut: always a full moon, which is where the sun was twelve hours before
+	const bool is_moon = _luminance(here.sun) * exposure < 0.0001f;
+	self.light_dir = is_moon ? -self.sun_dir : self.sun_dir;
+	const auto light = [&](const Light& of, float altitude, glm::vec3& sunlight, glm::vec3& ambient) {
+		sunlight = is_moon ? glm::vec3{0.028f, 0.037f, 0.056f} * glm::smoothstep(0.05f, 0.2f, -sun_up) : of.sun * exposure;
+		ambient = of.blue * exposure + glm::vec3{0.018f, 0.028f, 0.050f} * glm::smoothstep(0.0f, 0.2f, -sun_up);
+		float direct = 1;
+		// shortcut: a cloud layer dims all below it evenly
+		for (const auto& layer : environment.clouds) {
+			if (altitude < layer.bottom && settings.clouds) {
+				const float coverage = glm::clamp(layer.coverage, 0.0f, 1.0f);
+				const float left = coverage > CLOUDS_OVERCAST ? 1 - coverage : 1 - 0.5f * coverage;
+				ambient += glm::vec3(_luminance(sunlight) * std::abs(self.light_dir.y) * (1 - left) * 0.4f);
+				sunlight *= left;
+				direct *= left;
+			}
 		}
-	}
+		return direct;
+	};
+	light(on_ground, 0, self.sunlight_ground, self.ambient_ground);
+	self.direct = light(here, altitude, self.sunlight, self.ambient);
 
 	constexpr glm::vec3 GROUND_REFLECTS {0.20f, 0.21f, 0.17f};
-	self.ambient_below = (self.sunlight * std::abs(self.light_dir.y) + self.ambient) * GROUND_REFLECTS;
+	self.ambient_below = (self.sunlight_ground * std::abs(self.light_dir.y) + self.ambient_ground) * GROUND_REFLECTS;
 
 	constexpr float VISIBILITY_IN_CLOUDS = 80; // metres
 	if (const float density = settings.clouds ? cloud_density_at(world, world.camera.position) : 0; density > 0) {
@@ -300,14 +293,18 @@ static void _frame_uniforms_set(World& world) {
 		.ambient = lighting ? atmosphere.ambient : glm::vec3{1, 1, 1},
 		.cloud_density = atmosphere.cloud_density,
 		.ambient_below = lighting ? atmosphere.ambient_below : glm::vec3{1, 1, 1},
-		.altitude = std::max(-world.camera.position.y / 1000, 0.002f),
+		.altitude = std::clamp(-world.camera.position.y / 1000, 0.002f, 90.0f), // the table of the sky ends there
 		.sun_dir = atmosphere.sun_dir,
 		.shadows_count = float(shadows.count),
-		.sky_scale = atmosphere.sky_scale,
+		.sky_scale = atmosphere.sky_scale / uniforms::SKY_TABLE_SCALE,
 		.stars = atmosphere.stars,
 		.sky_night = atmosphere.sky_night,
 		.in_cloud = atmosphere.in_cloud,
-		.glint_light = lighting ? atmosphere.sunlight * atmosphere.direct : glm::vec3{},
+		.glint_light = lighting ? atmosphere.sunlight_ground : glm::vec3{},
+		.detail = float(world.settings.rendering.detail),
+		.sunlight_ground = lighting ? atmosphere.sunlight_ground : glm::vec3{},
+		.ambient_ground = lighting ? atmosphere.ambient_ground : glm::vec3{1, 1, 1},
+		.tile_origin = glm::mod(world.camera.position, 16384.0f),
 	};
 	for (int i = 0; i < shadows.count; i++) {
 		frame.shadows[i] = shadows.cascades[i].from_place;
@@ -328,11 +325,21 @@ static void _placement_set(const glm::mat4& around_camera) {
 	gpu_uniforms_set(GpuStage::VERTEX, 1, uniforms::Placement { around_camera });
 }
 
+static GpuTexture _or_white(const World& world, const GpuTexture& texture) {
+	return texture.handle ? texture : world.canvas.white_texture;
+}
+
 // for shaders with world.glsl, which has two textures itself
-static void _textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}) {
+static void _textures_use(World& world, GpuTexture a = {}) {
 	const auto& canvas = world.canvas;
-	const auto or_white = [&](const GpuTexture& texture) { return texture.handle ? texture : canvas.white_texture; };
-	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, or_white(a), or_white(b)});
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, a)});
+}
+
+// for shaders with land.glsl, which has two more
+static void _land_textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}, GpuTexture c = {}) {
+	const auto& canvas = world.canvas;
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, canvas.land.colors, canvas.land.bumps,
+		_or_white(world, a), _or_white(world, b), _or_white(world, c)});
 }
 
 // Sizes on the HUD are pixels of a picture of that shape, and grow with the real one.
@@ -503,6 +510,86 @@ static void _target_update(World& world) {
 	self.view_size = size;
 }
 
+///////////////////////////// land /////////////////////////////
+
+static void _land_textures_make(Canvas& canvas) {
+	constexpr int SIZE = 512; // same as in land_texture.frag
+	auto& self = canvas.land;
+	for (auto* texture : {&self.colors, &self.bumps}) {
+		*texture = gpu_texture_new({ .size = {SIZE, SIZE}, .layers = uniforms::LAND_LAYERS, .filter = GpuFilter::MIPMAPS, .is_target = true });
+		for (int layer = 0; layer < uniforms::LAND_LAYERS; layer++) {
+			gpu_pass_begin({ .color = texture->handle, .color_layer = layer, .clears_color = true });
+			gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::LAND_TEXTURE_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
+			gpu_uniforms_set(GpuStage::FRAGMENT, 0, uniforms::LandTexture { .layer = float(layer), .is_bumps = float(texture == &self.bumps) });
+			gpu_draw_nothing(3);
+			gpu_pass_end();
+		}
+		gpu_mipmaps_make(*texture);
+	}
+}
+
+// Triangles of a cell of a terrain, terrain_vertex.glsl knows where each vertex is: first a square of quads, then its four edges again,
+// which hang down as a skirt.
+static mu::Vec<uint16_t> _grid_indices(int quads) {
+	const int side = quads + 1;
+	mu::Vec<uint16_t> out;
+	for (int z = 0; z < quads; z++) {
+		for (int x = 0; x < quads; x++) {
+			const int a = z * side + x, b = a + 1, c = a + side, d = c + 1;
+			for (int i : {a, d, c, a, b, d}) { // see terrain_surface_at()
+				out.push_back(i);
+			}
+		}
+	}
+	for (int edge = 0; edge < 4; edge++) {
+		for (int i = 0; i < quads; i++) {
+			const int below = side * side + edge * side + i;
+			const auto above = [&](int i) { return edge == 0 ? i : edge == 1 ? quads * side + i : edge == 2 ? i * side : i * side + quads; };
+			for (int j : {above(i), above(i+1), below, below, above(i+1), below + 1}) {
+				out.push_back(j);
+			}
+		}
+	}
+	return out;
+}
+
+// cascade: which one it's for, or -1 for the picture. Uniforms and textures are the same for all cells of a terrain
+template<typename F>
+static void _terrains_draw(World& world, int cascade, F use_look) {
+	struct Instance {
+		glm::vec2 cell;
+		float quads, skirt;
+	};
+	auto& grids = world.canvas.land.grids;
+	for (const auto& terrain : world.canvas.list_terrains) {
+		mu::Vec<Instance> instances(mu::memory::tmp());
+		bool is_ready = false;
+		for (size_t level = 0; level < grids.size(); level++) {
+			instances.clear();
+			for (const auto& chunk : terrain.chunks) {
+				if (chunk.quads == float(1 << level) && (cascade < 0 ? chunk.is_visible : bool(chunk.cascades & (1 << cascade)))) {
+					instances.push_back(Instance { chunk.cell, chunk.quads, chunk.skirt });
+				}
+			}
+			if (instances.empty()) {
+				continue;
+			}
+			if (!is_ready) {
+				use_look(terrain);
+				gpu_vertex_textures_use({terrain.mesh->shape.heights});
+				is_ready = true;
+			}
+			gpu_draw_instances(gpu_stream(instances.data(), instances.size() * sizeof(Instance)), grids[level], 0, instances.size());
+		}
+	}
+}
+
+static uniforms::TerrainLook _terrain_look(const TerrMesh& mesh) {
+	return { .cell_size = mesh.scale, .quads = float(mesh.shape.quads), .wave = mesh.shape.wave };
+}
+
+///////////////////////////// before a view /////////////////////////////
+
 // draws the depth of all that the sun sees
 static void _shadows_draw(World& world) {
 	auto& self = world.canvas.shadows;
@@ -529,13 +616,40 @@ static void _shadows_draw(World& world) {
 			}
 		}
 	}
+	if (self.count > 0 && !world.canvas.list_terrains.empty()) {
+		gpu_pipeline_use({ .vertex = &shaders::TERRAIN_SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG, .clamps_depth = true });
+		for (int i = 0; i < self.count; i++) {
+			gpu_viewport_set(glm::ivec2{i & 1, i >> 1} * cell, {cell, cell});
+			_terrains_draw(world, i, [&](const canvas::Terrain& terrain) {
+				gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::Placement { self.cascades[i].from_place * terrain.model });
+				gpu_uniforms_set(GpuStage::VERTEX, 1, _terrain_look(*terrain.mesh));
+			});
+		}
+	}
 	gpu_pass_end();
 }
 
 // what a view needs before anything of it is drawn, outside of a pass
-static void _view_begin(World& world) {
-	const auto& atmosphere = world.canvas.atmosphere;
-	sky_tables_update(world.canvas.sky, -atmosphere.sun_dir.y, atmosphere.haze, -world.camera.position.y);
+static void _view_begin(World& world, bool is_first) {
+	auto& canvas = world.canvas;
+	const auto& atmosphere = canvas.atmosphere;
+	bool is_new = sky_tables_update(canvas.sky, -atmosphere.sun_dir.y, atmosphere.haze, -world.camera.position.y);
+	if (canvas.land.colors.handle == nullptr) {
+		_land_textures_make(canvas);
+		is_new = true;
+	}
+	for (auto& terrain : canvas.list_terrains) {
+		if (terrain.mesh->shape.heights.handle == nullptr) {
+			terrain_textures_make(*terrain.mesh);
+			is_new = true;
+		}
+	}
+	if (is_new && is_first) {
+		gpu_frame_split();
+	} else if (is_new) {
+		// shortcut: terrains that only the sub window sees for the first time stay in this frame, see gpu_frame_split()
+		canvas.sky.altitude = NAN; // make it again for the next one
+	}
 	_shadows_draw(world);
 }
 
@@ -561,9 +675,9 @@ namespace sys {
 		auto& self = world.canvas;
 		self.sprites.texture = sprites_texture_new();
 
-		auto tile_surface = _surface_load("misc/groundtile.png");
-		mu_defer(SDL_DestroySurface(tile_surface));
-		self.ground.tile_texture = gpu_texture_from_surface(*tile_surface, GpuFilter::MIPMAPS);
+		for (int quads = 1; quads <= 128; quads *= 2) {
+			self.land.grids.push_back(gpu_index_buf_new(_grid_indices(quads)));
+		}
 
 		const uint8_t white[] {255, 255, 255, 255};
 		self.white_texture = gpu_texture_new({ .filter = GpuFilter::NEAREST }, white);
@@ -577,9 +691,13 @@ namespace sys {
 		auto& self = world.canvas;
 		_target_free(self);
 		sky_tables_free(self.sky);
-		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.ground.tile_texture, &self.text.texture, &self.sprites.texture}) {
+		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.land.colors, &self.land.bumps, &self.text.texture, &self.sprites.texture}) {
 			gpu_texture_free(*texture);
 		}
+		for (auto& grid : self.land.grids) {
+			gpu_buf_free(grid);
+		}
+		self.land.grids.clear();
 	}
 
 	void canvas_rendering_begin(World& world) {
@@ -587,7 +705,7 @@ namespace sys {
 
 		_target_update(world);
 		gpu_frame_begin();
-		_view_begin(world);
+		_view_begin(world, true);
 		_target_pass_begin(world, true, !sub_window_is_shown(world));
 		_frame_uniforms_set(world);
 	}
@@ -608,7 +726,7 @@ namespace sys {
 		constexpr int BORDER = 2; // pixels
 		auto& self = world.canvas.target;
 		gpu_pass_end();
-		_view_begin(world);
+		_view_begin(world, false);
 		_target_pass_begin(world, false, true); // forgets the depth of the big picture
 
 		const auto corner = self.size - size;
@@ -678,12 +796,14 @@ namespace sys {
 		self.zlpoints.list           = mu::Vec<canvas::ZLPoint>(&self.arena);
 		self.zlpoints.list_lights    = mu::Vec<canvas::Lights>(&self.arena);
 		self.lines.list              = mu::Vec<canvas::Line>(&self.arena);
+		self.meshes.list_land        = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_scenery     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_regular     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_cockpit     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_transparent = mu::Vec<canvas::TransparentFace>(&self.arena);
 		self.shadows.list            = mu::Vec<canvas::Shadow>(&self.arena);
 		self.sprites.list            = mu::Vec<canvas::Sprite>(&self.arena);
+		self.list_terrains           = mu::Vec<canvas::Terrain>(&self.arena);
 		self.list_spots              = mu::Vec<canvas::Spot>(&self.arena);
 		self.gnd_pics.list           = mu::Vec<canvas::GndPic>(&self.arena);
 		self.hud_geoms.list_circles          = mu::Vec<canvas::hud::Circle>(&self.arena);
@@ -739,8 +859,10 @@ namespace sys {
 					glm::vec4(primitive.color, 1), glm::vec4(primitive.gradient_enabled ? primitive.gradient_color2 : primitive.color, 1),
 				} });
 				const bool has_texture = primitive.texture.handle != nullptr;
-				gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::PictureLook { .has_texture = float(has_texture), .specular = float(primitive.specular) });
-				_textures_use(world, primitive.texture, world.canvas.ground.tile_texture);
+				gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::PictureLook {
+					.has_texture = float(has_texture), .specular = float(primitive.specular), .is_land = float(primitive.is_land),
+				});
+				_land_textures_use(world, primitive.texture);
 				gpu_draw(primitive.buf, 0, primitive.buf_len);
 			}
 		}
@@ -779,10 +901,50 @@ namespace sys {
 		}
 	}
 
+	static void _land_draw(World& world) {
+		const auto faces = [](const glm::mat4& model, const auto& gradient, bool has_picture, bool is_land) {
+			return uniforms::TerrainFaces {
+				.turn = glm::mat4(glm::mat3(model)),
+				.gradient_bottom_color = gradient.bottom_color,
+				.gradient_bottom_y = gradient.bottom_y,
+				.gradient_top_color = gradient.top_color,
+				.gradient_top_y = gradient.enabled ? gradient.top_y : gradient.bottom_y, // see TerrMesh::gradient
+				.has_picture = float(has_picture),
+				.is_land = float(is_land),
+			};
+		};
+		const bool wireframe = world.settings.rendering.wireframe;
+		if (!world.canvas.list_terrains.empty()) {
+			gpu_pipeline_use({ .vertex = &shaders::TERRAIN_VERT, .fragment = &shaders::TERRAIN_FRAG, .wireframe = wireframe });
+			_terrains_draw(world, -1, [&](const canvas::Terrain& terrain) {
+				const auto& mesh = *terrain.mesh;
+				_placement_set(terrain.model);
+				gpu_uniforms_set(GpuStage::VERTEX, 2, _terrain_look(mesh));
+				gpu_uniforms_set(GpuStage::FRAGMENT, 1, faces(terrain.model, mesh.gradient, terrain.picture.handle, true));
+				_land_textures_use(world, mesh.shape.normals, mesh.shape.colors, terrain.picture);
+			});
+		}
+		if (world.canvas.meshes.list_land.empty()) {
+			return;
+		}
+		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::LAND_FRAG, .wireframe = wireframe });
+		for (const auto& mesh : world.canvas.meshes.list_land) {
+			if (mesh.buf_len == 0) {
+				continue; // all of it is refined
+			}
+			_placement_set(mesh.model);
+			const decltype(TerrMesh::gradient) gradient { true, mesh.gradient_bottom_y, mesh.gradient_top_y, mesh.gradient_bottom_color, mesh.gradient_top_color };
+			gpu_uniforms_set(GpuStage::FRAGMENT, 1, faces(mesh.model, gradient, mesh.texture.handle, mesh.is_land));
+			_land_textures_use(world, mesh.texture);
+			gpu_draw(mesh.buf, 0, mesh.buf_len);
+		}
+	}
+
 	// terrains, meshes and high pictures of the fields
 	void canvas_render_scenery(World& world) {
 		DEF_SYSTEM
 
+		_land_draw(world);
 		_meshes_draw(world, world.canvas.meshes.list_scenery);
 		_gnd_pictures_draw(world, true);
 	}
@@ -800,7 +962,7 @@ namespace sys {
 		for (size_t i = 0; i < count; i++) {
 			const auto& face = *faces[i];
 			_placement_set(face.model);
-			_mesh_look_set({ .brightness = face.brightness });
+			_mesh_look_set({ .brightness = face.brightness }, face.is_inside);
 			gpu_draw(face.buf, face.first, face.buf_len);
 		}
 	}
@@ -1045,8 +1207,8 @@ namespace sys {
 
 		const auto& self = world.canvas.ground;
 		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::GROUND_FRAG, .depth = GpuDepth::NONE });
-		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::GroundLook { .color = glm::pow(self.last_gnd.color, glm::vec3(2.2f)), .specular = float(self.last_gnd.specular) });
-		_textures_use(world, self.tile_texture);
+		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::GroundLook { .color = self.last_gnd.color, .specular = float(self.last_gnd.specular) });
+		_land_textures_use(world);
 		gpu_draw_nothing(3);
 	}
 

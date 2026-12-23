@@ -48,7 +48,7 @@ vec3 shown(vec3 light) {
 float air_left(vec3 place) {
 	const float HAZE_HEIGHT = 1500.0; // metres, where it's a third
 	float from = -frame.camera_pos.y / HAZE_HEIGHT, change = -place.y / HAZE_HEIGHT;
-	float mean = exp(-from) * (abs(change) < 0.001 ? 1.0 : (1.0 - exp(-change)) / change);
+	float mean = abs(change) < 0.001 ? exp(-from) : (exp(-from) - exp(-from - change)) / change;
 	float d = length(place) * max(frame.haze_density * mean, frame.cloud_density);
 	return exp(-d * d);
 }
@@ -62,7 +62,7 @@ vec3 sky_light(vec3 dir) {
 	vec2 to = dir.xz, sun = frame.sun_dir.xz;
 	float cos_azimuth = dot(to, sun) / max(length(to) * length(sun), 1e-6);
 	vec2 part = vec2(sqrt(clamp(0.5 - 0.5 * cos_azimuth, 0.0, 1.0)), sqrt(above / (RIGHT_ANGLE + below)));
-	vec3 light = textureLod(sky_table, (part * (SIZE - 1.0) + 0.5) / SIZE, 0.0).rgb * frame.sky_scale;
+	vec3 light = textureLod(sky_table, (part * (SIZE - 1.0) + 0.5) / SIZE, 0.0).rgb * frame.sky_scale; // see SKY_TABLE_SCALE
 	return light + frame.sky_night * (1.0 - 0.6 * smoothstep(0.0, 0.5, above));
 }
 
@@ -102,10 +102,10 @@ float sunlit(vec3 place, vec3 normal) {
 		vec2 cell = vec2(i & 1, i >> 1);
 		vec2 uv = (vec2(at.x, -at.y) * 0.5 + 0.5 + cell) * 0.5;
 		vec2 step_uv = 1.0 / vec2(textureSize(shadow_texture, 0));
-		float light = 0.0;
+		float light = 0.0, depth = max(at.z, 0.0); // far behind all that throws shadows
 		for (int x = -1; x <= 1; x++) {
 			for (int y = -1; y <= 1; y++) {
-				light += textureLod(shadow_texture, vec3(uv + vec2(x, y) * step_uv, at.z), 0.0);
+				light += textureLod(shadow_texture, vec3(uv + vec2(x, y) * step_uv, depth), 0.0);
 			}
 		}
 		return is_last ? mix(light / 9.0, 1.0, smoothstep(0.8, 0.98, side)) : light / 9.0;
@@ -126,13 +126,20 @@ float spot_light(vec3 place) {
 	return min(light, 1.0);
 }
 
+// 0 on the ground and 1 at the altitude of the camera, because there is more sun and less light of the sky higher up
+float height_part(vec3 place) {
+	return clamp(1.0 + place.y / min(frame.camera_pos.y, -1.0), 0.0, 1.0);
+}
+
 // all that shines on a surface
 vec3 light_on(vec3 place, vec3 normal, bool has_shadows) {
 	float facing = max(dot(normal, frame.light_dir), 0.0);
 	if (facing > 0.0 && has_shadows) {
 		facing *= sunlit(place, normal);
 	}
-	return mix(frame.ambient, frame.ambient_below, 0.5 + 0.5 * normal.y) + frame.sunlight * facing + spot_light(place);
+	float up = height_part(place);
+	vec3 ambient = mix(mix(frame.ambient_ground, frame.ambient, up), frame.ambient_below, 0.5 + 0.5 * normal.y);
+	return ambient + mix(frame.sunlight_ground, frame.sunlight, up) * facing + spot_light(place);
 }
 
 // the sun that level water mirrors to the camera

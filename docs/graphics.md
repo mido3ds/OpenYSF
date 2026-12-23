@@ -31,6 +31,13 @@ Not part of it: rain and snow, seasons, ray tracing, ships that move with the wa
 - A mission of the original files must stay as winnable as it was.
 - `.yfs` files only know day and night, so a mission that is saved loses its hour.
 
+## Mountains
+
+Between the heights of the file lies a smooth surface through all of them, and in it are gullies: waves that run down the slope, four
+sizes of them, each half as wide as the one before and bent by it. How deep they are follows from the slope, so plains have none. The
+idea is that of the erosion noise that many write about, the code is our own. A cell of 1500 m gets 64 quads along each side near the
+camera, and fewer far away. The simulation computes the same triangles for the three corners that it needs.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before

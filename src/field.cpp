@@ -21,7 +21,7 @@ static mu::Arr<glm::vec3, 3> _terr_mesh_triangle(const TerrMesh& self, size_t x,
 	return out;
 }
 
-bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal) {
+bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::vec3& normal, bool is_refined) {
 	const auto pos = point / self.scale; // in blocks
 	if (self.blocks.empty() || !(pos.x >= 0 && pos.y >= 0 && pos.x <= self.blocks[0].size() && pos.y <= self.blocks.size())) {
 		return false;
@@ -35,6 +35,13 @@ bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::
 	const int face = is_first ? 0 : 1;
 	if (block.faces_color[face].a == 0) {
 		return false; // a hole
+	}
+
+	if (is_refined && terrain_is_refined(self, x, z)) {
+		float height;
+		terrain_surface_at(self, x, z, in_block, height, normal);
+		y = -height;
+		return true;
 	}
 
 	const auto [a, b, c] = _terr_mesh_triangle(self, x, z, face);
@@ -51,12 +58,17 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 		self.blocks.empty() ? 1 : self.blocks[0].size() * self.scale.x,
 		self.blocks.empty() ? 1 : self.blocks.size() * self.scale.y,
 	};
-	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color) {
+	// Colors of the land pass into each other from node to node, but not those of small cells, which somebody has built.
+	const bool is_smooth = std::min(self.scale.x, self.scale.y) >= TERRAIN_CELL_MIN;
+	const auto colors = is_smooth ? terrain_node_colors(self) : mu::Vec<glm::vec4>();
+	const size_t row = self.blocks.empty() ? 1 : self.blocks[0].size() + 1;
+	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color, bool is_face = false) {
 		const auto normal = normalize_or_zero(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
 		for (const auto& vertex : triangle) {
+			const auto node = glm::round(glm::vec2{vertex.x, vertex.z} / self.scale);
 			buffer.push_back(MeshVertex {
 				.position = vertex,
-				.color = color,
+				.color = is_smooth && is_face ? colors[(size_t) node.y * row + (size_t) node.x] : color,
 				.normal = normal,
 				.uv = glm::vec2{vertex.x, vertex.z} / size,
 			});
@@ -67,8 +79,8 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 		for (size_t x = 0; x < self.blocks[z].size(); x++) {
 			for (int face = 0; face < 2; face++) {
 				const auto& color = self.blocks[z][x].faces_color[face];
-				if (color.a != 0) {
-					push_triangle(_terr_mesh_triangle(self, x, z, face), color);
+				if (color.a != 0 && !terrain_is_refined(self, x, z)) {
+					push_triangle(_terr_mesh_triangle(self, x, z, face), color, true);
 				}
 			}
 		}
@@ -110,9 +122,29 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 
 void terr_mesh_unload_from_gpu(TerrMesh& self) {
 	gpu_buf_free(self.gpu_buf);
+	terrain_textures_free(self);
+}
+
+// Fields, woods, coasts, beaches and lakes: gray is a road or a runway, and what is small or very bright is paint
+static bool _is_land(const Primitive2D& self) {
+	constexpr float AREA_MIN = 2000; // m2
+	if (!self.tex_name.empty() || self.kind == Primitive2D::Kind::LINES || self.kind == Primitive2D::Kind::LINE_SEGMENTS) {
+		return false;
+	}
+	const auto [darkest, brightest] = std::minmax({self.color.r, self.color.g, self.color.b});
+	if (brightest - darkest <= 0.05f * brightest || (brightest > 0.95f && self.color.b < brightest)) {
+		return false;
+	}
+	float area = 0;
+	for (size_t i = 0; i + 2 < self.vertices.size(); i += 3) {
+		const auto a = self.vertices[i+1] - self.vertices[i], b = self.vertices[i+2] - self.vertices[i];
+		area += std::abs(a.x * b.y - a.y * b.x) / 2;
+	}
+	return area > AREA_MIN;
 }
 
 void primitive2d_load_to_gpu(Primitive2D& self) {
+	self.is_land = _is_land(self);
 	self.bounds = {glm::vec3{FLT_MAX}, glm::vec3{-FLT_MAX}};
 	for (const auto& vertex : self.vertices) {
 		const glm::vec3 position {vertex.x, 0, vertex.y};

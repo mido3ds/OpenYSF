@@ -294,8 +294,9 @@ namespace sys {
 				for (const auto& gob : field->gobs) {
 					auto tmpl_it = world.ground_obj_templates.find(gob.name);
 					if (tmpl_it != world.ground_obj_templates.end()) {
-						world.ground_objs.push_back(ground_obj_new(
-							tmpl_it->second, field->transformation * transformation_matrix(gob.pos, gob.rotation)));
+						auto placed = field->transformation * transformation_matrix(gob.pos, gob.rotation);
+						placed[3].y += scenery_raised_at(world.scenery, placed[3]);
+						world.ground_objs.push_back(ground_obj_new(tmpl_it->second, placed));
 						world.ground_objs.back().spawn = gob;
 						world.ground_objs.back().scenery_index = gob.scenery_index;
 						_motion_set_path(world.ground_objs.back(), world.scenery);

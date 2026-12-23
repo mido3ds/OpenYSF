@@ -106,20 +106,24 @@ static void _table_draw(GpuTexture& table, glm::ivec2 size, const GpuShader& sha
 	gpu_pass_end();
 }
 
-void sky_tables_update(SkyTables& self, float up, float haze, float altitude) {
+bool sky_tables_update(SkyTables& self, float up, float haze, float altitude) {
+	// In steps, because nobody sees what some metres change, and everything else is fast. What the table is for only depends on the altitude
+	// now, not on the one before, so that pictures of the same place are the same.
+	altitude = std::exp2(std::round(std::log2(std::max(altitude, 0.0f) + 2500) * 400) / 400) - 2500;
 	const uniforms::SkyTables about { .haze = haze, .sun_up = up, .altitude = std::clamp(altitude / 1000, 0.002f, 90.0f) };
 	const bool same_air = self.haze == haze;
 	if (!same_air) {
 		_table_draw(self.sun, {256, 64}, shaders::SKY_SUN_FRAG, {}, about);
 		_table_draw(self.again, {32, 32}, shaders::SKY_AGAIN_FRAG, {self.sun}, about);
 	}
-	// nobody sees what some metres change
-	if (!same_air || self.up != up || std::abs(self.altitude - altitude) > 5 + 0.002f * std::abs(altitude)) {
+	if (!same_air || self.up != up || self.altitude != altitude) {
 		_table_draw(self.view, {192, 108}, shaders::SKY_VIEW_FRAG, {self.sun, self.again}, about);
 		self.haze = haze;
 		self.up = up;
 		self.altitude = altitude;
+		return true;
 	}
+	return false;
 }
 
 void sky_tables_free(SkyTables& self) {

@@ -1,0 +1,35 @@
+// refined cells of a terrain
+#include "land.glsl"
+
+layout(location = 0) in vec3 place;
+layout(location = 1) in vec2 at; // in cells
+layout(location = 2) in float y;
+
+TEXTURE(2) sampler2D normals;
+TEXTURE(3) sampler2D colors;
+TEXTURE(4) sampler2D picture;
+
+UNIFORMS(1, TerrainFaces, look);
+
+layout(location = 0) out vec4 out_color;
+
+void main() {
+	vec2 cells = vec2(textureSize(colors, 0) - 1), texels = vec2(textureSize(normals, 0));
+	vec4 bumps = texture(normals, (at / cells * (texels - 1.0) + 0.5) / texels);
+	vec3 normal = vec3(bumps.x * 2.0 - 1.0, 0.0, bumps.y * 2.0 - 1.0);
+	normal.y = -sqrt(max(1.0 - dot(normal, normal), 0.01));
+	normal = normalize(mat3(look.turn) * normal);
+
+	vec3 color = texture(colors, (at + 0.5) / (cells + 1.0)).rgb;
+	if (look.gradient_bottom_y != look.gradient_top_y) {
+		float part = (y - look.gradient_bottom_y) / (look.gradient_top_y - look.gradient_bottom_y);
+		color = mix(look.gradient_bottom_color, look.gradient_top_color, clamp(part, 0.0, 1.0));
+	}
+	vec3 light;
+	if (look.has_picture != 0.0) {
+		light = linear(color * texture(picture, at / cells).rgb) * light_on(place, normal, true);
+	} else {
+		light = land_light(land_at(color, place, normal, bumps.z), place, bumps.z);
+	}
+	out_color = vec4(shown(through_air(light, place)), 1.0);
+}

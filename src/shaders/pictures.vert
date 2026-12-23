@@ -17,6 +17,6 @@ void main() {
 	out_place = (placement.model * vec4(position.x, 0.0, position.y, 1.0)).xyz;
 	gl_Position = frame.projection_rotation * vec4(out_place, 1.0);
 	gl_Position.z *= 1.0002 + 0.1 / max(gl_Position.w, 20.0); // above the terrain that it lies on
-	out_color = linear(picture.colors[SIDE[gl_VertexIndex % 6]].rgb);
+	out_color = picture.colors[SIDE[gl_VertexIndex % 6]].rgb;
 	out_uv = uv;
 }

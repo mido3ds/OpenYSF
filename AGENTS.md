@@ -83,6 +83,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/canvas.{h,cpp}` | Deferred draw lists and all draw calls, light of the frame (`canvas_atmosphere`), what is too small or out of sight |
 | `src/shaders/` | All GLSL. `world.glsl` is what they share, `uniforms.h` what C++ tells them, `atmosphere.h` the air, for both |
 | `tools/shaders/` | Compiles them while the game is built, to `shaders.gen.h` |
+| `src/terrain.{h,cpp}`, `src/shaders/terrain.h` | Finer shape of the mountains, for the simulation and the picture |
+| `src/shaders/land.glsl`, `land_texture.frag` | What the ground consists of, and the pictures of it, all by code |
 | `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
 | `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
@@ -304,6 +306,13 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
   taxiway or airport). Nothing else may assume a flat ground at y=0. Aircraft use `world_surface_at(world, pos)`, which adds the
   decks of ships, bridges and islands (`CARRIER` in the `.dat`).
+- **Mountains** are finer than in the file: `terrain_height()` of `src/shaders/terrain.h` is the only place that knows their shape, C++ and
+  GLSL both compile it. Heights at the corners of a cell stay as in the file. Cells that are flat, small (`TERRAIN_CELL_MIN`), have a
+  hole, or that something of the scenery stands on (`_collect_kept`) stay as in the file at all. Missions don't count for that, because
+  others may play in the same scenery without them: `scenery_raised_at()` moves what they place on a slope.
+- **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
+  sand, rock and snow. Pictures of files, and what `Primitive2D::is_land` is false for (roads, runways, paint), stay as they are.
+  Its patterns repeat after a power of two of metres up to 16384, else they jump when `Frame::tile_origin` does.
 - **Pictures**: `Picture2D`s lie flat on the ground, or on a terrain of the same height. They cover each other in the order of
   the file, and have no depth of their own, see `_pictures_prepare_render` before moving them.
 - **Starts**: `aircraft_set_start()` puts it somewhere, and the next `sim_load()` does the rest: on its wheels (`should_be_parked`), or in
@@ -367,8 +376,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   the horizon. To draw something above what it lies on make its `gl_Position.z` a little greater, `gl_FragDepth` is slow.
 - **Light and weather**: `World::environment` has hour, visibility, turbulence and cloud layers. Missions and menus write it, and the hour
   doesn't go on in a flight. Ask `environment_is_night()`, it's day from about 6 to 18.
-  `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads: `light_dir` is the sun, or the moon at night. Level
-  ground at noon has the colors of the files. A layer up to `CLOUDS_OVERCAST` consists of
+  `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads: `light_dir` is the sun, or the moon at night. There
+  is more sun and less light of the sky high up, so it has both for the ground and for the camera, and `light_on()` mixes them. A layer up to `CLOUDS_OVERCAST` consists of
   single clouds, each square of a grid always has the same one, and `cloud_density_at()` says how much one hides.
 - **Shadows**: `canvas_shadows_place()` puts four squares of growing size around the camera, seen from the sun. What throws a shadow is added
   with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself. `light_on()` reads them, for
@@ -381,7 +390,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Sprites**: smoke, fire and clouds are quads around the camera (`canvas::Sprite`), and `canvas_render_transparent` sorts them
   together with the transparent faces of models. `glow` 1 only adds light, 0 covers what is behind and is lit by the sun.
 - **GPU**: only `gpu.h` talks to SDL_GPU. A pipeline is described where it's used, `gpu_pipeline_use()` keeps those that were made.
-  Vertices of one frame go by `gpu_stream()`, and nobody waits for the GPU but `gpu_wait()`. Without a device buffers and textures are empty, and
+  What is drawn once and stays (`_view_begin`) needs a `gpu_frame_split()` after it. Vertices of one frame go by `gpu_stream()`, and nobody waits for the GPU but `gpu_wait()`. Without a device buffers and textures are empty, and
   the simulation runs. A debug build panics at any mistake that SDL finds. Nothing is culled, some shipped models are open. A shader
   always gets a texture, `Canvas::white_texture` if there is none.
 - **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
@@ -704,9 +713,11 @@ Do NOT invent custom keys — only parse keys that exist in the actual `.dat` fi
 
 ## Rendering Pipeline (Canvas — deferred, arena-allocated)
 ```
-sky_tables_update             light of the sky by direction, only when the hour, the haze or the altitude has changed
-_shadows_render               depth of all that throws shadows, seen from the sun, four times
-canvas_rendering_begin        begin a pass to Canvas::target, which has several samples of each pixel, and clear it
+canvas_rendering_begin
+  sky_tables_update             light of the sky by direction, only when the hour, the haze or the altitude has changed
+  _land_textures_make, terrain_textures_make   once, when they are needed for the first time
+  _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
+  begin a pass to Canvas::target, which has several samples of each pixel, and clear it
   → canvas_render_ground         sky, sun, moon, stars and endless ground (last GND set wins), no depth
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
   → canvas_render_scenery        terrains, field meshes, pictures on terrains
@@ -742,11 +753,13 @@ Canvas {
   atmosphere { sun_dir, light_dir, sunlight, ambient, haze, stars, cloud around the camera }
   sky        { tables of sky.cpp }
 
-  meshes:   { list_scenery, list_regular, list_cockpit, list_transparent }
+  meshes:   { list_land, list_scenery, list_regular, list_cockpit, list_transparent }
+  land:     { pictures of land_texture.frag, triangles of the cells of terrains }
+  list_terrains (Terrain[])                                   // refined cells
   shadows:  { depth, cascades[4], list (Shadow[]) }
   sprites:  { texture (array of SPRITE_*), list (Sprite[]) }
   list_spots (Spot[])                                         // landing lights
-  ground:   { tile_texture, last_gnd (Ground) }
+  ground:   { last_gnd (Ground) }
   gnd_pics: { GndPic[] }
   zlpoints: { list (ZLPoint[]), list_lights (Lights[]) }
   axes:     { list (Axis[]), line_width, on_top }
@@ -842,7 +855,7 @@ assets/
 ├─ ground/      → .dat, .dnm, .srf      (gro*.lst → GroundObjTemplate)
 ├─ sound/       → engine0-9.wav, prop0-9.wav, burner.wav
 ├─ fonts/       → zig.ttf (ours, in git)
-└─ misc/        → groundtile.png
+└─ misc/        → particle_tile.png
 
 parser.h → Parser (str, pos, line) + accept/peek/expect/panic/fork
   .fld  → Field tree (recursive: FIELD → GND, SKY..., PCK {TerrMesh/Pict2/FIELD/Surf}, items that place them or have their own data)

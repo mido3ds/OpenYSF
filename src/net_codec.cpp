@@ -265,6 +265,7 @@ void net_sync(NetStream& s, NetWelcome& v) {
 void net_sync(NetStream& s, NetEnvironment& v) {
 	net_sync(s, v.wind, 200);
 	net_sync(s, v.hour, 24);
+	s.failed |= v.hour < 0;
 	net_sync(s, v.visibility, 1e7f);
 	net_sync(s, v.turbulence, 100);
 	_sync_count(s, v.clouds, NET_CLOUDS_MAX);

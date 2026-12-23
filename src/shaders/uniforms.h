@@ -30,6 +30,12 @@ struct Frame {
 	vec3 sky_night;           // light of the sky that doesn't come from the sun
 	float in_cloud;           // 1 if the camera is in the middle of one
 	vec3 glint_light;         // sun that water mirrors
+	float detail;             // 0 to 2, see GraphicsQuality
+	vec3 sunlight_ground;     // same as sunlight and ambient, but at the ground and not at the camera
+	float _unused0;
+	vec3 ambient_ground;
+	float _unused2;
+	vec3 tile_origin;         // where the camera is in a cube of 16384 m, so that patterns are exact far away from the origin too
 	float _unused1;
 	vec4 spots_position[SPOTS_MAX], spots_direction[SPOTS_MAX];
 	mat4 shadows[SHADOWS_MAX]; // from a place to -1..1 in x and y, and to its depth in z
@@ -46,7 +52,7 @@ struct MeshLook {
 	vec3 gradient_top_color;
 	float gradient_top_y; // same as the bottom without a gradient
 	float brightness;
-	float is_inside; // of the cockpit, no shadow falls on it
+	float is_inside; // of the cockpit, its walls aren't there to throw a shadow
 	float _unused1, _unused2;
 };
 
@@ -56,12 +62,41 @@ struct PictureColors {
 
 struct PictureLook {
 	float has_texture, specular;
-	float _unused0, _unused1;
+	float is_land; // see Primitive2D
+	float _unused0;
 };
 
 struct GroundLook {
-	vec3 color;
+	vec3 color; // as in the file
 	float specular;
+};
+
+// of the refined cells of a terrain, see terrain.h
+struct TerrainLook {
+	vec2 cell_size;
+	float quads; // of a cell along each side, those of the finest size
+	float wave;
+};
+
+struct TerrainFaces {
+	mat4 turn; // from the axes of the terrain to those of the world
+	vec3 gradient_bottom_color;
+	float gradient_bottom_y;
+	vec3 gradient_top_color;
+	float gradient_top_y; // same as the bottom without a gradient
+	float has_picture;
+	float is_land; // else somebody has built it, and it's as in the file
+	float _unused0, _unused1;
+};
+
+// Layers of the pictures that land_texture.frag makes, see land.glsl
+const int LAND_GRASS = 0, LAND_DRY = 1, LAND_SOIL = 2, LAND_SAND = 3, LAND_ROCK = 4, LAND_SNOW = 5, LAND_PAVED = 6, LAND_NOISE = 7;
+const int LAND_LAYERS = 8;
+
+struct LandTexture {
+	float layer;
+	float is_bumps; // else its colors
+	float _unused0, _unused1;
 };
 
 struct CloudLook {
@@ -77,6 +112,9 @@ struct LightsLook {
 	float strength_min;
 	float _unused0, _unused1, _unused2;
 };
+
+// Half floats are too coarse for the light of the sky at night, so its table has more of it.
+const float SKY_TABLE_SCALE = 1024.0f;
 
 // what the tables of the sky are about, see atmosphere.h
 struct SkyTables {

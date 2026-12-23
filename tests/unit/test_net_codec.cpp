@@ -70,6 +70,12 @@ TEST_SUITE(test_net_codec_round_trip) {
 		.wind = {1, 0, 2}, .hour = 21, .visibility = 5000, .turbulence = 0.5f, .clouds = {CloudLayer {}}, .overstress = true,
 	}), failed);
 	mu_test(!failed && environment.hour == 21 && environment.clouds.size() == 1 && environment.overstress && !environment.mid_air_collision);
+
+	auto bytes = _write(NetEnvironment { .hour = 12 }); // after the wind
+	const float before_midnight = -12;
+	memcpy(bytes.data() + 3 * sizeof(float), &before_midnight, sizeof(float));
+	_read<NetEnvironment>(bytes, failed);
+	mu_test(failed);
 }
 
 TEST_SUITE(test_net_codec_refuses_nonsense) {

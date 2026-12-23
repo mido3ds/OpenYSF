@@ -190,6 +190,10 @@ void settings_from_str(Settings& self, mu::StrView str, mu::StrView file_path) {
 				return;
 			}
 		}
+		if (name == "night") { // of versions before there were hours
+			self.default_hour = value == "true" ? 0 : 12;
+			return;
+		}
 		mu::log_warning("{}:{}: no setting '{}', ignore it", file_path, number, name.substr(0, 80));
 	});
 }

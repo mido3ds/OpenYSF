@@ -73,14 +73,14 @@ class Start(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn(b"OpenYSF needs the data files of YSFLIGHT", done.stderr)
 
-    def test_a_missing_file(self):
+    def test_a_missing_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             assets = Path(directory) / "assets"
             shutil.copytree(harness.FIXTURES, assets)
-            (assets / "misc/groundtile.png").unlink()
+            shutil.rmtree(assets / "ground")
             done = run("--assets", str(assets), "--headless", "--control")
             self.assertEqual(done.returncode, 1)
-            self.assertIn(b"misc/groundtile.png", done.stderr)
+            self.assertIn(b"/ground", done.stderr)
 
     def test_missing_sounds(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -97,7 +97,7 @@ class Start(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             assets = Path(directory) / "assets"
             shutil.copytree(harness.FIXTURES, assets)
-            for file in ("misc/groundtile.png", "sound/prop0.wav", "sound/engine0.wav",
+            for file in ("misc/particle_tile.png", "sound/prop0.wav", "sound/engine0.wav",
                          "aircraft/plane.dnm", "aircraft/tetra.srf", "scenery/field.fld", "scenery/starts.stp", "ground/tank.dat"):
                 (assets / file).write_bytes(b"\x00garbage 1 2 3\n" * 5)
             with harness.fixture_game(assets=assets) as game:

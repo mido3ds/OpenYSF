@@ -1,0 +1,30 @@
+// faces of terrains that are as in the file
+#include "land.glsl"
+
+layout(location = 0) in vec3 place;
+layout(location = 1) in vec4 color;
+layout(location = 2) in vec3 normal;
+layout(location = 3) in vec2 uv;
+layout(location = 4) in float y;
+layout(location = 5) flat in float one_sided;
+
+TEXTURE(2) sampler2D picture;
+
+UNIFORMS(1, TerrainFaces, look);
+
+layout(location = 0) out vec4 out_color;
+
+void main() {
+	vec3 c = color.rgb;
+	if (look.gradient_bottom_y != look.gradient_top_y) {
+		float part = (y - look.gradient_bottom_y) / (look.gradient_top_y - look.gradient_bottom_y);
+		c = mix(look.gradient_bottom_color, look.gradient_top_color, clamp(part, 0.0, 1.0));
+	}
+	vec3 facing = normalize(gl_FrontFacing ? normal : -normal), light;
+	if (look.has_picture != 0.0) {
+		light = linear(c * texture(picture, uv).rgb) * light_on(place, facing, true);
+	} else {
+		light = land_light(look.is_land != 0.0 ? land_at(c, place, facing, 0.5) : paved_at(c, place, facing), place, 0.5);
+	}
+	out_color = vec4(shown(through_air(light, place)), 1.0);
+}

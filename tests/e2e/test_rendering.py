@@ -57,6 +57,19 @@ def near(pixel, color, tolerance=12):
     return all(abs(a - b) <= tolerance for a, b in zip(pixel, color))
 
 
+def mountain():
+    """a scenery with grass, and a mountain of 900 m from 1000 to 5000 m north of its middle"""
+    def height(x, z):
+        return 900 if (x, z) == (2, 2) else 300 if 0 < x < 4 and 0 < z < 4 else 0
+
+    lines = ["TerrMesh", "NBL 4 4", "TMS 1000.00 1000.00"]
+    for z in range(5):
+        lines += [f"BLO {height(x, z):.2f}" + (" R 1 0 128 0 1 0 128 0" if x < 4 and z < 4 else "") for x in range(5)]
+    lines += ["END", "", ""]
+    return "\n".join(["FIELD", "GND 0 128 0", "DEFAREA LAND", f'PCK "mountain.ter" {len(lines)}', *lines,
+                      "TER", "FIL mountain.ter", "POS -2000.00 0.00 1000.00 0 0 0", "END", "ENDF", ""])
+
+
 def brightness(pixels):
     return sum(map(sum, pixels)) / (3 * len(pixels))
 
@@ -178,6 +191,48 @@ class Rendering(unittest.TestCase):
         stars = sky(0, high)
         self.assertGreater(max(map(max, stars)), 1.5 * brightness(stars), "stars")
 
+    def test_ground_far_below(self):
+        # the shadow texture ends somewhere, but no shadow begins there
+        game = self.game()
+        self.eye_at(game, 12000)
+        game.set("environment.visibility", 200000)
+        game.set("environment.hour", 16)
+        game.set("aircraft.0.attitude", 90, 0, 0)
+        game.step()
+        with_shadows = self.pixels(game)
+        game.set("settings.shadows", 0)
+        without = self.pixels(game)
+        self.assertLess(max(abs(a - b) for p, q in zip(with_shadows, without) for a, b in zip(p, q)), 12)
+
+    def test_mountains(self):
+        (self.assets / "scenery/mountain.fld").write_text(mountain())
+        (self.assets / "scenery/sce_mountain.lst").write_text("MOUNTAIN scenery/mountain.fld scenery/starts.stp\n")
+        game = self.game()
+        game.command("load-scenery", "MOUNTAIN")
+        game.set("settings.fog", 0)
+        self.eye_at(game, 300)
+        game.set("settings.shadows", 0)
+        game.step()
+        pixels = self.pixels(game)
+        ground = [pixels[(HEIGHT - 5) * WIDTH + x] for x in range(WIDTH)]
+        red, green, blue = (sum(channel) / len(ground) for channel in zip(*ground))
+        self.assertGreater(green, max(red, blue), "grass where it's flat")
+        slope = [pixels[y * WIDTH + x] for y in range(HEIGHT // 3, HEIGHT // 2) for x in range(WIDTH * 2 // 5, WIDTH * 3 // 5)]
+        red, green, blue = (sum(channel) / len(slope) for channel in zip(*slope))
+        self.assertLess(max(red, green, blue) - min(red, green, blue), 40, "gray rock on steep slopes")
+
+        # Everybody sees the ground where it is for those who fly: a ray just above it meets nothing, one below it does.
+        surface = game.command("surface", 0, 2600)
+        game.command("spawn-ground", "TEST_TANK", 0, surface["y"], 2600)
+        self.assertGreater(-surface["y"], 100)
+
+        # low, medium and high show the same mountain
+        for detail in (0, 2):
+            game.set("settings.detail", detail)
+            other = self.pixels(game)
+            difference = sum(abs(a - b) for p, q in zip(pixels, other) for a, b in zip(p, q)) / (3 * len(pixels))
+            self.assertLess(difference, 12)
+
     def test_transparent_faces(self):
         # blue glass, red glass behind it, and a white wall behind both. The order in the file must not matter.
         layers = [quad(BLUE, z=-2, bright=True), quad(RED, z=0, bright=True), quad(WHITE, z=2, bright=True)]
@@ -229,7 +284,7 @@ class Rendering(unittest.TestCase):
         top, above, below, bottom = column[0], column[HEIGHT // 2 - 4], column[HEIGHT // 2 + 1], column[-1]
         self.assertGreater(top[2], 1.5 * top[0], "SKY of field.fld is blue")
         self.assertLess(max(above) - min(above), 70, "gray at the horizon")
-        self.assertGreater(bottom[1], 1.5 * max(bottom[0], bottom[2]), "GND of field.fld is green")
+        self.assertGreater(bottom[1], 1.05 * max(bottom[0], bottom[2]), "GND of field.fld is green, so it is grass")
         self.assertTrue(near(below, above, 60), "the ground fades to the color of the sky")
         blues = [pixel[2] - pixel[0] for pixel in column[:HEIGHT // 2]]
         self.assertLess(max(b - a for a, b in zip(blues, blues[1:])), 15, "no step in the sky")
@@ -368,7 +423,7 @@ class Rendering(unittest.TestCase):
         self.eye_at(game, 2000)
         game.step()
         pixels = self.pixels(game)[WIDTH * 80:]
-        green = sum(pixel[1] > pixel[0] + 30 for pixel in pixels) / len(pixels)
+        green = sum(pixel[2] < min(pixel[:2]) - 10 for pixel in pixels) / len(pixels)
         self.assertTrue(0.05 < green < 0.95, f"{green} of the ground can be seen between them")
 
     def test_anti_aliasing(self):
