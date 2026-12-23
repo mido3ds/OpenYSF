@@ -1,54 +1,7 @@
-#include "tests/fixtures.h"
+#include "tests/airfield.h"
 #include "tests/test.h"
 
 #include <algorithm>
-
-// The airfield of tests/fixtures/pilots: a runway from z=-1600 to 1600 with an ILS for who comes from the south, a ridge 600 m
-// high at x=16000, a road, a ship that sails north, and one aircraft that flies the route TEST_ROUTE.
-static void _airfield_init(World& world, bool traffic = false) {
-	fixture_world_init(world);
-	assets_dir_set(OPENYSF_FIXTURES_DIR); // .dat files name others by their path in there
-	const auto add = [&world](const char* name, const char* dat, const char* srf, const char* coll_srf) {
-		auto& ground_obj_template = world.ground_obj_templates[name];
-		ground_obj_template.short_name = name;
-		ground_obj_template.dat = fixture_path(dat);
-		ground_obj_template.main = fixture_path(srf);
-		ground_obj_template.coll_srf = coll_srf[0] ? fixture_path(coll_srf) : mu::Str();
-	};
-	add("TEST_ILS", "pilots/ils.dat", "aircraft/tetra.srf", "");
-	add("TEST_TRUCK", "pilots/truck.dat", "aircraft/tetra.srf", "");
-	add("TEST_SHIP", "pilots/ship.dat", "crash/ship.srf", "crash/ship.srf");
-
-	SceneryTemplate scenery_template;
-	scenery_template.name = "TEST_AIRFIELD";
-	scenery_template.fld = fixture_path("pilots/airfield.fld");
-	scenery_template.stp = fixture_path("scenery/starts.stp");
-	world.scenery = scenery_new(scenery_template);
-	world.settings.traffic = traffic;
-	sim_advance(world, SIM_DT);
-}
-
-// it flies there with the speed that its nose points to. heading: degrees, clockwise from north
-static void _put_in_air(Aircraft& self, glm::vec3 position, float heading, float speed) {
-	self.translation = position;
-	self.orientation = glm::quat_cast(glm::mat3(transformation_matrix({}, {glm::radians(-heading), 0, 0})));
-	self.velocity = aircraft_angles(self).front * speed;
-	self.angular_velocity = {};
-	self.step_start = {self.translation, self.velocity, self.orientation};
-	self.controls.gear = self.controls.flap = {};
-	self.controls.throttle = self.engine.speed_percent = 0.7f;
-	self.controls.wheel_brake = false;
-	self.forces.ground = {}; // of the step before
-}
-
-static int _add_plane(World& world, int iff, glm::vec3 position, float heading, float speed) {
-	aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
-	const int index = world.aircrafts.size() - 1;
-	sim_load(world);
-	world.aircrafts[index].iff = iff;
-	_put_in_air(world.aircrafts[index], position, heading, speed);
-	return index;
-}
 
 static int _find_ground_obj(const World& world, mu::StrView name) {
 	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
@@ -67,7 +20,7 @@ static float _level_distance(const glm::vec3& a, const glm::vec3& b) {
 
 TEST_SUITE(test_pilot_airports) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 
 	Runway runway;
 	mu_test(runway_find(world, "TEST_ILS", runway));
@@ -104,7 +57,7 @@ TEST_SUITE(test_pilot_airports) {
 
 TEST_SUITE(test_ground_obj_road) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	const int index = _find_ground_obj(world, "TEST_TRUCK");
 	mu_assert(index != -1);
 
@@ -128,7 +81,7 @@ TEST_SUITE(test_ground_obj_road) {
 // an aircraft that stands on a ship goes with it
 TEST_SUITE(test_ground_obj_ship_carries_aircraft) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	const int index = _find_ground_obj(world, "TEST_SHIP");
 	mu_assert(index != -1);
 	auto& plane = world.aircrafts[0];
@@ -154,9 +107,9 @@ TEST_SUITE(test_ground_obj_ship_carries_aircraft) {
 
 TEST_SUITE(test_pilot_straight_and_circle) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
-	_put_in_air(plane, {-8000, -1500, -4000}, 30, 140);
+	airfield_put_in_air(plane, {-8000, -1500, -4000}, 30, 140);
 	pilot_command(plane, {.task = PilotTask::STRAIGHT});
 	sim_advance(world, 60);
 	mu_test(std::abs(plane.translation.y + 1500) < 20);
@@ -188,10 +141,10 @@ TEST_SUITE(test_pilot_straight_and_circle) {
 // a ridge is in the way that is higher than it flies
 TEST_SUITE(test_pilot_avoids_terrain) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
 	mu_test(scenery_surface_at(world.scenery, 16000, 0).y < -550);
-	_put_in_air(plane, {4000, -300, 0}, 90, 150);
+	airfield_put_in_air(plane, {4000, -300, 0}, 90, 150);
 	pilot_command(plane, {.task = PilotTask::STRAIGHT});
 	float lowest = INFINITY;
 	for (int i = 0; i < 160; i++) {
@@ -206,9 +159,9 @@ TEST_SUITE(test_pilot_avoids_terrain) {
 // "Land at a proximity airport."
 TEST_SUITE(test_pilot_lands) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
-	_put_in_air(plane, {3000, -900, -6000}, 90, 130);
+	airfield_put_in_air(plane, {3000, -900, -6000}, 90, 130);
 	mu_test(pilot_why_not(world, plane, PilotTask::LAND).empty());
 	pilot_command(plane, {.task = PilotTask::LAND});
 
@@ -234,7 +187,7 @@ TEST_SUITE(test_pilot_lands) {
 
 TEST_SUITE(test_pilot_why_not) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
 	world.wind = {15, 0, 0};
 	mu_test(!pilot_why_not(world, plane, PilotTask::LAND).empty());
@@ -248,9 +201,9 @@ TEST_SUITE(test_pilot_why_not) {
 
 TEST_SUITE(test_pilot_gives_stick_back) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
-	_put_in_air(plane, {-8000, -1500, 0}, 0, 140);
+	airfield_put_in_air(plane, {-8000, -1500, 0}, 0, 140);
 	pilot_command(plane, {.task = PilotTask::STRAIGHT});
 	sim_advance(world, 1);
 	mu_test(plane.pilot.order.task == PilotTask::STRAIGHT);
@@ -264,7 +217,7 @@ TEST_SUITE(test_pilot_gives_stick_back) {
 // taxi, take off, fly over the fix, land, taxi back
 TEST_SUITE(test_pilot_flies_route) {
 	World world {};
-	_airfield_init(world, true);
+	airfield_world_init(world, true);
 	mu_assert(world.aircrafts.size() == 2);
 	world.aircrafts[0].translation = {0, -1, 100'000}; // out of the way
 	mu_test(world.aircrafts[1].is_traffic && world.aircrafts[1].tag == "TRAFFIC");
@@ -295,9 +248,9 @@ TEST_SUITE(test_pilot_flies_route) {
 
 TEST_SUITE(test_pilot_formation) {
 	World world {};
-	_airfield_init(world);
-	_put_in_air(world.aircrafts[0], {-8000, -1500, -9000}, 0, 150);
-	const int wingman = _add_plane(world, 0, {-8800, -1200, -10500}, 20, 170);
+	airfield_world_init(world);
+	airfield_put_in_air(world.aircrafts[0], {-8000, -1500, -9000}, 0, 150);
+	const int wingman = airfield_add_plane(world, 0, {-8800, -1200, -10500}, 20, 170);
 	pilot_command(world.aircrafts[0], {.task = PilotTask::HEADING, .altitude = 1500, .speed = 150, .heading = 0});
 	pilot_command(world.aircrafts[wingman], {.task = PilotTask::FORMATION, .target = world.aircrafts[0].id, .position = pilot_formation_place(0)});
 
@@ -321,9 +274,9 @@ TEST_SUITE(test_pilot_formation) {
 // no fuel, no fight
 TEST_SUITE(test_pilot_returns_to_base) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
-	const int index = _add_plane(world, 0, {-5000, -1000, -5000}, 0, 140);
+	const int index = airfield_add_plane(world, 0, {-5000, -1000, -5000}, 0, 140);
 	auto pilot = pilot_new({.task = PilotTask::CIRCLE});
 	pilot.returns_to_base = true;
 	world.aircrafts[index].pilot = pilot;
@@ -342,20 +295,13 @@ TEST_SUITE(test_pilot_returns_to_base) {
 
 ///////////////////////////// combat /////////////////////////////
 
-static void _load_gun(Aircraft& self, int rounds) {
-	self.weapons.guns = {{0, 0, 3}};
-	self.weapons.gun_interval = 0.075f;
-	self.weapons.gun_power = 1;
-	self.weapons.gun_rounds = rounds;
-}
-
 TEST_SUITE(test_pilot_dogfight) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
-	const int a = _add_plane(world, 1, {-8000, -2000, 0}, 0, 170);
-	const int b = _add_plane(world, 2, {-7000, -2000, 7000}, 180, 170);
-	_load_gun(world.aircrafts[a], 3000);
+	const int a = airfield_add_plane(world, 1, {-8000, -2000, 0}, 0, 170);
+	const int b = airfield_add_plane(world, 2, {-7000, -2000, 7000}, 180, 170);
+	airfield_load_gun(world.aircrafts[a], 3000);
 	pilot_command(world.aircrafts[a], {.task = PilotTask::DOGFIGHT});
 	pilot_command(world.aircrafts[b], {.task = PilotTask::CIRCLE}); // it doesn't defend itself
 
@@ -377,12 +323,12 @@ TEST_SUITE(test_pilot_dogfight) {
 // both fight, low over the ground, and neither may hit it or the other one
 TEST_SUITE(test_pilot_dogfight_low) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
-	const int a = _add_plane(world, 1, {-8000, -600, 0}, 0, 170);
-	const int b = _add_plane(world, 2, {-8000, -600, 5000}, 180, 170);
+	const int a = airfield_add_plane(world, 1, {-8000, -600, 0}, 0, 170);
+	const int b = airfield_add_plane(world, 2, {-8000, -600, 5000}, 180, 170);
 	for (const int i : {a, b}) {
-		_load_gun(world.aircrafts[i], 1'000'000);
+		airfield_load_gun(world.aircrafts[i], 1'000'000);
 		world.aircrafts[i].damage.strength = 1000; // nobody wins, so they fight for long
 		pilot_command(world.aircrafts[i], {.task = PilotTask::DOGFIGHT});
 	}
@@ -402,13 +348,13 @@ TEST_SUITE(test_pilot_dogfight_low) {
 
 TEST_SUITE(test_pilot_picks_enemies) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
-	const int self = _add_plane(world, 1, {-8000, -2000, 0}, 0, 170);
-	_add_plane(world, 1, {-8000, -2000, 3000}, 0, 170); // a friend
-	const int near = _add_plane(world, 2, {-8000, -2000, 9000}, 0, 170);
-	const int far = _add_plane(world, 3, {-8000, -2000, 20000}, 0, 170);
-	_load_gun(world.aircrafts[self], 100);
+	const int self = airfield_add_plane(world, 1, {-8000, -2000, 0}, 0, 170);
+	airfield_add_plane(world, 1, {-8000, -2000, 3000}, 0, 170); // a friend
+	const int near = airfield_add_plane(world, 2, {-8000, -2000, 9000}, 0, 170);
+	const int far = airfield_add_plane(world, 3, {-8000, -2000, 20000}, 0, 170);
+	airfield_load_gun(world.aircrafts[self], 100);
 	pilot_command(world.aircrafts[self], {.task = PilotTask::DOGFIGHT});
 	sim_advance(world, SIM_DT);
 	mu_test(world.aircrafts[self].pilot.enemy == world.aircrafts[near].id);
@@ -423,20 +369,20 @@ TEST_SUITE(test_pilot_picks_enemies) {
 	sim_advance(world, SIM_DT);
 	mu_test(world.aircrafts[self].pilot.enemy == 0);
 	world.aircrafts[near].pilot.enemy = world.aircrafts[self].id;
-	_put_in_air(world.aircrafts[near], world.aircrafts[self].translation + glm::vec3{0, 0, 3000}, 180, 170);
+	airfield_put_in_air(world.aircrafts[near], world.aircrafts[self].translation + glm::vec3{0, 0, 3000}, 180, 170);
 	sim_advance(world, 2);
 	mu_test(world.aircrafts[self].pilot.enemy == world.aircrafts[near].id);
 }
 
 // a tank of another team, by gun and by bombs
 static void _attack_tank(World& world, PilotTask task) {
-	_airfield_init(world);
+	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
-	const int self = _add_plane(world, 1, {4000, -1200, 0}, 0, 150);
+	const int self = airfield_add_plane(world, 1, {4000, -1200, 0}, 0, 150);
 	const int tank = _find_ground_obj(world, "TEST_TANK");
 	mu_assert(tank != -1);
 	world.ground_objs[tank].damage.strength = 3;
-	_load_gun(world.aircrafts[self], 2000);
+	airfield_load_gun(world.aircrafts[self], 2000);
 	if (task == PilotTask::BOMBING) {
 		world.aircrafts[self].weapons.hardpoints = {{.pos = {0, 1, 0}, .kind = WeaponKind::B500, .count = 6}};
 		world.aircrafts[self].weapons.counts[(int) WeaponKind::B500] = 6;
@@ -463,11 +409,11 @@ TEST_SUITE(test_pilot_bombing) {
 
 TEST_SUITE(test_gunners_pick_targets) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	world.aircrafts[0].iff = 1;
-	_put_in_air(world.aircrafts[0], {4000, -500, 8000}, 0, 100);
-	_add_plane(world, 3, {4000, -300, 8800}, 0, 100); // same team as the gun
-	const int other = _add_plane(world, 0, {4000, -500, 9500}, 0, 100);
+	airfield_put_in_air(world.aircrafts[0], {4000, -500, 8000}, 0, 100);
+	airfield_add_plane(world, 3, {4000, -300, 8800}, 0, 100); // same team as the gun
+	const int other = airfield_add_plane(world, 0, {4000, -500, 9500}, 0, 100);
 	const int gun = _find_ground_obj(world, "TEST_TANK"); // of team 3
 	mu_assert(gun != -1);
 	world.ground_objs[gun].turrets = {{.weapon = {.rounds = 100, .range = 2000, .anti_air = true}}};
@@ -506,9 +452,9 @@ static void _press_digit(World& world, int digit) {
 
 TEST_SUITE(test_pilot_menu_autopilot) {
 	World world {};
-	_airfield_init(world);
+	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
-	_put_in_air(plane, {-8000, -1500, 0}, 0, 140);
+	airfield_put_in_air(plane, {-8000, -1500, 0}, 0, 140);
 
 	mu_test(pilot_menu_text(world).rows.empty());
 	_press(world, &Events::autopilot_menu);
@@ -536,11 +482,11 @@ TEST_SUITE(test_pilot_menu_autopilot) {
 
 TEST_SUITE(test_pilot_menu_radio) {
 	World world {};
-	_airfield_init(world);
-	_put_in_air(world.aircrafts[0], {-8000, -1500, 0}, 0, 140);
-	const int wingman = _add_plane(world, 0, {-8100, -1500, -300}, 0, 140);
-	_add_plane(world, 2, {-8100, -1500, 30000}, 0, 140); // an enemy doesn't listen
-	const int second = _add_plane(world, 0, {-7900, -1500, -300}, 0, 140);
+	airfield_world_init(world);
+	airfield_put_in_air(world.aircrafts[0], {-8000, -1500, 0}, 0, 140);
+	const int wingman = airfield_add_plane(world, 0, {-8100, -1500, -300}, 0, 140);
+	airfield_add_plane(world, 2, {-8100, -1500, 30000}, 0, 140); // an enemy doesn't listen
+	const int second = airfield_add_plane(world, 0, {-7900, -1500, -300}, 0, 140);
 
 	_press(world, &Events::radio_menu);
 	mu_test(pilot_menu_text(world).rows.size() == 2);
