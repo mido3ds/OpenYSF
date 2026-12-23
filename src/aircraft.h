@@ -7,6 +7,7 @@
 #include <mu/utils.h>
 
 #include "math.h"
+#include "carrier.h"
 #include "collision_model.h"
 #include "damage.h"
 #include "instrument_panel.h"
@@ -271,6 +272,9 @@ struct Aircraft {
 	// the ship or bridge that the wheels are on, -1 if they are on the ground or in the air, see GroundSurface::deck
 	int deck = -1;
 	glm::vec3 deck_velocity; // m/s where the aircraft is, zero if the wheels are on the ground or in the air
+
+	glm::vec3 hook;          // ARRESTER of the .dat, its end when it's down
+	CarrierPull carrier_pull;
 
 	AircraftEffects effects; // only effects.cpp needs it
 

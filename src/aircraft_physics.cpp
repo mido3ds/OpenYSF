@@ -424,7 +424,7 @@ namespace sys {
 			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
 
 			aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft)
-				+ contact.normal_accel * contact.normal;
+				+ contact.normal_accel * contact.normal + carrier_pull(world, aircraft);
 			const auto previous_velocity = aircraft.velocity;
 			aircraft.velocity += aircraft.acceleration * (float) SIM_DT;
 			aircraft.deck = contact.deck;

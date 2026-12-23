@@ -108,6 +108,7 @@ static void _view_prepare(World& world) {
 	sys::scenery_prepare_render(world);
 	sys::aircrafts_prepare_render(world);
 	sys::ground_objs_prepare_render(world);
+	sys::carriers_prepare_render(world);
 	sys::collisions_prepare_render(world);
 	sys::effects_prepare_render(world);
 	sys::clouds_prepare_render(world);

@@ -1,0 +1,184 @@
+#include "carrier.h"
+
+#include <algorithm>
+
+#include "world.h"
+
+// shortcut: guessed, no file has a number about catapults and wires
+constexpr float CATAPULT_SPEED = 1.35f;          // times the stall speed, at the bow
+constexpr float CATAPULT_ACCEL_MIN = 10, CATAPULT_ACCEL_MAX = 60; // m/s^2
+constexpr float WIRE_LENGTH = 70;                // m, that the aircraft rolls on until it stands
+constexpr float WIRE_ACCEL_MIN = 10, WIRE_ACCEL_MAX = 60;
+constexpr float WIRE_SPEED_MIN = 5;              // m/s over the deck, who rolls slower over it isn't landing
+
+CarrierGear carrier_gear_from_dat(const DATMap& dat) {
+	CarrierGear self {};
+	const auto acp = datmap_get_str(dat, "CARRIER");
+	if (acp.empty()) {
+		return self;
+	}
+	parser_try(acp, [&] {
+		auto parser = parser_from_file(assets_path(acp), mu::memory::tmp());
+		for (int line = 0; !parser_finished(parser); line++) {
+			auto text = parser_token_str_with(parser, [](char c) { return c != '\n'; }, mu::memory::tmp());
+			while (!text.empty() && isspace((unsigned char) text.back())) {
+				text.pop_back();
+			}
+			if ((line == 1 || line == 2) && text.ends_with(".srf")) {
+				(line == 1 ? self.wires : self.catapult) = collision_model_from_file(assets_path(text));
+			}
+			// ARRESTINGWIRE -18.6m 30.5m -95.1m 0.8m 30.5m -95.1m
+			constexpr mu::StrView WIRE = "ARRESTINGWIRE ";
+			CarrierGear::Wire wire;
+			auto& [a, b] = wire;
+			if (text.starts_with(WIRE) && dat_parse_floats(text.substr(WIRE.size()), acp, {&a.x, &a.y, &a.z, &b.x, &b.y, &b.z})) {
+				a.y = -a.y; // files have +y up
+				b.y = -b.y;
+				self.shown.push_back(wire);
+			}
+			parser_skip_after(parser, '\n');
+		}
+	});
+	return self;
+}
+
+static glm::vec3 _on_ship(const GroundObj& ship, const glm::vec3& pos) {
+	return glm::vec3(glm::inverse(local_euler_angles_matrix(ship.angles, ship.translation)) * glm::vec4(pos, 1));
+}
+
+// pos: in the ship
+static bool _is_over(const CollisionModel& area, const glm::vec3& pos) {
+	constexpr float HEIGHT = 5;
+	float t;
+	glm::vec3 normal;
+	return !area.vertices.empty() && collision_model_segment_hit(area, pos - glm::vec3{0, HEIGHT, 0}, pos + glm::vec3{0, HEIGHT, 0}, t, normal);
+}
+
+bool carrier_on_catapult(const World& world, const Aircraft& self) {
+	if (self.deck == -1 || self.rotor.exists || self.damage.destroyed) {
+		return false;
+	}
+	const auto& ship = world.ground_objs[self.deck];
+	constexpr float AIMED = 0.97f; // cosine of 14 degrees
+	return _is_over(ship.carrier.catapult, _on_ship(ship, self.translation)) && glm::dot(aircraft_angles(self).front, ship.angles.front) > AIMED;
+}
+
+// m of the deck in front of it
+static float _deck_ahead(const World& world, const Aircraft& self, const glm::vec3& dir) {
+	constexpr float STEP = 5, MAX = 500;
+	float length = 0;
+	while (length < MAX && world_surface_at(world, self.translation + (length + STEP) * dir).deck == self.deck) {
+		length += STEP;
+	}
+	return length;
+}
+
+static void _say(World& world, const Aircraft& self, mu::StrView text) {
+	if (&self == world.camera.aircraft) {
+		message_show(world, text);
+	}
+}
+
+glm::vec3 carrier_pull(World& world, Aircraft& self) {
+	auto& pull = self.carrier_pull;
+	using Kind = CarrierPull::Kind;
+	const int deck = self.deck;
+	const auto& controls = self.controls;
+	const auto along = self.velocity - self.deck_velocity;
+	const float speed = glm::length(along);
+
+	// on the ship, or a jump above it with the wire
+	const int ship_index = pull.kind == Kind::NONE ? deck : world_find_ground_obj(world, pull.ship);
+	if (ship_index == -1 || self.damage.destroyed) {
+		pull = {};
+		return {};
+	}
+	const auto& ship = world.ground_objs[ship_index];
+	const auto nose = aircraft_angles(self).front;
+
+	switch (pull.kind) {
+	case Kind::NONE: {
+		const bool ready = carrier_on_catapult(world, self);
+		constexpr float THROTTLE = 0.9f, STANDS = 3; // m/s
+		if (ready && controls.throttle > THROTTLE && !controls.wheel_brake && speed < 2 * STANDS) {
+			// the wind and the ship do a part of it
+			const float air_density = air_density_at(world.scenery.root_fld.base_elevation - self.translation.y);
+			const float needed = CATAPULT_SPEED * aircraft_stall_speed(self, air_density) - glm::dot(self.deck_velocity - self.wind, nose);
+			const float length = std::max(0.9f * _deck_ahead(world, self, nose), 10.0f);
+			pull = { .kind = Kind::CATAPULT, .ship = ship.id,
+				.accel = clamp(needed * needed / (2 * length), CATAPULT_ACCEL_MIN, CATAPULT_ACCEL_MAX) };
+			_say(world, self, "CATAPULT LAUNCH");
+			break;
+		}
+		if (ready && !pull.was_ready && speed < STANDS) {
+			_say(world, self, "ON THE CATAPULT: FULL THROTTLE, THEN RELEASE THE BRAKE");
+		}
+		pull.was_ready = ready;
+
+		const auto hook = _on_ship(ship, self.translation + self.orientation * self.hook);
+		if (controls.arrester.actual > 0.5f && speed > WIRE_SPEED_MIN && _is_over(ship.carrier.wires, hook)) {
+			const float length = std::min(WIRE_LENGTH, 0.8f * _deck_ahead(world, self, along / speed));
+			pull = { .kind = Kind::WIRE, .ship = ship.id,
+				.accel = clamp(speed * speed / (2 * std::max(length, 1.0f)), WIRE_ACCEL_MIN, WIRE_ACCEL_MAX) };
+			_say(world, self, "CAUGHT THE WIRE");
+		}
+		break;
+	}
+
+	case Kind::CATAPULT:
+		if (deck == -1 || controls.throttle < 0.5f || controls.wheel_brake) {
+			pull = {};
+		}
+		break;
+
+	case Kind::WIRE:
+		if (controls.arrester.command < 0.5f || glm::length(self.velocity - ground_obj_velocity_at(ship, self.translation)) < 0.5f) {
+			pull = {};
+		}
+		break;
+	}
+
+	if (pull.kind == Kind::CATAPULT) {
+		return pull.accel * nose;
+	}
+	if (pull.kind == Kind::WIRE) {
+		auto back = ground_obj_velocity_at(ship, self.translation) - self.velocity;
+		if (back.y > 0) {
+			back.y = 0; // it holds it down, and doesn't lift it
+		}
+		const float rolls = glm::length(back);
+		return back * std::min(pull.accel / std::max(rolls, 0.01f), 1 / (float) SIM_DT);
+	}
+	return {};
+}
+
+namespace sys {
+
+	void carriers_prepare_render(World& world) {
+		DEF_SYSTEM
+
+		constexpr glm::vec4 COLOR {0.1f, 0.1f, 0.1f, 1};
+		for (const auto& ship : world.ground_objs) {
+			if (ship.carrier.shown.empty() || !ship.visible) {
+				continue;
+			}
+			const auto to_world = local_euler_angles_matrix(ship.angles, glm::mix(ship.step_start.translation, ship.translation, sim_step_shown(world)));
+			const Aircraft* caught = nullptr;
+			for (const auto& aircraft : world.aircrafts) {
+				caught = aircraft.carrier_pull.kind == CarrierPull::Kind::WIRE && aircraft.carrier_pull.ship == ship.id ? &aircraft : caught;
+			}
+			for (const auto& [a, b] : ship.carrier.shown) {
+				const auto p0 = glm::vec3(to_world * glm::vec4(a, 1)), p1 = glm::vec3(to_world * glm::vec4(b, 1));
+				if (caught) {
+					const auto pose = aircraft_pose_shown(world, *caught);
+					const auto hook = pose.translation + pose.orientation * caught->hook;
+					canvas_add(world.canvas, canvas::Line { .p0 = p0, .p1 = hook, .color = COLOR });
+					canvas_add(world.canvas, canvas::Line { .p0 = hook, .p1 = p1, .color = COLOR });
+				} else {
+					canvas_add(world.canvas, canvas::Line { .p0 = p0, .p1 = p1, .color = COLOR });
+				}
+			}
+		}
+	}
+
+} // namespace sys

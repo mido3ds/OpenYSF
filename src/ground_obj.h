@@ -5,6 +5,7 @@
 #include "aircraft.h"
 #include "math.h"
 #include "airport.h"
+#include "carrier.h"
 #include "collision_model.h"
 #include "damage.h"
 #include "dat.h"
@@ -64,6 +65,7 @@ struct GroundObj {
 		LocalEulerAngles angles;
 	} step_start;
 
+	CarrierGear carrier;    // catapult and wires
 	GlideSlope glide_slope; // where aircraft can land on it, or next to it
 	GroundMotion motion;
 

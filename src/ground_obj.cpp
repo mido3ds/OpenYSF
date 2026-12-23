@@ -53,6 +53,7 @@ void ground_obj_load(GroundObj& self) {
 	// NOSHADOW TRUE
 	self.has_shadow = !datmap_get_bool(self.dat, "NOSHADOW", false);
 	self.glide_slope = glide_slope_from_dat(self.dat, self.deck);
+	self.carrier = carrier_gear_from_dat(self.dat);
 	_motion_load(self);
 
 	self.should_be_loaded = false;

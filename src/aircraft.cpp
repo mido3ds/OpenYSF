@@ -478,6 +478,11 @@ void aircraft_load(Aircraft& self) {
 
 	helicopter_load(self);
 
+	// ARRESTER 0.0m -1.88m -8.71m   #ARRESTER POSITION
+	self.hook = {};
+	datmap_get_floats(self.dat, "ARRESTER", {&self.hook.x, &self.hook.y, &self.hook.z});
+	self.hook.y = -self.hook.y; // files have +y up
+
 	_aircraft_load_gear(self);
 
 	// COCKPITP  0.0m  1.15m  3.80m  #COCKPIT POSITION
@@ -539,6 +544,7 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.start = start_info;
 	self.deck = -1;
 	self.deck_velocity = {};
+	self.carrier_pull = {};
 	self.has_start = true;
 	self.damage.taken = 0;
 	self.damage.destroyed = false;

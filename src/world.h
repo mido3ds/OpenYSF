@@ -447,6 +447,7 @@ namespace sys {
 	void airports_load(World& world);
 	void ground_objs_update(World& world);
 	void ground_objs_prepare_render(World& world);
+	void carriers_prepare_render(World& world);
 
 	void scenery_init(World& world);
 	void scenery_free(World& world);

@@ -248,7 +248,7 @@ static bool _plan_departure(const World& world, int index, const FlightState& st
 			runway.after += 5;
 		}
 		pilot.runway = runway;
-		return glm::dot(front, runway.dir) > 0.98f && runway.after > run;
+		return glm::dot(front, runway.dir) > 0.98f && (runway.after > run || carrier_on_catapult(world, self));
 	}
 
 	// it stands on one already
@@ -551,7 +551,7 @@ static void _final(World& world, int index, const FlightState& state) {
 	if (slow) {
 		controls.gear.command = 1;
 		controls.flap.command = 1;
-		controls.wheel_brake = false;
+		controls.wheel_brake = on_ship; // it has the hook too
 	}
 	float speed = slow ? std::max(1.3f * state.stall_speed, pilot.landing_speed) : _pattern_speed(pilot, state);
 
