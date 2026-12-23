@@ -718,7 +718,7 @@ static void _rules_update(World& world) {
 
 mu::Str mode_status_text(const World& world) {
 	const auto& self = world.mode;
-	if (!self.is_running || self.should_be_placed) {
+	if (!self.is_running || self.should_be_placed || world.replay.is_on) { // it only knows how the flight ended
 		return "";
 	}
 	const int left = mode_opponents_left(world), seconds = std::ceil(mode_seconds_left(world));

@@ -221,10 +221,15 @@ TEST_SUITE(test_replay_of_turrets_and_vehicles) {
 	double time_in_tank = 0;
 	for (int i = 0; i < 240; i++) { // both turn, and after 2 s the player gets into the tank
 		tank.turrets[0].actual = turret.actual = {i / 240.0f, 0};
+		tank.turrets[0].weapon.rounds = 240 - i;
 		if (i == 120) {
 			world.vehicle = {.id = tank.id, .aim = {1, 0.5f}};
 			world.camera.aircraft = nullptr;
 			time_in_tank = world.sim.time;
+		}
+		if (i == 200) {
+			world.vehicle.throttle = 0.7f;
+			world.vehicle.brake = true;
 		}
 		sim_advance(world, SIM_DT);
 	}
@@ -236,6 +241,10 @@ TEST_SUITE(test_replay_of_turrets_and_vehicles) {
 	sim_advance(world, time_in_tank - world.sim.time + 1);
 	mu_test(world.vehicle.id == world.ground_objs[0].id && world.vehicle.aim.x == 1 && world.camera.aircraft == nullptr);
 	mu_test(world.ground_objs[0].turrets[0].actual.x > 0.6f);
+	mu_test(world.ground_objs[0].turrets[0].weapon.rounds < 100 && world.ground_objs[0].turrets[0].weapon.rounds > 30);
+	mu_test(world.vehicle.throttle == 0 && !world.vehicle.brake); // not yet
+	sim_advance(world, 0.6);
+	mu_test(world.vehicle.throttle == 0.7f && world.vehicle.brake);
 
 	replay_command(world, ReplayCommand::REWIND);
 	sim_advance(world, 3);
@@ -243,4 +252,62 @@ TEST_SUITE(test_replay_of_turrets_and_vehicles) {
 	replay_stop(world);
 	mu_test(world.vehicle.id == world.ground_objs[0].id && world.camera.aircraft == nullptr);
 	mu_test(world.aircrafts[0].turrets[0].actual.x == angle && world.ground_objs[0].turrets[0].actual.x == tank_angle);
+}
+
+// Of the ground objects it shows those that were there: tanks come later, and the scenery of another wave or `remove-ground`
+// takes some away. What the player reads belongs to the end of the flight.
+TEST_SUITE(test_replay_of_ground_objects_that_come_and_go) {
+	World world {};
+	_flight_init(world);
+	const size_t count = world.ground_objs.size();
+	const auto gone_id = world.ground_objs[0].id;
+	const auto gone_at = world.ground_objs[0].translation;
+	const auto gone_spawn = world.ground_objs[0].spawn;
+	message_show(world, "HELLO");
+	const auto ship_of = [&world](int aircraft) { // whose deck it stands on
+		const int deck = world.aircrafts[aircraft].deck;
+		return deck == -1 ? mu::Str() : world.ground_objs[deck].ground_obj_template.short_name;
+	};
+	for (const auto& ground_obj : world.ground_objs) {
+		if (ground_obj.ground_obj_template.short_name == "TEST_SHIP") {
+			auto& parked = world.aircrafts[1];
+			pilot_disengage(parked);
+			parked.controls = {.wheel_brake = true, .gear = {1, 1}};
+			parked.translation = ground_obj.translation + glm::vec3{-15, -20 - parked.landing_gear.rest_height, 20};
+			parked.orientation = {1, 0, 0, 0};
+			parked.velocity = ground_obj.angles.front * ground_obj.speed;
+			parked.should_be_parked = true;
+		}
+	}
+	sim_advance(world, 1);
+	mu_test(ship_of(1) == "TEST_SHIP");
+
+	world.ground_objs[0].should_be_removed = true;
+	sim_advance(world, 1);
+	auto& late = world.ground_objs.emplace_back(ground_obj_new(world.ground_objs[0].ground_obj_template, transformation_matrix({50, 0, 50}, {})));
+	const auto late_id = late.id;
+	sim_advance(world, 1);
+	mu_test(world.ground_objs.size() == count && world_find_ground_obj(world, gone_id) == -1);
+	const auto is_shown = [&world](ObjectId id) {
+		const int index = world_find_ground_obj(world, id);
+		return index != -1 && world.ground_objs[index].visible;
+	};
+
+	mu_test(replay_start(world));
+	mu_test(world.instruments.messages.empty());
+	mu_test(is_shown(gone_id) && !is_shown(late_id));
+	const auto& again = world.ground_objs[world_find_ground_obj(world, gone_id)];
+	mu_test(ship_of(1) == "TEST_SHIP"); // which has another index now
+	mu_test(again.translation == gone_at && again.spawn.tag == gone_spawn.tag && again.spawn.iff == gone_spawn.iff);
+	sim_advance(world, 1.5);
+	mu_test(!is_shown(gone_id) && !is_shown(late_id));
+	sim_advance(world, 1);
+	mu_test(!is_shown(gone_id) && is_shown(late_id));
+	replay_command(world, ReplayCommand::TO_BEGIN);
+	mu_test(is_shown(gone_id) && !is_shown(late_id));
+
+	replay_stop(world);
+	mu_test(is_shown(late_id) && !is_shown(gone_id) && world.instruments.messages.size() == 1);
+	sim_advance(world, SIM_DT);
+	mu_test(world.ground_objs.size() == count && world_find_ground_obj(world, gone_id) == -1);
 }

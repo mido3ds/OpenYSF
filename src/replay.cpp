@@ -7,19 +7,20 @@
 
 ///////////////////////////// one frame /////////////////////////////
 
-static void _turrets_store(const mu::Vec<Turret>& turrets, glm::vec2 (&out)[REPLAY_TURRETS_MAX]) {
+static void _turrets_store(const mu::Vec<Turret>& turrets, ReplayTurret (&out)[REPLAY_TURRETS_MAX]) {
 	for (size_t i = 0; i < std::min(turrets.size(), std::size(out)); i++) {
-		out[i] = turrets[i].actual;
+		out[i] = {turrets[i].actual, turrets[i].weapon.rounds};
 	}
 }
 
-static void _turrets_apply(const glm::vec2 (&angles)[REPLAY_TURRETS_MAX], mu::Vec<Turret>& turrets) {
-	for (size_t i = 0; i < std::min(turrets.size(), std::size(angles)); i++) {
-		turrets[i].actual = angles[i];
+static void _turrets_apply(const ReplayTurret (&states)[REPLAY_TURRETS_MAX], mu::Vec<Turret>& turrets) {
+	for (size_t i = 0; i < std::min(turrets.size(), std::size(states)); i++) {
+		turrets[i].actual = states[i].actual;
+		turrets[i].weapon.rounds = states[i].rounds;
 	}
 }
 
-static ReplayAircraft _state_of(const Aircraft& self) {
+static ReplayAircraft _state_of(const World& world, const Aircraft& self) {
 	ReplayAircraft out;
 	std::memset((void*) &out, 0, sizeof(out)); // what is between the members is compared too
 	out.translation = self.translation;
@@ -28,7 +29,7 @@ static ReplayAircraft _state_of(const Aircraft& self) {
 	out.wind = self.wind;
 	out.deck_velocity = self.deck_velocity;
 	out.orientation = self.orientation;
-	out.deck = self.deck;
+	out.deck = self.deck == -1 ? 0 : world.ground_objs[self.deck].id;
 	out.controls = self.controls;
 	out.engine_speed = self.engine.speed_percent;
 	out.wheel_distance = self.wheel_distance;
@@ -46,14 +47,14 @@ static ReplayAircraft _state_of(const Aircraft& self) {
 	return out;
 }
 
-static void _apply(const ReplayAircraft& state, Aircraft& self) {
+static void _apply(const World& world, const ReplayAircraft& state, Aircraft& self) {
 	self.translation = state.translation;
 	self.velocity = state.velocity;
 	self.acceleration = state.acceleration;
 	self.wind = state.wind;
 	self.deck_velocity = state.deck_velocity;
 	self.orientation = state.orientation;
-	self.deck = state.deck;
+	self.deck = state.deck == 0 ? -1 : world_find_ground_obj(world, state.deck);
 	self.controls = state.controls;
 	self.engine.speed_percent = state.engine_speed;
 	self.wheel_distance = state.wheel_distance;
@@ -214,14 +215,20 @@ static void _record_frame(World& world, double time) {
 			track.tag = aircraft.tag;
 			track.iff = aircraft.iff;
 		}
-		_record(self, track, _state_of(aircraft), time);
+		_record(self, track, _state_of(world, aircraft), time);
 		if (track.loads.empty() || !_is_same(track.loads.back().weapons, aircraft.weapons)) {
 			track.loads.push_back({time, aircraft.weapons});
 		}
 	}
 
 	for (int i = 0; i < (int) world.ground_objs.size(); i++) {
-		_record(self, _track_of(self.ground_objs, world.ground_objs[i].id, i), _state_of(world.ground_objs[i]), time);
+		const auto& ground_obj = world.ground_objs[i];
+		auto& track = _track_of(self.ground_objs, ground_obj.id, i);
+		if (track.frames.empty()) {
+			track.ground_obj_template = ground_obj.ground_obj_template;
+			track.spawn = ground_obj.spawn;
+		}
+		_record(self, track, _state_of(ground_obj), time);
 	}
 
 	mu::Map<ObjectId, size_t> flying;
@@ -255,7 +262,8 @@ static void _record_frame(World& world, double time) {
 	}
 	const auto& vehicle = world.vehicle;
 	if (const auto* last = self.drivers.empty() ? nullptr : &self.drivers.back().vehicle;
-		last == nullptr || last->id != vehicle.id || last->aim != vehicle.aim || last->selected != vehicle.selected) {
+		last == nullptr || last->id != vehicle.id || last->aim != vehicle.aim || last->selected != vehicle.selected
+		|| last->throttle != vehicle.throttle || last->brake != vehicle.brake || last->reverse != vehicle.reverse) {
 		self.drivers.push_back({time, vehicle});
 	}
 }
@@ -329,15 +337,20 @@ static void _show(World& world, double time) {
 		ReplayAircraft state;
 		if (_state_at(track, time, state)) {
 			aircraft.weapons = _last_before(track.loads, time)->weapons;
-			_apply(state, aircraft);
+			_apply(world, state, aircraft);
 		} else {
 			aircraft.visible = false;
 		}
 	}
 	for (auto& track : self.ground_objs) {
 		const int index = _index_of(track, world.ground_objs);
-		if (ReplayGroundObj state; index != -1 && _state_at(track, time, state)) {
+		if (index == -1) {
+			continue;
+		}
+		if (ReplayGroundObj state; _state_at(track, time, state)) {
 			_apply(state, world.ground_objs[index]);
+		} else {
+			world.ground_objs[index].visible = false;
 		}
 	}
 
@@ -462,11 +475,11 @@ bool replay_start(World& world) {
 	auto& live = self.live;
 	const int player = player_index(world);
 	live = {.paused = world.sim.paused, .time = world.sim.time, .player = player == -1 ? 0 : world.aircrafts[player].id,
-		.vehicle = world.vehicle};
+		.vehicle = world.vehicle, .messages = std::exchange(world.instruments.messages, {})};
 	for (const auto& aircraft : world.aircrafts) {
 		auto& track = live.aircrafts.emplace_back();
 		track.id = aircraft.id;
-		track.frames.push_back({live.time, _state_of(aircraft)});
+		track.frames.push_back({live.time, _state_of(world, aircraft)});
 		track.loads.push_back({live.time, aircraft.weapons});
 	}
 	for (const auto& ground_obj : world.ground_objs) {
@@ -477,8 +490,18 @@ bool replay_start(World& world) {
 	live.projectiles = world.projectiles;
 	live.weather.push_back(_weather_of(world));
 
-	// those that crashed before the player began again
+	// those that crashed before the player began again, and what made place for others
 	self.added.clear();
+	for (const auto& track : self.ground_objs) {
+		if (world_find_ground_obj(world, track.id) == -1) {
+			auto& ground_obj = world.ground_objs.emplace_back(ground_obj_new(track.ground_obj_template, glm::mat4(1)));
+			ground_obj_load(ground_obj);
+			ground_obj.id = track.id;
+			ground_obj.spawn = track.spawn;
+			ground_obj.visible = false;
+			self.added.push_back(track.id);
+		}
+	}
 	for (const auto& track : self.aircrafts) {
 		if (world_find_aircraft(world, track.id) == -1) {
 			auto& aircraft = aircraft_add(world, track.aircraft_template);
@@ -516,7 +539,7 @@ void replay_stop(World& world) {
 	for (const auto& track : live.aircrafts) {
 		if (const int index = world_find_aircraft(world, track.id); index != -1) {
 			world.aircrafts[index].weapons = track.loads[0].weapons;
-			_apply(track.frames[0].state, world.aircrafts[index]);
+			_apply(world, track.frames[0].state, world.aircrafts[index]);
 		}
 	}
 	for (const auto& track : live.ground_objs) {
@@ -531,10 +554,14 @@ void replay_stop(World& world) {
 	_show_weather(world, live.weather[0]);
 	_view_aircraft(world, live.player);
 	world.vehicle = live.vehicle;
+	world.instruments.messages = live.messages;
 	for (const ObjectId id : self.added) {
 		if (const int index = world_find_aircraft(world, id); index != -1) {
 			world.aircrafts[index].visible = false;
 			world.aircrafts[index].should_be_removed = true;
+		} else if (const int index = world_find_ground_obj(world, id); index != -1) {
+			world.ground_objs[index].visible = false;
+			world.ground_objs[index].should_be_removed = true;
 		}
 	}
 	effects_clear(world);

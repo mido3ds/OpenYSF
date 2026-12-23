@@ -11,6 +11,7 @@
 #include "canvas.h"
 #include "damage.h"
 #include "ground_obj.h"
+#include "instruments.h"
 #include "vehicle.h"
 #include "weapons.h"
 
@@ -23,17 +24,22 @@ constexpr int REPLAY_STEPS = 3; // simulation steps from one frame of the record
 
 constexpr int REPLAY_TURRETS_MAX = 8; // of one object, no original has more
 
+struct ReplayTurret {
+	glm::vec2 actual;
+	int rounds;
+};
+
 // All of an aircraft that a replay changes, so that the same puts it back at the end.
 struct ReplayAircraft {
 	glm::vec3 translation, velocity, acceleration, wind, deck_velocity;
 	glm::quat orientation;
-	int deck;
+	ObjectId deck; // of the ground object below it, 0 -> none
 	AircraftControls controls;
 	float engine_speed, wheel_distance, load, fuel;
 	decltype(Aircraft::forces) forces;
 	Damage damage;
 	CarrierPull carrier_pull;
-	glm::vec2 turrets[REPLAY_TURRETS_MAX]; // Turret::actual
+	ReplayTurret turrets[REPLAY_TURRETS_MAX];
 	float burning;
 	int gun_rounds;
 	bool is_in_water, smoke_on, visible;
@@ -45,7 +51,7 @@ struct ReplayGroundObj {
 	LocalEulerAngles angles;
 	float speed, wheel_distance, burning;
 	Damage damage;
-	glm::vec2 turrets[REPLAY_TURRETS_MAX];
+	ReplayTurret turrets[REPLAY_TURRETS_MAX];
 	bool visible;
 };
 
@@ -74,6 +80,11 @@ struct ReplayAircraftTrack : ReplayTrack<ReplayAircraft> {
 	mu::Vec<Load> loads; // whenever it has another number of anything
 };
 
+struct ReplayGroundObjTrack : ReplayTrack<ReplayGroundObj> {
+	GroundObjTemplate ground_obj_template;
+	GroundObjSpawn spawn;
+};
+
 struct ReplayProjectileTrack : ReplayTrack<ReplayProjectile> {
 	Projectile projectile; // when it was fired
 };
@@ -93,14 +104,14 @@ struct Replay {
 	int next_frame;            // simulation steps until then
 	size_t bytes, bytes_max = 512 * 1024 * 1024; // about an hour of 20 aircraft, then it forgets the older half
 	mu::Vec<ReplayAircraftTrack> aircrafts;
-	mu::Vec<ReplayTrack<ReplayGroundObj>> ground_objs;
+	mu::Vec<ReplayGroundObjTrack> ground_objs;
 	mu::Vec<ReplayProjectileTrack> projectiles;
 	mu::Map<ObjectId, size_t> flying; // index in projectiles of those that were there at the last frame
 	mu::Vec<ReplayWeather> weather;   // whenever it changes
 	struct Player { double time; ObjectId id; };
 	mu::Vec<Player> players;          // whenever it's another aircraft
 	struct Driver { double time; Vehicle vehicle; };
-	mu::Vec<Driver> drivers;          // World::vehicle, whenever it's another one or aims at something else
+	mu::Vec<Driver> drivers;          // World::vehicle, whenever its instruments show something else
 	struct DamageRecord { DamageEvent event; ObjectId id; }; // of what was hit
 	mu::Vec<DamageRecord> damage_events;
 	mu::Vec<WeaponEvent> weapon_events;
@@ -110,7 +121,7 @@ struct Replay {
 	double time;               // that is shown, World::sim.time is the same
 	int speed;                 // 1 -> as it was, 0 -> pause, negative -> backwards
 	ObjectId viewed;           // chosen by replay_next_aircraft(), 0 -> the player
-	mu::Vec<ObjectId> added;   // aircraft that weren't there anymore
+	mu::Vec<ObjectId> added;   // aircraft and ground objects that weren't there anymore
 
 	// how it goes on after the replay
 	struct {
@@ -119,9 +130,10 @@ struct Replay {
 		ObjectId player;
 		Vehicle vehicle;
 		mu::Vec<ReplayAircraftTrack> aircrafts; // each with one frame
-		mu::Vec<ReplayTrack<ReplayGroundObj>> ground_objs;
+		mu::Vec<ReplayGroundObjTrack> ground_objs;
 		mu::Vec<Projectile> projectiles;
 		mu::Vec<ReplayWeather> weather;
+		mu::Vec<Message> messages;
 	} live;
 };
 
