@@ -294,8 +294,9 @@ namespace sys {
 			return;
 		}
 		auto& aircraft = *world.camera.aircraft;
-		_apply_stick(world.camera.mode == CameraMode::Observer ? Events{} : events, world.input, aircraft.controls); // it turns the camera then
-		_trim_follow(events, aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
+		const auto stick_events = world.camera.mode == CameraMode::Observer ? Events{} : events; // it turns the camera then
+		_apply_stick(stick_events, world.input, aircraft.controls);
+		_trim_follow(stick_events, aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 		_apply_engine_controls(events, aircraft);
 		_apply_brakes_and_wings(events, aircraft);
 		_apply_doors_and_lights(events, aircraft.controls);
