@@ -12,6 +12,22 @@ TEST_SUITE(test_aircraft_start_resets_motion) {
 	mu_test(aircraft.angular_velocity == glm::vec3(0, 0, 0));
 }
 
+TEST_SUITE(test_aircraft_start_team) {
+	Aircraft aircraft {};
+	aircraft.iff = 2;
+	const auto start = [&](int iff) {
+		aircraft_set_start(aircraft, StartInfo { .iff = iff });
+		return aircraft.iff;
+	};
+	mu_test(start(-1) == 2);
+	mu_test(start(3) == 3);
+	mu_test(start(1) == 1);
+	mu_test(start(-1) == 2); // the team of a start ends with it
+	start(3);
+	aircraft.iff = 0; // somebody else gave it another one
+	mu_test(start(-1) == 0);
+}
+
 TEST_SUITE(test_aircraft_add_keeps_player) {
 	World world {};
 	mu_test(player_index(world) == -1);

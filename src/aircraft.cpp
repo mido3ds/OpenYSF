@@ -544,10 +544,14 @@ void aircraft_unload(Aircraft& self) {
 }
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
-	self.start = start_info;
+	if (self.has_start && self.start.iff != -1 && self.start.iff == self.iff) {
+		self.iff = self.own_iff; // it was only the team of the last start
+	}
 	if (start_info.iff != -1) {
+		self.own_iff = self.iff;
 		self.iff = start_info.iff;
 	}
+	self.start = start_info;
 	pilot_restart(self.pilot);
 	self.deck = -1;
 	self.deck_velocity = {};
