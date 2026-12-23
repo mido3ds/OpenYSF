@@ -36,6 +36,11 @@ static float _fractal_noise(float x, float y, int seed) {
 	return sum / 0.9375f;
 }
 
+// 1 in the middle of a picture and 0 at its rim. x and y go from 0 to 1
+static float _soft_disc(float x, float y) {
+	return clamp((1 - 2 * glm::length(glm::vec2(x, y) - 0.5f)) * 3, 0.0f, 1.0f);
+}
+
 static float _picture_at(int picture, float x, float y) {
 	const float r = 2 * glm::length(glm::vec2(x, y) - 0.5f);
 	const float edge = clamp((1 - r) * 4, 0.0f, 1.0f);
@@ -87,6 +92,9 @@ GLuint sprites_texture_new() {
 					const int sheet_x = (column * size + x) * sheet->w / (SHEET_TILES * size);
 					const int sheet_y = (row * size + y) * sheet->h / (SHEET_TILES * size);
 					out = ((const uint8_t*) sheet->pixels)[sheet_y * sheet->pitch + sheet_x * 4];
+					if (is_fire) {
+						out *= _soft_disc((x + 0.5f) / size, (y + 0.5f) / size); // they are balls, and flames have no outline
+					}
 				} else {
 					out = 255 * _picture_at(picture, (x + 0.5f) / size, (y + 0.5f) / size);
 				}
