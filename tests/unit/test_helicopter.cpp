@@ -57,6 +57,22 @@ TEST_SUITE(test_helicopter_hover) {
 	mu_test(glm::length(self.velocity) < 0.1f);
 }
 
+// A tap of the throttle key is a tenth of its way. Tapped down after a climb it finds the place where it holds its height.
+TEST_SUITE(test_helicopter_hovers_by_taps) {
+	for (float throttle = 1; throttle > 0.9f; throttle -= 0.01f) {
+		World world {};
+		auto& self = _helicopter(world);
+		_climb_to(world, self, 30);
+		int hovers = 0;
+		for (float tapped = throttle; tapped > 0.4f; tapped -= 0.1f) {
+			self.controls.throttle = tapped;
+			sim_advance(world, 5);
+			hovers += std::abs(self.velocity.y) < 0.1f;
+		}
+		mu_test(hovers >= 1);
+	}
+}
+
 // at MAXSPEED with the stick at its end, a turn takes the nose with it, and it stops by itself
 TEST_SUITE(test_helicopter_flies_forward) {
 	World world {};
