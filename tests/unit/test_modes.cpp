@@ -296,6 +296,26 @@ TEST_SUITE(test_mode_ground_to_air) {
 	_shoot_down_all(world);
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 2);
 
+	// who only escorts the bombers doesn't have to be stopped, stays with them and goes away after them
+	World escorted {};
+	_start(escorted, {.kind = ModeKind::GROUND_TO_AIR, .opponents = 1, .attackers = {.escort = true}, .waves = 2});
+	sim_advance(escorted, 20);
+	const auto& opponents = escorted.mode.opponents;
+	mu_test(escorted.mode.wave == 1 && opponents.size() == 3 && mode_opponents_left(escorted) == 1);
+	for (int i = 1; i < 3; i++) {
+		mu_test(opponents[i].only_escorts && glm::distance(escorted.aircrafts[i].translation, escorted.aircrafts[0].translation) < 1000);
+	}
+	_shoot_down(escorted, opponents[0].id);
+	sim_advance(escorted, 3);
+	mu_test(mode_opponents_left(escorted) == 0 && escorted.aircrafts[1].pilot.order.task == PilotTask::GO_TO);
+	sim_advance(escorted, 30);
+	mu_test(escorted.mode.wave == 2 && mode_opponents_left(escorted) == 1); // long before the time of the first wave is over
+	mu_test(escorted.aircrafts[1].pilot.order.task == PilotTask::GO_TO || escorted.aircrafts[0].pilot.order.task == PilotTask::GO_TO);
+	const int last = std::find_if(opponents.begin(), opponents.end(), [](const auto& other) { return !other.only_escorts; }) - opponents.begin();
+	_shoot_down(escorted, opponents[last].id);
+	sim_advance(escorted, 1);
+	mu_test(escorted.flight_result.outcome == FlightOutcome::SUCCESS);
+
 	World lost {};
 	_start(lost, {.kind = ModeKind::GROUND_TO_AIR});
 	ground_obj_damage(lost, vehicle_index(lost), weapon_spec(WeaponKind::AGM65).damage, DamageCause::WEAPON, {});
