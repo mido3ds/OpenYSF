@@ -800,3 +800,14 @@ TEST_SUITE(test_weapons_deterministic) {
 	mu_test(results[0].size() > 1000);
 	mu_test(results[0] == results[1]);
 }
+
+TEST_SUITE(test_weapons_absurd_smoke_oil) {
+	World world {};
+	weapons_world_init(world);
+	auto& self = weapons_add(world, "fighter.dat", {0, -1000, 0});
+	for (const auto& [oil, count] : {std::pair {"1e30kg", 1000000}, {"-1e30kg", 0}, {"2.5kg", 3}}) {
+		self.dat.map["SMOKEOIL"] = oil;
+		aircraft_load_weapons(self);
+		mu_test(self.weapons.counts[(int) WeaponKind::SMOKE] == count); // what doesn't fit in an int is undefined
+	}
+}

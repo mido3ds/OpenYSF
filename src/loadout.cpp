@@ -361,7 +361,7 @@ void aircraft_load_weapons(Aircraft& self) {
 	}
 
 	// SMOKEOIL 100.0kg
-	weapons.smoke_oil = std::max(get("SMOKEOIL", 0), 0.0f);
+	weapons.smoke_oil = clamp(get("SMOKEOIL", 0), 0.0f, 1e6f);
 
 	// INITIAAM 6                    #INITIAL AAM
 	// LOADWEPN AIM9X 4
