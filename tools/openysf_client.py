@@ -38,11 +38,11 @@ def quote(arg):
 
 
 class Game:
-    def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None):
-        """timeout: seconds to wait for each reply, and for the start"""
+    def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None, args=()):
+        """timeout: seconds to wait for each reply, and for the start. args: more of the command line"""
         self.timeout = timeout
         exe = exe or os.environ.get("OPENYSF_EXE") or DEFAULT_EXE
-        args = [str(exe), "--control"]
+        args = [str(exe), "--control", *args]
         if headless:
             args += ["--headless", "--size", f"{size[0]}x{size[1]}"]
         if assets:

@@ -1,6 +1,7 @@
 // without the following define, SDL will come with its main()
 #define SDL_MAIN_HANDLED
 #include "world.h"
+#include "net_launch.h"
 
 static int _usage() {
 	fmt::print(stderr,
@@ -8,6 +9,7 @@ static int _usage() {
 		"  --headless  hidden window, no sound, draws to a picture of the given size\n"
 		"  --control   obey commands from stdin, one per line, send `help` to list them\n"
 	);
+	fmt::print(stderr, "{}", NET_LAUNCH_USAGE);
 	return 1;
 }
 
@@ -20,6 +22,7 @@ static bool _parse_size(const char* str, glm::ivec2& out) {
 int main(int argc, char* argv[]) {
 	World world {};
 	bool size_given = false;
+	NetLaunch multiplayer {};
 
 	for (int i = 1; i < argc; i++) {
 		const mu::StrView arg = argv[i];
@@ -32,6 +35,8 @@ int main(int argc, char* argv[]) {
 			i++;
 		} else if (arg == "--control") {
 			world.controlled = true;
+		} else if (net_launch_parse(multiplayer, argc, argv, i)) {
+			continue;
 		} else {
 			return _usage();
 		}
@@ -47,8 +52,16 @@ int main(int argc, char* argv[]) {
 
 	mu::log_global_logger = (mu::ILogger*) &world.imgui_window_logger;
 
+	if (multiplayer.what == NetLaunch::DEDICATED) {
+		return net_dedicated_run(world, multiplayer);
+	}
+
 	game_init(world);
 	mu_defer(game_free(world));
+	if (const auto error = net_launch(world, multiplayer); !error.empty()) {
+		mu::log_error("{}", error);
+		return 1;
+	}
 
 	signal_listen(world.signals.quit);
 
@@ -66,6 +79,7 @@ int main(int argc, char* argv[]) {
 
 		sys::events_collect(world);
 		sim_advance(world, world.loop_timer.delta_time);
+		sys::network_update(world);
 		render_frame(world);
 		sys::sounds_update(world);
 	}
