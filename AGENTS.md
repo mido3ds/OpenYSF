@@ -85,6 +85,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `tools/shaders/` | Compiles them while the game is built, to `shaders.gen.h` |
 | `src/terrain.{h,cpp}`, `src/shaders/terrain.h` | Finer shape of the mountains, for the simulation and the picture |
 | `src/shaders/land.glsl`, `land_texture.frag` | What the ground consists of, and the pictures of it, all by code |
+| `src/land_map.{h,cpp}`, `src/shaders/land_map*` | Sea and flat land seen from above, with bent coasts, for the simulation and the picture |
+| `src/shaders/water.glsl` | How seas, lakes and rivers look |
 | `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
 | `src/sprites.cpp` | Pictures of smoke, fire and clouds (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
@@ -310,6 +312,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   GLSL both compile it. Heights at the corners of a cell stay as in the file. Cells that are flat, small (`TERRAIN_CELL_MIN`), have a
   hole, or that something of the scenery stands on (`_collect_kept`) stay as in the file at all. Missions don't count for that, because
   others may play in the same scenery without them: `scenery_raised_at()` moves what they place on a slope.
+  Where a mountain stands in the sea its foot goes below 0, and of a cell with only one face the other half does. What of a refined cell is below
+  0 isn't there: the picture cuts it off, and `scenery_surface_at` finds the ground at 0.
+- **Coasts** are bent by `coast_bend()` of `src/shaders/terrain.h`, up to some hundred metres, but not within 20 m of anything that somebody has built,
+  a start or a mountain, and little up to 700 m (`LandMap::bend`). `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
+  C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file.
+- **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
+  flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example
+  grass that lies on a runway, is still a picture on top. A color is water by `is_water()` of `terrain.h`.
+- **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
+  moon, whatever `GNDSPECULAR` and `SPEC` of the file say.
 - **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
   sand, rock and snow. Pictures of files, and what `Primitive2D::is_land` is false for (roads, runways, paint), stay as they are.
   Its patterns repeat after a power of two of metres up to 16384, else they jump when `Frame::tile_origin` does.
@@ -716,9 +728,10 @@ Do NOT invent custom keys — only parse keys that exist in the actual `.dat` fi
 canvas_rendering_begin
   sky_tables_update             light of the sky by direction, only when the hour, the haze or the altitude has changed
   _land_textures_make, terrain_textures_make   once, when they are needed for the first time
+  land_pictures_update          squares of the land map that the camera has come to
   _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
   begin a pass to Canvas::target, which has several samples of each pixel, and clear it
-  → canvas_render_ground         sky, sun, moon, stars and endless ground (last GND set wins), no depth
+  → canvas_render_ground         sky, sun, moon, stars, and all flat land and water of the land map, no depth
   → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
   → canvas_render_scenery        terrains, field meshes, pictures on terrains
   → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
@@ -754,12 +767,11 @@ Canvas {
   sky        { tables of sky.cpp }
 
   meshes:   { list_land, list_scenery, list_regular, list_cockpit, list_transparent }
-  land:     { pictures of land_texture.frag, triangles of the cells of terrains }
+  land:     { pictures of land_texture.frag, triangles of the cells of terrains, LandPictures }
   list_terrains (Terrain[])                                   // refined cells
   shadows:  { depth, cascades[4], list (Shadow[]) }
   sprites:  { texture (array of SPRITE_*), list (Sprite[]) }
   list_spots (Spot[])                                         // landing lights
-  ground:   { last_gnd (Ground) }
   gnd_pics: { GndPic[] }
   zlpoints: { list (ZLPoint[]), list_lights (Lights[]) }
   axes:     { list (Axis[]), line_width, on_top }
@@ -778,7 +790,6 @@ Canvas {
 | `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail or cloud |
 | `canvas::Spot` | position, direction | Landing light |
 | `canvas::Shadow` | buf, buf_len, model, cascades (bits) | Something that throws a shadow |
-| `canvas::Ground` | color | Infinite ground plane |
 | `canvas::GndPic::Primitive` | buf, buf_len, type, color, gradient | 2D field primitives |
 | `canvas::ZLPoint` | center around the camera, color | One light |
 | `canvas::Lights` | buf, buf_len, projection_view_model | Lights of a field |
@@ -882,7 +893,8 @@ src/gpu.h:
 - Clouds throw no shadows, and lamps and transparent faces don't either.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
   ground, and wrecks are the same model, burnt and crushed.
-- How bright and wide the sun is on water (`GNDSPECULAR`, and `SPEC` of pictures) is guessed. `SPEC` of terrains isn't used, it's always `FALSE`.
+- `GNDSPECULAR` and `SPEC` are read and not used, because all water mirrors the sun. How high waves are, how deep water is and how wide beaches are is guessed.
+- The sub window shows coasts by the map around the big picture, so they are less exact far away from there.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
   model decides about crashes.
 - The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.

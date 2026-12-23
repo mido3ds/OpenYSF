@@ -33,15 +33,14 @@ bool terr_mesh_surface_at(const TerrMesh& self, glm::vec2 point, float& y, glm::
 	const auto& block = self.blocks[z][x];
 	const bool is_first = block.orientation == Block::RIGHT ? in_block.y >= in_block.x : in_block.x + in_block.y >= 1;
 	const int face = is_first ? 0 : 1;
-	if (block.faces_color[face].a == 0) {
-		return false; // a hole
-	}
-
-	if (is_refined && terrain_is_refined(self, x, z)) {
+	if (is_refined && terrain_is_refined(self, x, z)) { // its holes are below the sea
 		float height;
 		terrain_surface_at(self, x, z, in_block, height, normal);
 		y = -height;
 		return true;
+	}
+	if (block.faces_color[face].a == 0) {
+		return false; // a hole
 	}
 
 	const auto [a, b, c] = _terr_mesh_triangle(self, x, z, face);
@@ -62,13 +61,16 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 	const bool is_smooth = std::min(self.scale.x, self.scale.y) >= TERRAIN_CELL_MIN;
 	const auto colors = is_smooth ? terrain_node_colors(self) : mu::Vec<glm::vec4>();
 	const size_t row = self.blocks.empty() ? 1 : self.blocks[0].size() + 1;
-	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color, bool is_face = false) {
+	// block: the one that it's a face of, or none
+	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color, const glm::vec<2, size_t>* block = nullptr) {
 		const auto normal = normalize_or_zero(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
 		for (const auto& vertex : triangle) {
-			const auto node = glm::round(glm::vec2{vertex.x, vertex.z} / self.scale);
+			const auto node = [&] {
+				return (block->y + (vertex.z > block->y * self.scale.y)) * row + block->x + (vertex.x > block->x * self.scale.x);
+			};
 			buffer.push_back(MeshVertex {
 				.position = vertex,
-				.color = is_smooth && is_face ? colors[(size_t) node.y * row + (size_t) node.x] : color,
+				.color = is_smooth && block ? colors[node()] : color,
 				.normal = normal,
 				.uv = glm::vec2{vertex.x, vertex.z} / size,
 			});
@@ -80,7 +82,8 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 			for (int face = 0; face < 2; face++) {
 				const auto& color = self.blocks[z][x].faces_color[face];
 				if (color.a != 0 && !terrain_is_refined(self, x, z)) {
-					push_triangle(_terr_mesh_triangle(self, x, z, face), color, true);
+					const glm::vec<2, size_t> block(x, z);
+					push_triangle(_terr_mesh_triangle(self, x, z, face), color, &block);
 				}
 			}
 		}

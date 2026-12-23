@@ -142,10 +142,4 @@ vec3 light_on(vec3 place, vec3 normal, bool has_shadows) {
 	return ambient + mix(frame.sunlight_ground, frame.sunlight, up) * facing + spot_light(place);
 }
 
-// the sun that level water mirrors to the camera
-vec3 glint(vec3 place) {
-	vec3 mirrored = vec3(frame.sun_dir.x, -frame.sun_dir.y, frame.sun_dir.z);
-	return frame.glint_light * pow(max(dot(normalize(place), mirrored), 0.0), 30.0); // waves make it wide
-}
-
 #endif

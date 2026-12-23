@@ -77,8 +77,9 @@ struct Primitive2D {
 	glm::vec3 gradient_color2; // only for kind=GRADATION_QUAD_STRIPS
 
 	float max_distance; // DST, metres. Not drawn when the camera is farther, 0 is without a limit
-	bool specular;      // SPEC, mirrors the sun
+	bool specular;      // SPEC, mirrors the sun. Not used, all water does
 	bool is_land;       // or water, set by primitive2d_load_to_gpu(). Else it's paint, a road or a runway, as in the file
+	bool is_in_map;     // drawn with the ground and not as a picture, set by land_map_make()
 
 	// (X,Z), y=0. Whole triangles for all kinds but points and lines, none if the shape has no area
 	mu::Vec<glm::vec2> vertices;
@@ -220,7 +221,7 @@ struct Field {
 
 	AreaKind default_area;
 	glm::vec3 ground_color, sky_color;
-	bool ground_specular; // GNDSPECULAR, mirrors the sun
+	bool ground_specular; // GNDSPECULAR, mirrors the sun. Not used, all water does
 
 	// Of the whole scenery, so only the ones of the root count. Only race_desert.fld has them, near Reno.
 	float base_elevation;     // BASEELV, metres from the sea up to y=0

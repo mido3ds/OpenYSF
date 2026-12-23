@@ -466,7 +466,6 @@ namespace sys {
 						{AreaKind::NOAREA, "NOAREA"},
 					});
 					ImGui::ColorEdit3("GND Color", glm::value_ptr(field.ground_color));
-					ImGui::Checkbox("GND Specular", &field.ground_specular);
 
 					ImGui::Checkbox("Visible", &field.visible);
 

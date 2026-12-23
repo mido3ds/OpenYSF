@@ -55,20 +55,99 @@ static void _collect_kept(mu::Vec<glm::vec3>& out, const Field& field, const glm
 	}
 }
 
-static void _terrains_shape(Field& field, const glm::mat4& around, const mu::Vec<glm::vec3>& kept) {
+static bool _box_has(glm::vec2 min, glm::vec2 max, glm::vec2 point) {
+	return point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y;
+}
+
+// https://en.wikipedia.org/wiki/Even-odd_rule
+static bool _polygon_has(const mu::Vec<glm::vec2>& polygon, glm::vec2 point) {
+	bool inside = false;
+	for (size_t i = 0; i < polygon.size(); i++) {
+		const auto a = polygon[i], b = polygon[i == 0 ? polygon.size()-1 : i-1];
+		if ((a.y > point.y) != (b.y > point.y) && point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y)) {
+			inside = !inside;
+		}
+	}
+	return inside;
+}
+
+static void _areas_add(mu::Vec<SceneryGround::Area>& out, const Field& field, const glm::mat4& transformation) {
+	for (const auto& path : field.ground_paths) {
+		if (path.area == AreaKind::NOAREA || !path.is_loop) {
+			continue;
+		}
+		const auto m = transformation * transformation_matrix(path.pos, path.rotation);
+		SceneryGround::Area area { .kind = path.area, .min = glm::vec2{INFINITY}, .max = glm::vec2{-INFINITY} };
+		for (const auto& point : path.points) {
+			const auto p = m * glm::vec4(point, 1);
+			area.polygon.push_back({p.x, p.z});
+			area.min = glm::min(area.min, area.polygon.back());
+			area.max = glm::max(area.max, area.polygon.back());
+		}
+		out.push_back(std::move(area));
+	}
+}
+
+// what the file has there
+static AreaKind _area_at(const mu::Vec<SceneryGround::Area>& areas, AreaKind around, glm::vec2 at) {
+	for (const auto& area : areas) { // lakes come after the land that they are in
+		if (_box_has(area.min, area.max, at) && _polygon_has(area.polygon, at)) {
+			around = area.kind;
+		}
+	}
+	return around;
+}
+
+// all that _terrains_shape() wants to know about the other fields
+struct Surroundings {
+	mu::Vec<glm::vec3> kept; // see _collect_kept()
+	mu::Vec<SceneryGround::Area> areas;
+	AreaKind default_area;
+	struct Terrain {
+		const TerrMesh* mesh;
+		glm::mat4 from_world;
+	};
+	mu::Vec<Terrain> terrains;
+};
+
+static void _surroundings_add(Surroundings& self, const Field& field, const glm::mat4& around) {
+	const auto m = around * transformation_matrix(field.translation, field.rotation);
+	_areas_add(self.areas, field, m);
+	for (const auto& mesh : field.terr_meshes) {
+		self.terrains.push_back({ &mesh, glm::inverse(m * transformation_matrix(mesh.translation, mesh.rotation)) });
+	}
+	for (const auto& subfield : field.subfields) {
+		_surroundings_add(self, subfield, m);
+	}
+}
+
+static void _terrains_shape(Field& field, const glm::mat4& around, const Surroundings& surroundings) {
 	const auto m = around * transformation_matrix(field.translation, field.rotation);
 	mu::Vec<glm::vec2> keep(mu::memory::tmp());
 	for (auto& mesh : field.terr_meshes) {
-		const auto to_mesh = glm::inverse(m * transformation_matrix(mesh.translation, mesh.rotation));
+		const auto from_mesh = m * transformation_matrix(mesh.translation, mesh.rotation);
+		const auto to_mesh = glm::inverse(from_mesh);
+		const auto is_sea = [&](glm::vec2 at) {
+			const auto p = from_mesh * glm::vec4{at.x, 0, at.y, 1};
+			if (std::abs(p.y) > 0.01f || _area_at(surroundings.areas, surroundings.default_area, {p.x, p.z}) != AreaKind::WATER) {
+				return false;
+			}
+			return std::none_of(surroundings.terrains.begin(), surroundings.terrains.end(), [&](const Surroundings::Terrain& other) {
+				const auto q = other.from_world * p;
+				float y;
+				glm::vec3 normal;
+				return other.mesh != &mesh && terr_mesh_surface_at(*other.mesh, {q.x, q.z}, y, normal, false);
+			});
+		};
 		keep.clear();
-		for (const auto& place : kept) {
+		for (const auto& place : surroundings.kept) {
 			const auto p = to_mesh * glm::vec4{place, 1};
 			keep.push_back({p.x, p.z});
 		}
-		terrain_shape_make(mesh, keep);
+		terrain_shape_make(mesh, keep, is_sea);
 	}
 	for (auto& subfield : field.subfields) {
-		_terrains_shape(subfield, m, kept);
+		_terrains_shape(subfield, m, surroundings);
 	}
 }
 
@@ -99,12 +178,13 @@ void scenery_load(Scenery& self) {
 	self.start_infos = start_info_from_stp_file(self.scenery_template.stp);
 
 	// Before a mission adds something, because the ground has to be the same on all computers that load this scenery.
-	mu::Vec<glm::vec3> kept(mu::memory::tmp());
-	_collect_kept(kept, self.root_fld, glm::mat4(1));
+	Surroundings surroundings { .default_area = self.root_fld.default_area };
+	_surroundings_add(surroundings, self.root_fld, glm::mat4(1));
+	_collect_kept(surroundings.kept, self.root_fld, glm::mat4(1));
 	for (const auto& start : self.start_infos) {
-		kept.push_back(start.position);
+		surroundings.kept.push_back(start.position);
 	}
-	_terrains_shape(self.root_fld, glm::mat4(1), kept);
+	_terrains_shape(self.root_fld, glm::mat4(1), surroundings);
 	field_load_to_gpu(self.root_fld);
 
 	self.should_be_loaded = false;
@@ -112,23 +192,8 @@ void scenery_load(Scenery& self) {
 }
 
 void scenery_unload(Scenery& self) {
+	land_map_free(self.land_map);
 	field_unload_from_gpu(self.root_fld);
-}
-
-static bool _box_has(glm::vec2 min, glm::vec2 max, glm::vec2 point) {
-	return point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y;
-}
-
-// https://en.wikipedia.org/wiki/Even-odd_rule
-static bool _polygon_has(const mu::Vec<glm::vec2>& polygon, glm::vec2 point) {
-	bool inside = false;
-	for (size_t i = 0; i < polygon.size(); i++) {
-		const auto a = polygon[i], b = polygon[i == 0 ? polygon.size()-1 : i-1];
-		if ((a.y > point.y) != (b.y > point.y) && point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y)) {
-			inside = !inside;
-		}
-	}
-	return inside;
 }
 
 static SceneryGround::Bounds _bounds_of(const glm::mat4& transformation, glm::vec2 min, glm::vec2 max) {
@@ -174,20 +239,7 @@ static void _ground_add(SceneryGround& self, const Field& field) {
 		}
 	}
 
-	for (const auto& path : field.ground_paths) {
-		if (path.area == AreaKind::NOAREA || !path.is_loop) {
-			continue;
-		}
-		const auto m = field.transformation * transformation_matrix(path.pos, path.rotation);
-		SceneryGround::Area area { .kind = path.area, .min = glm::vec2{INFINITY}, .max = glm::vec2{-INFINITY} };
-		for (const auto& point : path.points) {
-			const auto p = m * glm::vec4(point, 1);
-			area.polygon.push_back({p.x, p.z});
-			area.min = glm::min(area.min, area.polygon.back());
-			area.max = glm::max(area.max, area.polygon.back());
-		}
-		self.areas.push_back(std::move(area));
-	}
+	_areas_add(self.areas, field, field.transformation);
 }
 
 float scenery_raised_at(const Scenery& self, const glm::vec3& pos) {
@@ -214,11 +266,8 @@ GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 		.region = FieldID::NONE,
 	};
 
-	// lakes come after the land that they are in
-	for (const auto& area : self.ground.areas) {
-		if (_box_has(area.min, area.max, {x, z}) && _polygon_has(area.polygon, {x, z})) {
-			out.area = area.kind;
-		}
+	if (!self.ground.areas.empty()) {
+		out.area = _area_at(self.ground.areas, out.area, land_map_in_file(self.land_map, {x, z}));
 	}
 
 	for (const auto& region : self.ground.regions) {
@@ -328,6 +377,7 @@ namespace sys {
 					}
 				}
 			}
+			land_map_make(self.land_map, all_fields, self.start_infos);
 		}
 	}
 
@@ -353,7 +403,7 @@ namespace sys {
 			};
 
 			for (const auto& primitive : picture.primitives) {
-				if (primitive.gpu_buf.len == 0) {
+				if (primitive.gpu_buf.len == 0 || primitive.is_in_map) {
 					continue;
 				}
 				if (primitive.max_distance > 0
@@ -395,7 +445,6 @@ namespace sys {
 					.color = primitive.color,
 					.gradient_enabled = primitive.kind == Primitive2D::Kind::GRADATION_QUAD_STRIPS,
 					.gradient_color2 = primitive.gradient_color2,
-					.specular = primitive.specular,
 					.is_land = primitive.is_land,
 				};
 
@@ -414,12 +463,6 @@ namespace sys {
 		DEF_SYSTEM
 
 		const auto all_fields = field_list_recursively(world.scenery.root_fld, mu::memory::tmp());
-
-		// endless, so the ones of subfields don't count
-		canvas_add(world.canvas, canvas::Ground {
-			.color = world.scenery.root_fld.ground_color,
-			.specular = world.scenery.root_fld.ground_specular,
-		});
 
 		for (Field* fld : all_fields) {
 			if (fld->visible == false) {

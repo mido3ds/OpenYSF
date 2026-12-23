@@ -131,3 +131,64 @@ TEST_SUITE(test_terrain_ground_objects_of_missions) {
 	}
 	mu_test(moved > 0);
 }
+
+// A mountain that stands in the sea has bays, its feet are below the water.
+TEST_SUITE(test_terrain_in_the_sea) {
+	auto mesh = _mountain(), on_land = _mountain();
+	terrain_shape_make(on_land, {});
+	terrain_shape_make(mesh, {}, [](glm::vec2) { return true; });
+	int below = 0, above = 0;
+	for (float along = 1; along < 2000; along += 7) {
+		for (const auto& p : {glm::vec2{along, 30}, {along, 1970}, {30, along}, {1970, along}}) {
+			(_height(mesh, p) < 0 ? below : above)++;
+			mu_test(_height(on_land, p) >= -0.01f);
+		}
+	}
+	mu_test(below > 100 && above > 0);
+	mu_test(std::abs(_height(mesh, {1000, 1000}) - 600) < 0.1f);
+
+	// with land on one side these feet stay where they are
+	terrain_shape_make(mesh, {}, [](glm::vec2 at) { return at.x > 0; });
+	for (float along = 0; along <= 2000; along += 100) {
+		mu_test(std::abs(_height(mesh, {0, along})) < 0.01f);
+	}
+}
+
+// The files have cells of which only one half is there, to leave out what is level.
+TEST_SUITE(test_terrain_half_cells) {
+	TerrMesh mesh { .scale = {500, 500} };
+	mesh.nodes_height = {{0, 0, 0}, {0, 400, 0}, {0, 0, 0}};
+	const glm::vec4 green {0, 1, 0, 1}, none {0, 1, 0, 0};
+	// a pyramid without its four corners
+	mesh.blocks = {
+		{Block { Block::LEFT, {green, none} }, Block { Block::RIGHT, {green, none} }},
+		{Block { Block::RIGHT, {none, green} }, Block { Block::LEFT, {none, green} }},
+	};
+	terrain_shape_make(mesh, {});
+	for (int i = 0; i < 4; i++) {
+		mu_test(terrain_is_refined(mesh, i % 2, i / 2));
+	}
+	mu_test(std::abs(_height(mesh, {500, 500}) - 400) < 0.1f);
+	mu_test(_height(mesh, {5, 5}) < 0 && _height(mesh, {995, 5}) < 0 && _height(mesh, {5, 995}) < 0 && _height(mesh, {995, 995}) < 0);
+
+	// one that ends at a wall has to stay as it is
+	mesh.nodes_height[0][1] = 100;
+	terrain_shape_make(mesh, {});
+	mu_test(!terrain_is_refined(mesh, 0, 0) && !terrain_is_refined(mesh, 1, 0));
+}
+
+TEST_SUITE(test_terrain_absurd_sizes) {
+	auto mesh = _mountain();
+	for (const float size : {3e38f, 1e30f, 1e9f, NAN, -500.0f}) {
+		mesh.scale = {size, size};
+		terrain_shape_make(mesh, {});
+		mu_test(!terrain_is_refined(mesh, 1, 1));
+		terr_mesh_load_to_gpu(mesh);
+	}
+	TerrMesh row { .scale = {200, 200} };
+	row.nodes_height.resize(2, mu::Vec<float>(20001, 0));
+	row.nodes_height[1][3] = 100;
+	row.blocks.resize(1, mu::Vec<Block>(20000, Block { Block::RIGHT, {glm::vec4(1), glm::vec4(1)} }));
+	terrain_shape_make(row, {});
+	mu_test(!terrain_is_refined(row, 3, 0)); // no texture is as wide as that
+}

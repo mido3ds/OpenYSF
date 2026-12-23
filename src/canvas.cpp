@@ -24,7 +24,7 @@ static constexpr bool _same_size(const GpuShader& shader, int slot) {
 static_assert(_same_size<uniforms::Frame>(shaders::MESHES_FRAG, 0) && _same_size<uniforms::Placement>(shaders::MESHES_VERT, 1)
 	&& _same_size<uniforms::MeshLook>(shaders::MESHES_FRAG, 1) && _same_size<uniforms::Placement>(shaders::SHADOWS_VERT, 0)
 	&& _same_size<uniforms::PictureColors>(shaders::PICTURES_VERT, 2) && _same_size<uniforms::PictureLook>(shaders::PICTURES_FRAG, 1)
-	&& _same_size<uniforms::GroundLook>(shaders::GROUND_FRAG, 1) && _same_size<uniforms::CloudLook>(shaders::CLOUDS_FRAG, 1)
+	&& _same_size<uniforms::LandMapLook>(shaders::LAND_MAP_FRAG, 0) && _same_size<uniforms::CloudLook>(shaders::CLOUDS_FRAG, 1)
 	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2)
 	&& _same_size<uniforms::TerrainLook>(shaders::TERRAIN_VERT, 2) && _same_size<uniforms::TerrainFaces>(shaders::TERRAIN_FRAG, 1)
 	&& _same_size<uniforms::LandTexture>(shaders::LAND_TEXTURE_FRAG, 0), "C++ and GLSL have to read uniforms.h the same way");
@@ -300,15 +300,19 @@ static void _frame_uniforms_set(World& world) {
 		.stars = atmosphere.stars,
 		.sky_night = atmosphere.sky_night,
 		.in_cloud = atmosphere.in_cloud,
-		.glint_light = lighting ? atmosphere.sunlight_ground : glm::vec3{},
 		.detail = float(world.settings.rendering.detail),
 		.sunlight_ground = lighting ? atmosphere.sunlight_ground : glm::vec3{},
+		.time = float(world.sim.time),
 		.ambient_ground = lighting ? atmosphere.ambient_ground : glm::vec3{1, 1, 1},
 		.tile_origin = glm::mod(world.camera.position, 16384.0f),
 	};
 	for (int i = 0; i < shadows.count; i++) {
 		frame.shadows[i] = shadows.cascades[i].from_place;
 		frame.shadows_texel[i] = shadows.cascades[i].texel;
+	}
+	for (int i = 0; i < uniforms::LAND_MAP_LEVELS; i++) {
+		const auto& level = world.canvas.land.map.levels[i];
+		frame.land_map[i] = {world.camera.position.x - level.center.x, world.camera.position.z - level.center.y, level.size, 0};
 	}
 	const auto& spots = world.canvas.list_spots;
 	const int count = std::min((int) spots.size(), uniforms::SPOTS_MAX);
@@ -335,10 +339,10 @@ static void _textures_use(World& world, GpuTexture a = {}) {
 	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, a)});
 }
 
-// for shaders with land.glsl, which has two more
+// for shaders with land.glsl, which has four more
 static void _land_textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}, GpuTexture c = {}) {
 	const auto& canvas = world.canvas;
-	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, canvas.land.colors, canvas.land.bumps,
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, canvas.land.colors, canvas.land.bumps, canvas.land.map.colors, canvas.land.map.shore,
 		_or_white(world, a), _or_white(world, b), _or_white(world, c)});
 }
 
@@ -638,6 +642,11 @@ static void _view_begin(World& world, bool is_first) {
 		_land_textures_make(canvas);
 		is_new = true;
 	}
+	// shortcut: the sub window has only the map around the big picture, so coasts are less exact far away from there. Give it its own levels
+	// when somebody sees that
+	if (is_first) {
+		is_new |= land_pictures_update(canvas.land.map, world.scenery.land_map, {world.camera.position.x, world.camera.position.z}, world.settings.rendering.detail);
+	}
 	for (auto& terrain : canvas.list_terrains) {
 		if (terrain.mesh->shape.heights.handle == nullptr) {
 			terrain_textures_make(*terrain.mesh);
@@ -691,6 +700,7 @@ namespace sys {
 		auto& self = world.canvas;
 		_target_free(self);
 		sky_tables_free(self.sky);
+		land_pictures_free(self.land.map);
 		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.land.colors, &self.land.bumps, &self.text.texture, &self.sprites.texture}) {
 			gpu_texture_free(*texture);
 		}
@@ -860,7 +870,7 @@ namespace sys {
 				} });
 				const bool has_texture = primitive.texture.handle != nullptr;
 				gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::PictureLook {
-					.has_texture = float(has_texture), .specular = float(primitive.specular), .is_land = float(primitive.is_land),
+					.has_texture = float(has_texture), .is_land = float(primitive.is_land),
 				});
 				_land_textures_use(world, primitive.texture);
 				gpu_draw(primitive.buf, 0, primitive.buf_len);
@@ -1205,9 +1215,7 @@ namespace sys {
 	void canvas_render_ground(World& world) {
 		DEF_SYSTEM
 
-		const auto& self = world.canvas.ground;
 		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::GROUND_FRAG, .depth = GpuDepth::NONE });
-		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::GroundLook { .color = self.last_gnd.color, .specular = float(self.last_gnd.specular) });
 		_land_textures_use(world);
 		gpu_draw_nothing(3);
 	}

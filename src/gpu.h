@@ -128,7 +128,8 @@ struct GpuPipeline {
 void gpu_frame_begin();
 
 // What was drawn until now goes to the GPU before all that comes later. For textures that stay when the frame is over: SDL may move
-// one whenever something is submitted, and would copy it as it was before. Outside of a pass, and before the first gpu_stream()
+// one whenever something is submitted, and would copy it as it was before. Outside of a pass, and before the first gpu_stream().
+// Until then gpu_texture_new() and gpu_buf_new() do that by themselves.
 void gpu_frame_split();
 
 // Hands everything to the GPU. picture: copied to the window if there is one, may be null

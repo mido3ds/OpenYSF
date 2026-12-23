@@ -166,7 +166,7 @@ target_include_directories(open-ysf-lib PRIVATE ${OPENYSF_SHADERS_DIR})
 
 # The simulation asks for heights thousands of times in each step.
 if (NOT MSVC)
-	set_source_files_properties(src/terrain.cpp PROPERTIES COMPILE_OPTIONS $<$<CONFIG:Debug>:-O2>)
+	set_source_files_properties(src/terrain.cpp src/land_map.cpp PROPERTIES COMPILE_OPTIONS $<$<CONFIG:Debug>:-O2>)
 endif()
 
 # a bad index stops a debug build, and any test, instead of reading what is there (libc++ and libstdc++, MSVC does it by itself)

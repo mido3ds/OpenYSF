@@ -1,4 +1,4 @@
-// Shape of the mountains between the heights of a .fld file, which are hundreds of metres apart. Both C++ (src/terrain.cpp) and GLSL
+// Shape of the mountains between the heights of a .fld file, which are hundreds of metres apart, and of coasts between their corners. Both C++ (src/terrain.cpp) and GLSL
 // read this file, so floats end with f. The simulation and the picture take the same heights from here.
 // Heights are metres up. Places are metres along x and z from the corner of the terrain.
 
@@ -7,6 +7,7 @@ const float GULLY_DEPTH = 0.22f; // of the first gullies, parts of how much the 
 // The four corners of a cell: height, how much it rises along x and z, and how deep gullies are there, in metres.
 // Without gullies a corner is as in the file, and so is the edge between two of them. Where only the corners have to stay, or only the
 // edges, there are gullies in the middle of an edge or of the cell: `edges` are those at z=0, z=1, x=0 and x=1.
+// A corner that is in the sea has the depth of its gullies as a negative number: near it the ground may go below 0.
 struct TerrainCell {
 	vec4 n00, n10, n01, n11; // n10 is the next one along x
 	vec4 edges;
@@ -67,14 +68,15 @@ float gullies(vec2 at, vec2 rise) {
 // at: 0 to 1 along both sides of the cell
 float terrain_height(TerrainCell cell, vec2 at) {
 	float u = at.x, v = at.y;
-	vec4 low = mix(cell.n00, cell.n10, u), high = mix(cell.n01, cell.n11, u);
-	vec4 flat_one = mix(low, high, v); // as if the ground went straight from corner to corner
+	float flat_one = mix(mix(cell.n00.x, cell.n10.x, u), mix(cell.n01.x, cell.n11.x, u), v); // as if the ground went straight from corner to corner
 	float bow_x = 4.0f * u * (1.0f - u), bow_z = 4.0f * v * (1.0f - v);
-	float deep = flat_one.w + bow_x * mix(cell.edges.x, cell.edges.y, v) + bow_z * mix(cell.edges.z, cell.edges.w, u) + bow_x * bow_z * cell.middle;
+	float at_corners = mix(mix(abs(cell.n00.w), abs(cell.n10.w), u), mix(abs(cell.n01.w), abs(cell.n11.w), u), v);
+	float deep = at_corners + bow_x * mix(cell.edges.x, cell.edges.y, v) + bow_z * mix(cell.edges.z, cell.edges.w, u) + bow_x * bow_z * cell.middle;
 	if (deep == 0.0f) {
-		return flat_one.x;
+		return flat_one;
 	}
-	float refined = mix(mix(step(0.001f, cell.n00.w), step(0.001f, cell.n10.w), u), mix(step(0.001f, cell.n01.w), step(0.001f, cell.n11.w), u), v);
+	float refined = mix(mix(step(0.001f, abs(cell.n00.w)), step(0.001f, abs(cell.n10.w)), u), mix(step(0.001f, abs(cell.n01.w)), step(0.001f, abs(cell.n11.w)), u), v);
+	float in_sea = mix(mix(step(cell.n00.w, -0.001f), step(cell.n10.w, -0.001f), u), mix(step(cell.n01.w, -0.001f), step(cell.n11.w, -0.001f), u), v);
 
 	// a smooth surface through the corners with the slope that each has: https://en.wikipedia.org/wiki/Cubic_Hermite_spline
 	vec2 a1 = vec2(u * u * (3.0f - 2.0f * u), v * v * (3.0f - 2.0f * v)), a0 = vec2(1.0f) - a1;
@@ -96,6 +98,33 @@ float terrain_height(TerrainCell cell, vec2 at) {
 		dot(h, along_z) + dot(gx, vec4(-b0.x * da1.y, -b1.x * da1.y, b0.x * da1.y, b1.x * da1.y)) + dot(gz, vec4(a0.x * db0.y, a1.x * db0.y, a0.x * db1.y, a1.x * db1.y))
 	) / cell.size;
 
-	float height = mix(flat_one.x, smooth_one, refined) + deep * gullies((cell.corner + at * cell.size) / cell.wave, rise);
-	return max(height, min(flat_one.x, 0.0f)); // the sea and the flat ground are at 0
+	float height = mix(flat_one, smooth_one, refined) + deep * gullies((cell.corner + at * cell.size) / cell.wave, rise);
+	return max(height, min(flat_one, 0.0f) - 4.0f * in_sea * at_corners); // the flat ground is at 0, and so is the sea
+}
+
+///////////////////////////// coasts /////////////////////////////
+
+// If a color of a file means water, 0 to 1: blue, or the turquoise of shallow water.
+float is_water(vec3 color) {
+	float most = max(color.b, 0.01f);
+	return smoothstep(-0.2f, -0.1f, (color.b - color.g) / most) * smoothstep(0.12f, 0.2f, (color.b - color.r) / most);
+}
+
+const float COAST_BEND_MAX = 448.0f; // metres, nothing is moved farther than that
+
+// How far away the point of the file is that one sees at a place, in metres along x and z: straight lines get bays and capes.
+// Where something is built coasts have to stay, see LandMap::bend.
+vec2 coast_bend(vec2 place) {
+	vec2 sum = vec2(0.0f);
+	float width = 5000.0f, strength = 240.0f;
+	for (int i = 0; i < 6; i++) {
+		vec2 at = place / width + 11.7f * float(i), cell = floor(at), f = at - cell;
+		f = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
+		vec2 low = mix(scattered(cell), scattered(cell + vec2(1.0f, 0.0f)), f.x);
+		vec2 high = mix(scattered(cell + vec2(0.0f, 1.0f)), scattered(cell + vec2(1.0f, 1.0f)), f.x);
+		sum = sum + (mix(low, high, f.y) * 2.0f - 1.0f) * strength;
+		width = width * 0.36f;
+		strength = strength * 0.47f;
+	}
+	return sum;
 }

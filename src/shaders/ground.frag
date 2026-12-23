@@ -3,8 +3,6 @@
 
 layout(location = 0) in vec3 ray;
 
-UNIFORMS(1, GroundLook, ground);
-
 layout(location = 0) out vec4 out_color;
 
 float random(vec3 p) {
@@ -46,9 +44,17 @@ void main() {
 	// the ground is at y=0, and +y is down
 	float t = dir.y == 0.0 ? 0.0 : -frame.camera_pos.y / dir.y;
 	vec3 place = vec3(dir.xz * clamp(t, 0.0, 1e6), -frame.camera_pos.y).xzy;
-	Land land = land_at(ground.color, place, vec3(0.0, -1.0, 0.0), 0.5); // not in the branch, derivatives are undefined there
+	vec3 dx = dFdx(place), dy = dFdy(place); // not in the branch, they are undefined there
 	if (t > 0.0) {
-		vec3 light = land_light(land, place, 0.5) + (ground.specular != 0.0 ? glint(place) : vec3(0.0));
+		const vec3 UP = vec3(0.0, -1.0, 0.0);
+		MapPoint map = map_at(place, min(length(dx), length(dy)));
+		vec3 light = vec3(0.0);
+		if (map.land > 0.0) {
+			light += map.land * land_light(land_at(map.color, place, dx, dy, UP, 0.5, max(map.shore, 0.0)), place, 0.5);
+		}
+		if (map.land < 1.0) {
+			light += (1.0 - map.land) * water_light(place, dx, dy, max(-map.shore, 0.0), map.shallow, map.open);
+		}
 		out_color = vec4(shown(mix(air_light(dir), light, air_left(place))), 1.0);
 	} else {
 		// in a cloud there is no sky

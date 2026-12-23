@@ -5,6 +5,7 @@
 // picture can show.
 
 const int SPOTS_MAX = 4; // landing lights
+const int LAND_MAP_LEVELS = 5; // see land_map.h
 const int SHADOWS_MAX = 4; // cells of the shadow texture, two rows of two. The first ones are finer and nearer
 
 // one for each view
@@ -29,10 +30,10 @@ struct Frame {
 	float stars;              // how bright
 	vec3 sky_night;           // light of the sky that doesn't come from the sun
 	float in_cloud;           // 1 if the camera is in the middle of one
-	vec3 glint_light;         // sun that water mirrors
+	vec3 _unused3;
 	float detail;             // 0 to 2, see GraphicsQuality
 	vec3 sunlight_ground;     // same as sunlight and ambient, but at the ground and not at the camera
-	float _unused0;
+	float time;               // seconds, for waves
 	vec3 ambient_ground;
 	float _unused2;
 	vec3 tile_origin;         // where the camera is in a cube of 16384 m, so that patterns are exact far away from the origin too
@@ -40,6 +41,7 @@ struct Frame {
 	vec4 spots_position[SPOTS_MAX], spots_direction[SPOTS_MAX];
 	mat4 shadows[SHADOWS_MAX]; // from a place to -1..1 in x and y, and to its depth in z
 	vec4 shadows_texel;       // metres that a texel of each is wide
+	vec4 land_map[LAND_MAP_LEVELS]; // where the camera is from the middle of each level (x, z), and how wide it is, in metres
 };
 
 struct Placement {
@@ -61,14 +63,9 @@ struct PictureColors {
 };
 
 struct PictureLook {
-	float has_texture, specular;
+	float has_texture;
 	float is_land; // see Primitive2D
-	float _unused0;
-};
-
-struct GroundLook {
-	vec3 color; // as in the file
-	float specular;
+	float _unused0, _unused1;
 };
 
 // of the refined cells of a terrain, see terrain.h
@@ -89,9 +86,20 @@ struct TerrainFaces {
 	float _unused0, _unused1;
 };
 
+// a level of the map, see land_map.h
+struct LandMapLook {
+	vec2 center;       // x and z in the world
+	float size;        // metres
+	float size_in_file; // same, of the picture of what the file has there
+	vec2 bend_corner, bend_size; // where bend_texture is in the world
+	float kind;        // of the file: 0 for the color of the land, 1 for shallow water. Of the map: 0 for LandPictures::colors, 1 for its shore
+	float _unused0, _unused1, _unused2;
+};
+
 // Layers of the pictures that land_texture.frag makes, see land.glsl
-const int LAND_GRASS = 0, LAND_DRY = 1, LAND_SOIL = 2, LAND_SAND = 3, LAND_ROCK = 4, LAND_SNOW = 5, LAND_PAVED = 6, LAND_NOISE = 7;
-const int LAND_LAYERS = 8;
+const int LAND_GRASS = 0, LAND_DRY = 1, LAND_SOIL = 2, LAND_SAND = 3, LAND_ROCK = 4, LAND_SNOW = 5, LAND_PAVED = 6, LAND_NOISE = 7,
+	LAND_WAVES = 8;
+const int LAND_LAYERS = 9;
 
 struct LandTexture {
 	float layer;

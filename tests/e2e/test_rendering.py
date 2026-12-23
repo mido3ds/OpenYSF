@@ -289,23 +289,60 @@ class Rendering(unittest.TestCase):
         blues = [pixel[2] - pixel[0] for pixel in column[:HEIGHT // 2]]
         self.assertLess(max(b - a for a, b in zip(blues, blues[1:])), 15, "no step in the sky")
 
+    def sea(self):
+        """a game on an endless sea with an island in the north, that begins 800 m away"""
+        (self.assets / "scenery/field.fld").write_text(
+            "FIELD\nGND 0 0 160\nSKY 0 128 192\nDEFAREA WATER\n"
+            'PCK "island.pc2" 9\nPict2\nPLG\nCOL 0 128 0\nVER -9000 800\nVER 9000 800\nVER 9000 9000\nVER -9000 9000\nENDO\nENDPICT\n\n\n'
+            'PC2\nFIL "island.pc2"\nPOS 0 0 0 0 0 0\nID 0\nEND\nENDF\n')
+        game = self.game()
+        self.eye_at(game, 500)
+        return game
+
     def test_water_mirrors_the_sun(self):
-        field = next((self.assets / "scenery").glob("field.fld"))
-        text = field.read_text()
+        game = self.sea()
+        game.set("settings.light_dir", 0, -0.7, 0.7)  # in the north
         middle = {}
-        for specular in ("FALSE", "TRUE"):
-            field.write_text(text.replace("GND ", f"GNDSPECULAR {specular}\nGND ", 1))
-            game = self.game()
-            self.eye_at(game, 500)
-            game.set("aircraft.0.attitude", 0, -45, 0)
-            game.set("settings.light_dir", 0, -0.7, 0.7)
+        for heading in (0, 180):
+            game.set("aircraft.0.attitude", heading, -45, 0)
+            game.set("environment.clouds", 0, 1000, 2000)
             game.step()
-            pixels = self.pixels(game)
-            middle[specular] = brightness([self.center(pixels)])
+            middle[heading] = brightness([self.center(self.pixels(game), half=40)])
             game.set("environment.clouds", 1, 1000, 2000)
-            middle[specular + " below clouds"] = brightness([self.center(self.pixels(game))])
-        self.assertGreater(middle["TRUE"], middle["FALSE"] + 30)
-        self.assertLess(abs(middle["TRUE below clouds"] - middle["FALSE below clouds"]), 5)
+            middle[heading, "below clouds"] = brightness([self.center(self.pixels(game), half=40)])
+        self.assertGreater(middle[0], middle[180] + 30, middle)
+        self.assertLess(abs(middle[0, "below clouds"] - middle[180, "below clouds"]), (middle[0] - middle[180]) / 3, middle)
+
+    def test_waves(self):
+        game = self.sea()
+        game.set("aircraft.0.attitude", 180, -30, 0)
+        game.step()
+
+        def picture():
+            return [brightness([pixel]) for pixel in self.pixels(game)[-WIDTH * 20:]]
+
+        before = picture()
+        self.assertEqual(before, picture(), "they only move with the time of the world")
+        self.assertGreater(max(before) - min(before), 3)
+        for _ in range(60):
+            self.eye_at(game, 500)
+            game.set("aircraft.0.attitude", 180, -30, 0)
+            game.step()
+        self.assertNotEqual(before, picture())
+
+    def test_coast(self):
+        game = self.sea()
+        game.set("aircraft.0.attitude", 0, -22, 0)
+        game.step()
+        pixels = self.pixels(game)
+        column = [pixels[y * WIDTH + WIDTH // 2] for y in range(HEIGHT // 4, HEIGHT)]  # from near the horizon to the camera
+        land = [red > blue for red, _, blue in column]
+        self.assertTrue(land[len(land) // 4], column)
+        self.assertFalse(land[-1], column)
+        # a beach is between them, that is brighter than the grass
+        coast = len(land) - 1 - land[::-1].index(True)
+        self.assertGreater(brightness(column[coast - 3:coast + 1]), brightness(column[coast - 25:coast - 15]) + 15, column)
+        self.assertGreater(column[coast + 6][1], column[-1][1] + 10, "shallow water is green")
 
     def test_visibility(self):
         self.add_ground_object("SIGN", srf([quad(RED, half=100, bright=True)]))

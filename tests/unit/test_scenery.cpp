@@ -30,8 +30,18 @@ TEST_SUITE(test_scenery_surface_hills) {
 	mu_test(sea.y == 0 && sea.normal == UP && sea.area == AreaKind::WATER && sea.region == FieldID::NONE);
 	const auto land = surface(-3000, 3000);
 	mu_test(land.y == 0 && land.normal == UP && land.area == AreaKind::LAND && land.region == FieldID::NONE);
-	mu_test(surface(0, -2000).area == AreaKind::WATER); // lake
-	mu_test(surface(250, -1750).area == AreaKind::LAND); // in the box around the lake, but not in it
+	// where one sees what is at a place in the file, because coasts are bent
+	const auto seen_at = [&](glm::vec2 in_file) {
+		auto at = in_file;
+		for (int i = 0; i < 50; i++) {
+			at += in_file - land_map_in_file(world.scenery.land_map, at);
+		}
+		mu_test(glm::distance(land_map_in_file(world.scenery.land_map, at), in_file) < 0.1f);
+		return at;
+	};
+	const auto lake = seen_at({0, -2000}), beside_lake = seen_at({250, -1750});
+	mu_test(surface(lake.x, lake.y).area == AreaKind::WATER);
+	mu_test(surface(beside_lake.x, beside_lake.y).area == AreaKind::LAND); // in the box around the lake, but not in it
 
 	// 10 m up in 100 m to the east, its normal leans to the west
 	for (const float z : {1.0f, 50.0f, 199.0f}) {
@@ -187,7 +197,7 @@ TEST_SUITE(test_scenery_ground_color) {
 	sim_load(world);
 
 	sys::scenery_prepare_render(world);
-	mu_test(world.canvas.ground.last_gnd.color == world.scenery.root_fld.ground_color);
+	mu_test(glm::vec3(world.scenery.land_map.around.color) == world.scenery.root_fld.ground_color); // of the biggest field, it's endless
 	mu_test(world.scenery.root_fld.ground_color == glm::vec3(0, 128/255.0f, 0));
 }
 

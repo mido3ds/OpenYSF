@@ -5,9 +5,9 @@ layout(location = 0) in vec3 place;
 layout(location = 1) in vec2 at; // in cells
 layout(location = 2) in float y;
 
-TEXTURE(2) sampler2D normals;
-TEXTURE(3) sampler2D colors;
-TEXTURE(4) sampler2D picture;
+TEXTURE(4) sampler2D normals;
+TEXTURE(5) sampler2D colors;
+TEXTURE(6) sampler2D picture;
 
 UNIFORMS(1, TerrainFaces, look);
 
@@ -25,11 +25,15 @@ void main() {
 		float part = (y - look.gradient_bottom_y) / (look.gradient_top_y - look.gradient_bottom_y);
 		color = mix(look.gradient_bottom_color, look.gradient_top_color, clamp(part, 0.0, 1.0));
 	}
-	vec3 light;
+	vec3 light, dx = dFdx(place), dy = dFdy(place);
 	if (look.has_picture != 0.0) {
 		light = linear(color * texture(picture, at / cells).rgb) * light_on(place, normal, true);
 	} else {
-		light = land_light(land_at(color, place, normal, bumps.z), place, bumps.z);
+		float shore = 1000.0;
+		if (frame.camera_pos.y + place.y > -12.0) {
+			shore = max(map_at(place, 1.0).shore, 0.0);
+		}
+		light = land_light(land_at(color, place, dx, dy, normal, bumps.z, shore), place, bumps.z);
 	}
 	out_color = vec4(shown(through_air(light, place)), 1.0);
 }

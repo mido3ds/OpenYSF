@@ -68,6 +68,7 @@ static struct {
 	SDL_GPUCommandBuffer* commands;
 	SDL_GPURenderPass* pass;
 	GpuPass pass_info;
+	bool has_recorded, has_streamed; // since the last gpu_frame_split(), and in this frame
 
 	mu::Vec<Pipeline> pipelines;
 	mu::Vec<Shader> shaders;
@@ -227,6 +228,13 @@ static void _uploads_flush() {
 	}
 }
 
+// Making a texture may submit something, and then SDL may move others. See gpu_frame_split()
+static void _recorded_submit() {
+	if (g.has_recorded && !g.has_streamed && g.pass == nullptr) {
+		gpu_frame_split();
+	}
+}
+
 static uint32_t _upload_push(const void* data, uint32_t size) {
 	if (g.staging.handle && g.staging.used + size > g.staging.size) {
 		_uploads_flush();
@@ -251,6 +259,7 @@ static GpuBuf _buf_new(const void* data, size_t len, size_t size_of_one, SDL_GPU
 		return self;
 	}
 	const SDL_GPUBufferCreateInfo info { .usage = usage, .size = size };
+	_recorded_submit();
 	self.handle = _made(SDL_CreateGPUBuffer(g.device, &info), "buffer");
 	const uint32_t offset = _upload_push(data, size);
 	g.uploads.push_back(Upload { .buffer = self.handle, .offset = offset, .size = size });
@@ -329,6 +338,7 @@ GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels) {
 		create.num_levels++;
 	}
 
+	_recorded_submit();
 	GpuTexture self {
 		.handle = _made(SDL_CreateGPUTexture(g.device, &create), "texture"),
 		.sampler = _sampler(info.filter, info.repeats_x, info.repeats_y),
@@ -527,12 +537,14 @@ void gpu_frame_begin() {
 	// SDL may move buffers whenever something is submitted, but what was recorded before goes on to use the old places.
 	_uploads_flush();
 	g.commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
+	g.has_recorded = g.has_streamed = false;
 }
 
 void gpu_frame_split() {
 	_uploads_flush();
 	_check(SDL_SubmitGPUCommandBuffer(g.commands), "draw");
 	g.commands = _made(SDL_AcquireGPUCommandBuffer(g.device), "command buffer");
+	g.has_recorded = false;
 }
 
 // All data has to be there before the first drawing command that needs it.
@@ -577,6 +589,7 @@ void gpu_frame_end(SDL_GPUTexture* picture, glm::ivec2 size) {
 	_streams_flush();
 	g.frames[g.frame].fence = _made(SDL_SubmitGPUCommandBufferAndAcquireFence(g.commands), "frame");
 	g.commands = nullptr;
+	g.has_recorded = false;
 }
 
 bool gpu_frame_end_and_read(SDL_GPUTexture* picture, glm::ivec2 size, mu::Vec<uint8_t>& out_rgba) {
@@ -611,6 +624,10 @@ SDL_GPURenderPass* gpu_pass() {
 }
 
 void gpu_pass_begin(const GpuPass& info) {
+	if (!g.has_recorded) {
+		_uploads_flush(); // else it would come after something was recorded
+	}
+	g.has_recorded = true;
 	const SDL_GPUColorTargetInfo color {
 		.texture = info.color,
 		.layer_or_depth_plane = (uint32_t) info.color_layer,
@@ -700,6 +717,7 @@ void gpu_draw_nothing(size_t vertices) {
 }
 
 GpuSlice gpu_stream(const void* data, size_t size) {
+	g.has_streamed = true;
 	auto& frame = g.frames[g.frame];
 	while (frame.chunk < frame.chunks.size() && frame.chunks[frame.chunk].staging.used + size > frame.chunks[frame.chunk].staging.size) {
 		frame.chunk++;

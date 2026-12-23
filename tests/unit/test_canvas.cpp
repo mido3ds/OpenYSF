@@ -475,7 +475,6 @@ TEST_SUITE(test_canvas_pictures) {
 	};
 
 	const auto& pictures = prepare_at({0, -100, 0});
-	mu_test(world.canvas.ground.last_gnd.color == fld.ground_color);
 	mu_test(pictures.size() == 2);
 	mu_test(pictures[0].list_primitives.size() == 1); // points aren't in it
 	mu_test(!pictures[0].on_terrain && pictures[1].on_terrain);

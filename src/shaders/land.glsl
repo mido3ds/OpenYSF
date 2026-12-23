@@ -1,9 +1,12 @@
 // What the ground consists of. The files only have one color for each surface, so everything else is made up here: the color says what
 // grows or lies there, steep slopes are rock, and what is seen are pictures of land_texture.frag in natural colors.
 #include "world.glsl"
+#include "terrain.h"
 
 TEXTURE(0) sampler2DArray land_colors;
 TEXTURE(1) sampler2DArray land_bumps;
+TEXTURE(2) sampler2DArray map_colors; // see LandPictures
+TEXTURE(3) sampler2DArray map_shore;
 
 struct Land {
 	vec3 color, normal;
@@ -58,9 +61,41 @@ Detail detail_around(vec3 at, vec3 dx, vec3 dy, float layer, float size, vec3 pa
 	return d;
 }
 
-// from 0 (not at all) to 1: water isn't land
-float is_water(vec3 color) {
-	return smoothstep(0.05, 0.2, (color.b - max(color.r, color.g)) / max(color.b, 0.01));
+// The map of the scenery at a place at sea level
+struct MapPoint {
+	vec3 color;    // of the land, as in the file
+	float shallow; // see water_light()
+	float land;    // 0 or 1, and between them for a pixel that has both
+	float shore;   // metres to the coast, negative in the sea
+	float open;    // see water_light()
+};
+
+MapPoint map_level_at(int level, vec2 uv, float texel) {
+	float size = frame.land_map[level].z, pixels = float(textureSize(map_shore, 0).x);
+	float lod = log2(max(texel * pixels / size, 1.0));
+	vec4 color = textureLod(map_colors, vec3(uv, level), lod), shore = textureLod(map_shore, vec3(uv, level), max(lod - 1.0, 0.0));
+	float metres = shore.g * 2.0 - 1.0, sharp = clamp(0.5 * texel * pixels / size, 0.08, 0.5);
+	return MapPoint(color.rgb, color.a, smoothstep(0.5 - sharp, 0.5 + sharp, shore.r), sign(metres) * metres * metres * 256.0, shore.b);
+}
+
+// texel: metres that a pixel is wide, from the front and not along the view, else coasts far away are lost
+MapPoint map_at(vec3 place, float texel) {
+	const int LAST = LAND_MAP_LEVELS - 1;
+	for (int i = 0; i <= LAST; i++) {
+		vec2 uv = (place.xz + frame.land_map[i].xy) / frame.land_map[i].z;
+		float side = max(abs(uv.x), abs(uv.y));
+		if (side < 0.49 || i == LAST) {
+			MapPoint found = map_level_at(i, uv + 0.5, texel);
+			if (side > 0.45 && i != LAST) { // nobody sees where the next one begins
+				MapPoint next = map_level_at(i + 1, (place.xz + frame.land_map[i + 1].xy) / frame.land_map[i + 1].z + 0.5, texel);
+				float part = smoothstep(0.45, 0.49, side);
+				found = MapPoint(mix(found.color, next.color, part), mix(found.shallow, next.shallow, part), mix(found.land, next.land, part),
+					mix(found.shore, next.shore, part), mix(found.open, next.open, part));
+			}
+			return found;
+		}
+	}
+	return MapPoint(vec3(0.0), 0.0, 0.0, 0.0, 0.0);
 }
 
 // how much of each kind of land a color of a file means
@@ -80,9 +115,10 @@ void land_of_color(vec3 c, out float parts[6]) {
 	parts[LAND_SNOW] = gray * smoothstep(0.65, 0.85, most) * (1.0 - smoothstep(0.02, 0.06, colorful));
 }
 
-// above: 0 in a valley to 1 on a ridge, normal: of the surface, +y is down
-Land land_at(vec3 file_color, vec3 place, vec3 normal, float above) {
-	vec3 at = frame.tile_origin + place, dx = dFdx(place), dy = dFdy(place);
+// above: 0 in a valley to 1 on a ridge. normal: of the surface, +y is down. shore: metres to the coast
+// dx, dy: derivatives of the place, which can't be asked for in a branch
+Land land_at(vec3 file_color, vec3 place, vec3 dx, vec3 dy, vec3 normal, float above, float shore) {
+	vec3 at = frame.tile_origin + place;
 	float texel = max(length(dx), length(dy)); // metres that a pixel is wide
 
 	float parts[6];
@@ -101,6 +137,13 @@ Land land_at(vec3 file_color, vec3 place, vec3 normal, float above) {
 	parts[LAND_SAND] -= high;
 	parts[LAND_DRY] += high * 0.5;
 	parts[LAND_SOIL] += high * 0.5;
+	// beaches, some are wide and some coasts have none
+	float altitude = -(frame.camera_pos.y + place.y), beach_width = mix(5.0, 60.0, smoothstep(0.35, 0.65, far_noise.b)) * (0.7 + 0.6 * near_noise.r);
+	float beach = (1.0 - smoothstep(0.6 * beach_width, beach_width, shore)) * (1.0 - smoothstep(2.0, 7.0, altitude + 4.0 * (near_noise.g - 0.5)));
+	for (int i = 0; i < 6; i++) {
+		parts[i] *= 1.0 - beach;
+	}
+	parts[LAND_SAND] += beach;
 	float bare = parts[LAND_DRY] * 0.45 * smoothstep(0.55, 0.75, noise.b);
 	parts[LAND_DRY] -= bare;
 	parts[LAND_SOIL] += bare;
@@ -149,15 +192,14 @@ Land land_at(vec3 file_color, vec3 place, vec3 normal, float above) {
 	color *= mix(vec3(1.0), pure / max(dot(pure, vec3(0.3, 0.5, 0.2)), 0.05), 0.12) * mix(1.0, clamp(most / 0.5, 0.6, 1.3), 0.35);
 	color *= 0.75 + 0.5 * mix(noise.a, near_noise.r, 0.5);
 
-	float water = is_water(file_color);
-	land.color = mix(color, linear(file_color), water);
-	land.normal = normalize(normal + bumps / max(all, 0.001) * (1.0 - water));
+	land.color = color * mix(1.0, 0.55, beach * (1.0 - smoothstep(1.0, 9.0, shore + 3.0 * (near_noise.a - 0.5)))); // wet sand is dark
+	land.normal = normalize(normal + bumps / max(all, 0.001));
 	return land;
 }
 
 // roads, runways, paint and what else somebody has built
-Land paved_at(vec3 file_color, vec3 place, vec3 normal) {
-	vec3 at = frame.tile_origin + place, dx = dFdx(place), dy = dFdy(place);
+Land paved_at(vec3 file_color, vec3 place, vec3 dx, vec3 dy, vec3 normal) {
+	vec3 at = frame.tile_origin + place;
 	float size = LAND_SIZE[LAND_PAVED], large = size * 32.0;
 	vec4 detail = textureGrad(land_colors, vec3(at.xz / size, LAND_PAVED), dx.xz / size, dy.xz / size);
 	vec4 noise = textureGrad(land_colors, vec3(at.zx / large, LAND_NOISE), dx.zx / large, dy.zx / large);
@@ -169,4 +211,14 @@ Land paved_at(vec3 file_color, vec3 place, vec3 normal) {
 
 vec3 land_light(Land land, vec3 place, float above) {
 	return land.color * light_on(place, land.normal, true) * mix(0.65, 1.0, smoothstep(0.1, 0.55, above));
+}
+
+#include "water.glsl"
+
+// a surface that isn't in the map: land, water, or what somebody has built
+vec3 surface_light(vec3 file_color, bool is_land, vec3 place, vec3 dx, vec3 dy, vec3 normal) {
+	if (is_land && is_water(file_color) > 0.5) {
+		return water_light(place, dx, dy, 60.0, clamp(file_color.r * 1.4, 0.0, 1.0), 0.0);
+	}
+	return land_light(is_land ? land_at(file_color, place, dx, dy, normal, 0.5, 1000.0) : paved_at(file_color, place, dx, dy, normal), place, 0.5);
 }

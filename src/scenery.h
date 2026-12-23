@@ -1,6 +1,7 @@
 #pragma once
 
 #include "field.h"
+#include "land_map.h"
 #include "stp.h"
 #include "templates.h"
 
@@ -43,6 +44,7 @@ struct Scenery {
 	Field root_fld;
 	mu::Vec<StartInfo> start_infos;
 	SceneryGround ground;
+	LandMap land_map;
 
 	int num_ground_objs;       // of its files, those of a mission aren't counted
 	uint32_t ground_objs_hash; // of their names, so computers can compare them

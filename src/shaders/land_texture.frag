@@ -57,8 +57,25 @@ vec3 points(vec2 uv, int count, int seed) {
 	return found;
 }
 
+// waves of all sizes that the wind has made, it comes from the left
+float waves(vec2 uv) {
+	float sum = 0.0, all = 0.0;
+	for (int i = 0; i < 48; i++) {
+		float often = 4.0 * pow(2.0, 3.6 * float(i) / 47.0); // waves in the picture
+		float angle = (random(ivec2(i, 1), ivec2(64), 161) - 0.5) * 2.4;
+		vec2 way = round(often * vec2(cos(angle), sin(angle)));
+		float strength = 1.0 / length(way);
+		float t = 6.2831853 * (dot(way, uv) + random(ivec2(i, 2), ivec2(64), 162));
+		sum += strength * (sin(t) + 0.25 * sin(2.0 * t + 1.5707963)); // crests are sharp
+		all += strength;
+	}
+	return clamp(0.5 + 1.7 * sum / all, 0.0, 1.0);
+}
+
 float height_of(int layer, vec2 uv) {
 	switch (layer) {
+	case LAND_WAVES:
+		return waves(uv);
 	case LAND_GRASS: { // 4 m
 		vec2 bent = uv + 0.03 * vec2(clouds(uv, ivec2(6), 2, 0.5, 50), clouds(uv, ivec2(6), 2, 0.5, 60));
 		float blades = max(clouds(bent, ivec2(96, 24), 2, 0.6, 1), clouds(bent, ivec2(24, 96), 2, 0.6, 5));
@@ -67,11 +84,11 @@ float height_of(int layer, vec2 uv) {
 	case LAND_DRY: {
 		vec3 tufts = points(uv, 20, 11);
 		float blades = max(clouds(uv, ivec2(80, 20), 2, 0.6, 12), clouds(uv, ivec2(20, 80), 2, 0.6, 15));
-		return clamp(blades * 0.5 + 0.6 * smoothstep(0.75, 0.1, tufts.x) * (0.4 + 0.6 * tufts.z), 0.0, 1.0);
+		return clamp(blades * 0.5 + 0.6 * (1.0 - smoothstep(0.1, 0.75, tufts.x)) * (0.4 + 0.6 * tufts.z), 0.0, 1.0);
 	}
 	case LAND_SOIL: {
 		vec3 stones = points(uv, 40, 21);
-		return clamp(clouds(uv, ivec2(16), 4, 0.7, 22) * 0.7 + 0.5 * smoothstep(0.35, 0.1, stones.x) * step(0.7, stones.z), 0.0, 1.0);
+		return clamp(clouds(uv, ivec2(16), 4, 0.7, 22) * 0.7 + 0.5 * (1.0 - smoothstep(0.1, 0.35, stones.x)) * step(0.7, stones.z), 0.0, 1.0);
 	}
 	case LAND_SAND: { // 8 m, the wind makes ripples
 		float bend = clouds(uv, ivec2(4), 3, 0.5, 31);
@@ -117,6 +134,10 @@ void main() {
 		vec2 texel = vec2(1.0 / SIZE, 0.0);
 		vec2 rise = vec2(height_of(layer, uv + texel) - height_of(layer, uv - texel), height_of(layer, uv + texel.yx) - height_of(layer, uv - texel.yx));
 		out_color = vec4(normalize(vec3(-rise * 3.0, 1.0)) * 0.5 + 0.5, 1.0);
+	} else if (layer == LAND_WAVES) { // foam
+		vec3 bubbles = points(uv + 0.03 * vec2(clouds(uv, ivec2(9), 3, 0.6, 171), clouds(uv, ivec2(9), 3, 0.6, 175)), 24, 181);
+		float nets = 1.0 - smoothstep(0.0, 0.35, bubbles.y - bubbles.x);
+		out_color = vec4(vec3(0.5), clamp(0.55 * nets + 0.7 * clouds(uv, ivec2(12), 5, 0.6, 191) - 0.1, 0.0, 1.0));
 	} else {
 		float height = height_of(layer, uv);
 		out_color = vec4(clamp(color_of(layer, uv, height) * 0.5, 0.0, 1.0), height);

@@ -1,0 +1,142 @@
+#include <cstring>
+
+#include <SDL3/SDL.h>
+
+#include "tests/fixtures.h"
+#include "tests/test.h"
+
+static void _hills_init(World& world) {
+	fixture_world_init(world);
+	world.scenery.scenery_template.fld = fixture_path("scenery/hills.fld");
+	world.scenery.scenery_template.stp = fixture_path("scenery/hills.stp");
+	sim_load(world);
+}
+
+TEST_SUITE(test_land_map_bends_coasts) {
+	World world {};
+	_hills_init(world);
+	const auto& map = world.scenery.land_map;
+	const auto moved = [&](glm::vec2 at) { return glm::distance(land_map_in_file(map, at), at); };
+
+	// nothing moves near what somebody has built, and near mountains
+	mu_test(moved({1150, 580}) == 0 && moved({1890, 900}) == 0 && moved({-900, 100}) == 0);
+	for (const auto& start : world.scenery.start_infos) {
+		mu_test(moved({start.position.x, start.position.z}) == 0);
+	}
+
+	float most = 0, sum = 0;
+	int count = 0, folded = 0;
+	for (float x = -20000; x <= 20000; x += 317) {
+		for (float z = -20000; z <= 20000; z += 317) {
+			const glm::vec2 at(x, z);
+			most = std::max(most, moved(at));
+			sum += moved(at);
+			count++;
+			// where the map is folded there is a mirrored coast beside the coast
+			const auto here = land_map_in_file(map, at);
+			const auto along_x = land_map_in_file(map, at + glm::vec2(4, 0)) - here, along_z = land_map_in_file(map, at + glm::vec2(0, 4)) - here;
+			folded += along_x.x * along_z.y - along_x.y * along_z.x <= 0;
+		}
+	}
+	mu_test(folded < count / 50);
+	mu_test(sum / count > 30 && most > 100);
+	mu_test(most < 448 * std::sqrt(2.0f));
+
+	for (const auto& nowhere : {glm::vec2(NAN, 0), {INFINITY, -INFINITY}, {1e30f, -3e38f}}) {
+		mu_test(scenery_surface_at(world.scenery, nowhere.x, nowhere.y).y == 0);
+	}
+}
+
+// What of the pictures of the files is land or water, and what is a picture on top of that.
+TEST_SUITE(test_land_map_primitives) {
+	World world {};
+	_hills_init(world);
+	int in_map = 0, others = 0;
+	for (const auto* field : field_list_recursively(world.scenery.root_fld, mu::memory::tmp())) {
+		for (const auto& picture : field->pictures) {
+			for (const auto& primitive : picture.primitives) {
+				(primitive.is_in_map ? in_map : others)++;
+				mu_test(!primitive.is_in_map || primitive.is_land);
+			}
+		}
+	}
+	mu_test(in_map > 0 && others > 0); // the island, the runway
+	mu_test(world.scenery.land_map.around.color.a == 0); // the sea around it
+}
+
+// Reads all of the upper level of a texture whose pixels have 4 bytes
+template<typename T>
+static mu::Vec<T> _read(const GpuTexture& texture, glm::ivec2 size) {
+	static_assert(sizeof(T) == 4);
+	mu::Vec<uint8_t> bytes;
+	gpu_frame_begin();
+	mu_test(gpu_frame_end_and_read(texture.handle, size, bytes));
+	mu::Vec<T> out(bytes.size() / 4);
+	std::memcpy(out.data(), bytes.data(), bytes.size());
+	return out;
+}
+
+// Aircraft touch what one sees: the GPU makes the same ground as the CPU.
+TEST_SUITE(test_land_map_picture_agrees_with_the_simulation) {
+	mu_test(SDL_Init(SDL_INIT_VIDEO));
+	mu_test(gpu_init(nullptr).empty());
+
+	World world {};
+	_hills_init(world);
+	const auto& map = world.scenery.land_map;
+	LandPictures pictures {};
+	mu_defer(land_pictures_free(pictures));
+	const auto draw = [&](glm::vec2 camera) {
+		gpu_frame_begin();
+		const bool is_new = land_pictures_update(pictures, map, camera, 2);
+		gpu_frame_split();
+		gpu_frame_end(nullptr, {});
+		return is_new;
+	};
+	// the east coast is far away from all that is built
+	const glm::vec2 camera(4000, -3000);
+	mu_test(draw(camera));
+	mu_test(!draw(camera + glm::vec2(20, -20))); // still there
+	const auto& level = pictures.levels[0];
+	mu_test(std::abs(level.center.x - camera.x) < level.size / 4 && std::abs(level.center.y - camera.y) < level.size / 4);
+
+	const int size = pictures.pixels;
+	const auto shore = _read<mu::Arr<uint8_t, 4>>(pictures.shore, {size, size});
+	int land = 0, water = 0, wrong = 0;
+	for (int z = 3; z < size; z += 7) {
+		for (int x = 3; x < size; x += 7) {
+			const auto at = level.center + (glm::vec2(x, z) + 0.5f) * (level.size / size) - level.size / 2;
+			const bool is_land = scenery_surface_at(world.scenery, at.x, at.y).area == AreaKind::LAND;
+			const auto& pixel = shore[z * size + x];
+			(is_land ? land : water)++;
+			wrong += (pixel[0] > 127) != is_land;
+			const float metres = pixel[1] / 127.5f - 1; // see land_map.frag
+			wrong += std::abs(metres) > 0.15f && (metres > 0) != is_land;
+		}
+	}
+	mu_test(land > 5000 && water > 5000);
+	mu_test(wrong < (land + water) / 500); // pixels right at the coast
+
+	// a mountain
+	TerrMesh mesh { .scale = {700, 500} };
+	mesh.nodes_height = {{0, 0, 0, 0}, {0, 300, 500, 0}, {0, 200, 350, 0}, {0, 0, 0, 0}};
+	const glm::vec4 green {0, 1, 0, 1};
+	mesh.blocks.resize(3, mu::Vec<Block>(3, Block { Block::LEFT, {green, green} }));
+	terrain_shape_make(mesh, {});
+	mu_defer(terrain_textures_free(mesh));
+	gpu_frame_begin();
+	terrain_textures_make(mesh);
+	gpu_frame_split();
+	gpu_frame_end(nullptr, {});
+	const int quads = mesh.shape.quads, width = 3 * quads + 1;
+	const auto heights = _read<float>(mesh.shape.heights, {width, width});
+	float most = 0;
+	for (int z = 0; z < width; z++) {
+		for (int x = 0; x < width; x++) {
+			const auto cell = glm::min(glm::ivec2(x, z) / quads, 2);
+			most = std::max(most, std::abs(heights[z * width + x] - terrain_height_at(mesh, cell.x, cell.y, glm::vec2(x, z) / float(quads) - glm::vec2(cell))));
+		}
+	}
+	mu_test(most < 0.05f);
+	mu_test(*std::max_element(heights.begin(), heights.end()) > 400);
+}

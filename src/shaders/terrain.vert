@@ -14,6 +14,7 @@ void main() {
 	vec3 position = terrain_position(look, texel, down);
 	out_place = (placement.model * vec4(position, 1.0)).xyz;
 	gl_Position = frame.projection_rotation * vec4(out_place, 1.0);
+	gl_ClipDistance[0] = 0.05 - (out_place.y + frame.camera_pos.y); // the sea is drawn already
 	out_at = vec2(texel) / look.quads;
 	out_y = position.y;
 }

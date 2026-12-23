@@ -8,7 +8,7 @@ layout(location = 3) in vec2 uv;
 layout(location = 4) in float y;
 layout(location = 5) flat in float one_sided;
 
-TEXTURE(2) sampler2D picture;
+TEXTURE(4) sampler2D picture;
 
 UNIFORMS(1, TerrainFaces, look);
 
@@ -20,11 +20,11 @@ void main() {
 		float part = (y - look.gradient_bottom_y) / (look.gradient_top_y - look.gradient_bottom_y);
 		c = mix(look.gradient_bottom_color, look.gradient_top_color, clamp(part, 0.0, 1.0));
 	}
-	vec3 facing = normalize(gl_FrontFacing ? normal : -normal), light;
+	vec3 dx = dFdx(place), dy = dFdy(place), facing = normalize(gl_FrontFacing ? normal : -normal), light;
 	if (look.has_picture != 0.0) {
 		light = linear(c * texture(picture, uv).rgb) * light_on(place, facing, true);
 	} else {
-		light = land_light(look.is_land != 0.0 ? land_at(c, place, facing, 0.5) : paved_at(c, place, facing), place, 0.5);
+		light = surface_light(c, look.is_land != 0.0, place, dx, dy, facing);
 	}
 	out_color = vec4(shown(through_air(light, place)), 1.0);
 }

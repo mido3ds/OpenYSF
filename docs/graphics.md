@@ -35,8 +35,18 @@ Not part of it: rain and snow, seasons, ray tracing, ships that move with the wa
 
 Between the heights of the file lies a smooth surface through all of them, and in it are gullies: waves that run down the slope, four
 sizes of them, each half as wide as the one before and bent by it. How deep they are follows from the slope, so plains have none. The
-idea is that of the erosion noise that many write about, the code is our own. A cell of 1500 m gets 64 quads along each side near the
+idea is that of the erosion noise that many write about, the code is our own. A cell of 1500 m gets 32 quads along each side near the
 camera, and fewer far away. The simulation computes the same triangles for the three corners that it needs.
+
+## Coasts and water
+
+The files have coasts as polygons with edges of many kilometres. What one sees at a place is what the file has some metres beside it, and how
+far that is changes from place to place, so straight edges get bays and capes. Near runways, roads, buildings and mountains it goes down to 0.
+
+All flat land and water is drawn to five pictures around the camera, seen from above. From these a shader finds the distance to the coast, for
+beaches, shallow water and surf, and how open the sea is, for the height of the waves. The simulation asks the polygons of the file at the same bent
+place. Waves are a picture of many sines in four sizes that glide over each other. Those that are too small for a pixel make the
+water rough instead, which widens the path of the sun, as in "Real-time Realistic Ocean Lighting" by Bruneton, Neyret and Holzschuch.
 
 ## Steps
 

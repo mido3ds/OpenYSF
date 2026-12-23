@@ -12,6 +12,7 @@
 #include <mu/utils.h>
 
 #include "gpu.h"
+#include "land_map.h"
 #include "math.h"
 #include "sky.h"
 
@@ -150,11 +151,6 @@ namespace canvas {
 		glm::vec3 position, direction; // around the camera
 	};
 
-	struct Ground {
-		glm::vec3 color;
-		bool specular; // mirrors the sun
-	};
-
 	// 2d picture rendered on ground
 	struct GndPic {
 		glm::mat4 model; // around the camera
@@ -169,7 +165,6 @@ namespace canvas {
 			glm::vec3 color;
 			bool gradient_enabled;
 			glm::vec3 gradient_color2;
-			bool specular;
 			bool is_land; // or water, else it's as in the file
 
 			GpuTexture texture {}; // may be none
@@ -309,13 +304,8 @@ struct Canvas {
 	struct {
 		GpuTexture colors, bumps;
 		mu::Vec<GpuBuf> grids; // triangles of a cell with 1, 2, 4... quads along each side
+		LandPictures map;      // of the scenery around the camera
 	} land;
-
-	// sky and ground, both are endless
-	struct {
-		// we currently only render last ground in loaded fields
-		canvas::Ground last_gnd;
-	} ground;
 
 	struct {
 		mu::Vec<canvas::GndPic> list;
@@ -493,10 +483,6 @@ inline void canvas_add(Canvas& self, canvas::Sprite&& s) {
 
 inline void canvas_add(Canvas& self, canvas::Spot&& s) {
 	self.list_spots.push_back(std::move(s));
-}
-
-inline void canvas_add(Canvas& self, canvas::Ground&& g) {
-	self.ground.last_gnd = g;
 }
 
 inline void canvas_add(Canvas& self, canvas::GndPic&& p) {
