@@ -173,10 +173,12 @@ mu::Str net_host(World& world, const NetOptions& options) {
 	self.server.secret[0] = net_random();
 	self.server.secret[1] = net_random();
 	self.server.scenery_loads = world.scenery.loads;
-	if (const int i = player_index(world); i != -1) {
+	if (!options.dedicated) {
 		self.player = 1;
-		world.aircrafts[i].iff = options.iff_host == -1 ? world.aircrafts[i].iff : options.iff_host;
 		self.players.push_back(NetPlayer { .id = 1, .name = self.options.name });
+	}
+	if (const int i = player_index(world); i != -1 && options.iff_host != -1) {
+		world.aircrafts[i].iff = options.iff_host;
 	}
 	world.sim.paused = false;
 	mu::log_info("server at {}{}", net_address_str({address.ip, self.options.port}),

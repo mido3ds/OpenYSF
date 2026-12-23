@@ -255,10 +255,11 @@ static void _handle_shot(World& world, NetPeer& peer, NetShot shot) {
 	}
 }
 
-static void _handle_self_damage(World& world, const NetPeer& peer, const NetDamage& message) {
+static void _handle_self_damage(World& world, NetPeer& peer, const NetDamage& message) {
 	auto& net = world.network;
 	const int index = world_find_aircraft(world, _player(net, peer.player)->aircraft);
-	if (index == -1 || message.cause == DamageCause::WEAPON || !(message.taken > 0)) {
+	if (index == -1 || message.cause == DamageCause::WEAPON || !(message.taken > 0)
+		|| !net_budget_take(peer.crashes, net.time, 60, 120)) { // everybody gets each of them
 		return;
 	}
 	auto damage = message;
@@ -477,7 +478,7 @@ static void _shots_update(World& world) {
 	for (const auto& event : world.weapon_events) {
 		if (event.kind == WeaponEventKind::FIRED) {
 			const int shooter = world_find_aircraft(world, event.shooter);
-			if (shooter != -1 && world.aircrafts[shooter].is_remote) {
+			if (shooter == -1 ? world_find_ground_obj(world, event.shooter) == -1 : world.aircrafts[shooter].is_remote) {
 				continue; // _handle_shot() told them
 			}
 			auto shot = net_shot_of(world, event);

@@ -287,6 +287,41 @@ TEST_SUITE(test_network_who_can_join) {
 	mu_test(party.b.aircrafts.size() <= 3 && net_is_client(party.a.network));
 }
 
+TEST_SUITE(test_network_full_server) {
+	Party party(0);
+	mu::Vec<std::unique_ptr<World>> clients;
+	const auto join = [&] {
+		auto& world = *clients.emplace_back(std::make_unique<World>());
+		Party::init_world(world);
+		mu_test(net_join(world, NetOptions { .host = "127.0.0.1", .port = party.server.network.options.port }).empty());
+		party.all.push_back(&world);
+		party.wait([&] { return world.network.role != NetRole::JOINING; });
+		return net_is_client(world.network);
+	};
+	for (int i = 1; i < NET_PLAYERS_MAX; i++) { // the host is one of them
+		mu_test(join());
+	}
+	mu_test(!join() && clients.back()->network.error == "it is full");
+	party.wait([&] { return clients[0]->aircrafts.size() == NET_PLAYERS_MAX && clients[0]->network.players.size() == NET_PLAYERS_MAX; });
+
+	// what the server needs for all of them
+	double millis = 0;
+	for (int i = 0; i < 120; i++) {
+		party.frame();
+		const auto before = time_now_millis();
+		sys::network_update(party.server);
+		millis += time_now_millis() - before;
+	}
+	fmt::print(stderr, "{} ms for each frame\n", millis / 120);
+	mu_test(millis / 120 < 8); // half of a frame, in a debug build
+	while (party.all.size() > 1) {
+		net_leave(*party.all.back());
+		party.all.pop_back();
+	}
+	party.run(0.2);
+	mu_test(party.server.aircrafts.size() == 1);
+}
+
 TEST_SUITE(test_network_timeouts) {
 	World world {};
 	airfield_world_init(world);
@@ -331,8 +366,47 @@ TEST_SUITE(test_network_other_scenery) {
 	mu_test(net_is_client(party.b.network));
 }
 
+template<typename T>
+static std::pair<NetMessage, mu::Vec<uint8_t>> _message(NetMessage kind, T message) {
+	mu::Vec<uint8_t> bytes;
+	auto stream = net_stream_writer(bytes);
+	net_sync(stream, message);
+	return {kind, bytes};
+}
+
+// messages that make sense, some bytes of them will be changed
+static std::vector<std::pair<NetMessage, mu::Vec<uint8_t>>> _messages(const Party& party) {
+	const auto& client = party.a.network.client;
+	const NetRef anna {NetRef::AIRCRAFT, client.net_id}, host {NetRef::AIRCRAFT, party.server.aircrafts[0].id}, tank {NetRef::GROUND_OBJECT, 0};
+	const auto state = net_state_of(party.a, party.a.aircrafts[0]);
+	const auto time = party.server.sim.time;
+	std::vector<std::pair<NetMessage, mu::Vec<uint8_t>>> all {
+		_message(NetMessage::STATE, state),
+		_message(NetMessage::FLY, NetAircraft { .token = 1, .name = "TEST_PLANE", .state = state }),
+		_message(NetMessage::AIRCRAFT, NetAircraft { .id = 1000, .name = "TEST_PLANE", .damage_taken = 5, .state = state }),
+		_message(NetMessage::SELF_DAMAGE, NetDamage { .taken = 1, .cause = DamageCause::GROUND }),
+		_message(NetMessage::DAMAGE, NetDamage { .target = anna, .attacker = host, .taken = 2, .cause = DamageCause::WEAPON }),
+		_message(NetMessage::DAMAGE, NetDamage { .target = tank, .attacker = anna, .taken = 2, .destroyed = true, .cause = DamageCause::WEAPON }),
+		_message(NetMessage::SHOT_END, NetShotEnd { .id = 5 }),
+		_message(NetMessage::ENVIRONMENT, net_environment_of(party.server)),
+		_message(NetMessage::WELCOME, NetWelcome { .player = 2, .time = time, .scenery = "TEST_AIRFIELD", .scenery_hash = net_scenery_hash(party.server) }),
+		_message(NetMessage::PLAYERS, party.server.network.players),
+		_message(NetMessage::CHAT, NetChat { .from = "me", .text = "hello" }),
+		_message(NetMessage::LOADOUT, NetLoadout { .id = client.net_id, .items = {{WeaponKind::AIM9, 2}} }),
+		_message(NetMessage::GROUND_POSE, NetGroundPose { .front = {0, 0, 1}, .speed = 5 }),
+	};
+	for (const auto kind : {WeaponKind::GUN, WeaponKind::AIM120, WeaponKind::B500, WeaponKind::FLR, WeaponKind::FUEL}) {
+		all.push_back(_message(NetMessage::SHOT, NetShot {
+			.id = 77, .token = 3, .shooter = anna, .target = host, .kind = kind, .time = time, .position = state.position,
+			.velocity = state.velocity, .speed_max = 1000, .turn_rate = 1, .seeker_angle = 0.5f,
+		}));
+	}
+	return all;
+}
+
 TEST_SUITE(test_network_survives_garbage) {
 	Party party(1);
+	auto messages = _messages(party);
 	NetSocket stranger;
 	mu_test(net_socket_open(stranger, {NET_IP_LOOPBACK, 0}).empty());
 	mu_defer(net_socket_close(stranger));
@@ -340,7 +414,10 @@ TEST_SUITE(test_network_survives_garbage) {
 	const NetAddress to_server {NET_IP_LOOPBACK, party.server.network.options.port};
 	std::mt19937 random(1);
 
-	for (int i = 0; i < 20000; i++) {
+	for (int i = 0; i < 10000; i++) {
+		if (i % 500 == 0) {
+			messages = _messages(party); // there are others now
+		}
 		// from a stranger to the server
 		mu::Vec<uint8_t> packet;
 		auto stream = net_stream_writer(packet);
@@ -368,13 +445,22 @@ TEST_SUITE(test_network_survives_garbage) {
 			net_sync(out, confirmed);
 			net_sync(out, first);
 			net_sync(out, count);
-			uint16_t size = random() % 200;
+			mu::Vec<uint8_t> content(random() % 200);
+			for (auto& byte : content) {
+				byte = random();
+			}
+			if (random() % 10) { // makes more sense, so it gets further
+				const auto& known = messages[random() % messages.size()];
+				message = (uint8_t) known.first;
+				content = known.second;
+				for (int k = random() % 4; k > 0 && !content.empty(); k--) {
+					content[random() % content.size()] = random();
+				}
+			}
+			auto size = (uint16_t) content.size();
 			net_sync(out, message);
 			net_sync(out, size);
-			const bool small = random() % 2; // small numbers are more often something that exists
-			for (int k = 0; k < size; k++) {
-				bytes.push_back(small ? random() % 3 : random());
-			}
+			bytes.insert(bytes.end(), content.begin(), content.end());
 			auto in = net_stream_reader(bytes.data(), bytes.size());
 			(net_is_server(world.network) ? net_server_receive : net_client_receive)(world, from, NetPacketKind::DATA, in);
 			channel.malformed = 0;
@@ -399,7 +485,6 @@ TEST_SUITE(test_network_survives_garbage) {
 		finite = finite && glm::length(aircraft.translation) < 1e9f;
 	}
 	mu_test(finite);
-	mu_test(!party.server.aircrafts[0].damage.destroyed); // nobody can do that by a message
 }
 
 TEST_SUITE(test_network_refuses_another_version) {

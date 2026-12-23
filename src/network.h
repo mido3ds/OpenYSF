@@ -37,6 +37,7 @@ struct NetOptions {
 	mu::Str host;                    // to join, "name" or "name:port"
 	uint16_t port = NET_PORT_DEFAULT; // to host at or to join, 0 -> any free one to host at
 	mu::Str bind = "127.0.0.1";      // address to host at. Only this computer can join there, others can at 0.0.0.0
+	bool dedicated = false;          // nobody plays at the server itself
 	bool chat = true;                // DISABLCHAT, of the server
 	int same_address_max = 0;        // MLTCONNLMT, players from the same address, 0 -> no limit
 	float name_distance = 4000;      // SHWUSRNAME, metres, to see the names of players next to their aircraft
@@ -71,7 +72,7 @@ struct NetPeer {
 	uint8_t player;      // NetPlayer::id
 	uint32_t token;      // see NetAircraft
 	std::optional<NetAircraft> wants; // to fly, it comes when he may have another one
-	NetBudget packets, shots, rounds, chats, flights;
+	NetBudget packets, shots, rounds, chats, flights, crashes;
 	mu::Str leaves;      // reason, he's gone after this frame if it isn't empty
 };
 

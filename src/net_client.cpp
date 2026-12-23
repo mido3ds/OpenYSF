@@ -357,12 +357,17 @@ static void _report(World& world) {
 		}
 	}
 
+	NetDamage crash {}; // all of this frame, one that slides over the ground has a hit in each step
 	for (const auto& event : world.damage_events) {
 		if (event.target == id && id != 0 && !event.from_network && event.cause != DamageCause::WEAPON && event.kind != DamageEventKind::WRECK_LANDED) {
-			net_channel_send(self.channel, NetMessage::SELF_DAMAGE, NetDamage {
-				.taken = event.damage, .destroyed = event.kind == DamageEventKind::DESTROYED, .cause = event.cause, .position = event.position,
-			});
+			crash.taken += event.damage;
+			crash.destroyed = crash.destroyed || event.kind == DamageEventKind::DESTROYED;
+			crash.cause = event.cause;
+			crash.position = event.position;
 		}
+	}
+	if (crash.taken > 0) {
+		net_channel_send(self.channel, NetMessage::SELF_DAMAGE, crash);
 	}
 
 	for (const auto& event : world.weapon_events) {

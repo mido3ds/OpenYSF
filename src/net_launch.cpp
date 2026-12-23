@@ -114,7 +114,10 @@ int net_dedicated_run(World& world, const NetLaunch& self) {
 	auto error = self.scenery.empty() ? mu::Str() : _scenery_choose(world, self.scenery);
 	if (error.empty()) {
 		sim_advance(world, SIM_DT); // loads the scenery, whoever joins gets it
-		error = net_host(world, net_launch_options(self));
+		auto options = net_launch_options(self);
+		options.dedicated = true;
+		options.name = "Server"; // in the chat
+		error = net_host(world, options);
 	}
 	if (!error.empty()) {
 		mu::log_error("{}", error);
