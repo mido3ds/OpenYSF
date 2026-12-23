@@ -118,10 +118,10 @@ static void _outside_angle_toggle(const World& world, Camera& self) {
 	const auto* aircraft = camera_viewed_aircraft(world, self);
 	const float heading = heading_of(aircraft_angles(aircraft ? *aircraft : *self.aircraft).front);
 	if (self.mode == CameraMode::Orbit) {
-		self.pitch -= heading;
+		self.fixed_heading = heading;
 		_mode_set(self, CameraMode::FixedAngle);
 	} else {
-		self.pitch += self.mode == CameraMode::FixedAngle ? heading : 0;
+		self.pitch += self.mode == CameraMode::FixedAngle ? heading - self.fixed_heading : 0;
 		_mode_set(self, CameraMode::Orbit);
 	}
 }
@@ -278,7 +278,7 @@ static void _place_around(const World& world, Camera& self, const Events& events
 	const auto angles = local_euler_angles_from_quat(pose.orientation);
 	const bool turns_with_aircraft = self.mode == CameraMode::Orbit;
 	auto transformation = turns_with_aircraft ? local_euler_angles_matrix(angles, pose.translation)
-		: transformation_matrix(pose.translation, {self.mode == CameraMode::FixedAngle ? 0 : -heading_of(angles.front), 0, 0});
+		: transformation_matrix(pose.translation, {self.mode == CameraMode::FixedAngle ? -self.fixed_heading : -heading_of(angles.front), 0, 0});
 	transformation = glm::rotate(transformation, self.pitch, glm::vec3{0, -1, 0});
 	transformation = glm::rotate(transformation, self.yaw, glm::vec3{-1, 0, 0});
 	self.position = transformation * glm::vec4{0, 0, -distance, 1};
