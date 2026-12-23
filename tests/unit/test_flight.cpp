@@ -617,6 +617,31 @@ TEST_SUITE(test_flight_start) {
 	mu_test(std::abs(self.translation.y + 50) < 0.1f);
 }
 
+// Nobody touches the stick for a minute. Starts of sceneries are as fast as jets, a light aircraft begins at its MAXSPEED.
+TEST_SUITE(test_flight_start_is_trimmed) {
+	for (const auto& [dat, speed, speed_shown] : {std::tuple{"jet.dat", 120.0f, 120.0f}, {"jet.dat", 200.0f, 200.0f},
+		{"plane.dat", 140.0f, 140.0f}, {"light.dat", 136.0f, 250 / 3.6f}}) {
+		World world {};
+		auto& self = _parked(world, dat);
+		aircraft_set_start(self, StartInfo { .position = {0, -3000, 0}, .speed = speed, .throttle = 0.6f, .landing_gear_is_out = false });
+		sim_advance(world, SIM_DT);
+		mu_test(std::abs(glm::length(self.velocity) - speed_shown) < 1);
+		for (int i = 0; i < 10; i++) {
+			sim_advance(world, 1);
+			mu_test(std::abs(self.translation.y + 3000) < 60);
+		}
+		for (int i = 0; i < 50; i++) {
+			sim_advance(world, 1);
+			mu_test(std::abs(_pitch(self)) < 30);
+		}
+		mu_test(!self.damage.destroyed);
+
+		// the next start is on the ground, without the trim of the last one
+		aircraft_set_start(self, StartInfo { .position = {0, -1, 0} });
+		mu_test(self.controls.trim == 0);
+	}
+}
+
 TEST_SUITE(test_flight_propeller) {
 	World world {};
 	const auto& self = _parked(world, "tail_wheel.dat");

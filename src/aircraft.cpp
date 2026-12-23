@@ -581,6 +581,28 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.forces.ground = 0;
 	self.heard = {};
 	self.should_be_parked = start_info.landing_gear_is_out && start_info.speed == 0;
+	self.should_be_trimmed = start_info.speed > 0;
+	self.controls.trim = 0;
+}
+
+void aircraft_trim_level(Aircraft& self, float air_density) {
+	// the starts of a scenery are for jets
+	float speed_max = 0;
+	datmap_get_floats(self.dat, "MAXSPEED", {&speed_max});
+	if (const float speed = aircraft_airspeed(self); speed_max > 0 && speed > speed_max) {
+		self.velocity = self.wind + (self.velocity - self.wind) * (speed_max / speed);
+		self.step_start.velocity = self.velocity;
+	}
+
+	const float speed = aircraft_airspeed(self);
+	const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
+	const float at_0 = aircraft_calc_lift_coeff(self, 0);
+	const float by_degree = aircraft_calc_lift_coeff(self, 1) - at_0;
+	if (self.maneuver.pitch_input_max > 0 && dynamic_force * by_degree > 0) {
+		const float aoa = (aircraft_mass_total(self) * GRAVITY / dynamic_force - at_0) / by_degree;
+		constexpr float TRIM_MAX = 0.8f; // of the stick, so that it isn't at its end where it's too slow to fly
+		self.controls.trim = clamp(-aoa / self.maneuver.pitch_input_max, -TRIM_MAX, TRIM_MAX);
+	}
 }
 
 void aircraft_park(Aircraft& self, const GroundSurface& ground) {
@@ -725,6 +747,10 @@ namespace sys {
 		// files put starts somewhere near the ground, whatever the size of the aircraft
 		constexpr float NEAR = 1;
 		for (auto& aircraft : world.aircrafts) {
+			if (aircraft.should_be_trimmed) {
+				aircraft.should_be_trimmed = false;
+				aircraft_trim_level(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
+			}
 			if (aircraft.should_be_parked) {
 				aircraft.should_be_parked = false;
 				_go_to_carrier(world, aircraft);

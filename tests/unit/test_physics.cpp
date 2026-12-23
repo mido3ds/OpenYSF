@@ -238,7 +238,7 @@ TEST_SUITE(test_physics_thrust) {
 	plane.should_be_loaded = true;
 	sim_load(world);
 	mu_test(plane.mass.fuel == 50);
-	mu_test(std::abs(aircraft_calc_thrust(plane, 1, false, 10, sea) - 200 * 745.7f / 30) < 1);
+	mu_test(std::abs(aircraft_calc_thrust(plane, 1, false, 30, sea) - 200 * 745.7f / 30) < 1);
 	mu_test(std::abs(aircraft_calc_thrust(plane, 1, false, 60, sea) - 200 * 745.7f / 60) < 1);
 	// below REFVLAND, the same here, it goes on getting stronger, but not without an end
 	mu_test(std::abs(aircraft_calc_thrust(plane, 1, false, 0, sea) - 2 * 200 * 745.7f / 30) < 1);

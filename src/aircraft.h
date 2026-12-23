@@ -239,6 +239,7 @@ struct Aircraft {
 
 	bool should_be_loaded;
 	bool should_be_parked; // put it on its wheels if it's near the ground, the next sim_load() does
+	bool should_be_trimmed; // it begins in the air, the next sim_load() makes it fly level
 	bool should_be_removed;
 
 	bool render_axes;
@@ -336,6 +337,9 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info);
 
 // stand on the wheels, with the same heading. ground: what is under the aircraft
 void aircraft_park(Aircraft& self, const GroundSurface& ground);
+
+// Begin to fly: not faster than MAXSPEED, and level with nobody at the stick
+void aircraft_trim_level(Aircraft& self, float air_density);
 
 // at least one wheel pressed on the ground or a deck in the last simulation step, or the belly if the wheels are up
 inline bool aircraft_on_ground(const Aircraft& self) { return self.forces.ground > 0; }
