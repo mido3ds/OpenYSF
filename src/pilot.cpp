@@ -103,7 +103,7 @@ mu::StrView pilot_why_not(const World& world, const Aircraft& self, PilotTask ta
 	if (self.damage.destroyed) {
 		return "destroyed";
 	}
-	// shortcut: only wings, change it when helicopters get a rotor model
+	// shortcut: only wings, change it when a pilot can fly with a rotor
 	if (self.maneuver.pitch_input_max <= 0 || self.cl_consts.slope <= 0) {
 		return "no wings";
 	}

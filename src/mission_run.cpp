@@ -205,7 +205,7 @@ void mission_rules_apply(const World& world, Aircraft& aircraft) {
 
 ///////////////////////////// computer pilots /////////////////////////////
 
-static bool _is_enemy_in_the_air(const World& world, const Aircraft& self, int iff) {
+static bool _is_enemy_in_the_air(const Aircraft& self, int iff) {
 	return self.iff != iff && !self.is_traffic && self.visible && !self.damage.destroyed && !aircraft_on_ground(self);
 }
 
@@ -215,7 +215,7 @@ static int _nearest_enemy(const World& world, const glm::vec3& pos, int iff, flo
 	distance = INFINITY;
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 		const auto& other = world.aircrafts[i];
-		if (const float d = glm::distance(other.translation, pos); d < distance && _is_enemy_in_the_air(world, other, iff)) {
+		if (const float d = glm::distance(other.translation, pos); d < distance && _is_enemy_in_the_air(other, iff)) {
 			distance = d;
 			found = i;
 		}
@@ -250,7 +250,7 @@ static bool _has_another_order(const PilotOrder& ours, const PilotOrder& now) {
 
 // All these return true when it's done with the intention.
 
-static bool _go_to(World& world, const MissionIntention& self, MissionRun::Crew& crew, Aircraft& aircraft) {
+static bool _go_to(const MissionIntention& self, MissionRun::Crew& crew, Aircraft& aircraft) {
 	const auto& point = self.points[std::min(crew.step, (int) self.points.size() - 1)];
 	const auto way = point - aircraft.translation;
 	const float turn_radius = pilot_turn_radius(glm::length(aircraft.velocity), HOLDING_BANK);
@@ -451,7 +451,7 @@ static void _crew_update(World& world, int i) {
 
 	bool is_done = false;
 	switch (self.kind) {
-	case MissionIntentionKind::GO_TO:         is_done = _go_to(world, self, crew, aircraft); break;
+	case MissionIntentionKind::GO_TO:         is_done = _go_to(self, crew, aircraft); break;
 	case MissionIntentionKind::FORMATION:     is_done = _fly_formation(world, self, crew, aircraft); break;
 	case MissionIntentionKind::DOGFIGHT:      is_done = _dogfight(world, self, crew, aircraft); break;
 	case MissionIntentionKind::GROUND_ATTACK: is_done = _attack_ground(world, self, crew, aircraft); break;

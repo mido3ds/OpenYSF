@@ -619,7 +619,7 @@ static void _replace_opponents(World& world) {
 	}
 }
 
-static bool _has_stopped(const World& world, const Aircraft& self) {
+static bool _has_stopped(const Aircraft& self) {
 	return aircraft_on_ground(self) && glm::length(self.velocity - self.deck_velocity) < 0.5f;
 }
 
@@ -687,7 +687,7 @@ static void _rules_update(World& world) {
 		self.has_flown |= !aircraft_on_ground(world.aircrafts[player]) && aircraft_altitude(world.aircrafts[player],
 			world_surface_at(world, world.aircrafts[player].translation).y) > 30;
 	}
-	const bool has_landed = self.has_flown && _has_stopped(world, world.aircrafts[world_find_aircraft(world, self.player)]);
+	const bool has_landed = self.has_flown && _has_stopped(world.aircrafts[world_find_aircraft(world, self.player)]);
 
 	_opponents_update(world);
 	if (_has_base(kind)) {
