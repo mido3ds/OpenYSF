@@ -64,7 +64,7 @@ constexpr const char* MESHES_VERTEX_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	out float vs_vertex_y;
 	out vec4 vs_color;
 	out vec3 vs_normal;
-	out vec3 vs_clip;
+	centroid out vec3 vs_clip; // see the fragment shader
 	out vec2 vs_uv;
 	flat out float vs_one_sided;
 	flat out float vs_layer;
@@ -85,7 +85,7 @@ constexpr const char* MESHES_FRAGMENT_SHADER = GLSL_WORLD_FUNCTIONS R"GLSL(
 	in float vs_vertex_y;
 	in vec4 vs_color;
 	in vec3 vs_normal;
-	in vec3 vs_clip;
+	centroid in vec3 vs_clip; // depth of the middle of a pixel that a face only touches may be nearer than all of that face
 	in vec2 vs_uv;
 	flat in float vs_one_sided;
 	flat in float vs_layer;

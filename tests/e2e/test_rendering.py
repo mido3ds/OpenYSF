@@ -348,6 +348,20 @@ class Rendering(unittest.TestCase):
         self.assertGreater(colors[4], 20)
         self.assertGreater(colors[16], 20)
 
+    def test_ridge_hides_what_is_behind_it(self):
+        # the slope behind a ridge isn't visible, also not in the pixels that both slopes only touch
+        ridge = [(-7, 3, 5), (7, 4, 5)]
+        front = face([(-7, -5, 0), *ridge, (7, -5, 0)], WHITE, (0, 5, -8), bright=True)
+        back = face([(-7, -5, 10), *ridge, (7, -5, 10)], (0, 0, 0), (0, 5, 8), bright=True)
+        self.add_ground_object("RIDGE", srf([front, back]))
+        game = self.look_at("RIDGE")
+        for samples in (0, 4):
+            game.set("settings.antialiasing", samples)
+            pixels = self.pixels(game)
+            self.assertGreater(sum(near(pixel, WHITE, 3) for pixel in pixels), 1000)
+            top = pixels[:WIDTH * HEIGHT // 2]
+            self.assertGreater(min(map(sum, top)) / 3, 100, "the sky and the front are bright")
+
     def test_wide_lines(self):
         # a core profile on macOS draws lines of one pixel, whatever width it is asked for
         game = self.game()
