@@ -96,7 +96,7 @@ static void _handle_welcome(World& world, const NetWelcome& welcome) {
 	net.client.clock_is_known = true;
 	sim_load(world);
 
-	if (net_scenery_hash(world) != welcome.scenery_hash) {
+	if (world.scenery.ground_objs_hash != welcome.scenery_hash) {
 		net.client.leaves = mu::str_format("its scenery '{}' isn't the same as yours", welcome.scenery);
 		return;
 	}
@@ -109,8 +109,8 @@ static void _handle_welcome(World& world, const NetWelcome& welcome) {
 			start.position += glm::vec3(transformation_matrix({}, start.attitude) * glm::vec4(SPACE * (number / count), 0, 0, 0));
 			aircraft_set_start(world.aircrafts[i], start);
 		}
-		if (net.options.iff_join != -1) {
-			world.aircrafts[i].iff = net.options.iff_join;
+		if (welcome.is_one_team || net.options.iff_join != -1) {
+			world.aircrafts[i].iff = welcome.is_one_team ? welcome.iff : net.options.iff_join;
 		}
 		aircraft_respawn(world, i); // no damage, and nothing that remembers the old clock
 	}
@@ -172,8 +172,27 @@ static void _handle_shot_end(World& world, const NetShotEnd& end) {
 	}
 }
 
+static void _handle_ground_obj(World& world, const NetGroundObj& message) {
+	constexpr int GROUND_OBJS_MAX = 5000;
+	const auto it = world.ground_obj_templates.find(message.name);
+	if (it == world.ground_obj_templates.end()) {
+		mu::log_error("the server has a '{}', which isn't here", message.name);
+		return;
+	}
+	if (message.index < (uint32_t) GROUND_OBJ_NEW || (int) message.index < 0 || world.ground_objs.size() >= GROUND_OBJS_MAX
+		|| net_ref_find(world, {NetRef::GROUND_OBJECT, message.index}) != 0) {
+		return;
+	}
+	auto& self = world.ground_objs.emplace_back(ground_obj_new(it->second, glm::translate(message.position) * glm::mat4_cast(message.orientation)));
+	self.scenery_index = message.index;
+	self.spawn.name = message.name;
+	self.spawn.tag = message.tag;
+	self.spawn.iff = message.iff;
+	ground_obj_load(self); // its damage comes next
+}
+
 static void _handle_ground_pose(World& world, const NetGroundPose& pose) {
-	constexpr float JUMP = 50; // metres
+	constexpr float JUMP = 50, JUMP_WITHOUT_PATH = 1; // metres
 	const int i = world_find_ground_obj(world, net_ref_find(world, {NetRef::GROUND_OBJECT, pose.index}));
 	const float length = glm::length(pose.front);
 	if (i == -1 || length < 0.5f || pose.path_next > world.ground_objs[i].motion.path.size()) {
@@ -183,8 +202,9 @@ static void _handle_ground_pose(World& world, const NetGroundPose& pose) {
 	self.motion.path_next = pose.path_next;
 	self.speed = pose.speed;
 	// both go the same way, so there is little to correct, and what stands on a deck doesn't like jumps
+	// shortcut: without a path the front follows only when it's a metre away, send its turn rate when that looks odd
 	const auto error = pose.position - self.translation;
-	if (glm::length(error) > JUMP) {
+	if (glm::length(error) > (self.motion.path.empty() ? JUMP_WITHOUT_PATH : JUMP)) {
 		const auto front = pose.front / length;
 		self.translation = pose.position;
 		self.angles = { .up = normalize_or_zero(self.angles.up - glm::dot(self.angles.up, front) * front), .front = front };
@@ -218,6 +238,14 @@ static void _handle_message(World& world, NetMessage kind, NetStream& stream) {
 	case NetMessage::PLAYERS:     _read<mu::Vec<NetPlayer>>(stream, [&](const auto& message) { net.players = message; }); break;
 	case NetMessage::CHAT:        _read<NetChat>(stream, [&](const auto& message) { net_chat_show(world, message); }); break;
 	case NetMessage::GROUND_POSE: _read<NetGroundPose>(stream, [&](const auto& message) { _handle_ground_pose(world, message); }); break;
+	case NetMessage::GROUND_OBJ:  _read<NetGroundObj>(stream, [&](const auto& message) { _handle_ground_obj(world, message); }); break;
+	case NetMessage::GROUND_OBJ_GONE:
+		_read<uint32_t>(stream, [&](const auto& index) {
+			if (const int i = world_find_ground_obj(world, net_ref_find(world, {NetRef::GROUND_OBJECT, index})); i != -1) {
+				world.ground_objs[i].should_be_removed = true;
+			}
+		});
+		break;
 	case NetMessage::LOADOUT:
 		_read<NetLoadout>(stream, [&](const auto& message) {
 			const auto* puppet = net_puppet_find(net, message.id);

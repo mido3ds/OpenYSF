@@ -156,7 +156,10 @@ void mission_change_scenery(World& world) {
 			field->gobs.clear();
 		}
 		for (auto& gob : field->gobs) {
-			gob.iff = mission.scenery_iff.value_or(gob.iff);
+			if (const int iff = mission.scenery_iff.value_or(gob.iff); iff != gob.iff) {
+				gob.iff = iff;
+				gob.scenery_index = -1; // the scenery of others doesn't have it like that
+			}
 		}
 	}
 	auto& gobs = world.scenery.root_fld.gobs;

@@ -172,26 +172,10 @@ void net_puppet_remove(World& world, uint32_t net_id) {
 
 ///////////////////////////// names of things /////////////////////////////
 
-// https://en.wikipedia.org/wiki/Fowler-Noll-Vo_hash_function
-static void _hash_ground_objs(const Field& field, uint32_t& hash) {
-	for (const auto& ground_obj : field.gobs) {
-		for (const char c : ground_obj.name) {
-			hash = (hash ^ (uint8_t) c) * 16777619;
-		}
-		hash = (hash ^ '\n') * 16777619;
-	}
-	for (const auto& subfield : field.subfields) {
-		_hash_ground_objs(subfield, hash);
-	}
-}
-
-uint32_t net_scenery_hash(const World& world) {
-	uint32_t hash = 2166136261;
-	_hash_ground_objs(world.scenery.root_fld, hash);
-	return hash;
-}
-
 static int _ground_obj_find(const World& world, uint32_t scenery_index) {
+	if ((int) scenery_index < 0) {
+		return -1;
+	}
 	const auto is_it = [&](size_t i) { return world.ground_objs[i].scenery_index == (int) scenery_index; };
 	if (scenery_index < world.ground_objs.size() && is_it(scenery_index)) {
 		return scenery_index;

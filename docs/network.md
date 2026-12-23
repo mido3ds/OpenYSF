@@ -84,8 +84,8 @@ JOIN      salt, cookie, name ->
 
 ## Messages
 R is for reliable. Ids of aircraft and shots are the ones of the server (`Aircraft::id`, `Projectile::id`). Those of a client are
-called token, and tell it what of its own things a message is about. Ground objects are numbered as they are in the scenery
-(`GroundObj::scenery_index`). `src/net_codec.cpp` has the exact order of all fields.
+called token, and tell it what of its own things a message is about. Ground objects are numbered as they are in the files of the
+scenery (`GroundObj::scenery_index`), and those that came by other means from `GROUND_OBJ_NEW` on. `src/net_codec.cpp` has the exact order of all fields.
 
 | Message | From | R | What |
 |---------|------|---|------|
@@ -96,7 +96,7 @@ called token, and tell it what of its own things a message is about. Ground obje
 | `SHOT` | both | x | Something was fired: kind, time, place, speed, target. Without R if it's a round of a gun |
 | `LOADOUT` | both | x | What hangs under an aircraft, for the eyes and the radar. Once a second if it changed |
 | `CHAT` | both | x | Name and text. The server fills in the name |
-| `WELCOME` | server | x | Your number, time, scenery and a hash of its ground objects. Forget everything else. Again when the scenery changes |
+| `WELCOME` | server | x | Your number, time, scenery and a hash of its ground objects, and your team if a mission or a game mode runs. Forget everything else. Again when the scenery changes |
 | `ENVIRONMENT` | server | x | Weather and rules, whenever they change |
 | `AIRCRAFT` | server | x | There is a new one: id, player, token, name, damage, state |
 | `AIRCRAFT_GONE` | server | x | |
@@ -104,6 +104,8 @@ called token, and tell it what of its own things a message is about. Ground obje
 | `DAMAGE` | server | x | All points that something took so far, if it's destroyed, by whom |
 | `PLAYERS` | server | | Name, team, ping, kills and deaths of all, once a second |
 | `GROUND_POSE` | server | | Where a ship or vehicle is on its way, twice a second |
+| `GROUND_OBJ` | server | x | There is one that the scenery doesn't have, of a mission or a game mode: number, name, tag, team, place |
+| `GROUND_OBJ_GONE` | server | x | Its number. Also what a mission took away from the scenery |
 
 ## Clock and guesses
 States and shots have the time of the server (`World::sim.time`). A client knows it from `sim_time` and half of the round trip, and
@@ -126,7 +128,7 @@ Everything that arrives may come from an attacker.
 - Only packets from the right address and with the right session count.
 - There is a budget for everything that a player can send: packets, lines of chat, aircraft, shots, crashes. His guns can't fire faster than the
   ones of his aircraft. A shot has to begin near his aircraft, and what a missile can do is what the server knows about it.
-- All lists have a limit: 17 players, 512 aircraft of others, 4096 projectiles, 4096 messages that wait.
+- All lists have a limit: 17 players, 512 aircraft of others, 5000 ground objects, 4096 projectiles, 4096 messages that wait.
 - Sockets never block. The name of a server is looked up by another thread.
 
 ## In the code
@@ -150,7 +152,8 @@ sends.
 
 ## What isn't there
 - IPv6, encryption, passwords, a list of servers.
-- Ground objects that appear or vanish while the game runs (supply trucks, missions) are only at the server.
+- Goals, score and gates of a mission or a game mode are only at the server. Everybody reads its messages and how it ended.
+- Ground objects without a path of the scenery, like the ones of a mission, move in steps of a metre at the clients.
 - A client can't give orders to aircraft of the server by the radio menu.
 - Turrets of others don't turn, and what a client drops as a tank doesn't hurt.
 - `SVRRESETTM`, `SENDBLKOUT`, `GROUNDFIRE`, `USEMISSILE` and other rules of `network.cfg`.

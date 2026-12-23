@@ -44,6 +44,9 @@ struct Scenery {
 	mu::Vec<StartInfo> start_infos;
 	SceneryGround ground;
 
+	int num_ground_objs;       // of its files, those of a mission aren't counted
+	uint32_t ground_objs_hash; // of their names, so computers can compare them
+
 	bool should_be_loaded;
 	int loads; // how often scenery_load() replaced everything
 };

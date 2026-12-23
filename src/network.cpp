@@ -178,7 +178,8 @@ mu::Str net_host(World& world, const NetOptions& options) {
 		self.player = 1;
 		self.players.push_back(NetPlayer { .id = 1, .name = self.options.name });
 	}
-	if (const int i = player_index(world); i != -1 && options.iff_host != -1) {
+	const bool has_team = world.mission.is_running || world.mode.is_running; // the enemies of that one are there
+	if (const int i = player_index(world); i != -1 && options.iff_host != -1 && !has_team) {
 		world.aircrafts[i].iff = options.iff_host;
 	}
 	world.sim.paused = false;

@@ -382,7 +382,7 @@ TEST_SUITE(test_network_other_scenery) {
 	party.run(1);
 	party.wait([&] { return party.a.aircrafts.size() == 3 && party.b.aircrafts.size() == 3; });
 	mu_test(party.a.scenery.scenery_template.name == "TEST_FIELD" && net_is_client(party.a.network));
-	mu_test(net_scenery_hash(party.a) == net_scenery_hash(party.server));
+	mu_test(party.a.scenery.ground_objs_hash == party.server.scenery.ground_objs_hash);
 
 	// one that Anna doesn't have
 	party.server.scenery_templates["OTHER"] = party.server.scenery_templates["TEST_FIELD"];
@@ -418,11 +418,13 @@ static std::vector<std::pair<NetMessage, mu::Vec<uint8_t>>> _messages(const Part
 		_message(NetMessage::DAMAGE, NetDamage { .target = tank, .attacker = anna, .taken = 2, .destroyed = true, .cause = DamageCause::WEAPON }),
 		_message(NetMessage::SHOT_END, NetShotEnd { .id = 5 }),
 		_message(NetMessage::ENVIRONMENT, net_environment_of(party.server)),
-		_message(NetMessage::WELCOME, NetWelcome { .player = 2, .time = time, .scenery = "TEST_AIRFIELD", .scenery_hash = net_scenery_hash(party.server) }),
+		_message(NetMessage::WELCOME, NetWelcome { .player = 2, .time = time, .scenery = "TEST_AIRFIELD", .scenery_hash = party.server.scenery.ground_objs_hash }),
 		_message(NetMessage::PLAYERS, party.server.network.players),
 		_message(NetMessage::CHAT, NetChat { .from = "me", .text = "hello" }),
 		_message(NetMessage::LOADOUT, NetLoadout { .id = client.net_id, .items = {{WeaponKind::AIM9, 2}} }),
 		_message(NetMessage::GROUND_POSE, NetGroundPose { .front = {0, 0, 1}, .speed = 5 }),
+		_message(NetMessage::GROUND_OBJ, NetGroundObj { .index = GROUND_OBJ_NEW + 5, .name = "TEST_TANK", .tag = "T", .iff = 1 }),
+		_message(NetMessage::GROUND_OBJ_GONE, (uint32_t) (GROUND_OBJ_NEW + 5)),
 	};
 	for (const auto kind : {WeaponKind::GUN, WeaponKind::AIM120, WeaponKind::B500, WeaponKind::FLR, WeaponKind::FUEL}) {
 		all.push_back(_message(NetMessage::SHOT, NetShot {
@@ -465,7 +467,7 @@ TEST_SUITE(test_network_survives_garbage) {
 			auto out = net_stream_writer(bytes);
 			uint32_t number = channel.last_packet_in + 1, confirmed = 0, first = channel.last_id_in + 1;
 			double time = channel.peer_time, echo = -1, sim_time = channel.peer_sim_time;
-			uint8_t count = 1, message = 1 + random() % 16;
+			uint8_t count = 1, message = 1 + random() % 18;
 			net_sync(out, channel.session);
 			net_sync(out, number);
 			net_sync(out, time);
@@ -548,13 +550,70 @@ TEST_SUITE(test_network_refuses_another_version) {
 	mu_test(ask(300) == (int) NetPacketKind::DENY);
 }
 
+// ground objects of a mission that runs on the server, and the ones that come and go later
+TEST_SUITE(test_network_ground_objects) {
+	Party party;
+	Mission mission {.title = "a test", .scenery = "TEST_AIRFIELD", .has_scenery_ground_objs = false, .has_scenery_traffic = false};
+	mission.aircrafts.push_back({.name = "TEST_PLANE", .is_player = true, .iff = 2, .position = glm::vec3{0, -1500, 0}, .attitude = glm::vec3{},
+		.speed = 100.0f, .landing_gear_is_out = false});
+	mission.ground_objs.push_back({.name = "TEST_TANK", .pos = {3000, 0, 100}, .rotation = {1, 0, 0}, .tag = "ENEMY", .iff = 1});
+	mu_test(mission_start(party.server, mission));
+	const auto count = [](const World& world) { return world.ground_objs.size(); };
+	const auto find = [](const World& world, const char* tag) -> const GroundObj* {
+		const auto it = std::find_if(world.ground_objs.begin(), world.ground_objs.end(), [&](const auto& other) { return other.spawn.tag == tag; });
+		return it == world.ground_objs.end() ? nullptr : &*it;
+	};
+	party.wait([&] { return party.server.mission.is_running && count(party.server) == 1 && count(party.a) == 1 && count(party.b) == 1; });
+	const auto& there = *find(party.server, "ENEMY");
+	for (const auto* world : {&party.a, &party.b}) {
+		const auto* here = find(*world, "ENEMY");
+		mu_test(here && here->spawn.iff == 1 && glm::distance(here->translation, there.translation) < 0.1f);
+		mu_test(glm::dot(here->angles.front, there.angles.front) > 0.999f && here->scenery_index == there.scenery_index);
+	}
+	party.wait([&] { return net_puppet_find(party.server.network, party.server.network.players[1].aircraft) != nullptr; });
+	mu_test(_own(party.a).iff == 2 && _own(party.b).iff == 2 && _seen(party.server, "Anna").iff == 2); // of the player's team
+
+	// one more, that drives without a path that they know
+	auto& truck = party.server.ground_objs.emplace_back(ground_obj_new(party.server.ground_obj_templates["TEST_TANK"], glm::translate(glm::vec3{0, 0, 500})));
+	truck.spawn.tag = "NEW";
+	truck.speed = 10;
+	party.wait([&] { return find(party.a, "NEW") && find(party.b, "NEW"); });
+	party.run(3);
+	const auto distance = [&] { return glm::distance(find(party.a, "NEW")->translation, find(party.server, "NEW")->translation); };
+	mu_test(find(party.server, "NEW")->translation.z > 510 && distance() < 3);
+
+	// who comes later sees the same
+	ground_obj_damage(party.server, 0, 1000, DamageCause::WEAPON, {});
+	party.run(1);
+	mu_test(find(party.a, "ENEMY")->damage.destroyed);
+	net_leave(party.b);
+	party.wait([&] { return party.server.network.server.peers.size() == 1; });
+	World late {};
+	party.all[2] = &late;
+	Party::init_world(late);
+	NetOptions options {.name = "Late", .host = "127.0.0.1", .port = party.server.network.options.port};
+	mu_test(net_join(late, options).empty());
+	party.wait([&] { return find(late, "NEW") && find(late, "ENEMY") && count(late) == 2; });
+	mu_test(find(late, "ENEMY")->damage.destroyed && !find(late, "NEW")->damage.destroyed);
+
+	party.server.ground_objs[1].should_be_removed = true;
+	party.wait([&] { return count(party.a) == 1 && count(late) == 1; });
+	mu_test(find(late, "ENEMY") != nullptr);
+	net_leave(late);
+	party.all.pop_back();
+}
+
 TEST_SUITE(test_network_scenery_hash_and_state) {
 	World world {};
 	airfield_world_init(world);
-	const auto hash = net_scenery_hash(world);
-	mu_test(hash == net_scenery_hash(world));
-	world.scenery.root_fld.gobs.push_back({ .name = "OTHER" });
-	mu_test(hash != net_scenery_hash(world));
+	const auto hash = world.scenery.ground_objs_hash;
+	const int count = world.scenery.num_ground_objs;
+	mu_test(count > 0 && hash != 0);
+	scenery_load(world.scenery);
+	mu_test(world.scenery.ground_objs_hash == hash && world.scenery.num_ground_objs == count);
+	world.scenery.scenery_template.fld = fixture_path("scenery/field.fld");
+	scenery_load(world.scenery);
+	mu_test(world.scenery.ground_objs_hash != hash);
 
 	NetAircraftState state { .time = 10, .velocity = {0, 0, 100}, .acceleration = {10, 0, 0} };
 	mu_test(glm::distance(net_state_at(state, 10).position, {0, 0, 0}) < 0.001f);

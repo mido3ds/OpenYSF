@@ -28,6 +28,8 @@ struct GroundMotion {
 	float turn_rate;   // radians/s, now, +ve -> to the right
 };
 
+constexpr int GROUND_OBJ_NEW = 1 << 20;
+
 struct GroundObj {
 	ObjectId id;
 	GroundObjTemplate ground_obj_template;
@@ -47,7 +49,9 @@ struct GroundObj {
 
 	NavAid nav_aid;
 	GroundObjSpawn spawn; // team, tag and path that the scenery gives it, all empty if it came by other means
-	int scenery_index = -1; // which one of the scenery it is, the same on all computers. -1 if it came by other means
+	// Which one of the scenery it is, below Scenery::num_ground_objs and the same on all computers. If it came by other means it's
+	// -1, until the server of a network game gives it a number from GROUND_OBJ_NEW on.
+	int scenery_index = -1;
 
 	CollisionModel collision_model;
 	CollisionModel deck;      // where aircraft can stand on it, has no vertices if there is no such place

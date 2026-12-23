@@ -16,7 +16,7 @@
 // ranges below, enums that exist and printable text.
 
 constexpr uint32_t NET_MAGIC = 0x4653594F; // "OYSF", at the start of each packet
-constexpr uint16_t NET_VERSION = 1;        // add 1 when anything in this file changes its meaning
+constexpr uint16_t NET_VERSION = 2;        // add 1 when anything in this file changes its meaning
 
 constexpr size_t NET_PACKET_MAX  = 1200; // bytes, fits in the MTU of all usual networks
 constexpr size_t NET_MESSAGE_MAX = 1000; // bytes of one message
@@ -102,6 +102,8 @@ enum class NetMessage : uint8_t {
 	DAMAGE,   // NetDamage
 	PLAYERS,
 	GROUND_POSE,
+	GROUND_OBJ,      // NetGroundObj: there is one that the files of the scenery don't have
+	GROUND_OBJ_GONE, // GroundObj::scenery_index
 };
 
 // something in the world of the server
@@ -175,7 +177,9 @@ struct NetWelcome {
 	uint8_t player; // which one you are
 	double time;    // World::sim.time of the server
 	mu::Str scenery;
-	uint32_t scenery_hash; // see net_scenery_hash()
+	uint32_t scenery_hash; // Scenery::ground_objs_hash
+	bool is_one_team; // in a mission or a game mode all players are of the team `iff`, else everybody has his own
+	int iff;
 };
 
 // weather and rules, the same for all
@@ -210,6 +214,16 @@ struct NetGroundPose {
 	uint16_t path_next;
 };
 
+// of a mission or a game mode, or a supply truck
+struct NetGroundObj {
+	uint32_t index; // GroundObj::scenery_index
+	mu::Str name;   // GroundObjTemplate::short_name
+	mu::Str tag;
+	int iff;
+	glm::vec3 position;
+	glm::quat orientation {1, 0, 0, 0};
+};
+
 void net_sync(NetStream& s, NetRef& v);
 void net_sync(NetStream& s, NetAircraftState& v);
 void net_sync(NetStream& s, NetAircraft& v);
@@ -222,3 +236,4 @@ void net_sync(NetStream& s, NetEnvironment& v);
 void net_sync(NetStream& s, mu::Vec<NetPlayer>& v);
 void net_sync(NetStream& s, NetChat& v);
 void net_sync(NetStream& s, NetGroundPose& v);
+void net_sync(NetStream& s, NetGroundObj& v);

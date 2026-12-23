@@ -21,6 +21,19 @@ void scenery_load(Scenery& self) {
 		}
 	}
 
+	// https://en.wikipedia.org/wiki/Fowler-Noll-Vo_hash_function
+	auto& hash = self.ground_objs_hash = 2166136261;
+	self.num_ground_objs = 0;
+	for (Field* field : field_list_recursively(self.root_fld, mu::memory::tmp())) {
+		for (auto& gob : field->gobs) {
+			gob.scenery_index = self.num_ground_objs++; // counts those without a template too, others may have it
+			for (const char c : gob.name) {
+				hash = (hash ^ (uint8_t) c) * 16777619;
+			}
+			hash = (hash ^ '\n') * 16777619;
+		}
+	}
+
 	self.start_infos = start_info_from_stp_file(self.scenery_template.stp);
 	self.should_be_loaded = false;
 	self.loads++;

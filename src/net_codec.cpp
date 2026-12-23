@@ -253,6 +253,8 @@ void net_sync(NetStream& s, NetWelcome& v) {
 	net_sync(s, v.time);
 	net_sync(s, v.scenery, NET_FILE_NAME_MAX);
 	net_sync(s, v.scenery_hash);
+	net_sync(s, v.is_one_team);
+	_sync_iff(s, v.iff);
 }
 
 void net_sync(NetStream& s, NetEnvironment& v) {
@@ -299,4 +301,13 @@ void net_sync(NetStream& s, NetGroundPose& v) {
 	net_sync(s, v.front, 1);
 	net_sync(s, v.speed, NET_SPEED_MAX);
 	net_sync(s, v.path_next);
+}
+
+void net_sync(NetStream& s, NetGroundObj& v) {
+	net_sync(s, v.index);
+	net_sync(s, v.name, NET_FILE_NAME_MAX);
+	net_sync(s, v.tag, NET_FILE_NAME_MAX);
+	_sync_iff(s, v.iff);
+	net_sync(s, v.position, NET_POSITION_MAX);
+	net_sync(s, v.orientation);
 }

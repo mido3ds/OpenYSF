@@ -64,14 +64,33 @@ static NetAircraft _aircraft_message(Network& net, const World& world, const Air
 	return message;
 }
 
+static NetGroundObj _ground_obj_message(const GroundObj& self) {
+	return {
+		.index = (uint32_t) self.scenery_index, .name = self.ground_obj_template.short_name, .tag = self.spawn.tag, .iff = self.spawn.iff,
+		.position = self.translation, .orientation = glm::quat_cast(glm::mat3(local_euler_angles_matrix(self.angles, {}))),
+	};
+}
+
+static void _damage_send(const World& world, NetPeer& peer, const GroundObj& self) {
+	net_channel_send(peer.channel, NetMessage::DAMAGE, NetDamage {
+		.target = net_ref_of(world, self.id), .taken = self.damage.taken, .destroyed = self.damage.destroyed,
+		.cause = self.damage.cause, .position = self.translation,
+	});
+}
+
 // all that somebody has to know who comes into this world
 static void _welcome_send(World& world, NetPeer& peer) {
 	auto& net = world.network;
+	const auto* host = world.camera.aircraft;
+	const int vehicle = vehicle_index(world);
+	const bool is_one_team = (world.mission.is_running || world.mode.is_running) && (host || vehicle != -1);
 	net_channel_send(peer.channel, NetMessage::WELCOME, NetWelcome {
 		.player = peer.player,
 		.time = world.sim.time,
 		.scenery = world.scenery.scenery_template.name,
-		.scenery_hash = net_scenery_hash(world),
+		.scenery_hash = world.scenery.ground_objs_hash,
+		.is_one_team = is_one_team,
+		.iff = !is_one_team ? 0 : host ? host->iff : world.ground_objs[vehicle].spawn.iff,
 	});
 	net_channel_send(peer.channel, NetMessage::ENVIRONMENT, net_environment_of(world));
 	for (const auto& known : net.server.known) {
@@ -80,12 +99,22 @@ static void _welcome_send(World& world, NetPeer& peer) {
 			net_channel_send(peer.channel, NetMessage::LOADOUT, net_loadout_of(world.aircrafts[i], known.id));
 		}
 	}
-	for (const auto& ground_obj : world.ground_objs) {
-		if (ground_obj.damage.taken > 0 && ground_obj.scenery_index != -1) {
-			net_channel_send(peer.channel, NetMessage::DAMAGE, NetDamage {
-				.target = net_ref_of(world, ground_obj.id), .taken = ground_obj.damage.taken, .destroyed = ground_obj.damage.destroyed,
-				.cause = ground_obj.damage.cause, .position = ground_obj.translation,
-			});
+	// a mission may take away what the scenery has, and bring something else
+	mu::Vec<bool> is_there(world.scenery.num_ground_objs, false);
+	for (const auto& known : net.server.known_ground) {
+		const int i = world_find_ground_obj(world, known.id);
+		if (known.index < GROUND_OBJ_NEW) {
+			is_there[known.index] = i != -1;
+		} else if (i != -1) {
+			net_channel_send(peer.channel, NetMessage::GROUND_OBJ, _ground_obj_message(world.ground_objs[i]));
+		}
+		if (i != -1 && world.ground_objs[i].damage.taken > 0) {
+			_damage_send(world, peer, world.ground_objs[i]);
+		}
+	}
+	for (int index = 0; index < world.scenery.num_ground_objs; index++) {
+		if (!is_there[index]) {
+			net_channel_send(peer.channel, NetMessage::GROUND_OBJ_GONE, (uint32_t) index);
 		}
 	}
 }
@@ -379,6 +408,37 @@ void net_server_receive(World& world, const NetAddress& from, NetPacketKind kind
 
 ///////////////////////////// frame /////////////////////////////
 
+// Ground objects that came or are gone, whatever made them. tell: the clients, else only remember them
+static void _ground_objs_update(World& world, bool tell = true) {
+	auto& net = world.network;
+	auto& known = net.server.known_ground;
+	const bool is_same = std::equal(known.begin(), known.end(), world.ground_objs.begin(), world.ground_objs.end(),
+		[](const NetKnownGround& a, const GroundObj& b) { return a.id == b.id && !b.should_be_removed; });
+	if (is_same) {
+		return;
+	}
+	mu::Vec<NetKnownGround> now;
+	for (auto& ground_obj : world.ground_objs) {
+		if (ground_obj.should_be_removed) {
+			continue;
+		}
+		const bool is_new = std::none_of(known.begin(), known.end(), [&](const NetKnownGround& other) { return other.id == ground_obj.id; });
+		if (ground_obj.scenery_index == -1) {
+			ground_obj.scenery_index = GROUND_OBJ_NEW + ground_obj.id;
+		}
+		if (is_new && tell) {
+			_tell_all(net, NetMessage::GROUND_OBJ, _ground_obj_message(ground_obj));
+		}
+		now.push_back({.id = ground_obj.id, .index = ground_obj.scenery_index});
+	}
+	for (const auto& gone : known) {
+		if (tell && std::none_of(now.begin(), now.end(), [&](const NetKnownGround& other) { return other.id == gone.id; })) {
+			_tell_all(net, NetMessage::GROUND_OBJ_GONE, (uint32_t) gone.index);
+		}
+	}
+	known = std::move(now);
+}
+
 // everybody has to load another scenery
 static void _scenery_update(World& world) {
 	auto& net = world.network;
@@ -388,6 +448,8 @@ static void _scenery_update(World& world) {
 	}
 	self.scenery_loads = world.scenery.loads;
 	self.known.clear(); // they are sent again
+	self.known_ground.clear();
+	_ground_objs_update(world, false); // it's a part of the welcome
 	net.shots.clear();
 	for (auto& peer : self.peers) {
 		_puppet_remove(world, peer); // they come back when they are there
@@ -533,10 +595,12 @@ static void _states_send(World& world) {
 
 static void _ground_send(World& world) {
 	for (const auto& ground_obj : world.ground_objs) {
-		if (!ground_obj.motion.path.empty() && !ground_obj.damage.destroyed && ground_obj.scenery_index != -1) {
+		const bool moves = !ground_obj.motion.path.empty() || ground_obj.speed != 0 || ground_obj.id == world.vehicle.id;
+		if (moves && !ground_obj.damage.destroyed && ground_obj.scenery_index != -1) {
+			const bool knows_path = ground_obj.scenery_index < GROUND_OBJ_NEW;
 			_tell_all(world.network, NetMessage::GROUND_POSE, NetGroundPose {
 				.index = (uint32_t) ground_obj.scenery_index, .position = ground_obj.translation, .front = ground_obj.angles.front,
-				.speed = ground_obj.speed, .path_next = (uint16_t) ground_obj.motion.path_next,
+				.speed = ground_obj.speed, .path_next = (uint16_t) (knows_path ? ground_obj.motion.path_next : 0),
 			}, false);
 		}
 	}
@@ -571,6 +635,7 @@ void net_server_update(World& world) {
 		}
 	}
 	_aircraft_update(world);
+	_ground_objs_update(world);
 	_shots_update(world);
 	_damage_update(world);
 	_environment_update(world);

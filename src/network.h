@@ -84,6 +84,12 @@ struct NetKnown {
 	mu::Vec<uint8_t> loadout; // NetLoadout that was sent last
 };
 
+// a ground object that all clients have
+struct NetKnownGround {
+	ObjectId id;
+	int index; // GroundObj::scenery_index
+};
+
 // a missile, bomb... that others know too
 struct NetShotKnown {
 	ObjectId projectile; // here
@@ -110,6 +116,7 @@ struct Network {
 		bool is_locked;         // nobody else can join
 		mu::Vec<NetPeer> peers;
 		mu::Vec<NetKnown> known;
+		mu::Vec<NetKnownGround> known_ground;
 		mu::Vec<uint8_t> environment; // that was sent last
 		int scenery_loads;      // Scenery::loads of the scenery that everybody was told of
 		NetBudget strangers;    // packets of who hasn't joined
@@ -196,9 +203,6 @@ void net_puppet_receive(World& world, NetPuppet& self, const NetAircraftState& s
 
 // World::sim.time of the server, now
 double net_time(const World& world);
-
-// Do two computers have the same scenery? Of all that messages name by a number.
-uint32_t net_scenery_hash(const World& world);
 
 NetRef net_ref_of(const World& world, ObjectId id);
 ObjectId net_ref_find(const World& world, const NetRef& ref); // 0 if there is none

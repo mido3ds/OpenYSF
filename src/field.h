@@ -152,6 +152,7 @@ struct GroundObjSpawn {
 	mu::Str path_tag; // MPN: moves along the FieldGroundPath with that tag, empty if it doesn't move
 	bool mps; // MPS, and MPATHOFS or the TRUE of MOTNPATH: the path is moved to where it stands
 	bool is_primary_target; // PMT
+	int scenery_index = -1; // see GroundObj::scenery_index
 
 	// only .yfs files have these
 	int tag_id;                              // the number of IDANDTAG, unknown
