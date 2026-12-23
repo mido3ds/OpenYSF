@@ -144,7 +144,8 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 	// Pictures of the YSFLIGHT manual have a light gray horizon, whatever SKY is.
 	constexpr glm::vec3 HAZE {0.68f, 0.70f, 0.72f};
 	constexpr float FIVE_PERCENT = 1.7308f; // exp(-FIVE_PERCENT^2) = 0.05
-	constexpr float NIGHT = 0.05f; // of the colors of the day
+	constexpr float HAZE_TOP = 2000; // metres, above is clear air
+	const float altitude = -world.camera.position.y;
 
 	canvas::Atmosphere self {
 		.sky_color = world.scenery.root_fld.sky_color,
@@ -154,7 +155,7 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 		.shadow_strength = 0.65f,
 	};
 	self.haze_color = glm::mix(HAZE, self.sky_color, 0.1f);
-	self.fog_density = settings.fog_enabled ? self.haze_density : 0;
+	float fog_density = self.haze_density * std::min(HAZE_TOP / std::max(altitude, 1.0f), 1.0f); // only a part of the way is in the haze
 
 	if (glm::length(settings.light_dir) > 0.0001f) {
 		self.sun_dir = glm::normalize(settings.light_dir);
@@ -163,14 +164,14 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 	self.sunlight = glm::max(1.0f - self.ambient, 0.0f) / std::max(-self.sun_dir.y, 0.5f);
 
 	if (environment.night) {
-		self.sky_color *= NIGHT;
-		self.haze_color *= NIGHT;
-		self.ambient *= 0.3f;
+		// dark blue, so the horizon and mountains are visible
+		self.sky_color = self.sky_color * 0.05f + glm::vec3{0.01f, 0.02f, 0.06f};
+		self.haze_color = self.haze_color * 0.08f + glm::vec3{0.01f, 0.03f, 0.08f};
+		self.ambient *= 0.4f;
 		self.sunlight *= 0.1f; // the moon
 		self.shadow_strength = 0;
 	}
 
-	const float altitude = -world.camera.position.y;
 	for (const auto& layer : environment.clouds) {
 		const float coverage = glm::clamp(layer.coverage, 0.0f, 1.0f);
 		if (altitude < layer.bottom) {
@@ -183,7 +184,10 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 	if (const float density = cloud_density_at(world, world.camera.position); density > 0 && world.settings.rendering.clouds) {
 		// from kilometres to metres over the edge of the cloud, evenly to the eye
 		self.haze_density *= std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / self.haze_density, density);
-		self.fog_density = self.haze_density;
+		fog_density *= std::pow(FIVE_PERCENT / VISIBILITY_IN_CLOUDS / fog_density, density);
+		self.fog_density = fog_density;
+	} else {
+		self.fog_density = settings.fog_enabled ? fog_density : 0;
 	}
 	return self;
 }

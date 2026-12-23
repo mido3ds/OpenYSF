@@ -234,6 +234,7 @@ TEST_SUITE(test_canvas_atmosphere) {
 	const auto night = canvas_atmosphere(world);
 	mu_test(night.sky_color.b < day.sky_color.b / 5);
 	mu_test(night.haze_color.r < day.haze_color.r / 5);
+	mu_test(night.haze_color.b > 0.1f && night.sky_color.b > 0.05f); // black mountains are visible in front of it
 	mu_test(night.ambient.r < day.ambient.r && night.sunlight.r < day.sunlight.r);
 	mu_test(night.shadow_strength == 0);
 	world.environment.night = false;
@@ -248,6 +249,17 @@ TEST_SUITE(test_canvas_atmosphere) {
 	world.camera.position.y = -1000;
 	const auto above = canvas_atmosphere(world);
 	mu_test(above.sunlight == day.sunlight && above.fog_density == day.fog_density);
+
+	// the ground is visible from above the haze, and fades evenly on the way into a cloud up there
+	world.environment.clouds[0] = CloudLayer { .coverage = 1, .bottom = 11000, .top = 12000 };
+	world.camera.position.y = -10000;
+	const float high = canvas_atmosphere(world).fog_density;
+	mu_test(high * 10000 < 0.5f && high > 0);
+	world.camera.position.y = -10999;
+	mu_test(canvas_atmosphere(world).fog_density < 1.1f * high);
+	world.camera.position.y = -11500;
+	mu_test(canvas_atmosphere(world).fog_density > 50 * day.fog_density);
+	world.camera.position.y = -1000;
 
 	// what the debug window can set
 	world.settings.rendering.light_dir = {0, 0, 0};
