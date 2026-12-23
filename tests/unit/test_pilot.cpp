@@ -382,6 +382,18 @@ TEST_SUITE(test_pilot_formation) {
 	const auto place = pilot_formation_place(0); // right, down, front. The leader flies east now
 	const glm::vec3 east_place {place.z, place.y, -place.x};
 	mu_test(glm::distance(world.aircrafts[wingman].translation, world.aircrafts[0].translation + east_place) < 25);
+
+	// "If you pull your trigger 1 or 2, other airplanes will draw a smoke with you."
+	world.aircrafts[0].weapons.smoke_oil = world.aircrafts[wingman].weapons.smoke_oil = 10;
+	sim_advance(world, 1);
+	mu_test(!world.aircrafts[wingman].weapons.smoke_on);
+	for (int i = 0; i < 3; i++) {
+		world.aircrafts[0].weapons.trigger_smoke = true;
+		sim_advance(world, SIM_DT);
+	}
+	mu_test(world.aircrafts[wingman].weapons.smoke_on);
+	sim_advance(world, 1);
+	mu_test(!world.aircrafts[wingman].weapons.smoke_on);
 }
 
 // no fuel, no fight

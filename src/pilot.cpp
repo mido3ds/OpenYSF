@@ -371,6 +371,7 @@ static void _fly_formation(World& world, int index, const FlightState& state) {
 		return;
 	}
 	pilot.center = self.translation; // where it circles when the leader is gone
+	self.weapons.trigger_smoke = leader.weapons.smoke_on; // "other airplanes will draw a smoke with you"
 
 	const auto front = heading_dir(heading_of(leader.velocity));
 	const auto right = glm::vec3{front.z, 0, -front.x};
