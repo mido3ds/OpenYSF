@@ -80,6 +80,7 @@ struct Pilot {
 	bool lands_by_order;    // LAND by the pilot itself, because fuel or weapons ran out
 
 	float final_length;     // metres before the runway where the final begins
+	int times_too_fast;     // on final, so it went around
 
 	mu::Vec<glm::vec3> taxi_path;
 	int taxi_next;          // index of the point it goes to

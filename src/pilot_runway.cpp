@@ -541,6 +541,7 @@ static void _final(World& world, int index, const FlightState& state) {
 	const bool on_ship = runway.carrier_id != 0;
 
 	if (aircraft_on_ground(self)) {
+		pilot.times_too_fast = 0;
 		pilot_set_phase(pilot, PilotPhase::ROLL_OUT);
 		return;
 	}
@@ -569,7 +570,9 @@ static void _final(World& world, int index, const FlightState& state) {
 			_go_around(self, "the runway isn't clear");
 			return;
 		}
-		if (state.airspeed > 1.25f * speed + 5) {
+		// some glide so well that they can't get slower on the way down, take what comes when it tries again
+		if (state.airspeed > (1.15f + 0.15f * pilot.times_too_fast) * speed + 5) {
+			pilot.times_too_fast++;
 			_go_around(self, "too fast");
 			return;
 		}
