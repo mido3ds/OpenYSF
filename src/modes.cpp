@@ -443,6 +443,9 @@ static void _place_all(World& world) {
 			return;
 		}
 		self.player = world.vehicle.id;
+		// shortcut: guessed, it can't get out of the way and one missile would end the game
+		constexpr float VEHICLE_STRENGTH = 3;
+		world.ground_objs[vehicle_index(world)].damage.strength *= VEHICLE_STRENGTH;
 	} else {
 		const auto start = _start_of_player(world);
 		self.iff = std::max(start.iff, 0);

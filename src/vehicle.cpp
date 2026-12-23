@@ -231,6 +231,8 @@ static void _aim_and_fire(World& world, int index, bool trigger, glm::vec2 turn)
 	auto& self = world.ground_objs[index];
 	for (int i = 0; i < (int) self.turrets.size(); i++) {
 		auto& turret = self.turrets[i];
+		// SAMRLOAD 12 60, a player doesn't wait longer than the shortest time
+		turret.weapon.reload_secs = std::min(turret.weapon.reload_secs, turret.weapon.interval);
 		if (!_is_selected(world.vehicle, turret)) {
 			continue;
 		}
@@ -283,10 +285,12 @@ void vehicle_hud_draw(const HudPen& pen, const World& world) {
 	const auto& self = world.ground_objs[index];
 	int rounds = 0;
 	ObjectId target = 0;
+	float reload_secs = 0;
 	for (const auto& turret : self.turrets) {
 		if (_is_selected(vehicle, turret)) {
 			rounds += turret.weapon.rounds;
 			target = turret.weapon.target;
+			reload_secs = turret.weapon.kind == WeaponKind::GUN ? 0 : turret.weapon.reload_secs;
 		}
 	}
 	const auto text = [&](mu::StrView str, float y) { pen_text(pen, str, {-1.2f, y}, TEXT); };
@@ -313,7 +317,8 @@ void vehicle_hud_draw(const HudPen& pen, const World& world) {
 	if (vehicle.selected == WeaponKind::NONE) {
 		return;
 	}
-	text(mu::str_tmpf("{} {}{}", weapon_spec(vehicle.selected).label, rounds, target ? " LOCK" : ""), -0.96f);
+	const auto state = reload_secs > 0.5f ? mu::str_tmpf(" RELOAD {:.0f}", reload_secs) : mu::Str(target ? " LOCK" : "", mu::memory::tmp());
+	text(mu::str_tmpf("{} {}{}", weapon_spec(vehicle.selected).label, rounds, state), -0.96f);
 	constexpr float INNER = 0.02f, OUTER = 0.07f;
 	for (const auto dir : {glm::vec2{1, 0}, glm::vec2{-1, 0}, glm::vec2{0, 1}, glm::vec2{0, -1}}) {
 		pen_line(pen, INNER * dir, OUTER * dir);
@@ -347,7 +352,10 @@ namespace sys {
 		if (events.wheel_brake_on)                      { self.brake = true; }
 		if (events.wheel_brake_off)                     { self.brake = false; }
 
-		if (events.select_weapon && !self.weapons.empty()) { // each of them, then the wheel again
+		const bool trigger = events.fire_weapon || events.fire_gun;
+		if (trigger && self.selected == WeaponKind::NONE && !self.weapons.empty()) {
+			self.selected = self.weapons[0]; // else nothing would tell him why it doesn't shoot
+		} else if (events.select_weapon && !self.weapons.empty()) { // each of them, then the wheel again
 			const auto next = std::find(self.weapons.begin(), self.weapons.end(), self.selected);
 			self.selected = next == self.weapons.end() ? self.weapons[0]
 				: next + 1 != self.weapons.end() ? next[1] : self.drives ? WeaponKind::NONE : self.weapons[0];
@@ -362,7 +370,7 @@ namespace sys {
 		if (self.selected != WeaponKind::NONE) {
 			// headings of turrets are +ve to the left
 			const auto turn = glm::vec2{-stick.x, stick.y} * AIM_SPEED * (float) SIM_DT - glm::vec2{events.mouse_dx, events.mouse_dy} * AIM_BY_MOUSE;
-			_aim_and_fire(world, index, events.fire_weapon || events.fire_gun, turn);
+			_aim_and_fire(world, index, trigger, turn);
 		}
 	}
 

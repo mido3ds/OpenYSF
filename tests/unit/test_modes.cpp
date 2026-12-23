@@ -298,6 +298,9 @@ TEST_SUITE(test_mode_ground_to_air) {
 
 	World lost {};
 	_start(lost, {.kind = ModeKind::GROUND_TO_AIR});
+	ground_obj_damage(lost, vehicle_index(lost), weapon_spec(WeaponKind::AGM65).damage, DamageCause::WEAPON, {});
+	sim_advance(lost, SIM_DT);
+	mu_test(lost.flight_result.outcome == FlightOutcome::NONE); // one missile isn't the end
 	ground_obj_damage(lost, vehicle_index(lost), 100, DamageCause::WEAPON, {});
 	sim_advance(lost, SIM_DT);
 	mu_test(lost.flight_result.outcome == FlightOutcome::FAILURE && lost.flight_result.reason == "YOUR VEHICLE IS DESTROYED");
