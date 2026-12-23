@@ -48,6 +48,7 @@ static void _for_each_aircraft(Function fly) {
 		if (datmap_get_str(aircraft.dat, "AIRCLASS") == "HELICOPTER") {
 			continue;
 		}
+		aircraft_unload_weapons(aircraft); // the reference values are of a clean aircraft
 		fly(world, aircraft, _reference(aircraft));
 		mu_test(std::isfinite(glm::length(aircraft.translation) + glm::length(aircraft.velocity) + aircraft.orientation.w));
 		count++;

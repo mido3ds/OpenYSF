@@ -12,7 +12,6 @@ constexpr float REVERSER_TRAVEL_SECS      = 1.0f;
 constexpr float BOMB_BAY_TRAVEL_SECS      = 2.0f;
 constexpr float DOOR_TRAVEL_SECS          = 2.0f;
 constexpr float ARRESTER_TRAVEL_SECS      = 1.0f;
-constexpr float TURRET_SPEED              = 1.5f; // radians/s
 
 static void _control_device_advance(ControlDevice& self, float travel_secs, float dt) {
 	self.command = clamp(self.command, 0.0f, 1.0f);
@@ -40,8 +39,16 @@ void aircraft_controls_advance(AircraftControls& self, float dt) {
 
 void turret_advance(Turret& self, float dt) {
 	self.command = glm::clamp(self.command, self.min, self.max);
-	const glm::vec2 max_step(TURRET_SPEED * dt);
-	self.actual += glm::clamp(self.command - self.actual, -max_step, max_step);
+	auto way = self.command - self.actual;
+	const bool turns_around = self.max.x - self.min.x >= RADIANS_MAX - 0.001f;
+	if (turns_around && std::abs(way.x) > RADIANS_MAX / 2) { // the other way is shorter
+		way.x += way.x > 0 ? -RADIANS_MAX : RADIANS_MAX;
+	}
+	const auto max_step = self.speed * dt;
+	self.actual += glm::clamp(way, -max_step, max_step);
+	if (turns_around) {
+		self.actual.x = std::remainder(self.actual.x, RADIANS_MAX);
+	}
 }
 
 void aircraft_controls_limit(Aircraft& self) {
@@ -258,6 +265,7 @@ namespace sys {
 			selector = count > 1 && selector + 1 < count ? selector + 1 : SMOKE_ALL;
 		}
 		_apply_turrets(events, aircraft);
+		_weapons_apply_user_controls(world);
 	}
 
 	void _aircrafts_update_systems(World& world) {

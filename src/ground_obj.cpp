@@ -48,6 +48,7 @@ void ground_obj_load(GroundObj& self) {
 	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
 	ground_obj_load_crash(self);
+	ground_obj_load_weapons(self);
 	// RACECHKP TRUE                 of a gate, HTRADIUS is its size
 	self.race_gate_radius = 0;
 	if (datmap_get_bool(self.dat, "RACECHKP", false)) {

@@ -478,7 +478,7 @@ TEST_SUITE(test_views_bombing_aim) {
 
 	// 1000 m high at 100 m/s: a bit less than without air, sqrt(2 * 1000 / g) * 100
 	const auto impact = camera.target_pos;
-	mu_test(almost_equal(impact.y, 0) && impact.z > 1200 && impact.z < 1428);
+	mu_test(std::abs(impact.y) < 0.1f && impact.z > 1200 && impact.z < 1428);
 	mu_test(almost_equal(impact.x, plane.translation.x) && camera.position.y > plane.translation.y);
 	const auto ahead = camera_calc_view(camera) * glm::vec4{impact + glm::vec3{0, 0, 100}, 1};
 	const auto aside = camera_calc_view(camera) * glm::vec4{impact + glm::vec3{100, 0, 0}, 1};

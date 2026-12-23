@@ -306,8 +306,9 @@ static void _target_and_gunsight(const Hud& self, const WeaponsShown& weapons, f
 
 	constexpr float GUN_RANGE = 3000; // metres
 	if (self.world.settings.hud.gunsight && weapons.bullet_speed > 0 && distance < GUN_RANGE) {
-		if (const auto lead = gun_lead(eye, self.aircraft.velocity, weapons.bullet_speed, weapons.target->pos, weapons.target->velocity)) {
-			const auto aim = _direction_on_hud(self, to_aircraft * (*lead - eye));
+		// seen from the aircraft, because rounds have its speed too
+		if (glm::vec3 lead; intercept_point(eye, weapons.bullet_speed, weapons.target->pos, weapons.target->velocity - self.aircraft.velocity, lead)) {
+			const auto aim = _direction_on_hud(self, to_aircraft * (lead - eye));
 			if (aim && glm::length(*aim) < 0.9f) {
 				pen_arc(self.pen, *aim, 0.04f);
 				pen_fill_arc(self.pen, *aim, 0.006f);

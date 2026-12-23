@@ -387,7 +387,6 @@ GroundSurface world_surface_at(const World& world, const glm::vec3& pos);
 bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec3& to, int ignored_aircraft, SegmentHit& hit,
 	int ignored_ground_obj = -1);
 
-void weapons_stub_update(World& world); // see weapons_stub.cpp
 
 // index of the aircraft that the user flies and the camera follows, -1 if none
 int player_index(const World& world);

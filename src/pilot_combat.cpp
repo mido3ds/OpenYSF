@@ -278,7 +278,12 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 	constexpr float GUN_DISTANCE = 1000, SHORT_RANGE = 4000;
 	const auto short_range = _has(self, WeaponKind::AIM9X) ? WeaponKind::AIM9X : WeaponKind::AIM9;
 	const bool has_missiles = _has(self, short_range) || _has(self, WeaponKind::AIM120);
-	if (distance > SHORT_RANGE && _has(self, WeaponKind::AIM120)) {
+	// Not head-on: both would fire at the first sight of each other, and nobody survives that. Who wants to win has to turn better.
+	const float crossing = _angle(enemy.velocity, way); // 0 -> it's right behind the enemy
+	constexpr float CROSSING_MAX = 1.75f; // 100 degrees
+	if (crossing > CROSSING_MAX) {
+		// only guns
+	} else if (distance > SHORT_RANGE && _has(self, WeaponKind::AIM120)) {
 		_fire_missile(world, index, WeaponKind::AIM120, way, SHORT_RANGE, 15000, 0.35f);
 	} else if (_has(self, short_range)) {
 		_fire_missile(world, index, short_range, way, 500, SHORT_RANGE, 0.35f);
@@ -287,8 +292,6 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 	}
 
 	const auto turns = glm::cross(way, velocity) / (distance * distance);
-	const float crossing = _angle(enemy.velocity, way); // 0 -> it's right behind the enemy
-
 	glm::vec3 lead;
 	const bool can_shoot = self.weapons.gun_rounds > 0 && distance < GUN_DISTANCE && aircraft_gun_lead(world, self, pilot.enemy, lead);
 	auto aim = way;
@@ -319,7 +322,8 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 		// behind the enemy: come closer, but don't overtake
 		speed = std::max(enemy_speed + clamp(0.12f * (distance - (has_missiles ? 700 : 250)), -40.0f, 120.0f), 1.3f * state.stall_speed);
 	} else if (distance < 3000) {
-		speed = std::max(1.1f * corner, enemy_speed + 20); // it would never catch one that circles faster
+		// it would never catch one that circles faster, and who fights back comes by himself
+		speed = _attacks(enemy, self) ? 1.1f * corner : std::max(1.1f * corner, enemy_speed + 20);
 	}
 	pilot_hold_speed(self, state, std::min(speed, 0.9f * self.crash.speed_max), true);
 }

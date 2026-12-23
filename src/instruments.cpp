@@ -322,29 +322,14 @@ WeaponsShown weapons_shown(const World& world, const Aircraft& self) {
 		out.bullet_speed = weapons.selected == WeaponKind::GUN && weapons.counts[(int) WeaponKind::GUN] > 0 ? spec.speed : 0;
 	}
 
-	if (const int i = world_find_aircraft(world, weapons.locked_target); i != -1) {
-		const auto& target = world.aircrafts[i];
-		out.target = WeaponsShown::Target { .pos = target.translation, .velocity = target.velocity, .name = target.aircraft_template.short_name };
-	} else if (const int i = world_find_ground_obj(world, weapons.locked_target); i != -1) {
-		const auto& target = world.ground_objs[i];
+	if (glm::vec3 pos, velocity; world_target_at(world, weapons.locked_target, pos, velocity)) {
+		const int aircraft = world_find_aircraft(world, weapons.locked_target), ground_obj = world_find_ground_obj(world, weapons.locked_target);
 		out.target = WeaponsShown::Target {
-			.pos = target.translation + glm::mat3(local_euler_angles_matrix(target.angles, {})) * target.aim_at,
-			.velocity = target.angles.front * target.speed,
-			.name = target.ground_obj_template.short_name,
+			.pos = pos,
+			.velocity = velocity,
+			.name = aircraft != -1 ? world.aircrafts[aircraft].aircraft_template.short_name
+				: ground_obj != -1 ? world.ground_objs[ground_obj].ground_obj_template.short_name : mu::Str(),
 		};
 	}
 	return out;
-}
-
-std::optional<glm::vec3> gun_lead(const glm::vec3& gun_pos, const glm::vec3& gun_velocity, float bullet_speed,
-	const glm::vec3& target_pos, const glm::vec3& target_velocity) {
-	// as the pilot sees it, the target flies from `from` by `velocity`: |from + velocity * t| = bullet_speed * t
-	const auto from = target_pos - gun_pos, velocity = target_velocity - gun_velocity;
-	const float a = glm::dot(velocity, velocity) - bullet_speed * bullet_speed;
-	const float half_b = glm::dot(from, velocity), c = glm::dot(from, from);
-	const float discriminant = half_b * half_b - a * c;
-	if (a >= 0 || discriminant < 0) { // it may fly as fast as the bullets
-		return {};
-	}
-	return target_pos + velocity * ((-half_b - std::sqrt(discriminant)) / a);
 }

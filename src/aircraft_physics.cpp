@@ -75,7 +75,8 @@ float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, floa
 		* (1 + c.by_flap * self.controls.flap.actual
 			+ c.by_gear * self.controls.gear.actual
 			+ c.by_spoiler * self.controls.spoiler.actual
-			+ c.by_variable_wing * self.controls.variable_wing.actual);
+			+ c.by_variable_wing * self.controls.variable_wing.actual)
+		+ self.weapons.drag_area / self.wing_area;
 }
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack) {
@@ -163,7 +164,8 @@ static void _engine_advance(Aircraft& self) {
 
 	if (self.mass.fuel > 0) {
 		const float rate = self.engine.fuel_mili + (self.controls.afterburner ? self.engine.fuel_abrn : 0);
-		self.mass.fuel = std::max(self.mass.fuel - rate * self.engine.speed_percent * DT, 0.0f);
+		const float burnt = rate * self.engine.speed_percent * DT;
+		self.mass.fuel = std::max(self.mass.fuel - (burnt - aircraft_take_tank_fuel(self, burnt)), 0.0f);
 	}
 	self.engine.cutoff = self.mass.fuel <= 0;
 

@@ -238,7 +238,8 @@ static const KeyName KEY_NAMES[] = {
 	{"TENENTER",    {SDLK_KP_ENTER}},
 };
 
-// What assets/document/control.html describes, but C: there it's the sensitivity as well as the rudder.
+// What assets/document/control.html describes, but C: there it's the sensitivity as well as the rudder. And flares, that it
+// forgets, are on the key of the ctlassign.cfg that comes with YSFLIGHT.
 // Those that BUTTON_FUNCTIONS has no event for do nothing yet.
 constexpr mu::StrView DEFAULT_ASSIGNMENT = R"(
 AXS 0 0 AILERON
@@ -255,6 +256,7 @@ TRG M 1 SELECTWEAPON
 KEY SPACE FIREWEAPON
 KEY 2 SELECTWEAPON
 KEY 3 RADAR
+KEY 4 DISPENSEFLARE
 KEY INS TRIMDOWN
 KEY DEL TRIMUP
 KEY T AUTOTRIM

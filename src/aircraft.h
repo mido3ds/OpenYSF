@@ -73,12 +73,18 @@ struct Turret {
 	bool by_pilot; // else a gunner has it
 	glm::vec2 command; // where the pilot or the gunner wants it
 	glm::vec2 actual;  // where it is now, only turret_advance() writes it
-	glm::vec2 speed {1.5f, 1.5f}; // radians/s
+	glm::vec2 speed {1.5f, 1.5f}; // radians/s, guessed: no TURRET* key says it
 	TurretWeapon weapon;
 };
 
 // turn it towards its command for dt seconds, not further than it can
 void turret_advance(Turret& self, float dt);
+
+// turn the mesh if it belongs to one of them
+void turrets_animate(Mesh& mesh, const mu::Vec<Turret>& turrets);
+
+// from the TURRET* keys, of aircraft and ground objects
+mu::Vec<Turret> turrets_from_dat(const DATMap& dat);
 
 struct Pose {
 	glm::vec3 translation;

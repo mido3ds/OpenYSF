@@ -1,0 +1,69 @@
+DYNAMODEL
+DNMVER 1
+PCK base.srf 11
+SURF
+V -2 0 -2
+V 2 0 -2
+V 2 0 2
+V -2 0 2
+F
+C 0 128 0
+N 0 0 0 0 1 0
+V 0 1 2 3
+E
+E
+
+PCK turret.srf 10
+SURF
+V -1 0 -1
+V 1 0 -1
+V 0 1 0
+F
+C 0 160 0
+N 0 0.3 -0.7 0 0 -1
+V 0 1 2
+E
+E
+
+PCK gun.srf 10
+SURF
+V -1 0 0
+V 1 0 0
+V 0 0 3
+F
+C 40 40 40
+N 0 0 1 0 1 0
+V 0 1 2
+E
+E
+
+SRF "Base"
+FIL base.srf
+CLA 0
+NST 0
+POS 0 0 0 0 0 0 1
+CNT 0 0 0
+REL DEP
+NCH 1
+CLD "Turret"
+END
+SRF "Turret"
+FIL turret.srf
+CLA 1
+NST 0
+POS 0 1 0 0 0 0 1
+CNT 0 0 0
+REL DEP
+NCH 1
+CLD "Gun"
+END
+SRF "Gun"
+FIL gun.srf
+CLA 2
+NST 0
+POS 0 1.5 0 0 0 0 1
+CNT 0 0 0
+REL DEP
+NCH 0
+END
+END

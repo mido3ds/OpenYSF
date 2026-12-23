@@ -46,6 +46,10 @@ Without that file they are the default ones of the manual of YSFLIGHT:
 | B | Brakes and spoilers |
 | F, W, S | Flaps: toggle, up a step, down a step |
 | Insert, Delete, T | Trim: nose down, nose up, as the stick is now |
+| Space | Fire or drop what is selected |
+| 2 | Next weapon |
+| 3 | Range of the radar |
+| 4 | Flare |
 | 1 | Bomb bay |
 | ; | Doors |
 | I | Lights |

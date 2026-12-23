@@ -191,7 +191,11 @@ static void _aim_and_fire(World& world, int index, bool trigger, glm::vec2 turn)
 		if (!_is_selected(world.vehicle, turret)) {
 			continue;
 		}
-		world.vehicle.aim = glm::clamp(world.vehicle.aim + turn, turret.min, turret.max);
+		auto aim = world.vehicle.aim + turn;
+		if (turret.max.x - turret.min.x >= RADIANS_MAX - 0.001f) { // it turns around
+			aim.x = std::remainder(aim.x, RADIANS_MAX);
+		}
+		world.vehicle.aim = glm::clamp(aim, turret.min, turret.max);
 		turn = {}; // not again for the next one
 		turret.command = world.vehicle.aim;
 		turret.weapon.target = _find_target(world, self, turret);

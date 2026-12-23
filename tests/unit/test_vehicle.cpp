@@ -75,7 +75,11 @@ TEST_SUITE(test_vehicle_weapon) {
 	Turret gun {};
 	gun.min = {-3, 0};
 	gun.max = {3, 1.5f};
+	gun.speed = {2, 2};
 	gun.weapon.rounds = 100;
+	gun.weapon.interval = 0.1f;
+	gun.weapon.power = 1;
+	gun.weapon.speed = 800;
 	gun.weapon.range = 3000;
 	gun.weapon.anti_air = true;
 	world.ground_objs[index].turrets = {gun};
@@ -99,10 +103,15 @@ TEST_SUITE(test_vehicle_weapon) {
 	sim_advance(world, SIM_DT);
 	mu_test(world.ground_objs[index].turrets[0].weapon.target == world.aircrafts[0].id);
 
+	mu_test(world.projectiles.empty()); // not by itself
 	world.events.fire_weapon = true;
-	sys::vehicle_update(world);
-	mu_test(world.ground_objs[index].turrets[0].weapon.trigger);
+	for (int i = 0; i < 180 && world.aircrafts[0].damage.taken == 0; i++) {
+		airfield_put_in_air(world.aircrafts[0], {0, -400, 400}, 0, 0);
+		sim_advance(world, SIM_DT);
+	}
 	world.events.fire_weapon = false;
+	mu_test(world.aircrafts[0].damage.taken > 0);
+	mu_test(!world.damage_events.empty() && world.damage_events.back().attacker == world.vehicle.id);
 
 	world.aircrafts[0].iff = 0; // not at friends
 	sys::vehicle_update(world);
