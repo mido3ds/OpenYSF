@@ -258,6 +258,9 @@ static float _takeoff_run(const Aircraft& self, const FlightState& state, bool a
 	const float speed = 1.35f * state.stall_speed;
 	const float thrust = aircraft_calc_thrust(self, 1, afterburner, 0.6f * speed, state.air_density);
 	const float accel = thrust / state.mass - 1.3f * self.friction_coeff * GRAVITY;
+	if (self.has.nozzle && accel > 0.1f) {
+		return 0.8f * speed * speed / (2 * accel); // a Harrier flies off a small deck, it isn't heavier than its thrust
+	}
 	return accel > 0.1f ? 1.3f * speed * speed / (2 * accel) + 5 * speed : INFINITY; // engines need some seconds
 }
 

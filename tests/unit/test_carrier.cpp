@@ -236,3 +236,23 @@ TEST_SUITE(test_carrier_long_way) {
 	mu_test(glm::distance(ship.translation, ship.motion.path[0]) > 5000);
 	mu_test(std::abs(glm::length(ship.angles.front) - 1) < 1e-6f && std::abs(glm::length(ship.angles.up) - 1) < 1e-6f);
 }
+
+// a deck without a catapult is long enough for a Harrier, others wait
+TEST_SUITE(test_carrier_harrier) {
+	for (const bool has_nozzle : {false, true}) {
+		World world {};
+		const int ship = _carrier_world_init(world, 15);
+		world.camera.aircraft = nullptr;
+		world.ground_objs[ship].carrier.catapult = {};
+		auto& self = world.aircrafts[0];
+		self.has.nozzle = has_nozzle;
+		self.engine.thrust_mili = self.engine.thrust_abrn = 1.1f * aircraft_mass_total(self) * GRAVITY;
+		self.engine.nozzle_dirs[0] = {0, 0, 1};
+		self.engine.nozzle_dirs[1] = {0, -1, 0};
+		pilot_command(self, {.task = PilotTask::CIRCLE});
+		sim_advance(world, 60);
+		fmt::print(stderr, "{}: phase {}, {} m, destroyed {}\n", has_nozzle, (int) self.pilot.phase, -self.translation.y, self.damage.destroyed);
+		mu_test(!self.damage.destroyed && (self.deck == ship) == !has_nozzle);
+		mu_test(self.pilot.phase == (has_nozzle ? PilotPhase::FLY : PilotPhase::PARKED));
+	}
+}
