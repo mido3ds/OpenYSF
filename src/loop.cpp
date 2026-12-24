@@ -10,11 +10,15 @@ namespace sys {
 		DEF_SYSTEM
 
 		auto& self = world.loop_timer;
-		const auto& settings = world.settings;
 
 		const uint64_t now_millis = time_now_millis();
 		const uint64_t elapsed_millis = now_millis - self._last_time_millis;
+#ifdef __EMSCRIPTEN__
+		const uint64_t min_millis = 1; // the browser asks for as many pictures as the screen shows, leaving some out would halve that
+#else
+		const auto& settings = world.settings;
 		const uint64_t min_millis = settings.should_limit_fps ? 1000 / std::max(settings.fps_limit, 1) : 1;
+#endif
 
 		self.ready = elapsed_millis >= std::max<uint64_t>(min_millis, 1);
 		if (self.ready) {

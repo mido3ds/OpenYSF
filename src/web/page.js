@@ -1,6 +1,7 @@
 // The page around the game: loads it, says what is wrong, and hands it commands.
 //
 // ?control      a script gives the commands of --control, see tests/e2e/web_game.py. With ?size=<w>x<h>, or ?window to see it on the page
+// ?config=<dir> where settings and flights of a controlled game are, else it has none
 // ?depth=slow   draw as browsers without EXT_clip_control have to, see gpu_webgl.cpp
 // ?fps          show the pictures of the last second, the longest time between two of them, and what the script and the GPU need for one
 import { touch_begin } from "./touch.js";
@@ -16,10 +17,13 @@ function show_error(text) {
 	element("start").hidden = false;
 	element("progress").hidden = true;
 	element("message").textContent = text;
+	element("reload").hidden = false;
 	if (is_controlled) {
-		fetch("control/error", { method: "POST", body: element("message").innerText });
+		fetch("control/error", { method: "POST", body: element("start").innerText });
 	}
 }
+
+element("reload").addEventListener("click", () => location.reload());
 
 addEventListener("error", event => show_error(`OpenYSF has stopped: ${event.message}`));
 
@@ -82,6 +86,12 @@ globalThis.Module = {
 	arguments: ["--assets", "/assets"],
 	preRun: [() => {
 		ENV.OPENYSF_DEPTH = query.get("depth") ?? "";
+		if (query.get("config")) {
+			ENV.OPENYSF_CONFIG_DIR = query.get("config");
+		}
+		if (!is_controlled || query.get("config")) {
+			saves_load();
+		}
 	}],
 	print: text => console.log(text),
 	printErr: text => {
@@ -105,6 +115,8 @@ globalThis.Module = {
 	game_has_begun: () => {
 		element("start").hidden = true;
 		touch_begin();
+		document.addEventListener("visibilitychange", visibility_changed);
+		document.addEventListener("pointerlockchange", () => document.pointerLockElement || Module.ccall("web_mouse_lost"));
 		if (query.has("fps")) {
 			fps_show();
 		}
@@ -113,6 +125,35 @@ globalThis.Module = {
 		}
 	},
 };
+
+// Settings, keys and flights are files in /config, and the browser keeps them for the address of this page.
+function saves_load() {
+	const NAME = "saves";
+	FS.mkdirTree("/config");
+	FS.mount(IDBFS, { autoPersist: true }, "/config"); // writes each file there after it was closed
+	addRunDependency(NAME);
+	FS.syncfs(true, error => {
+		if (error) { // private windows may have none
+			Module.printErr(`nothing is saved, the browser doesn't want to: ${error.message ?? error}`);
+			FS.unmount("/config");
+		}
+		removeRunDependency(NAME);
+	});
+}
+
+function visibility_changed() {
+	if (document.hidden) {
+		Module.ccall("web_hidden");
+		Module.SDL3?.audioContext?.suspend();
+	} else {
+		Module.SDL3?.audioContext?.resume();
+	}
+}
+
+element("canvas").addEventListener("webglcontextlost", () => {
+	MainLoop.pause();
+	show_error("The browser has taken the graphics from this page, and the flight is lost.");
+});
 
 async function game_load() {
 	if (is_controlled) {

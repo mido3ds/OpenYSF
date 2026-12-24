@@ -20,8 +20,9 @@ from web_run import Browser, Server  # noqa: E402
 
 
 class WebGame(Game):
-    def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None, args=(), cut=None):
+    def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None, args=(), cut=None, inject=None):
         """like those of Game, but without assets it takes the ones that the page was built with. cut: name of a file whose download ends in the middle.
+        inject: a script that runs before that of the page. OPENYSF_CONFIG_DIR of `env` is a directory of the page, only /config stays when it's loaded again.
         Not headless: it draws to the page, and plays sound that nobody hears"""
         if args:
             raise ValueError("the page doesn't know these")
@@ -30,11 +31,15 @@ class WebGame(Game):
         if not self._page.is_file():
             raise GameError(f"no page {self._page}, build it first")
         self._assets = Path(assets).resolve() if assets else None
-        self._cut = cut
+        self._cut, self._inject = cut, inject
         self._commands, self._replies = queue.Queue(), queue.Queue()
         self._log_text = ""
         self._server = Server(self._handler())
-        query = {"control": 1, **({"size": f"{size[0]}x{size[1]}"} if headless else {"window": 1}), "depth": {**os.environ, **(env or {})}.get("OPENYSF_DEPTH", "")}
+        env = {**os.environ, **(env or {})}
+        query = {
+            "control": 1, **({"size": f"{size[0]}x{size[1]}"} if headless else {"window": 1}),
+            "depth": env.get("OPENYSF_DEPTH", ""), "config": env.get("OPENYSF_CONFIG_DIR", ""),
+        }
         self._browser = Browser(f"http://127.0.0.1:{self._server.server_port}/{self._page.name}?{urllib.parse.urlencode(query)}", size)
         try:
             self.command("help")
@@ -64,6 +69,8 @@ class WebGame(Game):
                     self._send(json.dumps(files and [str(file.relative_to(game._assets)) for file in files if file.is_file()]).encode())
                 elif path.startswith("control/assets/"):
                     self._send((game._assets / path.removeprefix("control/assets/")).read_bytes())
+                elif path == game._page.name and game._inject:
+                    self._send((game._page.parent / path).read_bytes().replace(b"<head>", b"<head><script>" + game._inject.encode() + b"</script>"))
                 elif path == game._cut:
                     content = (game._page.parent / path).read_bytes()
                     self.send_response(200)
@@ -109,6 +116,10 @@ class WebGame(Game):
     def script(self, code):
         """the value of an expression of JavaScript on the page"""
         return json.loads(self._ask({"script": code}))
+
+    def reload(self):
+        self._commands.put({"script": "location.reload(), new Promise(() => {})"})  # this page doesn't ask for commands anymore
+        self.command("help")
 
     def screenshot(self, path):
         reply = self.command("screenshot", "/screenshot.png")

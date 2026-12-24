@@ -95,6 +95,136 @@ class TestWeb(unittest.TestCase):
         self.assertIn("couldn't load open-ysf.wasm", str(caught.exception))
 
 
+SAVES = {"OPENYSF_CONFIG_DIR": "/config/openysf"}
+HIDE = """((is_hidden) => {
+	Object.defineProperty(document, "hidden", { value: is_hidden, configurable: true });
+	document.dispatchEvent(new Event("visibilitychange"));
+})"""
+
+
+def widgets(game):
+    return {widget["label"]: widget["value"] for widget in game.command("menu")["widgets"]}
+
+
+@unittest.skipUnless(os.environ.get("OPENYSF_WEB"), "OPENYSF_WEB isn't set, it's for a build with Emscripten")
+class TestPage(unittest.TestCase):
+    """what is different for a game that lives in a page"""
+
+    def wait(self, game, steps=2):
+        game.step(steps)
+        game.script("new Promise(done => setTimeout(done, 400, 0))")
+
+    def options(self, game, tab):
+        game.command("menu", "open", "options")
+        game.step(2)
+        game.command("menu", "press", tab)
+        game.step(2)
+        return widgets(game)
+
+    def test_settings_stay(self):
+        with harness.fixture_game(env=SAVES) as game:
+            self.assertNotEqual(self.options(game, "Sound")["Volume"], "30")
+            game.command("menu", "set", "Volume", "30")
+            game.step(2)
+            game.command("menu", "press", "Back")
+            self.wait(game)
+            game.reload()
+            self.assertEqual(self.options(game, "Sound")["Volume"], "30")
+
+            # and those that change without that screen, as soon as somebody looks at another page
+            game.set("settings.detail", 0)
+            game.script(f"{HIDE}(true), 0")
+            self.wait(game)
+            game.reload()
+            self.assertEqual(self.options(game, "Graphics")["Detail"], "Low")
+
+    def test_full_screen_stays_wanted(self):
+        with harness.fixture_game(env=SAVES, headless=False) as game:
+            game.script("""(() => {
+                const become = element => {
+                    Object.defineProperty(document, "fullscreenElement", { value: element, configurable: true });
+                    document.dispatchEvent(new Event("fullscreenchange"));
+                };
+                document.documentElement.requestFullscreen = async () => become(document.documentElement);
+                document.exitFullscreen = async () => become(null);
+            })(), 0""")
+            self.options(game, "Screen")
+            game.command("menu", "set", "Full screen", "true")
+            self.wait(game)
+            game.script("document.exitFullscreen(), 0")  # as phones do when one leaves the page, nobody has chosen that
+            self.wait(game)
+            self.assertEqual(widgets(game)["Full screen"], "false")
+            game.command("menu", "press", "Back")
+            self.wait(game)
+            game.reload()
+            self.assertEqual(self.options(game, "Screen")["Full screen"], "true")
+
+    def test_no_database(self):
+        # private windows, and users who don't want it
+        with harness.fixture_game(env=SAVES, inject="IDBFactory.prototype.open = () => { throw new Error('not here'); };") as game:
+            game.command("spawn", "TEST_PLANE")
+            game.step(5)
+            self.options(game, "Sound")
+            game.command("menu", "set", "Volume", "30")
+            game.command("menu", "press", "Back")
+            self.wait(game)
+            self.assertEqual(self.options(game, "Sound")["Volume"], "30")
+            self.assertIn("nothing is saved", game.log())
+
+    def test_escape(self):
+        # the browser takes the first one to give the mouse back, and the game never sees it
+        with harness.fixture_game(headless=False) as game:
+            game.command("spawn", "TEST_PLANE")
+            game.command("menu", "open", "pause")
+            game.step(2)
+            game.command("menu", "press", "Resume")
+            game.step(2)
+            self.assertEqual(game.command("menu")["screen"], "none")
+            game.script("document.dispatchEvent(new Event('pointerlockchange')), 0")
+            game.step(2)
+            self.assertEqual(game.command("menu")["screen"], "pause")
+
+    def test_hidden(self):
+        with harness.fixture_game(headless=False) as game:
+            game.command("spawn", "TEST_PLANE")
+            game.step(2)
+            sound = "Module.SDL3.audioContext.state"
+            self.assertEqual(game.script(sound), "running")
+            game.script(f"{HIDE}(true), 0")
+            self.wait(game)
+            self.assertEqual(game.command("menu")["screen"], "pause")
+            self.assertEqual(game.script(sound), "suspended")
+            game.script(f"{HIDE}(false), 0")
+            self.wait(game)
+            self.assertEqual(game.command("menu")["screen"], "pause", "the user says when it goes on")
+            self.assertEqual(game.script(sound), "running")
+
+    def test_lost_context(self):
+        # phones take the graphics from pages that nobody looks at
+        game = harness.fixture_game()
+        self.addCleanup(game.close)
+        with self.assertRaises(harness.GameError):
+            game.script("GL.currentContext.GLctx.getExtension('WEBGL_lose_context').loseContext(), 0")
+            game.script("new Promise(done => setTimeout(done, 1000, 0))")
+            game.command("help")
+        self.assertIn("graphics", game.log())
+        self.assertIn("Load again", game.log())
+
+    def test_menus(self):
+        not_here = {"Network play", "Players", "Exit", "Remember the window", "Limit the frame rate", "Frames in a second"}
+        with harness.fixture_game() as game:
+            seen = set()
+            game.command("spawn", "TEST_PLANE")
+            for screen in ("pause", "main"):  # which ends the flight
+                game.command("menu", "open", screen)
+                game.step(2)
+                seen |= set(widgets(game))
+            for tab in ("Screen", "Graphics"):
+                seen |= set(self.options(game, tab))
+            self.assertTrue({"Fly now", "Resume", "Full screen", "Resolution"} <= seen)
+            self.assertFalse(not_here & seen)
+
+
 # Fingers, as the browser tells the page about them. A real one is needed to capture a pointer and to ask for full screen.
 FINGER = """
 Element.prototype.setPointerCapture = () => {};

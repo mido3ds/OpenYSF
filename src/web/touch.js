@@ -86,7 +86,7 @@ button_follow(element("view"), () => {
 });
 button_follow(element("more_button"), () => { shows_more = !shows_more; update(); });
 // browsers only want to after the finger has left
-button_follow(element("full_screen"), null, () => Module.fullscreen_set(!document.fullscreenElement));
+button_follow(element("full_screen"), null, () => call("web_fullscreen_toggle", null));
 
 const HELD = 1e-6; // in the middle, but nobody else has it
 

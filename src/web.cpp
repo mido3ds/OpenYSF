@@ -1,10 +1,12 @@
 #include "web.h"
 
 #include <bit>
+#include <optional>
 
 #include <emscripten.h>
 #include <emscripten/eventloop.h>
 
+#include "config.h"
 #include "gpu.h"
 #include "imgui.h"
 #include "shaders.gen.h"
@@ -110,7 +112,14 @@ int web_audio_frames() {
 	return std::bit_ceil((unsigned) (SECONDS * rate)) / 2; // SDL takes twice as many
 }
 
+static std::optional<bool> fullscreen_wanted;
+
+bool web_wants_fullscreen(bool is_full) {
+	return fullscreen_wanted.value_or(is_full);
+}
+
 void web_fullscreen(bool is_wanted) {
+	fullscreen_wanted = is_wanted;
 	EM_ASM({ Module.fullscreen_set?.($0 !== 0); }, is_wanted);
 }
 
@@ -138,6 +147,32 @@ extern "C" {
 
 	EMSCRIPTEN_KEEPALIVE void web_fullscreen_changed(bool is_full) {
 		world->settings.fullscreen = is_full;
+	}
+
+	// the button on a touch screen
+	EMSCRIPTEN_KEEPALIVE void web_fullscreen_toggle() {
+		world->settings.fullscreen = !world->settings.fullscreen;
+		window_fullscreen_update(*world);
+	}
+
+	// nobody looks at the page anymore, and it may never come back
+	EMSCRIPTEN_KEEPALIVE void web_hidden() {
+		if (!world->shell.settings_before) { // those of the quick configuration are only for this flight
+			if (const auto error = config_save(*world); !error.empty()) {
+				mu::log_error("{}", error);
+			}
+		}
+		if (!shell_is_open(world->shell) && !world->replay.is_on) {
+			shell_open(*world, ShellScreen::PAUSE);
+		}
+	}
+
+	// Browsers give the mouse back when somebody presses Escape, and the game never sees that key. It also loses the mouse when it doesn't want it anymore.
+	EMSCRIPTEN_KEEPALIVE void web_mouse_lost() {
+		const bool wants_it = world->controlled || SDL_GetWindowRelativeMouseMode(world->sdl_window); // controlled games never have it
+		if (wants_it && !shell_is_open(world->shell)) {
+			shell_leave_picture(*world);
+		}
 	}
 
 	// the names are those of ctlassign.cfg

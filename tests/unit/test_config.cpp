@@ -156,3 +156,17 @@ TEST_SUITE(test_graphics_quality) {
 	settings_set_graphics(self, GraphicsQuality::MEDIUM);
 	mu_test(settings_to_str(self) == settings_to_str(Settings {})); // what a new user gets
 }
+
+TEST_SUITE(test_frame_limit) {
+	World world {};
+	world.settings.should_limit_fps = true;
+	world.settings.fps_limit = 10;
+	world.loop_timer._last_time_millis = time_now_millis();
+	time_delay_millis(20);
+	sys::loop_timer_update(world);
+#ifdef __EMSCRIPTEN__ // the browser paces the frames, a limit near that of the screen would leave out every second one
+	mu_test(world.loop_timer.ready);
+#else
+	mu_test(!world.loop_timer.ready);
+#endif
+}

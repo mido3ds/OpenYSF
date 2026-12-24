@@ -16,5 +16,8 @@ int web_audio_frames();
 void web_fullscreen(bool is_wanted);
 bool web_has_fullscreen();
 
+// what the user has chosen, `is_full` if nothing. Phones leave full screen whenever one leaves the page
+bool web_wants_fullscreen(bool is_full);
+
 // how big the page is if the first pointer of this device is a finger, otherwise 0
 glm::ivec2 web_phone_pixels();

@@ -340,7 +340,11 @@ mu::Str config_save(World& world) {
 	if (path.empty()) {
 		return {};
 	}
-	const auto content = settings_to_str(net_settings_of_user(world));
+	auto settings = net_settings_of_user(world);
+#ifdef __EMSCRIPTEN__
+	settings.fullscreen = web_wants_fullscreen(settings.fullscreen);
+#endif
+	const auto content = settings_to_str(settings);
 	return content == config_read_file(path) ? mu::Str() : config_write_file(path, content);
 }
 

@@ -216,8 +216,10 @@ TEST_SUITE(test_shell_from_menu_to_flight_and_back) {
 	mu_test(world.camera.mode == CameraMode::Orbit);
 	mu_test(world.shell.setup.wingmen[0].aircraft == "TEST_PLANE"); // the setup is as he left it
 
+#ifndef __EMSCRIPTEN__
 	mu_test(test.act("Exit").empty());
 	mu_test(signal_handle(world.signals.quit));
+#endif
 }
 
 // as the game does it for that long

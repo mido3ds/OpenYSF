@@ -53,10 +53,14 @@ static void _draw_main(World& world) {
 	_button_to(world, "Ground-to-air defense", ShellScreen::GROUND_TO_AIR);
 	_button_to(world, "Air race", ShellScreen::AIR_RACE);
 	_button_to(world, "Open flight", ShellScreen::OPEN);
+#ifndef __EMSCRIPTEN__ // a page has no sockets, and one closes it to exit
 	_button_to(world, "Network play", ShellScreen::NETWORK);
+#endif
 	_button_to(world, "Options", ShellScreen::OPTIONS);
 	_button_to(world, "Keys and joysticks", ShellScreen::CONTROLS);
+#ifndef __EMSCRIPTEN__
 	_button_for(self, "Exit", ShellRequest::QUIT);
+#endif
 	ImGui::PopStyleVar();
 }
 
@@ -70,7 +74,9 @@ static void _draw_pause(World& world) {
 		shell_open(world, ShellScreen::SUPPLY);
 	}
 	_button_to_save(world);
+#ifndef __EMSCRIPTEN__
 	_button_to(world, "Players", ShellScreen::PLAYERS);
+#endif
 	_button_to(world, "Options", ShellScreen::OPTIONS);
 	_button_to(world, "Keys and joysticks", ShellScreen::CONTROLS);
 	_button_for(self, "End flight", ShellRequest::END_FLIGHT);
@@ -514,6 +520,9 @@ static void _request_handle(World& world, ShellRequest request) {
 			self.setup_is_flown = true;
 			self.opened_path.clear();
 			_remember_as_default(world);
+			if (const auto error = config_save(world); !error.empty()) { // nobody ends a page, and the end of the game may be a crash
+				mu::log_error("{}", error);
+			}
 			_flight_began(world);
 		} else {
 			self.demo_is_there = false; // some flights end when their field is there already
@@ -662,14 +671,18 @@ void shell_update(World& world) {
 
 ///////////////////////////// events and frames /////////////////////////////
 
+void shell_leave_picture(World& world) {
+	const bool ends_replay = world.replay.is_on;
+	replay_stop(world);
+	shell_open(world, ends_replay ? ShellScreen::RESULT : ShellScreen::PAUSE);
+}
+
 bool shell_handle_event(World& world, const SDL_Event& event) {
 	auto& self = world.shell;
 	const bool is_escape = event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE;
 	if (!shell_is_open(self)) {
 		if (self.enabled && is_escape && !event.key.repeat && menu_shown(world).rows.empty()) {
-			const bool ends_replay = world.replay.is_on;
-			replay_stop(world);
-			shell_open(world, ends_replay ? ShellScreen::RESULT : ShellScreen::PAUSE);
+			shell_leave_picture(world);
 			return true;
 		}
 		return false;

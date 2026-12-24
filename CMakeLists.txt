@@ -233,7 +233,7 @@ if(EMSCRIPTEN)
 		message(FATAL_ERROR "no YSFLIGHT files in '${OPENYSF_ASSETS_DIR}', set -DOPENYSF_ASSETS_DIR=<dir>")
 	endif()
 	set(FONT ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf)
-	target_link_options(open-ysf PRIVATE ${OPENYSF_LINK_FOR_PAGE} -sEXIT_RUNTIME "SHELL:--embed-file ${FONT}@${FONT}")
+	target_link_options(open-ysf PRIVATE ${OPENYSF_LINK_FOR_PAGE} -lidbfs.js -sEXIT_RUNTIME "SHELL:--embed-file ${FONT}@${FONT}")
 
 	find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 	set(PAGE_DIR ${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE})
