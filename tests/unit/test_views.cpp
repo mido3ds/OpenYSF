@@ -106,6 +106,110 @@ TEST_SUITE(test_views_outside_angles) {
 	}
 }
 
+static bool _is_behind_the_tail(const World& world, const Camera& camera) {
+	const auto angles = aircraft_angles(world.aircrafts[0]);
+	return glm::dot(camera.front, angles.front) > 0.95f && glm::dot(camera.position - camera.target_pos, angles.up) > 0
+		&& std::abs(glm::dot(camera.front, glm::cross(angles.up, angles.front))) < 0.001f;
+}
+
+// wherever keys, the menu or an earlier flight have turned it before
+TEST_SUITE(test_views_outside_begin_behind_the_tail) {
+	World world {};
+	auto& plane = _views_world(world);
+	auto& camera = world.camera;
+	plane.orientation = glm::angleAxis(glm::radians(130.0f), glm::vec3{0, 1, 0});
+	for (const auto event : {&Events::outside_angle_toggle, &Events::outside_cycle, &Events::outside_relative}) {
+		camera.pitch = 2;
+		camera.yaw = 1;
+		_press(world, &Events::cockpit_cycle);
+		_press(world, event);
+		mu_test((camera.mode == CameraMode::Orbit || camera.mode == CameraMode::Chase) && _is_behind_the_tail(world, camera));
+
+		world.events.camera_tracking_right = true;
+		for (int i = 0; i < 120; i++) {
+			sys::camera_update(world);
+		}
+		world.events.camera_tracking_right = false;
+		mu_test(!_is_behind_the_tail(world, camera));
+	}
+	_press(world, &Events::outside_relative); // it's there already, and stays as the user has turned it
+	mu_test(!_is_behind_the_tail(world, camera));
+}
+
+TEST_SUITE(test_views_crash) {
+	for (const auto before : {CameraMode::Cockpit, CameraMode::Chase, CameraMode::Orbit, CameraMode::FixedAngle, CameraMode::Observer, CameraMode::Weapon}) {
+		World world {};
+		_views_world(world, 1);
+		auto& camera = world.camera;
+		auto& player = world.aircrafts[0];
+		camera.mode = before;
+		camera.pitch = 2;
+		sys::camera_update(world);
+
+		// nothing changes as long as it flies on
+		aircraft_damage(world, 1, 1000, DamageCause::GROUND_OBJECT, {});
+		aircraft_damage(world, 0, 1000, DamageCause::WEAPON, player.translation);
+		for (int i = 0; i < 60; i++) {
+			sim_advance(world, SIM_DT);
+			sys::camera_update(world);
+			mu_test(camera.mode == before);
+		}
+
+		player.translation.y = -20;
+		for (int i = 0; i < 10 * 60; i++) {
+			sim_advance(world, SIM_DT);
+			sys::camera_update(world);
+		}
+		mu_test(aircraft_has_crashed(player) && camera.mode == CameraMode::FixedAngle && camera.view_target == -1);
+		mu_test(camera_viewed_aircraft(world, camera) == &player && almost_equal(camera.target_pos, player.translation));
+
+		// all the way around it, at the same height
+		float turned = 0;
+		for (int i = 0; i < 60 * 60; i++) {
+			const auto last = camera.position - camera.target_pos;
+			sys::camera_update(world);
+			const auto now = camera.position - camera.target_pos;
+			mu_test(almost_equal(last.y, now.y) && now.y < 0 && almost_equal(glm::length(last), glm::length(now)));
+			turned += std::acos(clamp(glm::dot(glm::normalize(glm::vec2(last.x, last.z)), glm::normalize(glm::vec2(now.x, now.z))), -1.0f, 1.0f));
+		}
+		mu_test(turned > RADIANS_MAX);
+
+		aircraft_respawn(world, 0);
+		sys::camera_update(world);
+		const bool would_stay = before == CameraMode::Observer || before == CameraMode::Weapon;
+		mu_test(camera.mode == (would_stay ? CameraMode::Orbit : before));
+		mu_test(camera.mode == CameraMode::Cockpit || _is_behind_the_tail(world, camera));
+		const auto place = camera.position;
+		sys::camera_update(world);
+		mu_test(almost_equal(camera.position, place)); // and it stands still again
+	}
+}
+
+// who looks at something else after a crash goes on with that
+TEST_SUITE(test_views_chosen_after_a_crash) {
+	World world {};
+	_views_world(world);
+	auto& camera = world.camera;
+	camera.mode = CameraMode::Cockpit;
+	aircraft_damage(world, 0, 1000, DamageCause::GROUND_OBJECT, {});
+	sys::camera_update(world);
+	mu_test(camera.mode == CameraMode::FixedAngle);
+	_press(world, &Events::tower_cycle);
+	sys::camera_update(world);
+	mu_test(camera.mode == CameraMode::Tower);
+	aircraft_respawn(world, 0);
+	sys::camera_update(world);
+	mu_test(camera.mode == CameraMode::Tower);
+
+	// a new flight begins with its own view
+	aircraft_damage(world, 0, 1000, DamageCause::GROUND_OBJECT, {});
+	sys::camera_update(world);
+	flight_view_begin(world);
+	aircraft_respawn(world, 0);
+	sys::camera_update(world);
+	mu_test(camera.mode == CameraMode::Cockpit);
+}
+
 TEST_SUITE(test_views_from_other_aircraft) {
 	World world {};
 	_views_world(world, 3);

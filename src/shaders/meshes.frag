@@ -32,6 +32,17 @@ float stains() {
 	return 1.0 + sum;
 }
 
+// How much of what is below the surface one sees from above. The surface mirrors some of the light, and water swallows more of it
+// the longer its way is. It goes down steeper there than in the air.
+float seen_through_water() {
+	float depth = place.y - look.water_y;
+	if (depth <= 0.0) {
+		return 1.0;
+	}
+	float down = clamp(normalize(place).y, 0.0, 1.0), down_in_water = sqrt(1.0 - (1.0 - down * down) / (1.33 * 1.33));
+	return (1.0 - 0.02 - 0.98 * pow(1.0 - down, 5.0)) * exp(-0.1 * depth / down_in_water);
+}
+
 void main() {
 	if (color.a == 0.0 || (one_sided != 0.0 && !gl_FrontFacing)) {
 		discard;
@@ -43,9 +54,10 @@ void main() {
 		c = vec4(mix(look.gradient_bottom_color, look.gradient_top_color, clamp(alpha, 0.0, 1.0)), 1.0);
 	}
 	c *= texture(color_texture, uv);
+	float seen = seen_through_water(); // all water is in the picture already, and has no depth
 
 	if (dot(normal, normal) == 0.0) {
-		out_color = vec4(shining_through_air(c.rgb * look.brightness, place), c.a);
+		out_color = vec4(shining_through_air(c.rgb * look.brightness, place), c.a * seen);
 		return;
 	}
 	// everything is drawn from both sides
@@ -59,7 +71,7 @@ void main() {
 	}
 	float sun = sun_on(place, facing);
 	if (c.a < 1.0) { // propellers that turn
-		out_color = vec4(shown(through_air(albedo * light_with(place, facing, sun), place)), c.a);
+		out_color = vec4(shown(through_air(albedo * light_with(place, facing, sun), place)), c.a * seen);
 		return;
 	}
 
@@ -74,5 +86,5 @@ void main() {
 	if (gloss > 0.0) {
 		light += gloss * mirrored_by(place, facing, sun, glass != 0.0 ? 0.12 : mix(0.6, 0.3, gloss));
 	}
-	out_color = vec4(shown(through_air(light, place)), c.a);
+	out_color = vec4(shown(through_air(light, place)), c.a * seen);
 }

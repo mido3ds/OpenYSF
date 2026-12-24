@@ -96,7 +96,7 @@ float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, 
 	return std::max(size.x * world.projection.aspect, size.y);
 }
 
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y) {
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y, float water_y) {
 	auto& meshes = world.canvas.meshes;
 	auto& list = kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
 		: kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
@@ -107,6 +107,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 		.brightness = brightness,
 		.gloss = brightness < 1 ? 0.0f : kind == CanvasMeshKind::AIRCRAFT ? 1.0f : kind == CanvasMeshKind::VEHICLE ? 0.6f : 0.0f,
 		.ground_y = ground_y,
+		.water_y = water_y,
 	});
 
 	for (const auto& face : mesh.transparent_faces) {
@@ -118,6 +119,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.brightness = brightness,
 			.distance = (world.mats.projection_rotation * around_camera * glm::vec4{face.center, 1}).w,
 			.is_inside = kind == CanvasMeshKind::COCKPIT,
+			.water_y = water_y,
 		});
 	}
 
@@ -994,6 +996,7 @@ namespace sys {
 			.is_inside = float(is_inside),
 			.gloss = mesh.gloss,
 			.ground_y = mesh.ground_y,
+			.water_y = mesh.water_y,
 		});
 	}
 
@@ -1098,7 +1101,7 @@ namespace sys {
 		for (size_t i = 0; i < count; i++) {
 			const auto& face = *faces[i];
 			_placement_set(face.model);
-			_mesh_look_set({ .brightness = face.brightness }, face.is_inside);
+			_mesh_look_set({ .brightness = face.brightness, .water_y = face.water_y }, face.is_inside);
 			gpu_draw(face.buf, face.first, face.buf_len);
 		}
 	}

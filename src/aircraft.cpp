@@ -572,6 +572,7 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.damage.taken = 0;
 	self.damage.destroyed = false;
 	self.damage.cause = DamageCause::NONE;
+	self.crash.wreck = Wreck::FLIES;
 
 	self.translation = start_info.position;
 	self.orientation = glm::quat_cast(transformation_matrix({}, start_info.attitude));

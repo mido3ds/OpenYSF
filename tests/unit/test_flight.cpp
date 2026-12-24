@@ -213,21 +213,26 @@ TEST_SUITE(test_flight_crash) {
 }
 
 TEST_SUITE(test_flight_belly_landing) {
-	World wheels {}, belly {};
-	const auto slide = [](World& world, float gear) -> Aircraft& {
+	World wheels {}, belly {}, crash {};
+	const auto slide = [](World& world, float gear, bool can_crash) -> Aircraft& {
 		auto& self = _parked(world);
+		world.settings.handle_collision = can_crash;
 		self.controls.gear = {gear, gear};
 		self.controls.wheel_brake = false;
 		self.velocity = {0, 0, 50};
 		sim_advance(world, 40);
 		return self;
 	};
-	const auto& a = slide(wheels, 1);
-	const auto& b = slide(belly, 0);
+	const auto& a = slide(wheels, 1, true);
+	const auto& b = slide(belly, 0, false);
 	mu_test(a.velocity.z > 5); // still rolls
 	mu_test(b.velocity == glm::vec3{});
 	mu_test(b.translation.z > 100 && b.translation.z < a.translation.z / 2);
 	mu_test(b.translation.y > a.translation.y + 0.5f && b.translation.y < 0);
+
+	const auto& c = slide(crash, 0, true);
+	mu_test(c.damage.destroyed && c.damage.cause == DamageCause::GEAR_UP);
+	mu_test(c.translation.z < 20); // it falls from its wheels first
 }
 
 TEST_SUITE(test_flight_brakes) {

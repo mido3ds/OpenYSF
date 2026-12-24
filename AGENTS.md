@@ -1,5 +1,5 @@
 # OpenYSF Agent Knowledge Base
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 ## Project Overview
 OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
@@ -335,7 +335,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. `Face::is_glass` is guessed
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
-  moon, whatever `GNDSPECULAR` and `SPEC` of the file say.
+  moon, whatever `GNDSPECULAR` and `SPEC` of the file say. It's in the picture before all else and has no depth, so what is below its surface is drawn over
+  it, as faint as `seen_through_water()` of `meshes.frag` says. Whoever draws such a thing gives `canvas_add_mesh()` its `water_y`, only wrecks do.
 - **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
   sand, rock and snow. Pictures of files, and what `Primitive2D::is_land` is false for (roads, runways, paint), stay as they are.
   Its patterns repeat after a power of two of metres up to 16384, else they jump when `Frame::tile_origin` does.
@@ -355,6 +356,11 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
   `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it, loaded and on its wheels, so a
   frame may come before the next step. `Events::respawn` (Enter) does that to a destroyed player, also in a pause.
+- **Wrecks**: `crash.wreck` says how far one is, and only `damage.cpp` moves it on. What is hit in the air `FLIES` on, burning, until it touches something. At the
+  first touch of land, a tree, a house or a ground object it stops, nothing slides or bounces. In the air it then `FALLS` straight down (`aircraft_wreck_stop()`),
+  to the ground beside a building, or to the roof if that is below its middle (`_roof_below()`). There it `LIES`, and falls over in place. In water it is `IN_WATER`
+  and sinks until all of it is `WRECK_DEPTH` below the surface. There is no explosion and no fire in water, `damage_is_in_water()` tells effects and sounds.
+  Every computer moves the wrecks of others by itself.
 - **g limit**: `crash.load_max` and `load_min` are what the wings break at, `LOAD_BREAKS` times what `CATEGORY` allows. The stick
   can't ask for more than what is allowed, only a gust or a collision can.
 - **Weapons**: `src/weapons.h` is the whole interface. Who controls an aircraft sets `trigger`, `trigger_gun`, `trigger_smoke` and
@@ -441,6 +447,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Sound**: only `sounds.cpp` plays something, once after each `sim_advance`, and it only reads. To add a sound for something that
   happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
   anymore, so nobody has to stop it. There may be no audio device or no file in `sound/`, then everything else works.
+  What an aircraft sounds like by itself (engine, wind, gear, flaps, horns) is off until `Settings::aircraft_sounds` is on, weapons, explosions and messages aren't.
 - **Network**: whoever flies an aircraft simulates it, the server does all the rest and decides what weapons hit. `Aircraft::is_remote`
   is flown by another computer: only `net_aircraft_advance` moves it, and pilots, gunners and crashes leave it alone. `net_may_damage`
   is asked by `aircraft_damage` and `ground_obj_damage`, so callers don't have to. Nobody has to tell the network anything: after each
@@ -453,6 +460,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Views**: `Camera::aircraft` is the player and nothing else, `camera_viewed_aircraft()` is what the picture is about, and
   `camera_shows_hud()` and `camera_eye_in_cockpit()` say what belongs in it. Never compare `Camera::mode` for that. Everything
   that `*_prepare_render` does may happen twice in a frame, the second time with the camera of the sub window in `World::camera`.
+  When the player crashes `_crash_view_update()` changes to `FixedAngle` and turns it, until the user chooses another view. After a respawn the view of before is back.
 - **Files of the user**: a malformed one logs a warning and is skipped, at most the object that needs it is missing. Read them by
   `file_read()`, `parser_from_file()` and `dir_files()` inside `parser_try()`, because `mu::file_content_str()` and
   `mu::dir_list_files_with()` end the program when they can't read something. Numbers may be anything that a float can be: physics stops an
@@ -807,7 +815,7 @@ Canvas {
 ### Canvas Draw Call Types
 | Type | Fields | Purpose |
 |------|--------|---------|
-| `canvas_add_mesh()` | Mesh, matrix around the camera, kind | Opaque faces, transparent faces and lights of a mesh |
+| `canvas_add_mesh()` | Mesh, matrix around the camera, kind, brightness, height of the ground and of the water | Opaque faces, transparent faces and lights of a mesh |
 | `canvas::Mesh` | buf, buf_len, model (around the camera), texture, brightness, colors by height | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
 | `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail |
@@ -842,6 +850,7 @@ CameraMode, keys are the default ones of BUTTON_FUNCTIONS:
   Observer      F10 stands where the last view was, stick, trigger and SELECTWEAPON fly it and not the aircraft
 Without a player the camera flies by W, A, S, D, and the right mouse button turns it.
 ```
+Orbit and FixedAngle begin behind the tail and `CAMERA_ABOVE_TAIL` above it, whenever one comes to them from another view.
 F9 chooses `Camera::view_target` of Orbit, FixedAngle, Tower, ILS and Computer. Shift cycles F3, F8 and F9 backward.
 Zoom moves Orbit, Chase and FixedAngle (`Camera::zoom_multiplier`). The others stay where they are and magnify the picture, each mode
 by its own `Camera::zoom_steps`. `_place()` is the only place that keeps cameras above the ground or a deck, for all modes.
@@ -920,7 +929,7 @@ src/gpu.h:
 - How big clouds are and how they look is guessed, files only have their altitudes. One sees through them only as a whole: what is behind some of a cloud and
   in front of the rest is hidden by a share that follows from the mean distance.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
-  ground, and wrecks are the same model, burnt and crushed.
+  ground, and wrecks are the same model, burnt and crushed. How fast and how deep they sink is guessed too, no file knows the depth of water.
 - `GNDSPECULAR` and `SPEC` are read and not used, because all water mirrors the sun. How high waves are, how deep water is and how wide beaches are is guessed.
 - The sub window shows coasts by the map around the big picture, so they are less exact far away from there.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision

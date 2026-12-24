@@ -52,6 +52,8 @@ inline glm::mat4 projection_calc_mat(const PerspectiveProjection& self) {
 		* lens;
 }
 
+constexpr float CAMERA_ABOVE_TAIL = 15.0f / DEGREES_MAX * RADIANS_MAX; // where views from outside begin
+
 struct Camera {
 	Aircraft* aircraft;            // the player
 	int view_target = -1;          // F9: the aircraft that Orbit, FixedAngle, Tower, ILS and Computer are about. Index in
@@ -73,13 +75,17 @@ struct Camera {
 	glm::vec3 target_pos;
 	glm::vec3 velocity; // m/s, of what the camera is on or follows, 0 if it stands still. For sounds
 
-	float yaw   = 15.0f / DEGREES_MAX * RADIANS_MAX;
+	float yaw   = CAMERA_ABOVE_TAIL;
 	float pitch = 0.0f / DEGREES_MAX * RADIANS_MAX;
 	float fixed_heading; // FixedAngle: radians clockwise from north, of the aircraft when it began
 
 	glm::ivec2 last_mouse_pos;
 
 	bool enable_rotating_around;
+
+	bool sees_crash;               // the player has crashed, and this camera went outside for that
+	CameraMode mode_before_crash;
+	int index_before_crash;        // camera_index
 
 	ObjectId weapon; // Weapon: the projectile that it follows, or followed until it hit something. 0 if there was none yet
 	float weapon_explosion; // m, how far away from it the explosion of that is in the picture and not around the camera

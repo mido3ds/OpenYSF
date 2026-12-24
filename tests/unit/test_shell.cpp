@@ -127,6 +127,7 @@ TEST_SUITE(test_shell_widgets_by_scripts) {
 	mu_test(!test.act("Volume", "nan").empty());
 	mu_test(!test.act("Volume").empty());
 	mu_test(std::abs(settings.volume - 0.3f) < 0.001f);
+	mu_test(!settings.aircraft_sounds && test.act("Aircraft sounds", "true").empty() && settings.aircraft_sounds);
 
 	mu_test(test.act("Graphics").empty());
 	mu_test(test.act("Shadows", "false").empty());
@@ -146,6 +147,7 @@ TEST_SUITE(test_shell_widgets_by_scripts) {
 	const auto saved = config_read_file(config_path(test.world, "settings.cfg"));
 	mu_test(saved == settings_to_str(settings));
 	mu_test(saved.find("antialiasing 8") != mu::Str::npos);
+	mu_test(saved.find("aircraft_sounds true") != mu::Str::npos);
 }
 
 TEST_SUITE(test_shell_from_menu_to_flight_and_back) {

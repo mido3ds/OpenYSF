@@ -27,6 +27,14 @@ enum class DamageCause {
 
 mu::StrView damage_cause_name(DamageCause cause);
 
+// What a destroyed aircraft does. It never goes from one of them back to an earlier one.
+enum class Wreck : uint8_t {
+	FLIES,    // on its way as before, nobody holds it anymore
+	FALLS,    // it ran into something: straight down
+	LIES,     // on the ground, a deck or a roof
+	IN_WATER, // goes down until all of it is under the surface
+};
+
 // what an aircraft or a ground object went through
 struct Damage {
 	float strength = 10; // STRENGTH of .dat, that much damage destroys it. Most aircraft have 10.

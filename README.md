@@ -66,7 +66,7 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 | F2 | Outside: behind the aircraft, from a fixed point, from points ahead of it |
 | F3, Shift+F3 | From another aircraft to yours: next, previous |
 | F4 | Behind the missile, rocket or bomb that you fired last |
-| F7 | Around the aircraft: turn with it, or don't |
+| F7 | Around the aircraft, from behind its tail on: turn with it, or don't |
 | F8, Shift+F8 | Control towers and ILS: next, previous |
 | F9, Shift+F9 | Which aircraft F3, F7 and F8 are about: next, previous |
 | F10 | Fly the camera: the stick turns it, Space moves it forward, 2 back |
@@ -89,7 +89,7 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 
 A game controller works like a joystick: left stick, right trigger for the throttle, right stick for the rudder, and D-pad as the hat.
 
-Not in YSFLIGHT: Enter after a crash. F11 toggles full screen, Shift+F11 the debug windows, and the mouse is free for these as long as the key left of 1 is held.
+Not in YSFLIGHT: Enter after a crash, and the camera that circles around the wreck until then. F11 toggles full screen, Shift+F11 the debug windows, and the mouse is free for these as long as the key left of 1 is held.
 The last three only if `ctlassign.cfg` gives them no function.
 
 # Your files
@@ -212,6 +212,8 @@ Both variables are optional: the default is the build of this repo, and the file
 - Mountains have finer shapes than in the files, coasts are bent, and there are forests, fields and villages that no file has. They are the same for
   everybody, and who touches a tree or a house crashes.
 - Light, sky, clouds and shadows are made by code for any hour of the day. Some options of old graphics cards in `flight.cfg` do nothing.
+- What an aircraft sounds like by itself (engine, wind, gear, flaps, horns) is off until you turn on "Aircraft sounds" in the options, under "Sound".
+- An aircraft that crashes stays where it hit the ground, a building or a tree. In water it sinks, without fire. One that is shot down burns on its way down.
 - Computers don't fly helicopters.
 - Paths in the `.lst` and `.dat` files must have the right case where the file system cares, as on Linux. Those of YSFLIGHT itself do.
 

@@ -42,7 +42,8 @@ struct ReplayAircraft {
 	ReplayTurret turrets[REPLAY_TURRETS_MAX];
 	float burning;
 	int gun_rounds;
-	bool is_in_water, smoke_on, visible;
+	Wreck wreck;
+	bool smoke_on, visible;
 };
 
 // same of a ground object

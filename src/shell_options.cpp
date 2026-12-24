@@ -33,6 +33,7 @@ static void _draw_sound(World& world) {
 	if (ui_number(ui, "Volume", percent, 0, 100, "%.0f%%", settings.sound)) {
 		settings.volume = percent / 100;
 	}
+	ui_toggle(ui, "Aircraft sounds", settings.aircraft_sounds, settings.sound);
 }
 
 static void _draw_game(World& world) {

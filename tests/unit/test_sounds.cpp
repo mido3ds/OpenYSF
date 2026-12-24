@@ -4,6 +4,7 @@
 // a player that flies to the north at 100 m/s and 1 km high, and a sound for each file that there can be
 static Aircraft& _sounds_world(World& world, int others = 0) {
 	fixture_world_init(world);
+	world.settings.aircraft_sounds = true; // they are off when the game opens
 	for (int i = 0; i < others; i++) {
 		aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
 	}
@@ -278,6 +279,56 @@ TEST_SUITE(test_sounds_weapons) {
 	mu_test(_count_after_frame(world, "warning") == 1);
 	world.projectiles.back().target = 0;
 	mu_test(_count_after_frame(world, "warning") == 0);
+}
+
+// all that aircraft sound like is off until the user wants it, and what happens to them is still heard
+TEST_SUITE(test_sounds_of_aircraft_are_off_at_first) {
+	mu_test(!Settings{}.aircraft_sounds);
+	World world {};
+	auto& plane = _sounds_world(world, 1);
+	const auto make_noise = [&] {
+		plane.controls.gear.command = 1 - plane.controls.gear.command;
+		_frame(world);
+		return _count(world, "engine9") + _count(world, "burner") + _count(world, "motor") + _count(world, "wind")
+			+ _count(world, "extendldg") + _count(world, "retractldg");
+	};
+	plane.engine.speed_percent = 1;
+	plane.controls.afterburner = plane.has_afterburner = true;
+	plane.controls.flap.command = 1;
+	_frame(world);
+	mu_test(make_noise() == 5);
+
+	world.settings.aircraft_sounds = false;
+	mu_test(make_noise() == 0);
+	plane.velocity = glm::vec3{0, std::sin(glm::radians(19.0f)), std::cos(glm::radians(19.0f))} * 70.0f;
+	mu_test(_count_after_frame(world, "stallhorn") == 0);
+	mu_test(world.audio_device.mixer.voices.empty() || std::all_of(world.audio_device.mixer.voices.begin(), world.audio_device.mixer.voices.end(),
+		[](const auto& voice) { return voice.is_ending; }));
+
+	world.damage_events.push_back(DamageEvent { .kind = DamageEventKind::DESTROYED, .is_aircraft = true, .index = 1, .position = plane.translation });
+	world.weapon_events.push_back(WeaponEvent { .kind = WeaponEventKind::FIRED, .weapon = WeaponKind::GUN, .shooter = plane.id, .position = plane.translation });
+	message_show(world, "one");
+	_frame(world);
+	mu_test(_count(world, "blast") == 1 && _count(world, "gun") == 1 && _count(world, "notice") == 1);
+
+	// what was changed in silence isn't heard later
+	plane.controls.gear.command = 1 - plane.controls.gear.command;
+	_frame(world);
+	world.settings.aircraft_sounds = true;
+	_frame(world);
+	mu_test(_count(world, "engine9") == 1 && _count(world, "extendldg") + _count(world, "retractldg") == 0);
+}
+
+// there is no fire that could explode
+TEST_SUITE(test_sounds_crash_in_water) {
+	World world {};
+	auto& plane = _sounds_world(world);
+	world.scenery.root_fld.default_area = AreaKind::WATER;
+	for (const auto cause : {DamageCause::GROUND, DamageCause::WEAPON}) {
+		world.damage_events.push_back(DamageEvent { .kind = DamageEventKind::DESTROYED, .cause = cause, .is_aircraft = true, .position = plane.translation });
+		_frame(world);
+		mu_test(_count(world, "blast") == (cause == DamageCause::WEAPON) && _count(world, "hit") == (cause == DamageCause::GROUND));
+	}
 }
 
 TEST_SUITE(test_sounds_wind) {
