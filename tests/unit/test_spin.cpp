@@ -205,7 +205,24 @@ TEST_SUITE_REALISTIC(test_spin_trim) {
 	mu_test(almost_equal(aircraft_stick_aoa(self, -aircraft_trim_for_aoa(self, 90)), 0.8f * 20));
 }
 
-// a computer that wants far more than the wings can do, from one side to the other
+// degrees, the most of a computer that wants far more than the wings can do, from one side to the other
+static float _highest_of_pilot(float gusts) {
+	World world {};
+	auto& self = _slow(world, 6000);
+	self.velocity *= 1.6f;
+	self.controls.throttle = 1;
+	world.environment.turbulence = gusts;
+	float highest = 0;
+	for (int i = 0; i < 30 * 60; i++) {
+		const auto state = pilot_flight_state(world, self);
+		const auto right = glm::normalize(glm::cross(glm::vec3{0, 1, 0}, state.air_dir));
+		pilot_steer(self, state, 5 * GRAVITY * (i / 180 % 2 ? 1.0f : -1.0f) * right);
+		sim_advance(world, SIM_DT);
+		highest = std::max(highest, aircraft_angle_of_attack(self));
+	}
+	return highest;
+}
+
 TEST_SUITE_REALISTIC(test_spin_of_pilots) {
 	World world {};
 	auto& self = _slow(world, 6000);
@@ -221,16 +238,9 @@ TEST_SUITE_REALISTIC(test_spin_of_pilots) {
 	mu_test(pulls(0) > 16 && pulls(0) < 18); // CRITAOAP 20
 	mu_test(pulls(0.5f) < pulls(0) - 0.3f && pulls(20) > 9);
 
-	self.angular_velocity = {};
-	float highest = 0;
-	for (int i = 0; i < 30 * 60; i++) {
-		const auto state = pilot_flight_state(world, self);
-		const auto right = glm::normalize(glm::cross(glm::vec3{0, 1, 0}, state.air_dir));
-		pilot_steer(self, state, 5 * GRAVITY * (i / 180 % 2 ? 1.0f : -1.0f) * right);
-		sim_advance(world, SIM_DT);
-		highest = std::max(highest, aircraft_angle_of_attack(self));
-	}
-	mu_test(highest > 12 && highest < 0.86f * self.cl_consts.aoa_crit_pos);
+	const float calm = _highest_of_pilot(0);
+	mu_test(calm > 12 && calm < 0.86f * self.cl_consts.aoa_crit_pos);
+	mu_test(_highest_of_pilot(10) < self.cl_consts.aoa_crit_pos); // as rough as the menu has it, and without the limit of pilots it stalls
 }
 
 // Those of the first ten types that stall by the stick. B747 and C-130 are too heavy to turn twice in that time, F-16 has a limiter.
