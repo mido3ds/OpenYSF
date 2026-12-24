@@ -349,6 +349,7 @@ void window_remember(World& world);
 
 // what Settings::fullscreen says
 void window_fullscreen_update(World& world);
+bool window_has_fullscreen(); // iPhones have none
 
 // Load, place and remove all that is marked to be (should_be_loaded, should_be_removed), takes no simulated time.
 // Every simulation step starts with it.

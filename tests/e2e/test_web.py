@@ -1,5 +1,6 @@
 """The game on a page, as it is in a browser build."""
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,6 +93,325 @@ class TestWeb(unittest.TestCase):
         with self.assertRaises(harness.GameError) as caught:
             harness.fixture_game(cut="open-ysf.wasm")
         self.assertIn("couldn't load open-ysf.wasm", str(caught.exception))
+
+
+# Fingers, as the browser tells the page about them. A real one is needed to capture a pointer and to ask for full screen.
+FINGER = """
+Element.prototype.setPointerCapture = () => {};
+globalThis.finger = (kind, at, x = 0.5, y = 0.5, id = 1) => {
+	const target = typeof at === "string" ? document.querySelector(at) : at;
+	const box = target.getBoundingClientRect();
+	target.dispatchEvent(new PointerEvent("pointer" + kind, {
+		pointerId: id, pointerType: "touch", bubbles: true, cancelable: true, clientX: box.x + x * box.width, clientY: box.y + y * box.height,
+	}));
+};
+globalThis.tap = at => { finger("down", at); finger("up", at); };
+globalThis.is_seen = at => (typeof at === "string" ? document.querySelector(at) : at).checkVisibility();
+0
+"""
+
+
+@unittest.skipUnless(os.environ.get("OPENYSF_WEB"), "OPENYSF_WEB isn't set, it's for a build with Emscripten")
+class TestTouch(unittest.TestCase):
+    def begin(self, aircraft="TEST_FIGHTER", size=(852, 393)):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        assets = Path(directory.name) / "assets"
+        shutil.copytree(harness.FIXTURES, assets)
+        with open(assets / "aircraft/aircraft.lst", "a") as lst:
+            lst.write("weapons/fighter.dat aircraft/plane.dnm aircraft/tetra.srf aircraft/tetra.srf\n")
+        self.game = harness.fixture_game(assets=assets, headless=False, size=size)
+        self.addCleanup(self.game.close)
+        self.index = self.game.command("spawn", aircraft)["index"]
+        self.game.command("player", self.index)
+        self.game.step()
+        self.game.set(f"aircraft.{self.index}.position", 0, -2000, 0)
+        self.game.set(f"aircraft.{self.index}.velocity", 0, 0, 200)
+        self.game.step()
+        self.game.script(f"(0, eval)({FINGER!r})")
+        self.game.script("finger('down', '#canvas'), finger('up', '#canvas'), 0")
+        self.wait()
+
+    def wait(self, steps=2):
+        """until the page has seen what the game does, and the game what the page wants"""
+        self.game.step(steps)
+        self.game.script("new Promise(done => setTimeout(done, 250, 0))")
+
+    def plane(self):
+        return self.game.state()["aircraft"][self.index]
+
+    def controls(self):
+        return self.plane()["controls"]
+
+    def do(self, code):
+        self.game.script(f"{code}, 0")
+        self.game.step(3)
+
+    def test_nobody_sees_them_without_a_finger(self):
+        with harness.fixture_game(headless=False, size=(852, 393)) as game:
+            game.command("spawn", "TEST_PLANE")
+            game.step(5)
+            game.script("new Promise(done => setTimeout(done, 250, 0))")
+            self.assertFalse(game.script("document.querySelector('#touch').checkVisibility()"))
+
+    def test_stick(self):
+        self.begin()
+        self.assertTrue(self.game.script("is_seen('#stick')"))
+        self.do("finger('down', '#stick', 0.75, 0.5)")
+        self.assertGreater(self.controls()["aileron"], 0.3)
+        self.assertAlmostEqual(self.controls()["elevator"], 0, delta=0.05)
+        self.do("finger('move', '#stick', 0.5, 5)")  # the finger may leave it
+        self.assertAlmostEqual(self.controls()["aileron"], 0, delta=0.05)
+        back = self.controls()["elevator"]
+        self.do("finger('up', '#stick')")
+        self.assertAlmostEqual(self.controls()["elevator"], 0, delta=0.05)
+        self.game.key("down", "Up")
+        self.game.step(30)
+        self.assertLess(self.controls()["elevator"] * back, 0, "back lifts the nose, Up lowers it")
+
+    def test_throttle(self):
+        self.begin("TEST_PLANE")  # it has an afterburner
+        self.do("finger('down', '#throttle', 0.5, 0.99)")
+        self.assertAlmostEqual(self.controls()["throttle"], 0, delta=0.05)
+        self.do("finger('move', '#throttle', 0.5, 0.5), finger('up', '#throttle', 0.5, 0.5)")
+        half = self.controls()["throttle"]
+        self.assertTrue(0.4 < half < 0.7, half)
+        self.wait(30)
+        self.assertEqual(self.controls()["throttle"], half)  # it stays there
+        self.assertFalse(self.controls()["afterburner"])
+        self.do("finger('down', '#throttle', 0.5, 0.01), finger('up', '#throttle', 0.5, 0.01)")
+        self.assertEqual((self.controls()["throttle"], self.controls()["afterburner"]), (1, True))
+        self.do("finger('down', '#throttle', 0.5, 0.02), finger('up', '#throttle', 0.5, 0.02)")
+        self.assertTrue(self.controls()["afterburner"], "it's no toggle")
+        self.do("finger('down', '#throttle', 0.5, 0.3)")
+        self.assertFalse(self.controls()["afterburner"])
+
+    def test_buttons(self):
+        self.begin()
+        rounds = lambda: self.plane()["weapons"]["counts"]["GUN"]
+        before = rounds()
+        self.do("finger('down', '[data-function=FIREWEAPON]')")
+        self.game.step(30)
+        self.assertLess(rounds(), before)
+        self.do("finger('up', '[data-function=FIREWEAPON]')")
+        before = rounds()
+        self.game.step(30)
+        self.assertEqual(rounds(), before)
+
+        gear = self.controls()["gear"]["command"]
+        self.do("tap('[data-function=LANDINGGEAR]')")
+        self.assertNotEqual(self.controls()["gear"]["command"], gear)
+        self.do("finger('down', '#rudder', 0.9, 0.5)")
+        self.assertGreater(abs(self.controls()["rudder"]), 0.3)
+        self.do("finger('up', '#rudder')")
+        self.assertAlmostEqual(self.controls()["rudder"], 0, delta=0.05)
+
+    def test_views(self):
+        self.begin()
+        seen = []
+        for _ in range(4):
+            self.do("tap('#view')")
+            self.wait()
+            seen.append(self.game.state()["camera"]["mode"])
+        self.assertEqual(seen[0], seen[3])
+        self.assertEqual(sorted(seen[:3]), ["chase", "cockpit", "orbit"])
+
+        while self.game.state()["camera"]["mode"] != "orbit":
+            self.do("tap('#view')")
+            self.wait()
+        angles = lambda: [self.game.state()["camera"][name] for name in ("yaw", "pitch")]
+        before = angles()
+        self.do("finger('down', '#canvas'), finger('move', '#canvas', 0.7)")
+        self.game.step(30)
+        self.assertNotEqual(angles(), before)
+        self.do("finger('up', '#canvas')")
+        before = angles()
+        self.game.step(30)
+        self.assertEqual(angles(), before)
+
+        self.do("tap('#view')")
+        self.wait()
+        self.assertEqual(self.game.state()["camera"]["mode"], "cockpit")
+        looks_to = lambda: [b - a for a, b in zip(*(self.game.state()["camera"][name] for name in ("position", "target")))]
+        ahead = looks_to()
+        self.do("finger('down', '#canvas'), finger('move', '#canvas', 0.6)")
+        right = looks_to()
+        self.assertGreater(right[0], ahead[0] + 0.3)
+        self.assertGreater(right[2], 0.1, "a part of the way turns the head by a part of 90 degrees")
+        self.do("finger('up', '#canvas')")
+        self.assertAlmostEqual(looks_to()[0], ahead[0], delta=0.05)
+
+    def test_menus_with_numbers(self):
+        self.begin()
+        self.assertFalse(self.game.script("is_seen('#more')"))
+        self.do("tap('#more_button')")
+        self.wait()
+        self.assertTrue(self.game.script("is_seen('#more')"))
+        self.assertTrue(self.game.script("is_seen('#stick')"), "the aircraft goes on flying")
+        self.do("tap('[data-function=OPENAUTOPILOTMENU]')")
+        self.wait()
+        rows = self.game.state()["menu"]["rows"]
+        self.assertTrue(rows)
+        numbers = "[...document.querySelectorAll('#numbers button')].filter(is_seen).map(button => button.textContent.trim())"
+        self.assertEqual(self.game.script(numbers), [row[0] for row in rows])
+        self.do(f"tap([...document.querySelectorAll('#numbers button')].find(button => button.textContent.trim() === '{rows[0][0]}'))")
+        self.wait()
+        self.assertFalse(self.game.state()["menu"]["rows"])
+        self.assertFalse(self.game.script("is_seen('#numbers')"))
+
+    def test_crash_and_replay(self):
+        self.begin()
+        again = "is_seen('[data-key=Return]')"
+        self.assertFalse(self.game.script(again))
+        self.game.command("damage", self.index, 1000)
+        self.wait()
+        self.assertTrue(self.game.script(again))
+        self.do("tap('[data-key=Return]')")
+        self.wait(10)
+        self.assertFalse(self.plane()["damage"]["destroyed"])
+        self.assertFalse(self.game.script(again))
+
+        self.assertFalse(self.game.script("is_seen('#replay')"))
+        self.game.command("replay", "start")
+        self.wait()
+        self.assertTrue(self.game.script("is_seen('#replay')"))
+        self.assertFalse(self.game.script("is_seen('#stick')"))
+
+    def test_touch_released(self):
+        # what is held when the controls go away isn't held anymore when they come back
+        self.begin()
+        rounds = lambda: self.plane()["weapons"]["counts"]["GUN"]
+        for how in ("menu", "cancel", "hide"):
+            with self.subTest(how):
+                self.do("finger('down', '[data-function=FIREWEAPON]', 0.5, 0.5, 1), finger('down', '#stick', 0.9, 0.5, 2)")
+                self.assertGreater(self.controls()["aileron"], 0.3)
+                if how == "menu":
+                    self.game.command("menu", "open", "pause")
+                    self.wait()
+                    self.assertFalse(self.game.script("is_seen('#touch')"))
+                    self.game.command("menu", "press", "Resume")
+                    self.wait()
+                elif how == "cancel":
+                    self.do("finger('cancel', '[data-function=FIREWEAPON]', 0.5, 0.5, 1), finger('cancel', '#stick', 0.5, 0.5, 2)")
+                else:
+                    self.do("dispatchEvent(new Event('blur'))")
+                self.wait()
+                before = rounds()
+                self.game.step(30)
+                self.assertEqual(rounds(), before)
+                self.assertAlmostEqual(self.controls()["aileron"], 0, delta=0.05)
+                self.do("finger('up', '[data-function=FIREWEAPON]', 0.5, 0.5, 1), finger('up', '#stick', 0.5, 0.5, 2)")
+
+    def test_turned_phone(self):
+        self.begin()
+        self.do("tap('#more_button')")
+        self.wait()
+        self.do("tap('#more_button')")
+        self.wait()
+        for width, height in ((852, 393), (393, 852), (724, 300), (320, 568)):
+            with self.subTest(f"{width}x{height}"):
+                self.game.script(f"""(() => {{
+                    Object.assign(document.querySelector("#game").style, {{ width: "{width}px", height: "{height}px", right: "auto", bottom: "auto" }});
+                    dispatchEvent(new Event("resize"));
+                }})(), 0""")
+                self.wait()
+                self.assertEqual(self.game.script("[Module.canvas.width, Module.canvas.height]"), [width, height])
+                for panel in ("fly", "more"):
+                    boxes = self.game.script("""[...document.querySelectorAll("#touch button, #stick, #throttle, #rudder")].filter(is_seen).map(one => {
+                        const box = one.getBoundingClientRect();
+                        return [one.id || one.textContent.trim(), box.left, box.top, box.right, box.bottom];
+                    })""")
+                    self.assertGreater(len(boxes), 8)
+                    for name, left, top, right, bottom in boxes:
+                        self.assertTrue(left >= 0 and top >= 0 and right <= width and bottom <= height, f"{panel}: {name} is outside, {left, top, right, bottom}")
+                        self.assertGreaterEqual(min(right - left, bottom - top), 40, f"{panel}: {name} is too small for a finger")
+                    for i, (name, left, top, right, bottom) in enumerate(boxes):
+                        for other, left_2, top_2, right_2, bottom_2 in boxes[i + 1:]:
+                            self.assertFalse(left < right_2 and left_2 < right and top < bottom_2 and top_2 < bottom, f"{panel}: {name} is on {other}")
+                    self.do("tap('#more_button')")
+                    self.wait()
+
+    def test_full_screen(self):
+        self.begin()
+        self.game.script("""(() => {
+            globalThis.asked = 0;
+            globalThis.allowed = true;
+            const root = document.documentElement;
+            const become = element => {
+                Object.defineProperty(document, "fullscreenElement", { value: element, configurable: true });
+                document.dispatchEvent(new Event("fullscreenchange"));
+            };
+            root.requestFullscreen = async () => {
+                asked++;
+                if (!allowed) {
+                    throw new TypeError("not allowed");
+                }
+                become(root);
+            };
+            document.exitFullscreen = async () => become(null);
+        })(), 0""")
+
+        def option():
+            self.game.command("menu", "open", "options")
+            self.wait()
+            value = next(widget["value"] for widget in self.game.command("menu")["widgets"] if widget["label"] == "Full screen")
+            return value == "true"
+
+        def choose(value):
+            self.game.command("menu", "open", "options")
+            self.wait()
+            self.game.command("menu", "set", "Full screen", value)
+            self.wait()
+
+        choose("true")
+        self.assertEqual(self.game.script("asked"), 1)
+        self.assertTrue(option())
+        self.do("document.exitFullscreen()")  # the user swipes, or presses Escape
+        self.assertFalse(option())
+
+        self.game.script("allowed = false, 0")  # as at the start, when nobody has touched the page yet
+        choose("true")
+        self.assertEqual(self.game.script("asked"), 2)
+        self.assertTrue(option())
+        self.game.script("allowed = true, 0")
+        self.do("finger('down', '#canvas'), finger('up', '#canvas')")
+        self.wait()
+        self.assertEqual(self.game.script("asked"), 3)
+        self.assertTrue(self.game.script("document.fullscreenElement === document.documentElement"))
+        self.do("document.exitFullscreen()")
+
+        self.game.script("allowed = false, 0")
+        choose("true")
+        self.do("finger('down', '#canvas'), finger('up', '#canvas')")
+        self.wait()
+        self.assertFalse(option(), "the browser never wants to")
+
+        self.game.command("menu", "press", "Back")
+        self.game.script("allowed = true, 0")
+        self.wait()
+
+    def test_keyboard_of_the_phone(self):
+        self.begin()
+        self.game.command("menu", "open", "open")
+        self.wait()
+        self.assertFalse(self.game.script("document.activeElement === document.querySelector('#keyboard')"))
+        self.game.key("press", "Return")  # as a tap on the field, which has the focus
+        self.wait()
+        self.do("finger('down', '#canvas'), finger('up', '#canvas')")
+        self.assertTrue(self.game.script("document.activeElement === document.querySelector('#keyboard')"))
+
+        def type_text(code):
+            self.do(f"(() => {{ const field = document.querySelector('#keyboard'); {code}; field.dispatchEvent(new InputEvent('input')); }})()")
+            self.wait(20)
+            value = next(widget["value"] for widget in self.game.command("menu")["widgets"] if widget["label"] == "Search")
+            return value.encode("latin-1").decode()  # replies have the bytes of letters that aren't ASCII
+
+        self.assertEqual(type_text("field.value += 'fly'"), "fly")
+        self.assertEqual(type_text("field.value = field.value.slice(0, -1)"), "fl")
+        self.assertEqual(type_text("field.value = field.value.slice(0, -2) + 'Flight é'"), "Flight é")  # the phone corrects a word
+        self.game.script("document.querySelector('#keyboard').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), 0")
+        self.wait()
+        self.assertFalse(self.game.script("document.activeElement === document.querySelector('#keyboard')"))
 
 
 if __name__ == "__main__":

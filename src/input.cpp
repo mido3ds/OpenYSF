@@ -18,31 +18,68 @@ static bool _moves_observer(const ButtonFunction& function) {
 	return function.name == mu::StrView("FIREWEAPON") || function.name == mu::StrView("SELECTWEAPON");
 }
 
+static void _button_set(World& world, ButtonAssignment& button, bool is_down) {
+	if (button.is_down == is_down) {
+		return;
+	}
+	const auto& function = *button.function;
+	button.is_down = is_down;
+	button.was_pressed = button.was_pressed || is_down;
+	if (_is_observing(world) && _moves_observer(function)) {
+		return;
+	}
+	if (is_down && function.event && function.kind != ButtonFunction::LEVEL) {
+		world.events.*function.event = true;
+	}
+	if (!is_down && function.released) {
+		world.events.*function.released = true;
+	}
+}
+
 static void _button_changed(World& world, int device, int code, bool is_down) {
 	for (auto& button : world.input.assignment.buttons) {
-		if (button.device != device || button.code != code || button.is_down == is_down) {
-			continue;
-		}
-		const auto& function = *button.function;
-		button.is_down = is_down;
-		button.was_pressed = button.was_pressed || is_down;
-		if (_is_observing(world) && _moves_observer(function)) {
-			continue;
-		}
-		if (is_down && function.event && function.kind != ButtonFunction::LEVEL) {
-			world.events.*function.event = true;
-		}
-		if (!is_down && function.released) {
-			world.events.*function.released = true;
+		if (button.device == device && button.code == code) {
+			_button_set(world, button, is_down);
 		}
 	}
 }
 
-void input_release_all(World& world) {
-	for (auto& button : world.input.assignment.buttons) {
-		_button_changed(world, button.device, button.code, false);
-		button.was_pressed = false;
+// what a lever sets when it moves to `value`
+static float _lever_place(const AxisFunction& function, float value) {
+	return function.kind == AxisFunction::LEVER ? (1 + value) / 2 : function.kind == AxisFunction::LEVER_FRONT ? (1 - value) / 2 : value;
+}
+
+// the one with this function, a new one if there is none
+template<typename Assignment, typename Function>
+static Assignment& _touched(mu::Vec<Assignment>& all, const Function& function) {
+	for (auto& one : all) {
+		if (one.function == &function) {
+			return one;
+		}
 	}
+	all.push_back(Assignment { .function = &function });
+	return all.back();
+}
+
+void input_function_press(World& world, const ButtonFunction& function, bool is_down) {
+	_button_set(world, _touched(world.input.touched_buttons, function), is_down);
+}
+
+void input_function_axis(World& world, const AxisFunction& function, float value) {
+	_touched(world.input.touched_axes, function).last = value;
+	if (function.event && function.kind != AxisFunction::STICK) {
+		world.events.*function.event = _lever_place(function, value);
+	}
+}
+
+void input_release_all(World& world) {
+	for (auto* buttons : {&world.input.assignment.buttons, &world.input.touched_buttons}) {
+		for (auto& button : *buttons) {
+			_button_set(world, button, false);
+			button.was_pressed = false;
+		}
+	}
+	world.input.touched_axes.clear();
 	for (const auto& function : axis_functions()) {
 		if (function.event) {
 			(world.events.*function.event).reset();
@@ -67,21 +104,25 @@ static void _levels_update(World& world) {
 	auto& events = world.events;
 	events.look_forward = events.look_back = events.look_left = events.look_right = false; // hats set them without any button
 	events.observer_forward = events.observer_back = false;
-	auto& buttons = world.input.assignment.buttons;
-	for (const auto& button : buttons) {
-		if (button.function->event && button.function->kind == ButtonFunction::LEVEL) {
-			world.events.*button.function->event = false;
+	mu::Vec<ButtonAssignment>* const lists[] = {&world.input.assignment.buttons, &world.input.touched_buttons};
+	for (const auto* buttons : lists) {
+		for (const auto& button : *buttons) {
+			if (button.function->event && button.function->kind == ButtonFunction::LEVEL) {
+				world.events.*button.function->event = false;
+			}
 		}
 	}
-	for (auto& button : buttons) {
-		const bool is_down = button.is_down || button.was_pressed;
-		if (_is_observing(world) && _moves_observer(*button.function)) {
-			auto& direction = button.function->name == mu::StrView("FIREWEAPON") ? events.observer_forward : events.observer_back;
-			direction = direction || is_down;
-		} else if (button.function->event && button.function->kind == ButtonFunction::LEVEL && is_down) {
-			world.events.*button.function->event = true;
+	for (auto* buttons : lists) {
+		for (auto& button : *buttons) {
+			const bool is_down = button.is_down || button.was_pressed;
+			if (_is_observing(world) && _moves_observer(*button.function)) {
+				auto& direction = button.function->name == mu::StrView("FIREWEAPON") ? events.observer_forward : events.observer_back;
+				direction = direction || is_down;
+			} else if (button.function->event && button.function->kind == ButtonFunction::LEVEL && is_down) {
+				world.events.*button.function->event = true;
+			}
+			button.was_pressed = false;
 		}
-		button.was_pressed = false;
 	}
 }
 
@@ -221,9 +262,11 @@ static void _axes_update(World& world) {
 	auto& events = world.events;
 	auto& self = world.input;
 
-	for (const auto& axis : self.assignment.axes) {
-		if (axis.function->event && axis.function->kind == AxisFunction::STICK) {
-			(events.*axis.function->event).reset();
+	for (const auto* axes : {&self.assignment.axes, &self.touched_axes}) {
+		for (const auto& axis : *axes) {
+			if (axis.function->event && axis.function->kind == AxisFunction::STICK) {
+				(events.*axis.function->event).reset();
+			}
 		}
 	}
 
@@ -253,8 +296,13 @@ static void _axes_update(World& world) {
 		}
 		if (std::abs(value - axis.last) > LEVER_STEP || (value != axis.last && std::abs(value) == 1)) {
 			axis.last = value;
-			event = axis.function->kind == AxisFunction::LEVER ? (1 + value) / 2
-				: axis.function->kind == AxisFunction::LEVER_FRONT ? (1 - value) / 2 : value;
+			event = _lever_place(*axis.function, value);
+		}
+	}
+
+	for (const auto& axis : self.touched_axes) {
+		if (axis.function->event && axis.function->kind == AxisFunction::STICK && axis.last != 0) {
+			events.*axis.function->event = axis.last;
 		}
 	}
 
@@ -361,6 +409,10 @@ namespace sys {
 			}
 			if (shell_handle_event(world, event)) {
 				continue;
+			}
+			if ((event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which == SDL_TOUCH_MOUSEID)
+					|| (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.which == SDL_TOUCH_MOUSEID)) {
+				continue; // a finger is no stick, input_function_press() and input_function_axis() are for them
 			}
 
 			if (event.type == SDL_EVENT_MOUSE_MOTION) {
@@ -472,7 +524,7 @@ namespace sys {
 		}
 
 		if (!world.headless && !world.controlled) { // leave the mouse to the user
-			const auto relative = mouse_is_free ? false : true;
+			const bool relative = !mouse_is_free && !input.uses_touch;
 			if (SDL_GetWindowRelativeMouseMode(world.sdl_window) != relative) {
 				SDL_SetWindowRelativeMouseMode(world.sdl_window, relative);
 			}

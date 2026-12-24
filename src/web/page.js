@@ -3,6 +3,8 @@
 // ?control      a script gives the commands of --control, see tests/e2e/web_game.py. With ?size=<w>x<h>, or ?window to see it on the page
 // ?depth=slow   draw as browsers without EXT_clip_control have to, see gpu_webgl.cpp
 // ?fps          show the pictures of the last second, the longest time between two of them, and what the script and the GPU need for one
+import { touch_begin } from "./touch.js";
+
 const query = new URLSearchParams(location.search);
 const is_controlled = query.has("control");
 const element = id => document.getElementById(id);
@@ -102,6 +104,7 @@ globalThis.Module = {
 	// and then this
 	game_has_begun: () => {
 		element("start").hidden = true;
+		touch_begin();
 		if (query.has("fps")) {
 			fps_show();
 		}
@@ -131,6 +134,43 @@ async function game_load() {
 		await script_run("open-ysf-assets.js");
 	}
 	await script_run("open-ysf.js");
+}
+
+///////////////////////////// full screen /////////////////////////////
+
+// Browsers only allow it just after the user has done something. If they refuse, for example at the start, ask again when that happens.
+let waits_for_user = false;
+
+async function fullscreen_set(is_wanted, is_last_try = false) {
+	waits_for_user = false;
+	try {
+		if (is_wanted && !document.fullscreenElement) {
+			await document.documentElement.requestFullscreen({ navigationUI: "hide" }); // all of the page, with the touch controls
+		} else if (!is_wanted && document.fullscreenElement) {
+			await document.exitFullscreen();
+		}
+	} catch {
+		waits_for_user = !is_last_try;
+		if (is_last_try) {
+			fullscreen_tell();
+		}
+	}
+}
+
+const fullscreen_tell = () => Module.ccall("web_fullscreen_changed", null, ["number"], [Number(!!document.fullscreenElement)]);
+
+Module.fullscreen_set = fullscreen_set;
+document.addEventListener("fullscreenchange", fullscreen_tell);
+for (const name of ["pointerup", "keydown"]) {
+	addEventListener(name, () => {
+		if (waits_for_user) {
+			fullscreen_set(true, true);
+		}
+		const audio = Module.SDL3?.audioContext; // same for sound, and SDL only looks at fingers that come and not at those that leave
+		if (audio?.state === "suspended") {
+			audio.resume();
+		}
+	});
 }
 
 ///////////////////////////// ?fps /////////////////////////////

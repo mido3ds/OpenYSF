@@ -4,6 +4,9 @@
 
 #include "gpu.h"
 #include "world.h"
+#ifdef __EMSCRIPTEN__
+	#include "web.h"
+#endif
 
 constexpr auto WND_TITLE        = "OpenYSF";
 constexpr glm::ivec2 WND_INIT_SIZE {1028, 680}, WND_MIN_SIZE {320, 240};
@@ -59,6 +62,19 @@ void window_remember(World& world) {
 	}
 }
 
+#ifdef __EMSCRIPTEN__
+void window_fullscreen_update(World& world) {
+	web_fullscreen(world.settings.fullscreen); // the page, because SDL would leave out all that is above the picture
+}
+
+bool window_has_fullscreen() {
+	return web_has_fullscreen();
+}
+#else
+bool window_has_fullscreen() {
+	return true;
+}
+
 void window_fullscreen_update(World& world) {
 	const bool is_full = SDL_GetWindowFlags(world.sdl_window) & SDL_WINDOW_FULLSCREEN;
 	if (world.headless || is_full == world.settings.fullscreen) {
@@ -70,6 +86,7 @@ void window_fullscreen_update(World& world) {
 	}
 	signal_fire(world.signals.wnd_configs_changed);
 }
+#endif
 
 static bool _video_init(bool headless) {
 	if (SDL_Init(SDL_INIT_VIDEO)) {

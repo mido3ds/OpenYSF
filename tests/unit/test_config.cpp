@@ -134,6 +134,7 @@ TEST_SUITE(test_settings_for_phone) {
 	mu_test(self.rendering.samples == 0);
 	mu_test(self.rendering.detail == 0);
 	mu_test(self.ui_scale > 1);
+	mu_test(self.fullscreen);
 	mu_test(_parsed(settings_to_str(self)).rendering.resolution == self.rendering.resolution);
 
 	mu_test(std::abs(phone(1334, 750).rendering.resolution - 0.93f) < 0.01f);

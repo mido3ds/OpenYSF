@@ -359,4 +359,5 @@ void settings_for_phone(Settings& self, glm::ivec2 pixels) {
 	self.rendering.samples = 0;
 	self.rendering.resolution = glm::clamp(HEIGHT / std::max(std::min(pixels.x, pixels.y), 1), 0.5f, 1.0f);
 	self.ui_scale = 1.6f; // a finger has to hit the buttons
+	self.fullscreen = true;
 }

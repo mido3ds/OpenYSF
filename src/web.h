@@ -12,5 +12,9 @@ void web_begin(World& world, void (*frame)(World&));
 // how many frames of sound SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES has to ask for
 int web_audio_frames();
 
+// Settings::fullscreen is false again if the browser refuses it, or the user leaves it
+void web_fullscreen(bool is_wanted);
+bool web_has_fullscreen();
+
 // how big the page is if the first pointer of this device is a finger, otherwise 0
 glm::ivec2 web_phone_pixels();

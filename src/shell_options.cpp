@@ -10,7 +10,7 @@
 static void _draw_screen(World& world) {
 	auto& ui = world.shell.ui;
 	auto& settings = world.settings;
-	if (ui_toggle(ui, "Full screen", settings.fullscreen)) {
+	if (window_has_fullscreen() && ui_toggle(ui, "Full screen", settings.fullscreen)) {
 		window_fullscreen_update(world);
 	}
 	ui_toggle(ui, "Remember the window", settings.remember_window);

@@ -247,7 +247,7 @@ if(EMSCRIPTEN)
 		VERBATIM
 	)
 	set(PAGE_FILES ${PAGE_DIR}/open-ysf.data)
-	foreach(PAGE_FILE index.html page.js page.css)
+	foreach(PAGE_FILE index.html page.js page.css touch.js touch.css)
 		string(REPLACE index open-ysf PAGE_FILE_BUILT ${PAGE_DIR}/${PAGE_FILE})
 		add_custom_command(
 			OUTPUT ${PAGE_FILE_BUILT}

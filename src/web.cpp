@@ -6,6 +6,7 @@
 #include <emscripten/eventloop.h>
 
 #include "gpu.h"
+#include "imgui.h"
 #include "shaders.gen.h"
 #include "world.h"
 
@@ -88,6 +89,9 @@ void web_begin(World& self, void (*frame_of_game)(World&)) {
 	if (world->controlled) {
 		control_begin(*world);
 	}
+	if (world->settings.fullscreen) {
+		window_fullscreen_update(*world);
+	}
 	emscripten_runtime_keepalive_push(); // the game goes on when main() returns
 	_prepare(nullptr);
 }
@@ -106,6 +110,14 @@ int web_audio_frames() {
 	return std::bit_ceil((unsigned) (SECONDS * rate)) / 2; // SDL takes twice as many
 }
 
+void web_fullscreen(bool is_wanted) {
+	EM_ASM({ Module.fullscreen_set?.($0 !== 0); }, is_wanted);
+}
+
+bool web_has_fullscreen() {
+	return EM_ASM_INT({ return !!globalThis.document?.fullscreenEnabled; });
+}
+
 glm::ivec2 web_phone_pixels() {
 	// there is no matchMedia() in node, where the tests run
 	if (!EM_ASM_INT({ return !!globalThis.matchMedia && matchMedia("(pointer: coarse)").matches; })) {
@@ -114,7 +126,7 @@ glm::ivec2 web_phone_pixels() {
 	return { EM_ASM_INT({ return innerWidth * devicePixelRatio; }), EM_ASM_INT({ return innerHeight * devicePixelRatio; }) };
 }
 
-///////////////////////////// for page.js /////////////////////////////
+///////////////////////////// for page.js and touch.js /////////////////////////////
 
 extern "C" {
 	// a command of --control, returns its line of JSON
@@ -122,5 +134,61 @@ extern "C" {
 		static mu::Str reply;
 		reply = control_run(*world, line);
 		return reply.c_str();
+	}
+
+	EMSCRIPTEN_KEEPALIVE void web_fullscreen_changed(bool is_full) {
+		world->settings.fullscreen = is_full;
+	}
+
+	// the names are those of ctlassign.cfg
+	EMSCRIPTEN_KEEPALIVE void web_button(const char* name, bool is_down) {
+		if (const auto* function = button_function_find(name); function && (!is_down || !shell_is_open(world->shell))) {
+			input_function_press(*world, *function, is_down);
+		}
+	}
+
+	EMSCRIPTEN_KEEPALIVE void web_axis(const char* name, float value) {
+		if (const auto* function = axis_function_find(name); function && !shell_is_open(world->shell)) {
+			input_function_axis(*world, *function, value);
+		}
+	}
+
+	EMSCRIPTEN_KEEPALIVE void web_afterburner(bool is_on) { // AFTERBURNER only toggles
+		const auto* aircraft = world->camera.aircraft;
+		world->events.afterburner_toggle = aircraft && aircraft->controls.afterburner != is_on;
+	}
+
+	EMSCRIPTEN_KEEPALIVE void web_uses_touch(bool uses_touch) {
+		world->input.uses_touch = uses_touch;
+	}
+
+	// Deletes some letters in the field of a menu, and types others. ImGui spreads it over as many frames as it needs.
+	EMSCRIPTEN_KEEPALIVE void web_type(int deleted, const char* text) {
+		auto& io = ImGui::GetIO();
+		for (int i = 0; i < deleted; i++) {
+			io.AddKeyEvent(ImGuiKey_Backspace, true);
+			io.AddKeyEvent(ImGuiKey_Backspace, false);
+		}
+		io.AddInputCharactersUTF8(text);
+	}
+
+	// what the controls on the screen have to show, as JSON
+	EMSCRIPTEN_KEEPALIVE const char* web_state() {
+		static mu::Str out;
+		const auto* aircraft = world->camera.aircraft;
+		const auto mode = world->camera.mode;
+		mu::Str digits; // of the rows of the menu that is open
+		for (const auto& row : menu_shown(*world).rows) {
+			digits += row[0];
+		}
+		out = mu::str_format(
+			R"({{"flying":{},"typing":{},"digits":"{}","view":"{}","replay":{},"destroyed":{},"throttle":{},"afterburner":{},"has_afterburner":{}}})",
+			!shell_is_open(world->shell), ImGui::GetIO().WantTextInput, digits,
+			mode == CameraMode::Cockpit ? "cockpit" : mode == CameraMode::Chase ? "chase" : "",
+			world->replay.is_on, aircraft && aircraft->damage.destroyed && mission_may_respawn(*world),
+			aircraft ? aircraft->controls.throttle : world->vehicle.throttle,
+			aircraft && aircraft->controls.afterburner, aircraft && aircraft->engine.thrust_abrn > 0
+		);
+		return out.c_str();
 	}
 }
