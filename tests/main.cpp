@@ -40,7 +40,8 @@ static int _write_ctest_file(const char* exe, const char* out_path) {
 
 	for (const auto& suite : _suites()) {
 		fmt::print(file, "add_test([==[{0}]==] [==[{1}]==] [==[{0}]==])\n", suite.name, std::filesystem::absolute(exe).generic_string());
-		fmt::print(file, "set_tests_properties([==[{}]==] PROPERTIES SKIP_RETURN_CODE {} TIMEOUT 120)\n", suite.name, EXIT_SKIPPED);
+		// only for one that hangs, those that fly all the original aircraft take more than a minute
+		fmt::print(file, "set_tests_properties([==[{}]==] PROPERTIES SKIP_RETURN_CODE {} TIMEOUT 300)\n", suite.name, EXIT_SKIPPED);
 	}
 	return 0;
 }
