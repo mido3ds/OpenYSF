@@ -54,6 +54,38 @@ TEST_SUITE(test_realism_switch) {
 	}
 }
 
+// who has no start in the next scenery goes on as he was, only with other numbers
+TEST_SUITE(test_realism_nobody_is_repaired) {
+	realism_dir_set(fixture_path("realism"));
+	World world {};
+	fixture_world_init(world);
+	for (int i = 0; i < 2; i++) {
+		aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
+	}
+	sim_load(world);
+	const auto& pilot = world.aircrafts[1].pilot;
+	for (int i = 1; i <= 2; i++) {
+		airfield_put_in_air(world.aircrafts[i], {1000 * i, -2000, 0}, 0, 150);
+		pilot_command(world.aircrafts[i], {.task = PilotTask::HEADING, .altitude = 2500, .speed = 160, .heading = 1});
+	}
+	sim_advance(world, 1);
+	mu_test(pilot.landing_speed == 60);
+	const float cruise_speed = pilot.cruise_speed;
+	aircraft_damage(world, 1, 3, DamageCause::WEAPON, {}, 0);
+	aircraft_damage(world, 2, 1000, DamageCause::TREE, {}, 0);
+
+	world.settings.realistic_flight = true;
+	world.scenery.should_be_loaded = true;
+	sim_advance(world, 1);
+	mu_test(_all_are(world, true) && world.aircrafts[1].mass.clean == 12000 && world.aircrafts[2].mass.clean == 12000);
+	const auto& hit = world.aircrafts[1].damage;
+	mu_test(hit.taken == 3 && !hit.destroyed && hit.cause == DamageCause::WEAPON);
+	const auto& wreck = world.aircrafts[2].damage;
+	mu_test(wreck.taken == 1000 && wreck.destroyed && wreck.cause == DamageCause::TREE);
+	mu_test(pilot.landing_speed == 65 && pilot.cruise_speed != cruise_speed);
+	mu_test(pilot.order.task == PilotTask::HEADING && pilot.altitude == 2500 && pilot.speed == 160 && pilot.heading == 1);
+}
+
 TEST_SUITE(test_realism_begins_with_a_flight) {
 	World world {};
 	fixture_world_init(world);

@@ -82,7 +82,7 @@ struct Pilot {
 	glm::vec3 center;       // of the holding pattern
 	bool turns_left;        // there, and on the way to a runway
 
-	// what the .dat file says, 0 until sys::pilots_update() sees the pilot for the first time
+	// what the .dat file says, sys::pilots_update() reads it as long as fuel_capacity is 0
 	float cruise_speed;     // m/s at sea level, where the air has the same pressure on the wings as in the cruise
 	float landing_speed;    // m/s
 	float fuel_capacity;    // kg
