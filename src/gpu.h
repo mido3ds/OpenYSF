@@ -90,6 +90,7 @@ struct GpuShader {
 	size_t spirv_size;
 	const uint8_t* msl;
 	size_t msl_size;
+	const char* essl; // for browsers, which get neither of the others
 	uint32_t samplers, uniforms;
 	uint32_t uniform_sizes[4]; // bytes
 	struct {

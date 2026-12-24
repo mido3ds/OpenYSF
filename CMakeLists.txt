@@ -30,6 +30,7 @@ if(EMSCRIPTEN)
 	# glslang is built without exceptions, and emcc would give it another longjmp that doesn't go with them
 	add_compile_options(-fwasm-exceptions -sSUPPORT_LONGJMP=wasm)
 	add_link_options(-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=8MB)
+	set(OPENYSF_SHADERS_FLAGS --web)
 	set(OPENYSF_LINK_FOR_NODE -sNODERAWFS -sEXIT_RUNTIME) # a program of the command line, with the files of this computer
 endif()
 
@@ -124,7 +125,7 @@ set(OPENYSF_SHADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 file(MAKE_DIRECTORY ${OPENYSF_SHADERS_DIR})
 add_custom_command(
 	OUTPUT ${OPENYSF_SHADERS_DIR}/shaders.gen.h
-	COMMAND open-ysf-shaders ${OPENYSF_SHADERS_DIR}/shaders.gen.h ${OPENYSF_SHADERS}
+	COMMAND open-ysf-shaders ${OPENYSF_SHADERS_FLAGS} ${OPENYSF_SHADERS_DIR}/shaders.gen.h ${OPENYSF_SHADERS}
 	DEPENDS open-ysf-shaders ${OPENYSF_SHADERS} ${OPENYSF_SHADER_HEADERS}
 )
 

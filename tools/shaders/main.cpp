@@ -1,8 +1,9 @@
 // Compiles src/shaders when the game is built, so that it neither needs a compiler nor files when it runs.
 //
-//   open-ysf-shaders <out.h> <name.vert|name.frag>...
+//   open-ysf-shaders [--web] <out.h> <name.vert|name.frag>...
 //
 // For each file the header gets a GpuShader (src/gpu.h): SPIR-V for Vulkan, the source for Metal, and what SDL_GPU wants to know.
+// With --web it's the source for WebGL 2 in place of these two, and the shaders are compiled with WEB defined.
 //
 // Bindings are those that SDL_CreateGPUShader() asks for. What a shader reads has the number that
 // Vulkan needs, this tool finds the ones of Metal. The attributes of vertices are packed in the order of their
@@ -72,10 +73,10 @@ static const std::map<string, Stage> STAGES {
 	{".frag", {EShLangFragment, spv::ExecutionModelFragment, "GpuStage::FRAGMENT", "FRAGMENT", 2, 3}},
 };
 
-static std::vector<uint32_t> compile(const fs::path& path, const Stage& stage) {
+static std::vector<uint32_t> compile(const fs::path& path, const Stage& stage, bool is_web) {
 	std::vector<fs::path> seen;
 	const string source = "#version 450\n#extension GL_GOOGLE_cpp_style_line_directive : require\n"
-		"#define " + string(stage.macro) + "\n#line 1 \"" + path.filename().string() + "\"\n" + with_includes(path, seen);
+		"#define " + string(stage.macro) + (is_web ? "\n#define WEB" : "") + "\n#line 1 \"" + path.filename().string() + "\"\n" + with_includes(path, seen);
 	const char* text = source.c_str();
 
 	glslang::TShader shader(stage.glslang);
@@ -97,6 +98,45 @@ static std::vector<uint32_t> compile(const fs::path& path, const Stage& stage) {
 	return spirv;
 }
 
+// The names are what src/gpu_webgl.cpp looks for. The two stages can't have blocks of the same name, and find
+// each other's variables by their names.
+static string to_essl(const std::vector<uint32_t>& spirv, const fs::path& path, const Stage& stage) {
+	spirv_cross::CompilerGLSL glsl(spirv);
+	spirv_cross::CompilerGLSL::Options options;
+	options.es = true;
+	options.version = 300;
+	options.vertex.flip_vert_y = true; // the first row of a picture is the upper one, as everywhere else
+	options.fragment.default_float_precision = options.fragment.default_int_precision = spirv_cross::CompilerGLSL::Options::Highp;
+	glsl.set_common_options(options);
+
+	const bool is_vertex = stage.glslang == EShLangVertex;
+	const string prefix = is_vertex ? "vertex_" : "fragment_";
+	const auto resources = glsl.get_shader_resources();
+	const auto numbered = [&](const spirv_cross::Resource& r, spv::Decoration number) { return std::to_string(glsl.get_decoration(r.id, number)); };
+	for (const auto& r : resources.uniform_buffers) {
+		glsl.set_name(r.base_type_id, prefix + "uniforms_" + numbered(r, spv::DecorationBinding));
+	}
+	for (const auto& r : resources.sampled_images) {
+		glsl.set_name(r.id, prefix + "texture_" + numbered(r, spv::DecorationBinding));
+	}
+	for (const auto& r : is_vertex ? resources.stage_outputs : resources.stage_inputs) {
+		glsl.set_name(r.id, "between_" + numbered(r, spv::DecorationLocation));
+	}
+	const string source = glsl.compile();
+
+	// a browser would only say so when the game runs
+	if (source.find("#extension") != string::npos) {
+		throw std::runtime_error(path.string() + ": needs what WebGL 2 doesn't have:\n" + source.substr(0, source.find("void main()")));
+	}
+	const char* text = source.c_str();
+	glslang::TShader shader(stage.glslang);
+	shader.setStrings(&text, 1);
+	if (!shader.parse(GetDefaultResources(), 300, EEsProfile, false, false, EShMsgDefault)) {
+		throw std::runtime_error(path.string() + ", for WebGL 2:\n" + shader.getInfoLog() + source);
+	}
+	return source;
+}
+
 static void write_bytes(std::ostream& out, const string& name, const void* data, size_t size) {
 	out << "alignas(4) inline constexpr uint8_t " << name << "[] = {";
 	for (size_t i = 0; i < size; i++) {
@@ -105,9 +145,9 @@ static void write_bytes(std::ostream& out, const string& name, const void* data,
 	out << "\n};\n";
 }
 
-static void write_shader(std::ostream& out, const fs::path& path) {
+static void write_shader(std::ostream& out, const fs::path& path, bool is_web) {
 	const auto& stage = STAGES.at(path.extension().string());
-	const auto spirv = compile(path, stage);
+	const auto spirv = compile(path, stage, is_web);
 
 	spirv_cross::CompilerMSL msl(spirv);
 	spirv_cross::CompilerMSL::Options options;
@@ -165,9 +205,13 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return toupper(c); });
 
 	std::stringstream info;
-	info << "inline constexpr GpuShader " << name << " {\n\t.name = \"" << path.filename().string() << "\", .stage = " << stage.sdl << ",\n"
-		<< "\t.spirv = " << name << "_SPIRV, .spirv_size = sizeof " << name << "_SPIRV, .msl = " << name << "_MSL, .msl_size = sizeof " << name << "_MSL,\n"
-		<< "\t.samplers = " << samplers.size() << ", .uniforms = " << uniforms.size() << ",\n"
+	info << "inline constexpr GpuShader " << name << " {\n\t.name = \"" << path.filename().string() << "\", .stage = " << stage.sdl << ",\n";
+	if (is_web) {
+		info << "\t.essl = " << name << "_ESSL,\n";
+	} else {
+		info << "\t.spirv = " << name << "_SPIRV, .spirv_size = sizeof " << name << "_SPIRV, .msl = " << name << "_MSL, .msl_size = sizeof " << name << "_MSL,\n";
+	}
+	info << "\t.samplers = " << samplers.size() << ", .uniforms = " << uniforms.size() << ",\n"
 		<< "\t.uniform_sizes = {";
 	for (const auto& r : uniforms) {
 		info << msl.get_declared_struct_size(msl.get_type(r.base_type_id)) << ", ";
@@ -188,15 +232,22 @@ static void write_shader(std::ostream& out, const fs::path& path) {
 	}
 	info << "},\n};\n\n";
 
-	const string source = msl.compile();
-	write_bytes(out, name + "_SPIRV", spirv.data(), spirv.size() * sizeof(uint32_t));
-	write_bytes(out, name + "_MSL", source.c_str(), source.size() + 1); // SDL wants its zero
+	if (is_web) {
+		out << "inline constexpr char " << name << "_ESSL[] = R\"essl(" << to_essl(spirv, path, stage) << ")essl\";\n";
+	} else {
+		const string source = msl.compile();
+		write_bytes(out, name + "_SPIRV", spirv.data(), spirv.size() * sizeof(uint32_t));
+		write_bytes(out, name + "_MSL", source.c_str(), source.size() + 1); // SDL wants its zero
+	}
 	out << info.str();
 }
 
 int main(int argc, char** argv) {
+	const bool is_web = argc > 1 && string(argv[1]) == "--web";
+	argc -= is_web;
+	argv += is_web;
 	if (argc < 3) {
-		fprintf(stderr, "usage: open-ysf-shaders <out.h> <name.vert|name.frag>...\n");
+		fprintf(stderr, "usage: open-ysf-shaders [--web] <out.h> <name.vert|name.frag>...\n");
 		return 1;
 	}
 	glslang::InitializeProcess();
@@ -204,7 +255,7 @@ int main(int argc, char** argv) {
 		std::stringstream out;
 		out << "// made of src/shaders by tools/shaders, don't edit. Include gpu.h before\n#pragma once\n\nnamespace shaders {\n\n";
 		for (int i = 2; i < argc; i++) {
-			write_shader(out, argv[i]);
+			write_shader(out, argv[i], is_web);
 		}
 		out << "}\n";
 		std::ofstream(argv[1], std::ios::binary) << out.str();
