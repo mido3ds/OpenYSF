@@ -130,15 +130,26 @@ holds. The new part begins there.
 - That only counts once a half is beyond its own critical angle, before that all of it is 0. The first of the two may stall while the middle of the wing still flies.
 - Below the stall that damps a roll. Beyond it the wing that goes down loses more lift, so it goes on: that is the spin. No state says
   "is in a spin", it follows from the two halves.
+- A half that has stalled gets the drag of a plate while its lift decays (`CLDECAY1`): the force is as strong as before, but right across it. With the drag of a wing that
+  flies there is no spin but a dive in circles, which got as fast as 2.6 times the stall speed. Now it's 1.3 to 1.9 times and stays so, also after 40 seconds and with full
+  throttle. Only a B747 never gets deep into the stall: after 30 seconds of full stick and rudder it's in a dive, and then flies again at 2.4 times that speed with 5 g.
+- The nose and the tail are heavy and want away from the axis of a spin, so they lift the nose. That is Euler's equation for the pitch, it needs no number. Together with
+  the drag it holds the wings beyond the stall for as long as one wants, and the nose goes around the horizon. An F-15C turns once in 2.8 seconds then. The real one needed about 3
+  (NASA CR-3479, page 12), and a model of it 5 in a slower spin (NASA TN D-8052, page 24). But they lay flatter, 75 and 61 degrees from their way and not 32.
 - With more of the wing stalled ailerons do less, and may turn it the wrong way. They need no factor for that: the half whose aileron goes down has the greater
-  angle of attack, so it stalls deeper. The rudder keeps a part of its effect, else nobody gets out: what it can do at that speed anyway.
-- What damps the roll without the wings is guessed, as strong as `CROLLMAN`. It's the same with the ailerons in the middle and beside it, because
+  angle of attack, so it stalls deeper. Between `MANESPD1` and `MANESPD2` that is less, as much as they do less there. The rudder keeps a part of its effect, else
+  nobody gets out: what it can do at that speed anyway.
+- What damps the roll without the wings is guessed, twice as strong as `CROLLMAN`. It's the same with the ailerons in the middle and beside it, because
   a mouse leaves them a little beside it, and also below `MANESPD1`. Where thrust turns an aircraft after a stall (`PSTM*`) it does that as before.
+- How much the fin holds of the turn around the flight path is guessed too: 5% as long as the rudder is held into the spin or the stick back, and half of it when one lets go.
+  With 5% in both an A-6 goes on spinning then, and with full throttle a P-51 does too. With half of it while the stick is back no wing drops by the stick alone.
 - Perfect symmetry never drops a wing, and keys are perfectly symmetric. So each aircraft hangs a little to the left, as if it was rigged
   badly, 0.3 degrees more at the left half and less at the right one. Before the stall that does nothing.
 - **Recovery**: rudder against the turn and stick forward ends it quickly. To let go of all keys ends it too, more slowly, and at once in
   trainers and light aircraft.
-- `_trim_follow()` does nothing while the wings are stalled. Else it would pull the stick back for the player and hold him in the spin. And the trim asks for
+- The stick forward asks for 70% of the negative critical angle at most. Else who holds it there after a spin begins the next one, upside down. The rest is what a full rudder
+  takes from one half.
+- `_trim_follow()` goes back to the middle while the wings are stalled. Else it would hold the player in the spin by what it had pulled before. And the trim asks for
   80% of the critical angle at most, or a B747 without thrust stalls when nobody holds the stick. After the spin it goes on with the dive, the player has to pull
   out.
 - **Who can stall**: 80 of the 88 original files let the stick go beyond the stall (`MXIPTAOA` above `CRITAOAP`). Our file of a type with a
@@ -199,7 +210,11 @@ They already ask the flight model what an aircraft can do (`aircraft_stall_speed
 - `pilot_steer()` counts on the springs of `_turn()`. It has to know that they are weaker with loads, and that the roll depends on the speed.
 - Who pulls up from a dive has to begin earlier in a big aircraft, whose nose follows the stick seconds later.
 - It adds the rudder against the pull of the propeller, and keeps the stick below the stall in gusts too: it asks for 85% of the critical angle at most, and for
-  less while it rolls, as much as the half that goes down has more. Gusts of 5 m/s stall none of the first ten types, those of 10 m/s a C172.
+  less while it rolls, as much as the half that goes down has more. It also rolls no harder than that half can stand. Gusts of 5 m/s stall none of the first ten types.
+- Where a stronger gust stalls it and a wing drops, the ailerons go with that wing until it flies again. Against it they would hold it in a spin.
+- What it can climb is through the air. In air that sinks faster it sinks too, and doesn't get slower and slower.
+- In a fight it bends a steep climb down while it still has the speed for that, and it pulls hard when the ground ahead is nearer than a gentle climb can clear. It looks at the
+  ground each half second of its way, because a ridge fits between 2 and 4 seconds. A wingman who follows his leader in a dive pulls up by himself.
 - Who fights near a mountain has to know how wide his circle is. The wings also carry him in it, so of 1.3 g only 0.8 turn him.
 - Pilots who wait for thrust have to give throttle earlier, most of all in a landing that goes wrong and in a formation.
 - `Pilot::returns_to_base` and the fuel for that have to fit the real consumption.
@@ -216,7 +231,9 @@ Retuning them is the largest risk of all this. A pilot never gets other physics 
 - `test_realism.cpp`, with the fixtures: files laid over others, the switch and when it counts, thrust and fuel by altitude, a loaded aircraft that
   rolls slower, wind by height, still air that stays still, a hill, the swing at take-off, the power of a hover, vortex ring, autorotation.
 - **Spin**, with a stick that goes beyond the stall: full stick and rudder at the stall make at least two turns within 20 seconds, but not a B747 or a C-130,
-  which are too heavy for that. Rudder against it and stick forward end it within two more, and so does letting go. With a limiter the stick alone never stalls it.
+  which are too heavy for that. The nose goes around too, and the airspeed stays below 1.7 times the stall speed. Rudder against it and stick forward end it within
+  two more turns, and so does letting go, of all types and with full throttle too. Who holds that for some seconds more doesn't stall again. With a limiter the
+  stick alone never stalls it, back or forward.
 - `test_assets_realism.cpp`, with the original files: a table of what each type can do, with its weight, altitude and source. Tested are the stall speed, the top
   speed at its best altitude, the first climb and the run to take off. The sustained turn of fighters and the top speed at the sea are tested where there is a source. Of
   helicopters it's the top speed, the climb and the highest hover. How fast it rolls and its angle in level flight are tested where a source has
@@ -254,6 +271,11 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
   the wings reach the allowed g. So it's 30% too slow below that and more than twice too fast in a dive. A P-51 fits.
 - How well the reach of the rotor in the models fits. AH-1 and AH-64 give 6.6 and 6.3 m. In UH-60 and V-107 the blades are children of the
   hub, which nobody has measured yet.
-- Whether ALPHAJET, AMX, HAWK, B-2, G4M and LANCASTER get out of a stall as they should. By their original numbers they fall slower than their controls need
-  (`MANESPD1`), hardly spin and take 6 to 10 seconds to fly again. Step 7 gives them numbers of ours.
+- How a light aircraft gets through a thunderstorm. None of 36 PIPER_ARCHER, C172 or ECLIPSE that circled 800 m high for three minutes was lost in gusts of 10 m/s, but where
+  the air sinks faster than it climbs an ECLIPSE came down to 73 m. ARCHER and ECLIPSE still have `CRITAOAM` of the original files, -5 degrees. So gusts from above stall
+  them early, and who holds the stick forward and the rudder against a spin for too long stalls them upside down.
+- Whether ALPHAJET, AMX, HAWK, B-2, G4M, LANCASTER, SU-22 and SU-24 get out of a stall as they should. By their original numbers they fall slower than their controls need
+  (`MANESPD1`), hardly spin and take 6 to 18 seconds to fly again. Step 7 gives them numbers of ours.
+- How to keep all fighting pilots off a mountain. Of 224 aircraft in 44 fights at SMALL_MAP one A-10 flew into it, which came out of a dive right in front of a slope that is steeper
+  than it can climb. With the switch off it's two.
 - How it feels. Tests can't tell, somebody has to fly it. Nobody has seen yet how much the view shakes, 0.3 degrees at most, or heard the rumble.
