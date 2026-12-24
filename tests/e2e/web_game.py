@@ -21,8 +21,9 @@ from web_run import Browser, Server  # noqa: E402
 
 class WebGame(Game):
     def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None, args=(), cut=None):
-        """like those of Game, but without assets it takes the ones that the page was built with. cut: name of a file whose download ends in the middle"""
-        if args or not headless:
+        """like those of Game, but without assets it takes the ones that the page was built with. cut: name of a file whose download ends in the middle.
+        Not headless: it draws to the page, and plays sound that nobody hears"""
+        if args:
             raise ValueError("the page doesn't know these")
         self.timeout = timeout
         self._page = Path(exe or os.environ["OPENYSF_WEB"]).resolve()
@@ -33,8 +34,8 @@ class WebGame(Game):
         self._commands, self._replies = queue.Queue(), queue.Queue()
         self._log_text = ""
         self._server = Server(self._handler())
-        query = {"control": 1, "size": f"{size[0]}x{size[1]}", "depth": {**os.environ, **(env or {})}.get("OPENYSF_DEPTH", "")}
-        self._browser = Browser(f"http://127.0.0.1:{self._server.server_port}/{self._page.name}?{urllib.parse.urlencode(query)}")
+        query = {"control": 1, **({"size": f"{size[0]}x{size[1]}"} if headless else {"window": 1}), "depth": {**os.environ, **(env or {})}.get("OPENYSF_DEPTH", "")}
+        self._browser = Browser(f"http://127.0.0.1:{self._server.server_port}/{self._page.name}?{urllib.parse.urlencode(query)}", size)
         try:
             self.command("help")
         except BaseException:

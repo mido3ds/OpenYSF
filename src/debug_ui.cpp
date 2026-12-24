@@ -54,7 +54,8 @@ static auto _template_combo(const char* label, const Templates& templates, mu::S
 	static void _renderer_frame_begin() { ImGui_ImplOpenGL3_NewFrame(); }
 	static void _renderer_draw(World& world, ImDrawData& data) {
 		gpu_show(world.canvas.target.picture.handle, window_drawable_size(world));
-		if (!world.headless) {
+		// it asks WebGL for all of its state first, and the page stands still until the GPU has caught up
+		if (!world.headless && data.CmdListsCount > 0) {
 			ImGui_ImplOpenGL3_RenderDrawData(&data);
 		}
 	}

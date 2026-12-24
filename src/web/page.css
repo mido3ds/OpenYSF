@@ -41,6 +41,9 @@ html, body {
 	transform: translateX(-50%);
 	padding: 0 8px;
 	background: #10161dcc;
+	font-size: 13px;
+	text-align: center;
+	white-space: pre-wrap;
 	font-variant-numeric: tabular-nums;
 	pointer-events: none;
 }

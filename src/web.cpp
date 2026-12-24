@@ -1,5 +1,7 @@
 #include "web.h"
 
+#include <bit>
+
 #include <emscripten.h>
 #include <emscripten/eventloop.h>
 
@@ -88,6 +90,20 @@ void web_begin(World& self, void (*frame_of_game)(World&)) {
 	}
 	emscripten_runtime_keepalive_push(); // the game goes on when main() returns
 	_prepare(nullptr);
+}
+
+int web_audio_frames() {
+	// The page mixes the sound between two pictures, and it cracks when one takes longer than what was mixed before
+	constexpr float SECONDS = 0.08f;
+	const int rate = EM_ASM_INT({
+		if (!globalThis.AudioContext) {
+			return 48000;
+		}
+		const context = new AudioContext();
+		context.close();
+		return context.sampleRate;
+	});
+	return std::bit_ceil((unsigned) (SECONDS * rate)) / 2; // SDL takes twice as many
 }
 
 glm::ivec2 web_phone_pixels() {

@@ -1,8 +1,8 @@
 // The page around the game: loads it, says what is wrong, and hands it commands.
 //
-// ?control      a script gives the commands of --control, see tests/e2e/web_game.py. With ?size=<w>x<h>
+// ?control      a script gives the commands of --control, see tests/e2e/web_game.py. With ?size=<w>x<h>, or ?window to see it on the page
 // ?depth=slow   draw as browsers without EXT_clip_control have to, see gpu_webgl.cpp
-// ?fps          show the pictures of the last second, and the longest time between two of them
+// ?fps          show the pictures of the last second, the longest time between two of them, and what the script and the GPU need for one
 const query = new URLSearchParams(location.search);
 const is_controlled = query.has("control");
 const element = id => document.getElementById(id);
@@ -113,7 +113,7 @@ globalThis.Module = {
 
 async function game_load() {
 	if (is_controlled) {
-		Module.arguments.push("--control", "--headless", "--size", query.get("size") ?? "640x480");
+		Module.arguments.push("--control", ...query.has("window") ? [] : ["--headless", "--size", query.get("size") ?? "640x480"]);
 	}
 	const files = is_controlled ? await control_files() : null;
 	if (files) {
@@ -137,15 +137,40 @@ async function game_load() {
 
 function fps_show() {
 	element("fps").hidden = false;
+	const gl = GL.currentContext.GLctx;
+	const gpu = gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info")?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+	const slow_depth = gl.getExtension("EXT_clip_control") ? "" : ", slow depth";
+	const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"); // Safari and phones don't have it
+	let script = 0, script_begin = 0, query = null, is_open = false, gpu_ms = "?";
+	MainLoop.preMainLoop.push(() => {
+		script_begin = performance.now();
+		if (timer && !query) {
+			query = gl.createQuery();
+			gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+			is_open = true;
+		}
+	});
+	MainLoop.postMainLoop.push(() => {
+		if (is_open) {
+			gl.endQuery(timer.TIME_ELAPSED_EXT);
+			is_open = false;
+		} else if (query && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) {
+			gpu_ms = (gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6).toFixed(1);
+			gl.deleteQuery(query);
+			query = null;
+		}
+		script += performance.now() - script_begin;
+	});
 	let begin = performance.now(), last = begin, count = 0, longest = 0;
 	requestAnimationFrame(function frame(now) {
 		count++;
 		longest = Math.max(longest, now - last);
 		last = now;
 		if (now - begin >= 1000) {
-			element("fps").textContent = `${Math.round(count * 1000 / (now - begin))} fps, longest ${Math.round(longest)} ms`;
+			element("fps").textContent = `${Math.round(count * 1000 / (now - begin))} fps, longest ${Math.round(longest)} ms, `
+				+ `script ${(script / count).toFixed(1)} ms, GPU ${gpu_ms} ms\n${Module.canvas.width}x${Module.canvas.height}, ${gpu}${slow_depth}`;
 			begin = now;
-			count = longest = 0;
+			count = longest = script = 0;
 		}
 		requestAnimationFrame(frame);
 	});

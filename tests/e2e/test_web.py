@@ -53,6 +53,35 @@ class TestWeb(unittest.TestCase):
             game.screenshot(Path(directory) / "picture.png")
             self.assertLessEqual(game.script("links"), 1, "but the one of ImGui")
 
+    def test_never_waits_for_the_graphics_in_a_flight(self):
+        # each question to WebGL stops the page until the graphics have done all that they were told before, and the sound stops with it
+        with harness.fixture_game(headless=False) as game:
+            game.command("spawn", "TEST_PLANE")
+            game.step(5)
+            game.script("""(() => {
+                const gl = GL.currentContext.GLctx;
+                globalThis.questions = [];
+                for (const name of ["getParameter", "getError", "readPixels", "checkFramebufferStatus", "finish"]) {
+                    const ask = gl[name].bind(gl);
+                    gl[name] = (...args) => { questions.push(`${name} ${args[0]}`); return ask(...args); };
+                }
+            })()""")
+            game.step(10)
+            self.assertEqual(game.script("questions"), [])
+
+    def test_flat_values_come_from_the_first_vertex(self):
+        with harness.fixture_game() as game:  # Direct3D and Metal have no other way, and are slow when they have to pretend
+            self.assertTrue(game.script("""(() => {
+                const gl = GL.currentContext.GLctx, extension = gl.getExtension("WEBGL_provoking_vertex");
+                return gl.getParameter(extension.PROVOKING_VERTEX_WEBGL) === extension.FIRST_VERTEX_CONVENTION_WEBGL;
+            })()"""))
+
+    def test_sound_survives_a_slow_frame(self):
+        with harness.fixture_game(headless=False) as game:  # who draws also mixes the sound
+            seconds = game.script("Module.SDL3.audio_playback.scriptProcessorNode.bufferSize / Module.SDL3.audioContext.sampleRate")
+            self.assertGreater(seconds, 0.08)
+            self.assertLess(seconds, 0.2, "one hears that it comes too late")
+
     def test_goes_on_when_the_browser_refuses_something(self):
         with harness.fixture_game() as game:  # as it does with the mouse
             game.script("void Promise.reject(new Error('refused'))")

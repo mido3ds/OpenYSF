@@ -155,6 +155,12 @@ mu::Str gpu_init(SDL_Window* window) {
 	}
 	g.context = context;
 	g.has_window = window != nullptr;
+	// All corners of a triangle have the same `flat` values, so take them from the first one, as Direct3D and Metal do. Pretending that it's the
+	// last one is slow there.
+	EM_ASM({
+		const extension = GLctx.getExtension("WEBGL_provoking_vertex");
+		extension?.provokingVertexWEBGL(extension.FIRST_VERTEX_CONVENTION_WEBGL);
+	});
 	const char* depth_env = getenv("OPENYSF_DEPTH"); // `slow` draws as browsers without them, to test that way with any other
 	const bool slow_depth = depth_env && mu::StrView(depth_env) == "slow";
 	g.has_clip_control = !slow_depth && emscripten_webgl_enable_EXT_clip_control(context);

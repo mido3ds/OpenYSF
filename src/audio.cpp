@@ -3,6 +3,9 @@
 #include <algorithm>
 
 #include "math.h"
+#ifdef __EMSCRIPTEN__
+#include "web.h"
+#endif
 
 constexpr float SPEED_OF_SOUND = 340; // m/s
 constexpr float DISTANCE_MAX = 10000; // m, nothing is heard from farther away
@@ -221,7 +224,12 @@ void audio_device_init(AudioDevice* self) {
 	};
 
 	self->mixer.voices.reserve(2 * AUDIO_VOICES_MAX);
-	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, mu::str_tmpf("{}", AUDIO_STREAM_SIZE).c_str());
+#ifdef __EMSCRIPTEN__
+	const int frames = web_audio_frames();
+#else
+	const int frames = AUDIO_STREAM_SIZE;
+#endif
+	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, mu::str_tmpf("{}", frames).c_str());
 	self->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, callback, self);
 	if (self->stream == nullptr) {
 		mu::log_warning("no sound, failed to open the audio device: {}", SDL_GetError());

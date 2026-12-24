@@ -9,5 +9,8 @@ struct World;
 // The last thing that main() does. Compiles all shaders, then `frame` is called for each picture of the page, or scripts have control.
 void web_begin(World& world, void (*frame)(World&));
 
+// how many frames of sound SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES has to ask for
+int web_audio_frames();
+
 // how big the page is if the first pointer of this device is a finger, otherwise 0
 glm::ivec2 web_phone_pixels();
