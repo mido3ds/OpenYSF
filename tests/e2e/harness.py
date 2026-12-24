@@ -25,21 +25,28 @@ REALISTIC = os.environ.get("OPENYSF_REALISTIC", "0")
 os.environ.pop("OPENYSF_CONFIG_DIR", None)  # the options of the user stay out of the tests, and what tests set out of them
 
 
-def _arguments(args=()):
-    """of the command line, the last one of a kind counts"""
-    return ["--realistic", REALISTIC, *args]
+def _game(args=(), env=None, **kwargs):
+    """flies as REALISTIC says if neither args nor the options of the user do"""
+    if env and "OPENYSF_CONFIG_DIR" in env:
+        settings = Path(env["OPENYSF_CONFIG_DIR"]) / "settings.cfg"
+        if not settings.exists():
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            settings.write_text(f"realistic_flight {'true' if REALISTIC == '1' else 'false'}\n")
+    else:
+        args = ["--realistic", REALISTIC, *args]  # the last one of a kind counts
+    return Game(args=args, env=env, **{"size": (320, 240), **kwargs})
 
 
 def fixture_game(args=(), **kwargs):
     """the game with the made up data of tests/fixtures"""
-    return Game(args=_arguments(args), **{"assets": FIXTURES, "size": (320, 240), **kwargs})
+    return _game(args, **{"assets": FIXTURES, **kwargs})
 
 
 def original_game(args=(), **kwargs):
     """The game with the user's own YSFLIGHT files, skips the test without them.
     Keep these tests in files of their own (test_assets_*.py), so that ctest reports the file as skipped."""
     try:
-        return Game(args=_arguments(args), **{"size": (320, 240), **kwargs})
+        return _game(args, **kwargs)
     except GameError as err:
         if "OpenYSF needs the data files of YSFLIGHT" in str(err):
             raise unittest.SkipTest("no YSFLIGHT files, set OPENYSF_ASSETS_DIR") from None

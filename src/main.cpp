@@ -1,4 +1,5 @@
 #include "world.h"
+#include "config.h"
 #include "net_launch.h"
 
 static int _usage() {
@@ -10,8 +11,8 @@ static int _usage() {
 		"  -intercept <aircraft> <scenery> <stealth 0|1> <escort 0|1> <heavy bombers 0|1> <bombs 0|1> <enemies 1-5> <wingmen 0-2>\n"
 		"  --headless  hidden window, no sound, draws to a picture of the given size\n"
 		"  --control   obey commands from stdin, one per line, send `help` to list them\n"
-		"  --realistic 0|1  aircraft fly as real ones, 1 if not given. Only with --headless, --control or --dedicated, which don't read\n"
-		"              the options of the user, all others have it in the menu\n"
+		"  --realistic 0|1  aircraft fly as real ones, 1 if not given. Only for games that don't read the options of the user, because all\n"
+		"              others have it in the menu: --dedicated, and --headless or --control without the environment variable OPENYSF_CONFIG_DIR\n"
 	);
 	fmt::print(stderr, "{}", NET_LAUNCH_USAGE);
 	return 1;
@@ -88,7 +89,7 @@ int main(int argc, char* argv[]) {
 	if (size_given && !world.headless) {
 		return _usage();
 	}
-	if (realistic_given && !world.headless && !world.controlled && multiplayer.what != NetLaunch::DEDICATED) {
+	if (realistic_given && !config_dir(world).empty() && multiplayer.what != NetLaunch::DEDICATED) {
 		return _usage();
 	}
 

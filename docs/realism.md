@@ -51,7 +51,8 @@ client isn't touched, so his next own flight is as he likes it. `NET_VERSION` be
 
 For scripts there is `set settings.realistic_flight`, which counts from the next `load-scenery` on, and `realistic` in `state`.
 The option `--realistic 0|1` of the command line is for games that don't read the options of the user (`--headless`, `--control` and
-`--dedicated`): their first flight has begun before anybody can set something, and a dedicated server has no menu at all.
+`--dedicated`): their first flight has begun before anybody can set something, and a dedicated server has no menu at all. With
+`OPENYSF_CONFIG_DIR` the first two read them after all, so they refuse the option as any other game does, and `settings.cfg` decides.
 
 ## Numbers: `realism/aircraft/*.dat`
 

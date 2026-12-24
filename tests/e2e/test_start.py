@@ -149,6 +149,21 @@ class Start(unittest.TestCase):
             with self.subTest(args=args), harness.Game(assets=harness.FIXTURES, size=(64, 48), args=args) as game:
                 self.assertEqual(game.state()["realistic"], realistic)
 
+    def test_realistic_flight_is_one_of_the_options_of_the_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "settings.cfg"
+            env = {"OPENYSF_CONFIG_DIR": directory}
+            for value in ("false", "true"):
+                settings.write_text(f"realistic_flight {value}\n")
+                for option in "01":  # it would do nothing, or stay for his later flights
+                    done = run("--headless", "--control", "--realistic", option, env=env)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn(b"usage", done.stderr)
+                self.assertEqual(settings.read_text(), f"realistic_flight {value}\n")
+                with harness.Game(assets=harness.FIXTURES, size=(64, 48), env=env) as game:
+                    self.assertEqual(game.state()["realistic"], value == "true")
+                self.assertIn(f"realistic_flight {value}\n", settings.read_text())
+
     def test_bad_arguments(self):
         for args in (["--headless", "--realistic"], ["--headless", "--realistic", "2"], ["--realistic", "1"], ["--what"], ["--assets"], ["--headless", "--size"], ["--headless", "--size", "0x10"],
                      ["--headless", "--size", "10"], ["--headless", "--size", "10x10x10"], ["--size", "100x100"]):
