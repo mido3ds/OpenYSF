@@ -707,14 +707,14 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	const float sideslip_excess = sideslip - clamp(sideslip, -maneuver.yaw_input_max, maneuver.yaw_input_max);
 	auto& omega = self.angular_velocity;
 	if (halves.stalled) {
-		// The dampers below hold the nose where it is, but a stalled wing turns the aircraft around its way through the air.
+		// The dampers below hold the nose where it is, but a stalled wing turns the aircraft around its way through the air. Not where thrust
+		// turns it: without its damper that would get faster and faster, up to 4 turns in a second for an F-22.
 		const auto way = glm::inverse(self.orientation) * air_velocity / std::max(speed, 1.0f);
-		const auto around = glm::dot(omega, way) * way;
+		const auto around = (1 - hover) * glm::dot(omega, way) * way;
 		// shortcut: guessed, what is left to damp the roll without the wings. With twice as much hardly anybody spins, and without it a C172
 		// never gets out again. It doesn't ask where the stick is, because the mouse leaves that a little beside the middle.
-		const float body_damper = turning.roll_damper * effect;
-		omega += DT * wings * glm::vec3{turning.pitch_damper * around.x, turning.yaw_damper * around.y + halves.yaw, halves.roll}
-			- DT * glm::vec3{0, 0, body_damper * omega.z};
+		const float body = -turning.roll_damper * omega.z;
+		omega += DT * wings * glm::vec3{turning.pitch_damper * around.x, turning.yaw_damper * around.y + halves.yaw, halves.roll + body};
 	}
 	omega += DT * (contact.angular_accel + glm::vec3 {
 		turning.pitch_spring * glm::radians(effect * (aoa_target - aoa) - tail * aoa_excess)

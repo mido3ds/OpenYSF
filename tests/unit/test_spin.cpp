@@ -123,6 +123,21 @@ TEST_SUITE_REALISTIC(test_spin_backwards) {
 	}
 }
 
+// Where thrust turns it (PSTM*, as in an F-22) it does so with that rate, whatever the wings do.
+TEST_SUITE_REALISTIC(test_spin_on_thrust) {
+	World world {};
+	auto& self = _slow(world, 6000);
+	self.controls.throttle = self.engine.speed_percent = 1;
+	self.maneuver.hover_speeds = {200, 300};
+	self.maneuver.hover_omega = glm::radians(glm::vec3{90, 90, 90});
+	float fastest = 0;
+	for (int i = 0; i < 20 * 60; i++) {
+		_fly(world, SIM_DT / 2, -1, -1);
+		fastest = std::max(fastest, glm::length(self.angular_velocity));
+	}
+	mu_test(fastest < 4);
+}
+
 // with the switch off nobody spins, both halves are always the same
 TEST_SUITE(test_spin_off) {
 	World world {};
