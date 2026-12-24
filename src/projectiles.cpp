@@ -264,7 +264,8 @@ bool aircraft_bomb_impact(const World& world, const Aircraft& self, WeaponKind k
 	float ground = 0, look_again = 0;
 	for (float secs = 0; secs < 60; secs += STEP) {
 		if (secs >= look_again) { // it's slow, and the ground doesn't change much in half a second
-			ground = position.y + wind_height_at(world, position);
+			const float height = wind_height_at(world, position);
+			ground = height < WIND_FREE_HEIGHT ? position.y + height : INFINITY; // it isn't asked how far exactly
 			look_again = secs + 0.5f;
 		}
 		const auto from = position;
