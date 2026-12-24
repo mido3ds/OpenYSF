@@ -149,6 +149,31 @@ TEST_SUITE(test_spin_off) {
 	mu_test(std::abs(turns) < 1);
 }
 
+// The trim leaves a stalled wing alone, and never asks for more than one that flies.
+TEST_SUITE_REALISTIC(test_spin_trim) {
+	World world {};
+	auto& self = _slow(world, 6000);
+	world.camera.aircraft = &self;
+	mu_test(self.trims_itself);
+	const float speed = self.velocity.z;
+	const auto trimmed = [&](float aoa) { // what one step does to a trim of 0
+		self.orientation = {1, 0, 0, 0};
+		self.angular_velocity = {};
+		self.velocity = speed * glm::vec3{0, std::sin(glm::radians(aoa)), std::cos(glm::radians(aoa))};
+		self.controls.trim = self.controls.elevator = 0;
+		self.climb_held = 0;
+		sim_advance(world, SIM_DT);
+		return self.controls.trim;
+	};
+	mu_test(trimmed(10) != 0 && self.climb_held);
+	mu_test(trimmed(25) == 0 && !self.climb_held);  // CRITAOAP 20
+	mu_test(trimmed(-20) == 0 && !self.climb_held); // CRITAOAM -15
+
+	// as in a B747, where 80% of what the stick can ask for is beyond the stall
+	self.maneuver.pitch_input_max = 40;
+	mu_test(almost_equal(aircraft_stick_aoa(self, -aircraft_trim_for_aoa(self, 90)), 0.8f * 20));
+}
+
 // Those of the first ten types that stall by the stick. B747 and C-130 are too heavy to turn twice in that time, F-16 has a limiter.
 TEST_SUITE_REALISTIC(test_assets_spin) {
 	TEST_NEEDS_ASSETS();

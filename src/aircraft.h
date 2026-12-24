@@ -358,9 +358,10 @@ float aircraft_stall_speed(const Aircraft& self, float air_density);
 float aircraft_level_aoa(const Aircraft& self, float air_density, float load = 0);
 
 // degrees, the angle of attack that the stick asks for, 1 -> all the way back. And the trim (AircraftControls::trim) that holds one,
-// as far as TRIM_MAX lets it
+// as far as aircraft_trim_aoa_max() lets it, that is TRIM_MAX of what the stick can do, or of the stall if that comes first
 float aircraft_stick_aoa(const Aircraft& self, float stick_back);
 float aircraft_trim_for_aoa(const Aircraft& self, float aoa);
+float aircraft_trim_aoa_max(const Aircraft& self);
 // metres from the middle to where the air meets one half of the wing
 float aircraft_wing_half_middle(const Aircraft& self);
 

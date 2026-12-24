@@ -209,9 +209,15 @@ float aircraft_stick_aoa(const Aircraft& self, float stick_back) {
 	return stick_back * _stick_range(self, stick_back > 0);
 }
 
+float aircraft_trim_aoa_max(const Aircraft& self) {
+	const float stick = self.maneuver.pitch_input_max;
+	return TRIM_MAX * (self.is_realistic ? std::min(stick, self.cl_consts.aoa_crit_pos) : stick);
+}
+
 float aircraft_trim_for_aoa(const Aircraft& self, float aoa) {
 	const float range = _stick_range(self, aoa > 0);
-	return range > 0 ? -clamp(aoa / range, -TRIM_MAX, TRIM_MAX) : 0;
+	const float back_max = self.is_realistic ? aircraft_trim_aoa_max(self) / range : TRIM_MAX;
+	return range > 0 ? -clamp(aoa / range, -TRIM_MAX, back_max) : 0;
 }
 
 // See Aircraft::landing_gear, or the belly without the gear.
@@ -385,7 +391,7 @@ static void _controls_advance(Aircraft& self, float air_density) {
 	aircraft_controls_advance(self.controls, SIM_DT);
 	constexpr float SINK = 1; // m/s, a second later
 	if (self.controls.nozzle.actual < nozzle && self.velocity.y + self.acceleration.y > SINK && !aircraft_on_ground(self)
-		&& aircraft_level_aoa(self, air_density) > TRIM_MAX * self.maneuver.pitch_input_max) {
+		&& aircraft_level_aoa(self, air_density) > aircraft_trim_aoa_max(self)) {
 		self.controls.nozzle.actual = nozzle;
 	}
 }
