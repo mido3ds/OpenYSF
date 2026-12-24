@@ -77,7 +77,7 @@ TEST_SUITE(test_audio_buffers_are_equally_loud) {
 }
 
 TEST_SUITE(test_audio_made_up_sounds) {
-	for (const auto& audio : {audio_buffer_wind(), audio_buffer_motor()}) {
+	for (const auto& audio : {audio_buffer_wind(), audio_buffer_rumble(), audio_buffer_motor()}) {
 		AudioMixer mixer {};
 		mixer.voices.push_back(AudioVoice { .audio = &audio, .is_loop = true, .key = 1, .gains = {1, 1} });
 		const auto out = _render(mixer, 2 * audio.samples.size() / AUDIO_STREAM_SIZE + 1);

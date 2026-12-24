@@ -53,6 +53,7 @@ static void _draw_game(World& world) {
 	ui_toggle(ui, "Land anywhere", settings.can_land_anywhere, settings.handle_collision && decides);
 	ui_toggle(ui, "Break by too many g", settings.overstress, decides);
 	ui_toggle(ui, "Black-out by high g", settings.hud.blackout);
+	ui_toggle(ui, "Shaking near a stall", settings.buffet_shake);
 	ui_toggle(ui, "Traffic of the scenery", settings.traffic, decides);
 	ui_number(ui, "Radar minimum height", settings.hud.radar_altitude_min, 0, 1000, "%.0f m", decides);
 }

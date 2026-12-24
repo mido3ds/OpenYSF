@@ -244,6 +244,7 @@ struct Aircraft {
 		float side;   // to the right
 		float ground; // of all wheels, away from the ground
 		float dynamic; // pressure of the air that comes from the front, on all of the wing
+		float buffet;  // 0..1 and not newtons, how much the air shakes it before and in a stall
 	} forces;
 
 	// in kg

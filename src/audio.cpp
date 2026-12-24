@@ -64,7 +64,8 @@ AudioBuffer audio_buffer_from_wav(mu::StrView filename) {
 	return self;
 }
 
-AudioBuffer audio_buffer_wind() {
+// noise that repeats without a seam, with less of the high tones the smaller `share` (0..1) is
+static AudioBuffer _audio_buffer_noise(mu::StrView name, float share) {
 	constexpr int LENGTH = 3 * AUDIO_FREQUENCY, OVERLAP = AUDIO_FREQUENCY / 2;
 	mu::Vec<float> noise(LENGTH + OVERLAP);
 	uint32_t random = 1;
@@ -72,12 +73,12 @@ AudioBuffer audio_buffer_wind() {
 	for (auto& s : noise) {
 		random = random * 1664525 + 1013904223; // Numerical Recipes
 		const float white = random / (float) UINT32_MAX * 2 - 1;
-		low += (white - low) * 0.15f; // air has more of the low tones
+		low += (white - low) * share;
 		s = low;
 	}
 
 	// what comes after the end fades into the beginning
-	AudioBuffer self { .file_path = "wind (made up)" };
+	AudioBuffer self { .file_path = mu::Str(name) };
 	self.samples.assign(noise.begin(), noise.begin() + LENGTH);
 	for (int i = 0; i < OVERLAP; i++) {
 		const float t = (float) i / OVERLAP;
@@ -85,6 +86,14 @@ AudioBuffer audio_buffer_wind() {
 	}
 	audio_buffer_normalize(self);
 	return self;
+}
+
+AudioBuffer audio_buffer_wind() {
+	return _audio_buffer_noise("wind (made up)", 0.15f); // air has more of the low tones
+}
+
+AudioBuffer audio_buffer_rumble() {
+	return _audio_buffer_noise("rumble (made up)", 0.02f); // below some 70 Hz
 }
 
 AudioBuffer audio_buffer_motor() {

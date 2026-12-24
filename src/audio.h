@@ -27,6 +27,7 @@ AudioBuffer audio_buffer_from_wav(mu::StrView filename);
 
 // that go on without a click when they are repeated
 AudioBuffer audio_buffer_wind();
+AudioBuffer audio_buffer_rumble();
 AudioBuffer audio_buffer_motor(); // of flaps
 
 // what makes a sound

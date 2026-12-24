@@ -83,6 +83,30 @@ TEST_SUITE(test_replay_shows_the_same_flight) {
 	mu_test(world.replay.speed == 0 && _is_same(_moment_of(world), moments.back())); // waits at the end
 }
 
+// the view shakes in a replay as it did in the flight
+TEST_SUITE_REALISTIC(test_replay_of_a_buffet) {
+	World world {};
+	airfield_world_init(world);
+	world.aircrafts[0].maneuver.pitch_input_max = 1.2f * world.aircrafts[0].cl_consts.aoa_crit_pos;
+	airfield_put_in_air(world.aircrafts[0], {0, -3000, 0}, 0, 80);
+	replay_clear(world);
+	mu::Vec<float> buffets;
+	for (int i = 0; i < 6 * 60; i++) {
+		world.aircrafts[0].controls.elevator = i > 60 && i < 240 ? -1 : 0;
+		sim_advance(world, SIM_DT);
+		buffets.push_back(world.aircrafts[0].forces.buffet);
+	}
+	mu_test(buffets[0] == 0 && *std::max_element(buffets.begin(), buffets.end()) == 1);
+
+	mu_test(replay_start(world));
+	constexpr int RECORDED = 3; // steps
+	for (int i = 1; i + RECORDED < (int) buffets.size(); i++) {
+		sim_advance(world, SIM_DT);
+		const auto [least, most] = std::minmax_element(buffets.begin() + std::max(i - RECORDED, 0), buffets.begin() + i + RECORDED + 1);
+		mu_test(world.aircrafts[0].forces.buffet > *least - 0.01f && world.aircrafts[0].forces.buffet < *most + 0.01f);
+	}
+}
+
 TEST_SUITE(test_replay_goes_on_where_the_flight_was) {
 	const auto fly = [](bool replays) {
 		World world {};

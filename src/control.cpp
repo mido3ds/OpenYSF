@@ -232,6 +232,7 @@ static const Property PROPERTIES[] = {
 	{"settings.instrument_panel", 1,  0, 1, WORLD_SETTER(world.settings.hud.panel = v[0] != 0)},
 	{"settings.indicated_airspeed", 1, 0, 1, WORLD_SETTER(world.settings.hud.indicated_airspeed = v[0] != 0)},
 	{"settings.blackout",         1,  0, 1, WORLD_SETTER(world.settings.hud.blackout = v[0] != 0)},
+	{"settings.buffet_shake",     1,  0, 1, WORLD_SETTER(world.settings.buffet_shake = v[0] != 0)},
 	{"settings.gunsight",         1,  0, 1, WORLD_SETTER(world.settings.hud.gunsight = v[0] != 0)},
 	{"settings.radar_altitude_min", 1, 0, 1e5, WORLD_SETTER(world.settings.hud.radar_altitude_min = v[0])}, // metres
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
@@ -562,6 +563,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "bank", attitude.bank);
 		out += '}';
 		_put(out, "angular_velocity", aircraft.angular_velocity);
+		_put(out, "buffet", aircraft.forces.buffet);
 		_open(out, "controls", '{');
 			_put(out, "throttle", controls.throttle);
 			_put(out, "afterburner", controls.afterburner);

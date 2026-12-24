@@ -46,6 +46,7 @@ TEST_SUITE(test_settings_file) {
 
 	mu_test(_parsed("volume 0.5").realistic_flight); // also for who has the file of an older version
 	mu_test(!_parsed("realistic_flight false").realistic_flight);
+	mu_test(_parsed("volume 0.5").buffet_shake && !_parsed("buffet_shake false").buffet_shake);
 	mu_test(_parsed("night true").default_hour == 0 && _parsed("night false").default_hour == 12); // of an older version
 
 	mu_test(settings_to_str(_parsed(mu::Str(100000, 'x'))) == settings_to_str(defaults));

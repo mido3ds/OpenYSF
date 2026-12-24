@@ -541,3 +541,40 @@ TEST_SUITE(test_views_of_an_aircraft_without_a_model) {
 		mu_test(glm::length(world.camera.position - plane.translation) < 1e5f); // and not infinite
 	}
 }
+
+// only the view from the cockpit, and nobody has to
+TEST_SUITE_REALISTIC(test_views_shake_in_a_buffet) {
+	World world {};
+	auto& plane = _views_world(world);
+	const auto shaken = [&](CameraMode mode, float buffet) { // degrees at most in a second
+		world.camera.mode = mode;
+		float most = 0;
+		for (int i = 0; i < 60; i++) {
+			world.sim.time += SIM_DT;
+			plane.forces.buffet = 0;
+			sys::camera_update(world);
+			const auto calm = world.camera.target_pos - world.camera.position;
+			plane.forces.buffet = buffet;
+			sys::camera_update(world);
+			most = std::max(most, glm::degrees(glm::length(world.camera.target_pos - world.camera.position - calm)));
+		}
+		return most;
+	};
+	const float all = shaken(CameraMode::Cockpit, 1), half = shaken(CameraMode::Cockpit, 0.5f);
+	mu_test(all > 0.1f && all < 0.5f && half > 0.4f * all && half < 0.6f * all);
+	mu_test(shaken(CameraMode::Cockpit, 0) == 0);
+	for (const auto mode : {CameraMode::Chase, CameraMode::Orbit, CameraMode::EXCAMERA}) {
+		mu_test(shaken(mode, 1) == 0);
+	}
+
+	// stands still when the time does
+	world.camera.mode = CameraMode::Cockpit;
+	plane.forces.buffet = 1;
+	sys::camera_update(world);
+	const auto target = world.camera.target_pos;
+	sys::camera_update(world);
+	mu_test(world.camera.target_pos == target);
+
+	world.settings.buffet_shake = false;
+	mu_test(shaken(CameraMode::Cockpit, 1) == 0);
+}

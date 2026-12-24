@@ -20,7 +20,7 @@ static Aircraft& _sounds_world(World& world, int others = 0) {
 		aircraft.engine.speed_percent = 0.5f;
 	}
 	for (const char* name : {
-		"burner", "touchdwn", "extendldg", "retractldg", "stallhorn", "gearhorn", "hit", "damage", "blast", "blast2", "wind", "motor",
+		"burner", "touchdwn", "extendldg", "retractldg", "stallhorn", "gearhorn", "hit", "damage", "blast", "blast2", "wind", "rumble", "motor",
 		"gun", "missile", "rocket", "bombsaway", "bang", "warning", "notice",
 	}) {
 		world.audio_buffers[name] = AudioBuffer { .samples = mu::Vec<float>(1000, 0.1f) };
@@ -340,4 +340,27 @@ TEST_SUITE(test_sounds_missing) {
 	plane.forces.ground = 1000;
 	_frame(world);
 	mu_test(world.audio_device.mixer.voices.empty());
+}
+
+TEST_SUITE(test_sounds_buffet) {
+	World world {};
+	auto& plane = _sounds_world(world, 1);
+	const auto rumble = [&] {
+		_frame(world);
+		for (const auto& voice : world.audio_device.mixer.voices) {
+			if (voice.audio == &world.audio_buffers["rumble"] && !voice.is_ending) {
+				return voice.source.gain;
+			}
+		}
+		return 0.0f;
+	};
+	mu_test(rumble() == 0);
+	world.settings.buffet_shake = false; // that is only for the eyes
+	plane.forces.buffet = 0.5f;
+	const float half = rumble();
+	plane.forces.buffet = 1;
+	mu_test(half > 0 && almost_equal(rumble(), 2 * half));
+	plane.forces.buffet = 0;
+	world.aircrafts[1].forces.buffet = 1; // nobody hears that of others
+	mu_test(rumble() == 0);
 }

@@ -668,6 +668,12 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 
 	const bool on_ground = contact.normal_accel > 0;
 
+	constexpr float BUFFET_BEGINS = 0.8f; // of the critical angle
+	constexpr float BUFFET_SPEED = 10;    // m/s
+	const float crit = aoa < 0 ? -c.aoa_crit_neg : c.aoa_crit_pos;
+	self.forces.buffet = self.is_realistic && !self.rotor.exists && !on_ground && speed > BUFFET_SPEED
+		? wings * _ramp(std::abs(aoa), BUFFET_BEGINS * crit, crit) : 0;
+
 	// 1 -> thrust turns the aircraft, where the air is too slow
 	float hover = 1 - effect;
 	if (maneuver.hover_speeds[1] > 0) {

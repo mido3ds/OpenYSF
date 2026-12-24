@@ -283,7 +283,9 @@ TEST_SUITE(test_network_rules_and_weather_of_the_server) {
 	party.server.environment.visibility = 3000;
 	party.server.wind = {5, 0, -3};
 	party.server.settings.mid_air_collision = false;
+	party.a.settings.buffet_shake = false; // that is his own
 	party.run(0.5);
+	mu_test(!party.a.settings.buffet_shake && !net_settings_of_user(party.a).buffet_shake && net_settings_of_user(party.a).mid_air_collision);
 	mu_test(party.a.environment.hour == 20.5f && party.a.environment.visibility == 3000 && party.a.wind == glm::vec3(5, 0, -3));
 	mu_test(!party.a.settings.mid_air_collision);
 

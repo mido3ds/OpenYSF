@@ -56,6 +56,7 @@ TEST_SUITE_REALISTIC(test_spin) {
 			const float spin = _fly(world, 20, -1, side);
 			mu_test(spin * side > 2);
 			mu_test(aircraft_angle_of_attack(self) > self.cl_consts.aoa_crit_pos);
+			mu_test(self.forces.buffet == 1);
 			float turns = 0, seconds = 0;
 			while (!_is_out(self) && seconds < 20) {
 				turns += _fly(world, SIM_DT, elevator, side * rudder, aileron);
@@ -138,13 +139,43 @@ TEST_SUITE_REALISTIC(test_spin_on_thrust) {
 	mu_test(fastest < 4);
 }
 
+TEST_SUITE_REALISTIC(test_spin_buffet) {
+	World world {};
+	auto& self = _slow(world);
+	const auto buffet_at = [&](float aoa) { // degrees
+		self.orientation = {1, 0, 0, 0};
+		self.angular_velocity = {};
+		self.velocity = 60.0f * glm::vec3{0, std::sin(glm::radians(aoa)), std::cos(glm::radians(aoa))};
+		sim_advance(world, SIM_DT);
+		return self.forces.buffet;
+	};
+	for (const float crit : {self.cl_consts.aoa_crit_pos, self.cl_consts.aoa_crit_neg}) {
+		mu_test(buffet_at(0.5f * crit) == 0 && buffet_at(0.78f * crit) == 0);
+		mu_test(buffet_at(0.9f * crit) > 0.3f && buffet_at(0.9f * crit) < 0.7f);
+		mu_test(buffet_at(1.2f * crit) == 1);
+	}
+	aircraft_damage(world, 0, 1e9f, DamageCause::GROUND, self.translation); // and a wreck has none
+	mu_test(self.damage.destroyed && self.forces.buffet == 0);
+}
+
+TEST_SUITE_REALISTIC(test_spin_buffet_on_the_ground) {
+	World world {};
+	fixture_world_init(world);
+	auto& self = world.aircrafts[0];
+	sim_advance(world, 1);
+	world.wind = {0, -10, -15}; // a gust from below
+	sim_advance(world, SIM_DT);
+	mu_test(aircraft_angle_of_attack(self) > self.cl_consts.aoa_crit_pos);
+	mu_test(aircraft_on_ground(self) && self.forces.buffet == 0);
+}
+
 // with the switch off nobody spins, both halves are always the same
 TEST_SUITE(test_spin_off) {
 	World world {};
 	auto& self = _slow(world);
 	_fly(world, 6, -1, 0);
 	mu_test(aircraft_angle_of_attack(self) > self.cl_consts.aoa_crit_pos);
-	mu_test(std::abs(_bank(self)) < 0.1f);
+	mu_test(self.forces.buffet == 0 && std::abs(_bank(self)) < 0.1f);
 	const float turns = _fly(world, 20, -1, -1);
 	mu_test(std::abs(turns) < 1);
 }

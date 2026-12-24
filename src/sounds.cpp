@@ -10,7 +10,7 @@ constexpr const char* SOUNDS[] = {
 };
 
 // loops of an aircraft, AudioLoop::key is made of one of them and the index of the aircraft
-enum class LoopKind { ENGINE, BURNER, MOTOR, STALL_HORN, GEAR_HORN, MISSILE_WARNING, WIND, COUNT };
+enum class LoopKind { ENGINE, BURNER, MOTOR, STALL_HORN, GEAR_HORN, MISSILE_WARNING, WIND, BUFFET, COUNT };
 
 static uint64_t _loop_key(LoopKind kind, int index) {
 	return 1 + (uint64_t) index * (uint64_t) LoopKind::COUNT + (uint64_t) kind;
@@ -86,6 +86,9 @@ static void _aircraft_loops(const World& world, int index, mu::Vec<AudioLoop>& l
 		constexpr float HORN_GAIN = 0.6f;
 		if (_stall_horn_is_on(self)) {
 			add(LoopKind::STALL_HORN, "stallhorn", { .gain = HORN_GAIN });
+		}
+		if (self.forces.buffet > 0) {
+			add(LoopKind::BUFFET, "rumble", { .gain = 0.5f * self.forces.buffet });
 		}
 		if (_gear_horn_is_on(world, self)) {
 			add(LoopKind::GEAR_HORN, "gearhorn", { .gain = HORN_GAIN });
@@ -182,6 +185,7 @@ namespace sys {
 		// load audio buffers
 		auto& buffers = world.audio_buffers;
 		buffers["wind"] = audio_buffer_wind();
+		buffers["rumble"] = audio_buffer_rumble();
 		buffers["motor"] = audio_buffer_motor();
 		for (const auto& file_path : dir_files(assets_path("sound"), "", ".wav")) {
 			auto base = mu::file_get_base_name(file_path);
