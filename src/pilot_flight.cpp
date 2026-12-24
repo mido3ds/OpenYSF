@@ -66,6 +66,17 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 			const float now = aircraft_angle_of_attack(self);
 			const float turns = glm::degrees(self.angular_velocity.x - path_omega.x);
 			aoa = now + (quickness * quickness * (aoa - now) - (2 * quickness - turning.pitch_damper) * turns) / spring;
+			if (self.is_realistic) {
+				// The half of the wing that goes down, or whose aileron does, stalls before the other one. So roll first and pull then.
+				// shortcut: both are guessed, parts of the critical angle
+				constexpr float HALF_MARGIN = 0.85f; // sideslip and gusts take some more
+				constexpr float ROLLING_MIN = 0.5f;  // what is left to pull with in any roll
+				const auto& c = self.cl_consts;
+				const float roll = std::abs(self.angular_velocity.z - controls.aileron * turning.roll_rate) * aircraft_wing_half_middle(self);
+				const float by_roll = glm::degrees(roll / std::max(state.airspeed, 1.0f));
+				aoa = clamp(aoa, std::min(HALF_MARGIN * c.aoa_crit_neg + by_roll, ROLLING_MIN * c.aoa_crit_neg),
+					std::max(HALF_MARGIN * c.aoa_crit_pos - by_roll, ROLLING_MIN * c.aoa_crit_pos));
+			}
 			aoa = clamp(aoa, aoa_min, aoa_max);
 		}
 		stick_back = aoa > 0 ? aoa / aoa_max : aoa_min < 0 ? -aoa / aoa_min : 0;

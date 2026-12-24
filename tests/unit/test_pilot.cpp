@@ -187,13 +187,13 @@ TEST_SUITE_TWICE(test_pilot_straight_and_circle) {
 	mu_test(!plane.damage.destroyed);
 }
 
-// who hunts somebody over a ridge that is too steep for him goes around it
-TEST_SUITE_TWICE(test_pilot_fights_near_ridge) {
+// x: metres, where the hunter begins
+static void _fight_near_ridge(float x) {
 	World world {};
 	airfield_world_init(world);
 	airfield_put_in_air(world.aircrafts[0], {15000, -900, 0}, 0, 60);
 	pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE, .position = {15000, 0, 0}, .altitude = 900, .speed = 60});
-	const int hunter = airfield_add_plane(world, 1, {11000, -300, 0}, 90, 60);
+	const int hunter = airfield_add_plane(world, 1, {x, -300, 0}, 90, 60);
 	world.aircrafts[hunter].engine.thrust_mili *= 0.35f;
 	world.aircrafts[hunter].engine.thrust_abrn = world.aircrafts[hunter].engine.thrust_mili;
 	airfield_load_gun(world.aircrafts[hunter], 3000);
@@ -206,6 +206,18 @@ TEST_SUITE_TWICE(test_pilot_fights_near_ridge) {
 		mu_assert(!world.aircrafts[hunter].damage.destroyed);
 	}
 	mu_test(highest > 50); // it was there
+}
+
+// who hunts somebody over a ridge that is too steep for him goes around it
+TEST_SUITE_TWICE(test_pilot_fights_near_ridge) {
+	_fight_near_ridge(11000);
+}
+
+// And not by luck. Six of these ten flew into the end of the ridge, because their circles were wider than they thought.
+TEST_SUITE_REALISTIC(test_pilot_fights_near_ridge_from_many_places) {
+	for (int i = 0; i < 10; i++) {
+		_fight_near_ridge(10975 + 5 * i);
+	}
 }
 
 // a ridge is in the way that is higher than it flies

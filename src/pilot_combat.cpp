@@ -172,9 +172,10 @@ static bool _stay_above_ground(const World& world, Aircraft& self, const FlightS
 			const auto pos = self.translation + seconds * self.velocity;
 			pilot.ground_ahead = std::max(pilot.ground_ahead, -scenery_surface_at(world.scenery, pos.x, pos.z).y);
 		}
-		// not into a valley where it can't turn
+		// Not into a valley where it can't turn. The wings also carry it in the turn, and little is left for that where they are weak.
+		const float across = self.is_realistic ? std::sqrt(load * load - 1) : load; // g
 		for (int i = 0; i < 8; i++) {
-			const auto pos = self.translation + 1.5f * airspeed * airspeed / (GRAVITY * load) * heading_dir(i * RADIANS_MAX / 8);
+			const auto pos = self.translation + 1.5f * airspeed * airspeed / (GRAVITY * across) * heading_dir(i * RADIANS_MAX / 8);
 			pilot.ground_ahead = std::max(pilot.ground_ahead, -scenery_surface_at(world.scenery, pos.x, pos.z).y);
 		}
 	}

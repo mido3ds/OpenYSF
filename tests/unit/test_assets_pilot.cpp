@@ -147,3 +147,29 @@ TEST_SUITE_TWICE(test_assets_pilot_traffic) {
 	}
 	mu_test(flew >= 2);
 }
+
+// Gusts of 5 m/s stall nobody who turns around and around. In 10 m/s a C172 stalls all the time and loses 1300 m, that is a thunderstorm.
+TEST_SUITE_REALISTIC(test_assets_pilot_in_gusts) {
+	TEST_NEEDS_ASSETS()
+
+	for (const auto& [name, speed] : {std::pair{"A-10A_THUNDERBOLT2", 120.0f}, {"AV-8B_HARRIER", 150.0f}, {"B747", 180.0f}, {"C-130_HERCULES", 120.0f},
+			{"CESSNA_172R", 55.0f}, {"F-15C_EAGLE", 150.0f}, {"F-16C_FIGHTINGFALCON", 150.0f}, {"MIG-21_FISHBED", 180.0f}, {"P-51_MUSTANG", 120.0f},
+			{"SPITFIRE", 120.0f}}) {
+		World world {};
+		_init(world);
+		const int index = airfield_add_plane(world, 0, {0, -2000, 0}, 0, speed, name);
+		const auto& self = world.aircrafts[index];
+		world.environment.turbulence = 5;
+		float most = 0;
+		for (int i = 0; i < 180 * 60; i++) {
+			if (i % 1800 == 0) {
+				pilot_command(world.aircrafts[index], {.task = PilotTask::HEADING, .altitude = 2000, .heading = glm::radians(175.0f * (i / 1800))});
+			}
+			sim_advance(world, SIM_DT);
+			most = std::max(most, aircraft_angle_of_attack(self) / self.cl_consts.aoa_crit_pos);
+		}
+		mu::log_info("'{}' has at most {:.2f} of the critical angle, at {} m", name, most, -self.translation.y);
+		mu_test(most < 1);
+		mu_test(std::abs(-self.translation.y - 2000) < 100);
+	}
+}
