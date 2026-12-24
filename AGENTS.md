@@ -840,7 +840,7 @@ CameraMode, keys are the default ones of BUTTON_FUNCTIONS:
   Cockpit       F1  eye of the pilot (COCKPITP), draws cockpit_model of this aircraft in place of its model
   EXCAMERA      F1  cameras of the .dat file, Camera::camera_index
   BombingAim    F1  after them, as long as there are bombs without high drag
-  Chase         F2  behind the tail of the player, level. Stays there until U, M, H and K turn it, F2 brings it back
+  Chase         F2  behind the tail of the player, turns with the aircraft a moment later. U, M, H and K turn it, F2 brings it back
   FixedPoint    Shift+F2  the player flies by
   VariablePoint Shift+F2  same, but the camera goes ahead whenever it has passed
   Computer      F3  from another aircraft (view_target) to the player

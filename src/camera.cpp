@@ -294,7 +294,7 @@ static void _place_in_aircraft(const World& world, Camera& self, const Events& e
 	self.velocity = self.aircraft->velocity;
 }
 
-static void _place_around(const World& world, Camera& self, const Events& events, const Aircraft& aircraft) {
+static void _place_around(const World& world, Camera& self, const Events& events, const Aircraft& aircraft, bool is_new) {
 	const float velocity = 0.40f * world.loop_timer.delta_time;
 	self.yaw   += (events.camera_tracking_up - events.camera_tracking_down) * velocity;
 	self.pitch += (events.camera_tracking_right - events.camera_tracking_left) * velocity;
@@ -309,10 +309,14 @@ static void _place_around(const World& world, Camera& self, const Events& events
 	const float distance = self.zoom_multiplier * (aircraft.initial_aabb.max.y - aircraft.initial_aabb.min.y);
 
 	const auto pose = aircraft_pose_shown(world, aircraft);
-	const auto angles = local_euler_angles_from_quat(pose.orientation);
-	const bool turns_with_aircraft = self.mode == CameraMode::Orbit;
+	// behind the tail it turns a moment later than the aircraft, else a roll would only be seen by the horizon
+	constexpr float DELAY = 0.16f; // seconds
+	self._tail_orientation = is_new || self.mode == CameraMode::Orbit ? pose.orientation
+		: glm::slerp(self._tail_orientation, pose.orientation, 1 - (float) std::exp(-world.loop_timer.delta_time / DELAY));
+	const auto angles = local_euler_angles_from_quat(self._tail_orientation);
+	const bool turns_with_aircraft = self.mode != CameraMode::FixedAngle;
 	auto transformation = turns_with_aircraft ? local_euler_angles_matrix(angles, pose.translation)
-		: transformation_matrix(pose.translation, {self.mode == CameraMode::FixedAngle ? -self.fixed_heading : -heading_of(angles.front), 0, 0});
+		: transformation_matrix(pose.translation, {-self.fixed_heading, 0, 0});
 	transformation = glm::rotate(transformation, self.pitch, glm::vec3{0, -1, 0});
 	transformation = glm::rotate(transformation, self.yaw, glm::vec3{-1, 0, 0});
 	self.position = transformation * glm::vec4{0, 0, -distance, 1};
@@ -494,7 +498,7 @@ static void _place(const World& world, Camera& self, const Events& events, bool 
 	} else if (self.mode == CameraMode::Observer) {
 		_place_observer(world, self, events);
 	} else {
-		_place_around(world, self, events, *aircraft);
+		_place_around(world, self, events, *aircraft, is_new);
 		height = self.target_pos.y;
 	}
 

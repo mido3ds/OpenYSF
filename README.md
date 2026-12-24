@@ -63,7 +63,7 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 | . | Thrust reverser |
 | Page Up, Page Down | Thrust vector: to cruise, to vertical |
 | F1 | Cockpit, then the other cameras of the aircraft, then the bomb sight if it has bombs |
-| F2 | Outside: behind the tail, and back there after you have turned the camera |
+| F2 | Outside: behind the tail and turning with the aircraft, and back there after you have turned the camera |
 | Shift+F2 | The aircraft flies by: from a fixed point, from points ahead of it |
 | F3, Shift+F3 | From another aircraft to yours: next, previous |
 | F4 | Behind the missile, rocket or bomb that you fired last |

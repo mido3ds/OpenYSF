@@ -17,7 +17,7 @@ struct World;
 // Keys are the ones of the YSFLIGHT manual. control.cpp has the names of all of them in the same order.
 enum class CameraMode {
 	Orbit,         // F7: around the aircraft, turns with it
-	Chase,         // F2: behind the tail, level, stays there until the user turns it
+	Chase,         // F2: behind the tail, turns with the aircraft a moment later, until the user moves it
 	Tower,         // F8: towers of the scenery
 	EXCAMERA,      // F1: EXCAMERA of the .dat file
 	Cockpit,       // F1
@@ -93,6 +93,7 @@ struct Camera {
 	CameraMode _placed_mode = CameraMode::Orbit; // of the last frame
 	glm::vec3 _fixed_point;  // FixedPoint and VariablePoint: where it stands
 	float _observer_speed;   // m/s
+	glm::quat _tail_orientation; // Chase: of the aircraft, a moment ago
 };
 
 // the one that the picture is about, null if there is no player

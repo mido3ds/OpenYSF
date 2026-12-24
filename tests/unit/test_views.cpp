@@ -137,17 +137,47 @@ TEST_SUITE(test_views_outside_begin_behind_the_tail) {
 	_press(world, &Events::outside_relative); // it's there already, and stays as the user has turned it
 	mu_test(!_is_behind_the_tail(world, camera));
 
-	// F2 brings it back whenever the user wants, and it stays there while the aircraft turns
+	// F2 brings it back whenever the user wants
 	for (int i = 0; i < 3; i++) {
 		_press(world, &Events::outside_cycle);
 		mu_test(camera.mode == CameraMode::Chase && _is_behind_the_tail(world, camera));
 		camera.pitch = 2;
 	}
+}
+
+// F2: it turns, climbs and rolls with the aircraft, a moment later
+TEST_SUITE(test_views_tail_follows) {
+	World world {};
+	auto& plane = _views_world(world);
+	auto& camera = world.camera;
+	const auto up_together = [&] { return glm::dot(camera.up, aircraft_angles(plane).up); };
+	const auto wait = [&](float seconds) {
+		for (int i = 0; i < seconds / SIM_DT; i++) {
+			sys::camera_update(world);
+		}
+	};
+	plane.orientation = glm::angleAxis(1.0f, glm::vec3{0, 0, 1});
 	_press(world, &Events::outside_cycle);
-	for (int i = 0; i < 36; i++) {
-		plane.orientation = glm::angleAxis(glm::radians(10.0f), glm::vec3{0, 1, 0}) * plane.orientation;
+	mu_test(_is_behind_the_tail(world, camera) && up_together() > 0.999f); // at once when it begins
+
+	for (const auto& axis : {glm::vec3{0, 0, 1}, {1, 0, 0}, {0, 1, 0}}) {
+		for (int i = 0; i < 2; i++) { // upside down too
+			plane.orientation = plane.orientation * glm::angleAxis(glm::radians(90.0f), axis);
+			sys::camera_update(world);
+			mu_test(axis.y == 1 || up_together() < 0.2f);
+			mu_test(!_is_behind_the_tail(world, camera) || axis.z == 1);
+			wait(0.2f);
+			mu_test(axis.y == 1 || (up_together() > 0.5f && up_together() < 0.99f));
+			wait(1.5f);
+			mu_test(_is_behind_the_tail(world, camera) && up_together() > 0.999f);
+		}
+	}
+
+	// never far from the tail in a turn
+	for (int i = 0; i < 300; i++) {
+		plane.orientation = plane.orientation * glm::angleAxis(glm::radians(20.0f) * (float) SIM_DT, glm::vec3{1, 0, 0});
 		sys::camera_update(world);
-		mu_test(_is_behind_the_tail(world, camera));
+		mu_test(glm::dot(camera.front, aircraft_angles(plane).front) > 0.93f && up_together() > 0.99f);
 	}
 }
 
