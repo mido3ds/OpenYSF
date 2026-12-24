@@ -23,6 +23,11 @@ void gpu_free();
 bool gpu_exists();
 SDL_GPUDevice* gpu_device();
 
+#ifdef __EMSCRIPTEN__
+// What was drawn until now goes to the GPU, and the picture to the page, below what others draw there by themselves until the frame ends.
+void gpu_show(SDL_GPUTexture* picture, glm::ivec2 size);
+#endif
+
 // all that was drawn is finished after it
 void gpu_wait();
 

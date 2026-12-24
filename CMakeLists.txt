@@ -29,9 +29,10 @@ set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 if(EMSCRIPTEN)
 	# glslang is built without exceptions, and emcc would give it another longjmp that doesn't go with them
 	add_compile_options(-fwasm-exceptions -sSUPPORT_LONGJMP=wasm)
-	add_link_options(-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=8MB)
+	add_link_options(-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=8MB -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2)
 	set(OPENYSF_SHADERS_FLAGS --web)
 	set(OPENYSF_LINK_FOR_NODE -sNODERAWFS -sEXIT_RUNTIME) # a program of the command line, with the files of this computer
+	set(OPENYSF_LINK_FOR_PAGE -sFORCE_FILESYSTEM -sEXPORTED_RUNTIME_METHODS=ENV,FS,ccall)
 endif()
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
@@ -139,7 +140,7 @@ CPMAddPackage(
 )
 add_library(_imgui
 	STATIC
-		${imgui_SOURCE_DIR}/backends/imgui_impl_sdlgpu3.cpp
+		${imgui_SOURCE_DIR}/backends/$<IF:$<BOOL:${EMSCRIPTEN}>,imgui_impl_opengl3.cpp,imgui_impl_sdlgpu3.cpp>
 		${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
 		${imgui_SOURCE_DIR}/imgui.cpp
 		${imgui_SOURCE_DIR}/imgui_demo.cpp
@@ -149,6 +150,7 @@ add_library(_imgui
 )
 target_include_directories(_imgui PUBLIC ${imgui_SOURCE_DIR})
 target_link_libraries(_imgui PUBLIC SDL3::SDL3)
+target_compile_definitions(_imgui PRIVATE $<$<BOOL:${EMSCRIPTEN}>:IMGUI_IMPL_OPENGL_ES3>)
 
 # implot, neither
 CPMAddPackage(
@@ -170,8 +172,10 @@ set_target_properties(_imgui _implot PROPERTIES CXX_STANDARD 20)
 # game code, everything but main(). Globbed so that adding a file doesn't touch this one
 file(GLOB OPENYSF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
-if(NOT EMSCRIPTEN)
-	list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/web.cpp)
+if(EMSCRIPTEN)
+	list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu.cpp)
+else()
+	list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/web.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/gpu_webgl.cpp)
 endif()
 add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES} ${OPENYSF_SHADERS_DIR}/shaders.gen.h)
 target_include_directories(open-ysf-lib PRIVATE ${OPENYSF_SHADERS_DIR})
@@ -223,6 +227,39 @@ target_compile_definitions(open-ysf-lib
 add_executable(open-ysf src/main.cpp)
 target_link_libraries(open-ysf PRIVATE open-ysf-lib)
 
+# open-ysf.html and what it loads: the program, and a pack of the user's YSFLIGHT files, which must never get into git
+if(EMSCRIPTEN)
+	if(NOT IS_DIRECTORY ${OPENYSF_ASSETS_DIR}/aircraft)
+		message(FATAL_ERROR "no YSFLIGHT files in '${OPENYSF_ASSETS_DIR}', set -DOPENYSF_ASSETS_DIR=<dir>")
+	endif()
+	set(FONT ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf)
+	target_link_options(open-ysf PRIVATE ${OPENYSF_LINK_FOR_PAGE} -sEXIT_RUNTIME "SHELL:--embed-file ${FONT}@${FONT}")
+
+	find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+	set(PAGE_DIR ${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE})
+	file(GLOB_RECURSE USER_FILES CONFIGURE_DEPENDS ${OPENYSF_ASSETS_DIR}/*)
+	add_custom_command(
+		OUTPUT ${PAGE_DIR}/open-ysf.data ${PAGE_DIR}/open-ysf-assets.js
+		COMMAND ${Python3_EXECUTABLE} ${EMSCRIPTEN_ROOT_PATH}/tools/file_packager.py ${PAGE_DIR}/open-ysf.data
+			--preload ${OPENYSF_ASSETS_DIR}@/assets --exclude *.exe *.dll */document */plugin
+			--js-output=${PAGE_DIR}/open-ysf-assets.js --no-node --quiet
+		DEPENDS ${USER_FILES}
+		VERBATIM
+	)
+	set(PAGE_FILES ${PAGE_DIR}/open-ysf.data)
+	foreach(PAGE_FILE index.html page.js page.css)
+		string(REPLACE index open-ysf PAGE_FILE_BUILT ${PAGE_DIR}/${PAGE_FILE})
+		add_custom_command(
+			OUTPUT ${PAGE_FILE_BUILT}
+			COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/src/web/${PAGE_FILE} ${PAGE_FILE_BUILT}
+			DEPENDS src/web/${PAGE_FILE}
+		)
+		list(APPEND PAGE_FILES ${PAGE_FILE_BUILT})
+	endforeach()
+	add_custom_target(open-ysf-page-files DEPENDS ${PAGE_FILES})
+	add_dependencies(open-ysf open-ysf-page-files)
+endif()
+
 # open-ysf-tests, run them by: ctest --test-dir build -j
 file(GLOB OPENYSF_TESTS_SOURCES CONFIGURE_DEPENDS tests/*.cpp tests/*.h tests/unit/*.cpp)
 add_executable(open-ysf-tests ${OPENYSF_TESTS_SOURCES})
@@ -230,7 +267,7 @@ target_link_libraries(open-ysf-tests PRIVATE open-ysf-lib)
 target_link_options(open-ysf-tests PRIVATE ${OPENYSF_LINK_FOR_NODE})
 target_compile_definitions(open-ysf-tests PRIVATE $<$<BOOL:${EMSCRIPTEN}>:OPENYSF_TESTS_IN_NODE>)
 # not src/ itself, its math.h would hide the standard one
-target_include_directories(open-ysf-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(open-ysf-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OPENYSF_SHADERS_DIR})
 target_compile_definitions(open-ysf-tests PRIVATE OPENYSF_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 target_compile_options(open-ysf-tests PRIVATE -UNDEBUG) # mu_assert() of the tests must check in a Release build too
 
@@ -246,7 +283,25 @@ set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_BINARY
 # end-to-end tests, each file drives the real game in its own ctest test
 find_package(Python3 3.8 COMPONENTS Interpreter)
 if(EMSCRIPTEN)
-	# they start the game as a program
+	# node has no WebGL, so suites that draw run on a page. Of the other tests only these know how to start the game on one
+	add_executable(open-ysf-tests-page tests/main.cpp tests/unit/test_gpu.cpp tests/unit/test_land_map.cpp tests/unit/test_nature.cpp tests/unit/test_weather.cpp)
+	set(PAGE_TARGETS open-ysf-tests-page)
+	target_link_libraries(open-ysf-tests-page PRIVATE open-ysf-lib)
+	target_include_directories(open-ysf-tests-page PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${OPENYSF_SHADERS_DIR})
+	target_compile_definitions(open-ysf-tests-page PRIVATE OPENYSF_FIXTURES_DIR="/fixtures")
+	target_compile_options(open-ysf-tests-page PRIVATE -UNDEBUG)
+	target_link_options(open-ysf-tests-page PRIVATE ${OPENYSF_LINK_FOR_PAGE} -sEXIT_RUNTIME "SHELL:--preload-file ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures@/fixtures")
+	foreach(DEPTH fast slow) # see gpu_init() of gpu_webgl.cpp
+		foreach(PAGE_SUITE test_gpu test_land_map_picture test_nature_picture test_weather_picture) # those with TEST_NEEDS_GPU()
+			add_test(NAME page_${PAGE_SUITE}_${DEPTH}_depth COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_run.py $<TARGET_FILE:open-ysf-tests-page> ${PAGE_SUITE})
+			set_tests_properties(page_${PAGE_SUITE}_${DEPTH}_depth PROPERTIES ENVIRONMENT "OPENYSF_DEPTH=${DEPTH}" SKIP_RETURN_CODE 77 TIMEOUT 600)
+		endforeach()
+		foreach(E2E_NAME test_web test_rendering)
+			add_test(NAME e2e_${E2E_NAME}_${DEPTH}_depth COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e/${E2E_NAME}.py)
+			set_tests_properties(e2e_${E2E_NAME}_${DEPTH}_depth PROPERTIES
+				ENVIRONMENT "OPENYSF_WEB=${PAGE_DIR}/open-ysf.html;OPENYSF_DEPTH=${DEPTH};PYTHONDONTWRITEBYTECODE=1" SKIP_RETURN_CODE 77 TIMEOUT 1200)
+		endforeach()
+	endforeach()
 elseif(Python3_Interpreter_FOUND)
 	set(E2E_SHARDS_test_assets_aircraft 4) # takes long, runs as that many tests at once
 	set(E2E_SHARDS_test_assets_crash 2)
@@ -277,7 +332,7 @@ else()
 	message(WARNING "no Python 3, the end-to-end tests of tests/e2e are left out")
 endif()
 
-set_property(TARGET open-ysf-lib open-ysf open-ysf-tests
+set_property(TARGET open-ysf-lib open-ysf open-ysf-tests ${PAGE_TARGETS}
 	PROPERTY
 		CXX_STANDARD 20
 		CMAKE_CXX_STANDARD_REQUIRED YES

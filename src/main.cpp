@@ -1,5 +1,9 @@
 #include "world.h"
 #include "net_launch.h"
+#ifdef __EMSCRIPTEN__
+	#include <emscripten.h>
+	#include "web.h"
+#endif
 
 static int _usage() {
 	fmt::print(stderr,
@@ -49,8 +53,29 @@ static void _mode_parse(char* argv[], FlightSetup& setup) {
 	}
 }
 
+static void _frame(World& world) {
+	sys::loop_timer_update(world);
+	if (!world.loop_timer.ready) {
+#ifndef __EMSCRIPTEN__ // which waits for the next picture of the page
+		time_delay_millis(1);
+#endif
+		return;
+	}
+
+	sys::events_collect(world);
+	shell_update(world);
+	sim_advance(world, world.loop_timer.delta_time);
+	sys::network_update(world);
+	render_frame(world);
+	sys::sounds_update(world);
+}
+
 int main(int argc, char* argv[]) {
+#ifdef __EMSCRIPTEN__
+	World& world = *new World {}; // as long as the page
+#else
 	World world {};
+#endif
 	bool size_given = false;
 	mu::Str mission_path;
 	char** mode_args = nullptr;
@@ -96,7 +121,9 @@ int main(int argc, char* argv[]) {
 	}
 
 	game_init(world);
+#ifndef __EMSCRIPTEN__
 	mu_defer(game_free(world));
+#endif
 	mu::Str error;
 	if (!mission_path.empty()) {
 		world.shell.opened_path = mission_path_find(mission_path);
@@ -118,26 +145,26 @@ int main(int argc, char* argv[]) {
 
 	signal_listen(world.signals.quit);
 
+#ifdef __EMSCRIPTEN__
+	web_begin(world);
+	if (world.controlled) {
+		return 0;
+	}
+#else
 	if (world.controlled) {
 		control_loop(world);
 		return 0;
 	}
+#endif
 
 	shell_begin(world, !mission_path.empty() || mode_args || multiplayer.what != NetLaunch::NOTHING);
+#ifdef __EMSCRIPTEN__
+	emscripten_set_main_loop_arg([](void* world) { _frame(*(World*) world); }, &world, 0, false);
+#else
 	while (!signal_handle(world.signals.quit)) {
-		sys::loop_timer_update(world);
-		if (!world.loop_timer.ready) {
-			time_delay_millis(1);
-			continue;
-		}
-
-		sys::events_collect(world);
-		shell_update(world);
-		sim_advance(world, world.loop_timer.delta_time);
-		sys::network_update(world);
-		render_frame(world);
-		sys::sounds_update(world);
+		_frame(world);
 	}
+#endif
 
 	return 0;
 }

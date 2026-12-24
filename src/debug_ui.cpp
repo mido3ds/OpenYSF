@@ -44,6 +44,35 @@ static auto _template_combo(const char* label, const Templates& templates, mu::S
 	return selected;
 }
 
+// What draws the windows of ImGui: SDL_GPU to the picture of the frame, or WebGL to the page above it, which keeps them sharp whatever size
+// the picture has. A headless game in a browser has no menus in its pictures.
+#ifdef __EMSCRIPTEN__
+	static bool _renderer_init(World& world) {
+		return ImGui_ImplSDL3_InitForOpenGL(world.sdl_window, nullptr) && ImGui_ImplOpenGL3_Init("#version 300 es");
+	}
+	static void _renderer_free() { ImGui_ImplOpenGL3_Shutdown(); }
+	static void _renderer_frame_begin() { ImGui_ImplOpenGL3_NewFrame(); }
+	static void _renderer_draw(World& world, ImDrawData& data) {
+		gpu_show(world.canvas.target.picture.handle, window_drawable_size(world));
+		if (!world.headless) {
+			ImGui_ImplOpenGL3_RenderDrawData(&data);
+		}
+	}
+#else
+	static bool _renderer_init(World& world) {
+		ImGui_ImplSDLGPU3_InitInfo info { .Device = gpu_device(), .ColorTargetFormat = GpuPass {}.color_format };
+		return ImGui_ImplSDL3_InitForSDLGPU(world.sdl_window) && ImGui_ImplSDLGPU3_Init(&info);
+	}
+	static void _renderer_free() { ImGui_ImplSDLGPU3_Shutdown(); }
+	static void _renderer_frame_begin() { ImGui_ImplSDLGPU3_NewFrame(); }
+	static void _renderer_draw(World& world, ImDrawData& data) {
+		ImGui_ImplSDLGPU3_PrepareDrawData(&data, gpu_commands());
+		gpu_pass_begin({ .color = world.canvas.target.picture.handle });
+		ImGui_ImplSDLGPU3_RenderDrawData(&data, gpu_commands(), gpu_pass());
+		gpu_pass_end();
+	}
+#endif
+
 namespace sys {
 
 	void imgui_init(World& world) {
@@ -59,13 +88,8 @@ namespace sys {
 
 		ImGui::StyleColorsDark();
 
-		if (!ImGui_ImplSDL3_InitForSDLGPU(world.sdl_window)) {
+		if (!_renderer_init(world)) {
 			mu::panic("failed to init imgui implementation for SDL3");
-		}
-
-		ImGui_ImplSDLGPU3_InitInfo info { .Device = gpu_device(), .ColorTargetFormat = GpuPass {}.color_format };
-		if (!ImGui_ImplSDLGPU3_Init(&info)) {
-			mu::panic("failed to init imgui implementation for SDL_GPU");
 		}
 
 		world.imgui_ini_file_path = mu::str_format("{}/{}", mu::folder_config(mu::memory::tmp()), "open-ysf-imgui.ini");
@@ -76,7 +100,7 @@ namespace sys {
 	void imgui_free(World& world) {
 		DEF_SYSTEM
 
-		ImGui_ImplSDLGPU3_Shutdown();
+		_renderer_free();
 		ImGui_ImplSDL3_Shutdown();
 		ImPlot::DestroyContext();
 		ImGui::DestroyContext();
@@ -85,7 +109,7 @@ namespace sys {
 	void imgui_rendering_begin(World& world) {
 		DEF_SYSTEM
 
-		ImGui_ImplSDLGPU3_NewFrame();
+		_renderer_frame_begin();
         ImGui_ImplSDL3_NewFrame();
 		if (world.headless) {
 			// the hidden window has another size, and no real mouse over it
@@ -102,11 +126,7 @@ namespace sys {
 		DEF_SYSTEM
 
 		ImGui::Render();
-		auto data = ImGui::GetDrawData();
-		ImGui_ImplSDLGPU3_PrepareDrawData(data, gpu_commands());
-		gpu_pass_begin({ .color = world.canvas.target.picture.handle });
-		ImGui_ImplSDLGPU3_RenderDrawData(data, gpu_commands(), gpu_pass());
-		gpu_pass_end();
+		_renderer_draw(world, *ImGui::GetDrawData());
 	}
 
 	void imgui_logs_window(World& world) {

@@ -1,0 +1,150 @@
+// The page around the game: loads it, says what is wrong, and hands it commands.
+//
+// ?control      a script gives the commands of --control, see tests/e2e/web_game.py. With ?size=<w>x<h>
+// ?depth=slow   draw as browsers without EXT_clip_control have to, see gpu_webgl.cpp
+const query = new URLSearchParams(location.search);
+const is_controlled = query.has("control");
+const element = id => document.getElementById(id);
+
+///////////////////////////// messages /////////////////////////////
+
+function show_error(text) {
+	console.error(text);
+	element("start").hidden = false;
+	element("progress").hidden = true;
+	element("message").textContent = text;
+	if (is_controlled) {
+		fetch("control/error", { method: "POST", body: element("message").innerText });
+	}
+}
+
+addEventListener("error", event => show_error(`OpenYSF has stopped: ${event.message}`));
+
+///////////////////////////// loading /////////////////////////////
+
+const MEGABYTE = 1e6;
+const downloads = {}; // name: { loaded, total }
+
+function progress_show() {
+	const sum = key => Object.values(downloads).reduce((all, one) => all + one[key], 0);
+	const loaded = sum("loaded"), total = sum("total");
+	element("progress").value = total ? loaded / total : 0;
+	element("message").textContent = `Loading ${Math.floor(total ? loaded / total * 100 : 0)} %, `
+		+ `${(loaded / MEGABYTE).toFixed(1)} of ${(total / MEGABYTE).toFixed(1)} MB`;
+}
+
+async function download(name) {
+	try {
+		const response = await fetch(name, { cache: "no-cache" }); // asks if there is a newer one
+		if (!response.ok) {
+			throw new Error(`the server says ${response.status}`);
+		}
+		const state = downloads[name] = { loaded: 0, total: Number(response.headers.get("Content-Length")) };
+		const parts = [];
+		for (const reader = response.body.getReader();;) {
+			const { done, value } = await reader.read();
+			if (done) {
+				break;
+			}
+			parts.push(value);
+			state.loaded += value.length;
+			progress_show();
+		}
+		if (state.loaded < state.total) {
+			throw new Error("the connection was lost");
+		}
+		return await new Blob(parts).arrayBuffer();
+	} catch (error) {
+		throw new Error(`OpenYSF couldn't load ${name}: ${error.message}. Load the page again to retry.`);
+	}
+}
+
+function script_run(name) {
+	return new Promise((resolve, reject) => {
+		const script = document.createElement("script");
+		script.src = name;
+		script.onload = resolve;
+		script.onerror = () => reject(new Error(`OpenYSF couldn't load ${name}. Load the page again to retry.`));
+		document.body.append(script);
+	});
+}
+
+///////////////////////////// the game /////////////////////////////
+
+const last_lines = []; // that the game printed
+const log = [];        // same, that a script doesn't know yet
+
+globalThis.Module = {
+	canvas: element("canvas"),
+	arguments: ["--assets", "/assets"],
+	preRun: [() => {
+		ENV.OPENYSF_DEPTH = query.get("depth") ?? "";
+	}],
+	print: text => console.log(text),
+	printErr: text => {
+		console.log(text);
+		log.push(text);
+		last_lines.push(text);
+		last_lines.splice(0, last_lines.length - 5);
+	},
+	onAbort: () => show_error(`OpenYSF has stopped.\n${last_lines.join("\n")}`),
+	onExit: code => show_error(code ? last_lines.join("\n") : "OpenYSF has ended. Load the page again to start it."),
+	onRuntimeInitialized: () => {
+		element("message").textContent = "Starting";
+		element("progress").removeAttribute("value");
+	},
+	// the game calls it when it's ready
+	game_has_begun: () => {
+		element("start").hidden = true;
+		if (is_controlled) {
+			control_obey();
+		}
+	},
+};
+
+async function game_load() {
+	if (is_controlled) {
+		Module.arguments.push("--control", "--headless", "--size", query.get("size") ?? "640x480");
+	}
+	const files = is_controlled ? await control_files() : null;
+	if (files) {
+		Module.preRun.push(() => {
+			for (const [path, content] of files) {
+				FS.mkdirTree(path.replace(/\/[^/]*$/, ""));
+				FS.writeFile(path, content);
+			}
+		});
+		Module.wasmBinary = await download("open-ysf.wasm");
+	} else {
+		const [wasm, assets] = await Promise.all([download("open-ysf.wasm"), download("open-ysf.data")]);
+		Module.wasmBinary = wasm;
+		Module.getPreloadedPackage = () => assets;
+		await script_run("open-ysf-assets.js");
+	}
+	await script_run("open-ysf.js");
+}
+
+///////////////////////////// ?control /////////////////////////////
+
+// in place of those that the page has, or null
+async function control_files() {
+	const names = await (await fetch("control/files")).json();
+	return names && Promise.all(names.map(async name => [`/assets/${name}`, new Uint8Array(await download(`control/assets/${name}`))]));
+}
+
+// The server answers with the next command as soon as there is one.
+async function control_obey() {
+	for (;;) {
+		const command = await (await fetch("control/next")).json();
+		if (command.end) {
+			return;
+		}
+		const reply = command.file ? FS.readFile(command.file)
+			: command.script ? JSON.stringify(await (0, eval)(command.script)) ?? "null"
+			: Module.ccall("web_command", "string", ["string"], [command.line]);
+		await fetch("control/log", { method: "POST", body: log.splice(0).map(line => line + "\n").join("") });
+		await fetch("control/reply", { method: "POST", body: reply });
+	}
+}
+
+game_load().catch(error => show_error(error.message));

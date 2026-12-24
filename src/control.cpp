@@ -1679,7 +1679,7 @@ static mu::Str _run_command(World& world, mu::StrView line, mu::Str& out) {
 	return mu::str_format("unknown command '{}', see `help`", name);
 }
 
-void control_loop(World& world) {
+void control_begin(World& world) {
 	// Only commands change the world, not what the user does to the window.
 	// SDL_PushEvent() still works for ignored events.
 	for (const auto type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_INPUT, SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP, SDL_EVENT_MOUSE_WHEEL}) {
@@ -1688,26 +1688,33 @@ void control_loop(World& world) {
 
 	// pictures of the game and not of its debugger, `set settings.debug_ui 1` brings it back
 	world.settings.debug_ui = false;
+}
+
+mu::Str control_run(World& world, mu::StrView line) {
+	mu::Str reply = "{\"ok\":true";
+	mu::Str error;
+	try {
+		error = _run_command(world, line, reply);
+	} catch (const std::exception& e) {
+		error = e.what();
+	}
+
+	if (!error.empty()) {
+		reply = "{\"ok\":false";
+		_put(reply, "error", error);
+	}
+	reply += '}';
+	return reply;
+}
+
+void control_loop(World& world) {
+	control_begin(world);
 
 	// shortcut: a visible window freezes while it waits for a command, read stdin in a thread if somebody has to
 	// watch it for long
 	std::string line;
 	while (!signal_handle(world.signals.quit) && std::getline(std::cin, line)) {
-		mu::Str reply = "{\"ok\":true";
-		mu::Str error;
-		try {
-			error = _run_command(world, line, reply);
-		} catch (const std::exception& e) {
-			error = e.what();
-		}
-
-		if (!error.empty()) {
-			reply = "{\"ok\":false";
-			_put(reply, "error", error);
-		}
-		reply += '}';
-
-		fmt::print("{}\n", reply);
+		fmt::print("{}\n", control_run(world, line));
 		fflush(stdout);
 	}
 }

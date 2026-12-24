@@ -11,6 +11,10 @@ constexpr SDL_WindowFlags WND_FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIX
 
 // Not a panic, because a call stack doesn't help: this machine can't run the game.
 [[noreturn]] static void _exit_no_gpu(mu::StrView reason) {
+#ifdef __EMSCRIPTEN__
+	fmt::print(stderr, "OpenYSF can't run in this browser: {}\n", reason);
+	exit(1);
+#endif
 	fmt::print(stderr,
 		"OpenYSF needs a graphics card with Vulkan, or Metal on macOS, but there is none: {}\n"
 		"Without a display try `open-ysf --headless`, on Linux Mesa can draw without a graphics card (mesa-vulkan-drivers)\n",
@@ -90,6 +94,13 @@ namespace sys {
 			mu::log_warning("no sound: {}", SDL_GetError());
 		}
 
+#ifdef __EMSCRIPTEN__
+		// as big as the page wants it (src/web/page.css), and it never asks for another size
+		world.sdl_window = SDL_CreateWindow(WND_TITLE, WND_INIT_SIZE.x, WND_INIT_SIZE.y, world.headless ? 0 : WND_FLAGS);
+		if (!world.sdl_window) {
+			_exit_no_gpu(SDL_GetError());
+		}
+#else
 		const auto& settings = world.settings;
 		const bool remembers = settings.remember_window && settings.window_size.x > 0 && settings.window_size.y > 0;
 		const auto size = remembers ? glm::max(settings.window_size, WND_MIN_SIZE) : WND_INIT_SIZE;
@@ -109,6 +120,7 @@ namespace sys {
 
 		SDL_SetWindowBordered(world.sdl_window, true);
 		SDL_SetWindowMinimumSize(world.sdl_window, WND_MIN_SIZE.x, WND_MIN_SIZE.y);
+#endif
 
 		// a headless game draws only to pictures of the size that it was asked for, the window isn't seen
 		if (const auto err = gpu_init(world.headless ? nullptr : world.sdl_window); !err.empty()) {
