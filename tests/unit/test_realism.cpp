@@ -449,6 +449,12 @@ TEST_SUITE_REALISTIC(test_realism_drag) {
 	}
 	mu_test(drag(0) > drag(no_lift));
 
+	// nobody cruises slower than at his best glide, where half of the drag is by lift. More than that doesn't fit, whatever the landing needs
+	World draggy_world {};
+	const auto& draggy = _flying_with(draggy_world, "aircraft/jet.dat", "REFTCRUS 0.3\nREFTHRLD 1");
+	const float at_no_lift = aircraft_calc_drag_coeff(draggy, aircraft_no_lift_aoa(draggy), 100, air_density_at(0), 1e6f);
+	mu_test(_near(at_no_lift / aircraft_calc_drag_coeff(draggy, 0, 100, air_density_at(0), 1e6f), 0.5f, 1e-3f));
+
 	// waves come by Mach number and not by speed
 	const auto at_mach = [&](float mach, float altitude) {
 		const float density = air_density_at(altitude);
@@ -505,6 +511,12 @@ TEST_SUITE_REALISTIC(test_realism_supercharger) {
 	mu_test(_near(thrust(fighter, 5000), thrust(fighter, 0), 1e-3f) && _near(thrust(fighter, 0), thrust(light, 0), 1e-3f));
 	mu_test(_near(thrust(fighter, 9000) / thrust(fighter, 5000), air_density_at(9000) / air_density_at(5000), 1e-3f));
 	mu_test(_near(thrust(light, 5000) / thrust(light, 0), air_density_at(5000) / air_density_at(0), 1e-3f));
+
+	// a turbine can do more near the ground than its gearbox may take
+	World turboprop_world {};
+	const auto& turboprop = _flying_with(turboprop_world, "aircraft/light.dat", "PROPELLR 2000HP");
+	mu_test(_near(thrust(turboprop, 3000), thrust(turboprop, 0), 1e-3f));
+	mu_test(_near(thrust(turboprop, 6000) / thrust(turboprop, 3000), air_density_at(6000) / air_density_at(3000), 1e-3f));
 
 	// blades too
 	World world {};
