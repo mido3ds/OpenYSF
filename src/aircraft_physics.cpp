@@ -202,7 +202,11 @@ float aircraft_level_aoa(const Aircraft& self, float air_density, float load) {
 
 // for angles up or down
 static float _stick_range(const Aircraft& self, bool up) {
-	return up ? self.maneuver.pitch_input_max : std::min(self.maneuver.pitch_input_max, -self.cl_consts.aoa_crit_neg);
+	// Nobody stalls by the stick forward, or who holds it there after a spin begins the next one, upside down. A full rudder takes a part of the
+	// critical angle from one half of the wing, see _wing_halves().
+	constexpr float PUSH_MAX = 0.7f; // of the critical angle
+	const float down = -self.cl_consts.aoa_crit_neg * (self.is_realistic ? PUSH_MAX : 1);
+	return up ? self.maneuver.pitch_input_max : std::min(self.maneuver.pitch_input_max, down);
 }
 
 float aircraft_stick_aoa(const Aircraft& self, float stick_back) {
@@ -405,7 +409,7 @@ float aircraft_wing_half_middle(const Aircraft& self) {
 // _turn(), which are for a wing that flies.
 struct WingHalves {
 	bool stalled;    // at least one of them, else all is 0
-	float lift;      // coefficient
+	float lift, drag; // coefficients
 	float roll, yaw; // radians/s^2, +ve -> right wing down, nose right
 };
 
@@ -438,7 +442,9 @@ static WingHalves _wing_halves(const World& world, const Aircraft& self, bool on
 
 	const float lift_at_0 = aircraft_calc_lift_coeff(self, 0), slope = aircraft_calc_lift_coeff(self, 1) - lift_at_0;
 	const auto turning = aircraft_turning(self);
-	const float roll = self.angular_velocity.z - self.controls.aileron * turning.roll_rate; // ailerons do nothing more where that is 0
+	// as much as _turn() lets the ailerons do at this speed, or they would only stall the wing that they should lift
+	const float ailerons = self.controls.aileron * turning.roll_rate * _ramp(speed, maneuver.speed_min, maneuver.speed_full);
+	const float roll = self.angular_velocity.z - ailerons;
 	WingHalves out {};
 	float lift[2], lost[2], drag[2]; // coefficients, lost: what is missing to a wing that never stalls
 	for (int i = 0; i < 2; i++) {
@@ -451,15 +457,26 @@ static WingHalves _wing_halves(const World& world, const Aircraft& self, bool on
 		// from the angle in the middle on, because it may fall backwards, where 180 degrees are next to -180
 		const float angle = aoa + std::remainder(glm::degrees(std::atan2(there.y, there.z)) - aoa, (float) DEGREES_MAX);
 		const float lift_angle = angle - side * left_more;
-		out.stalled |= lift_angle > c.aoa_crit_pos || lift_angle < c.aoa_crit_neg;
 		lift[i] = aircraft_calc_lift_coeff(self, lift_angle);
 		lost[i] = lift_at_0 + slope * lift_angle - lift[i];
 		drag[i] = aircraft_calc_drag_coeff(self, angle, speed, air_density, HIGH);
+		if (const float crit = clamp(lift_angle, c.aoa_crit_neg, c.aoa_crit_pos); lift_angle != crit) {
+			out.stalled = true;
+			// Air that has left the wing sucks nothing to the front anymore. The force is as strong as before but right across the wing, so it
+			// holds back what falls. With the drag of a wing that flies nobody has a steady spin, he would get faster and faster. The air leaves
+			// it while the lift decays (CLDECAY1 and CLDECAY2). With all of that drag right at the stall who holds the key in a take-off falls back.
+			const float plate = std::abs((lift_at_0 + slope * crit) * std::sin(glm::radians(angle)));
+			const bool above = lift_angle > crit;
+			const float flat = above ? c.flat_pos : c.flat_neg, decay = above ? c.decay_pos : c.decay_neg;
+			const float left = _ramp(std::abs(lift_angle - crit), flat, flat + decay);
+			drag[i] = std::max(drag[i], glm::mix(drag[i], plate, left));
+		}
 	}
 	if (!out.stalled || !(slope > 0) || !(middle > 0)) {
 		return {};
 	}
 	out.lift = (lift[0] + lift[1]) / 2 - aircraft_calc_lift_coeff(self, aoa);
+	out.drag = (drag[0] + drag[1]) / 2 - aircraft_calc_drag_coeff(self, aoa, speed, air_density, HIGH);
 	// CROLLMAN is what damps a roll while both halves lift. It makes up for the angle that the roll gives them, so it also tells how much
 	// it rolls when one of them has lost the lift of some degrees.
 	out.roll = turning.roll_damper * glm::radians((lost[1] - lost[0]) / slope) * speed / (2 * middle);
@@ -493,7 +510,7 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation,
 	self.forces.thrust *= clamp(1 + _hovers(self) * self.velocity.y / NO_THRUST_CLIMB, 0.5f, 1.5f);
 	self.forces.weight  = aircraft_mass_total(self) * GRAVITY;
 	self.forces.airlift = dynamic_force * (aircraft_calc_lift_coeff(self, aoa) + halves.lift);
-	self.forces.drag    = dynamic_force * aircraft_calc_drag_coeff(self, aoa, speed, air_density, aircraft_altitude(self, ground_y));
+	self.forces.drag    = dynamic_force * (aircraft_calc_drag_coeff(self, aoa, speed, air_density, aircraft_altitude(self, ground_y)) + halves.drag);
 	self.forces.side    = -dynamic_force * SIDE_FORCE_SLOPE * std::sin(_sideslip(self));
 }
 
@@ -723,10 +740,19 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 		// turns it: without its damper that would get faster and faster, up to 4 turns in a second for an F-22.
 		const auto way = glm::inverse(self.orientation) * air_velocity / std::max(speed, 1.0f);
 		const auto around = (1 - hover) * glm::dot(omega, way) * way;
-		// shortcut: guessed, what is left to damp the roll without the wings. With twice as much hardly anybody spins, and without it a C172
-		// never gets out again. It doesn't ask where the stick is, because the mouse leaves that a little beside the middle.
-		const float body = -turning.roll_damper * omega.z;
-		omega += DT * wings * glm::vec3{turning.pitch_damper * around.x, turning.yaw_damper * around.y + halves.yaw, halves.roll + body};
+		// shortcut: all are guessed. What damps the roll without the wings, times CROLLMAN: with less who lets go of the stick stays in the spin.
+		// And the part of CYAWSTAB that the fin has in the wake of the wing: with more jets hardly spin, and without it a Harrier doesn't get out.
+		// Only who holds the rudder into the spin or the stick back takes so much of it. With 0.15 without that an A-6 doesn't get out when one lets go,
+		// and with 0.5 while the stick is back no wing drops by the stick alone.
+		// They don't ask where the stick is, because the mouse leaves that a little beside the middle. But where thrust rolls it they let it.
+		constexpr float BODY = 2, FIN_FREE = 0.5f, FIN_HELD = 0.05f;
+		const float held = std::max(around.y < 0 ? -controls.rudder : controls.rudder, -controls.elevator); // into the spin
+		const float fin = glm::mix(FIN_FREE, FIN_HELD, clamp(held, 0.0f, 1.0f));
+		// The nose and the tail are heavy and want away from the axis of the spin, so the nose rises until the stick and the tail hold it. That
+		// is Euler's equation for the pitch of anything flat, which is as hard to turn around y as around x and z together.
+		const float rises = omega.y * omega.z;
+		omega += DT * wings * glm::vec3{turning.pitch_damper * around.x + rises, (1 - fin) * turning.yaw_damper * around.y + halves.yaw,
+			halves.roll - BODY * turning.roll_damper * (omega.z - hover * hover_omega.z)};
 	}
 	omega += DT * (contact.angular_accel + glm::vec3 {
 		turning.pitch_spring * glm::radians(effect * (aoa_target - aoa) - tail * aoa_excess)

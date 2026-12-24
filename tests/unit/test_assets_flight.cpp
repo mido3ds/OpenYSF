@@ -58,7 +58,7 @@ static void _for_each_aircraft(Function fly) {
 }
 
 static float _aoa_to_stick(const Aircraft& self, float degrees) {
-	return clamp(-degrees / (degrees > 0 ? self.maneuver.pitch_input_max : -self.cl_consts.aoa_crit_neg), -1.0f, 1.0f);
+	return clamp(-degrees / std::abs(aircraft_stick_aoa(self, degrees > 0 ? 1 : -1)), -1.0f, 1.0f);
 }
 
 // only the physics, it's a lot faster than the whole world

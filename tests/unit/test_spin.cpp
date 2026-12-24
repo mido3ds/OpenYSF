@@ -42,8 +42,41 @@ static float _fly(World& world, float seconds, float elevator, float rudder, flo
 	return turns;
 }
 
+// a spin: turns around where it flies to, turns of the nose seen from above, and the greatest airspeed in parts of that of a stall
+struct Spin {
+	float turns, heading, speed;
+};
+
+static Spin _spin(World& world, float seconds, float rudder) {
+	auto& self = world.aircrafts[0];
+	Spin spin {};
+	for (float t = 0; t < seconds; t += SIM_DT) {
+		const float before = heading_of(aircraft_angles(self).front);
+		spin.turns += _fly(world, SIM_DT, -1, rudder);
+		spin.heading += angle_between(before, heading_of(aircraft_angles(self).front)) / RADIANS_MAX;
+		spin.speed = std::max(spin.speed, aircraft_airspeed(self) / aircraft_stall_speed(self, air_density_at(-self.translation.y)));
+	}
+	return spin;
+}
+
+static bool _is_stalled(const Aircraft& self) {
+	const float aoa = aircraft_angle_of_attack(self);
+	return aoa > self.cl_consts.aoa_crit_pos || aoa < self.cl_consts.aoa_crit_neg;
+}
+
 static bool _is_out(const Aircraft& self) {
-	return aircraft_angle_of_attack(self) < self.cl_consts.aoa_crit_pos && std::abs(_around(self)) < 0.3f;
+	return !_is_stalled(self) && std::abs(_around(self)) < 0.3f;
+}
+
+// Nobody lets go at once: with the stick and the rudder where they are for so many seconds it mustn't stall again, nor upside down.
+static bool _stays_out(World& world, float seconds, float elevator, float rudder) {
+	for (float t = 0; t < seconds; t += SIM_DT) {
+		_fly(world, SIM_DT, elevator, rudder);
+		if (_is_stalled(world.aircrafts[0])) {
+			return false;
+		}
+	}
+	return true;
 }
 
 TEST_SUITE_REALISTIC(test_spin) {
@@ -53,8 +86,9 @@ TEST_SUITE_REALISTIC(test_spin) {
 				{0.0f, 0.0f, 0.05f, 5.0f}, {0.0f, 0.0f, -0.05f, 5.0f}}) {
 			World world {};
 			auto& self = _slow(world, 6000);
-			const float spin = _fly(world, 20, -1, side);
-			mu_test(spin * side > 2);
+			const auto spin = _spin(world, 20, side);
+			mu_test(spin.turns * side > 2 && spin.heading * side > 1);
+			mu_test(spin.speed < 1.5f); // it falls, and doesn't dive
 			mu_test(aircraft_angle_of_attack(self) > self.cl_consts.aoa_crit_pos);
 			mu_test(self.forces.buffet == 1);
 			float turns = 0, seconds = 0;
@@ -63,6 +97,7 @@ TEST_SUITE_REALISTIC(test_spin) {
 				seconds += SIM_DT;
 			}
 			mu_test(seconds < longest && std::abs(turns) < 2);
+			mu_test(_stays_out(world, 5, elevator, side * rudder));
 			mu_test(std::abs(_fly(world, 5, 0, 0)) < 0.5f && _is_out(self)); // and stays out of it
 		}
 	}
@@ -84,6 +119,18 @@ TEST_SUITE_REALISTIC(test_spin_by_the_stick_alone) {
 		highest = std::max(highest, aircraft_angle_of_attack(limited));
 	}
 	mu_test(highest > 17 && highest < 20 && std::abs(_bank(limited)) < 0.1f);
+
+	// and nobody at all stalls by the stick forward, not even one half and with a full rudder
+	for (const float rudder : {0.0f, 1.0f, -1.0f}) {
+		World down {};
+		auto& self = _slow(down, 6000);
+		float turns = 0;
+		for (int i = 0; i < 10 * 60; i++) {
+			turns += _fly(down, SIM_DT / 2, 1, rudder);
+			mu_assert(!_is_stalled(self));
+		}
+		mu_test(aircraft_angle_of_attack(self) < 0.5f * self.cl_consts.aoa_crit_neg && std::abs(turns) < 0.5f);
+	}
 }
 
 // what full right aileron and right rudder do to a flight that is so many degrees beyond the stall, radians/s^2
@@ -108,6 +155,23 @@ TEST_SUITE_REALISTIC(test_spin_ailerons) {
 	const float before = _by_stick(-8, 1, 0).z, at = _by_stick(0.5f, 1, 0).z, deep = _by_stick(4, 1, 0).z;
 	mu_test(before > 0 && at < 0.7f * before && deep < 0);
 	mu_test(_by_stick(4, 0, 1).y > 0.5f * _by_stick(-8, 0, 1).y);
+}
+
+// Between MANESPD1 and MANESPD2 ailerons do only a part of what they can, so they also stall less than that.
+TEST_SUITE_REALISTIC(test_spin_ailerons_of_the_slow) {
+	World world {};
+	auto& self = _slow(world);
+	const float speed = self.velocity.z;
+	self.maneuver.speed_min = 0.8f * speed;
+	self.maneuver.speed_full = 2.5f * speed;
+	self.maneuver.roll_input_max = 270; // as that of a fighter
+	const float aoa = glm::radians(0.9f * self.cl_consts.aoa_crit_pos);
+	self.velocity = speed * glm::vec3{0, std::sin(aoa), std::cos(aoa)};
+	for (int i = 0; i < 60; i++) {
+		_fly(world, SIM_DT / 2, -0.9f, 0, 1);
+		mu_assert(self.angular_velocity.z > 0);
+	}
+	mu_test(_bank(self) > 10);
 }
 
 // In a tail slide the angle of attack is 180 degrees for one half and -180 for the other. That is nearly the same and nobody turns by it.
@@ -180,18 +244,19 @@ TEST_SUITE(test_spin_off) {
 	mu_test(std::abs(turns) < 1);
 }
 
-// The trim leaves a stalled wing alone, and never asks for more than one that flies.
+// The trim holds no wing in a stall, and never asks for more than one that flies.
 TEST_SUITE_REALISTIC(test_spin_trim) {
 	World world {};
 	auto& self = _slow(world, 6000);
 	world.camera.aircraft = &self;
 	mu_test(self.trims_itself);
 	const float speed = self.velocity.z;
-	const auto trimmed = [&](float aoa) { // what one step does to a trim of 0
+	const auto trimmed = [&](float aoa, float before = 0) { // what one step does to a trim
 		self.orientation = {1, 0, 0, 0};
 		self.angular_velocity = {};
 		self.velocity = speed * glm::vec3{0, std::sin(glm::radians(aoa)), std::cos(glm::radians(aoa))};
-		self.controls.trim = self.controls.elevator = 0;
+		self.controls.trim = before;
+		self.controls.elevator = 0;
 		self.climb_held = 0;
 		sim_advance(world, SIM_DT);
 		return self.controls.trim;
@@ -199,6 +264,7 @@ TEST_SUITE_REALISTIC(test_spin_trim) {
 	mu_test(trimmed(10) != 0 && self.climb_held);
 	mu_test(trimmed(25) == 0 && !self.climb_held);  // CRITAOAP 20
 	mu_test(trimmed(-20) == 0 && !self.climb_held); // CRITAOAM -15
+	mu_test(trimmed(25, -0.8f) > -0.8f && trimmed(-20, 0.8f) < 0.8f); // back to the middle
 
 	// as in a B747, where 80% of what the stick can ask for is beyond the stall
 	self.maneuver.pitch_input_max = 40;
@@ -263,7 +329,8 @@ TEST_SUITE_REALISTIC(test_assets_spin) {
 			self.velocity *= 1.1f * aircraft_stall_speed(self, air_density_at(6000)) / glm::length(self.velocity);
 
 			_fly(world, 1, -1, 0);
-			const float turns = std::abs(_fly(world, 20, -1, -1));
+			const auto spin = _spin(world, 20, -1);
+			const float turns = std::abs(spin.turns);
 			const float aoa = aircraft_angle_of_attack(self);
 			float after = 0, seconds = 0;
 			while (!_is_out(self) && seconds < 20) {
@@ -271,15 +338,56 @@ TEST_SUITE_REALISTIC(test_assets_spin) {
 				after += _fly(world, SIM_DT, recovery == BY_HAND ? 1 : 0, recovery == BY_HAND ? 1 : 0, recovery == LET_GO_OF_MOUSE ? 0.05f : 0);
 				seconds += SIM_DT;
 			}
-			fmt::print(stderr, "spin {:24} {:4.1f} turns in 20 s, at {:4.1f} of {:4.1f} degrees, out after {:3.1f} s and {:4.2f} turns {}\n", name, turns, aoa,
+			fmt::print(stderr, "spin {:24} {:4.1f} turns in 20 s, {:4.1f} of the nose, at {:4.2f} of the stall speed and {:4.1f} of {:4.1f} degrees, out after {:3.1f} s and {:4.2f} turns {}\n", name, turns,
+				std::abs(spin.heading), spin.speed, aoa,
 				self.cl_consts.aoa_crit_pos, seconds, std::abs(after), recovery == BY_HAND ? "by hand" : recovery == LET_GO ? "by letting go" : "by the mouse");
 			if (turns_least > 0) {
 				mu_test(turns > turns_least && aoa > self.cl_consts.aoa_crit_pos);
 			} else {
 				mu_test(turns < 0.5f && aoa < self.cl_consts.aoa_crit_pos);
 			}
+			if (turns_least > 1) {
+				mu_test(std::abs(spin.heading) > 1);
+			}
+			mu_test(spin.speed < 1.7f);
 			mu_test(seconds < (recovery == BY_HAND ? 3 : 6) && std::abs(after) < 2);
+			mu_test(_stays_out(world, 6, recovery == BY_HAND ? 1 : 0, recovery == BY_HAND ? 1 : 0));
 			memory_reset_tmp();
 		}
 	}
+}
+
+// All types that stall by the stick get out when one lets go of it, whatever the engine does.
+TEST_SUITE_REALISTIC(test_assets_spin_let_go) {
+	TEST_NEEDS_ASSETS();
+	World world {};
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr;
+	world.aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
+	sim_advance(world, 1);
+	int count = 0;
+	for (const auto& [name, aircraft_template] : world.aircraft_templates) {
+		world.aircrafts = {aircraft_new(aircraft_template)};
+		auto& self = world.aircrafts[0];
+		aircraft_set_start(self, { .position = {0, -7000, 0}, .speed = 136, .throttle = 1, .landing_gear_is_out = false });
+		sim_advance(world, SIM_DT);
+		if (self.rotor.exists || self.maneuver.pitch_input_max < self.cl_consts.aoa_crit_pos) {
+			continue;
+		}
+		aircraft_unload_weapons(self);
+		self.velocity *= 1.1f * aircraft_stall_speed(self, air_density_at(7000)) / glm::length(self.velocity);
+		_fly(world, 1, -1, 0);
+		_fly(world, 20, -1, -1);
+		float seconds = 0;
+		for (; !_is_out(self) && seconds < 20; seconds += SIM_DT) {
+			_fly(world, SIM_DT / 2, 0, 0, 0.05f);
+		}
+		if (seconds > 3) {
+			fmt::print(stderr, "let go {:24} flies again after {:4.1f} s\n", name, seconds);
+		}
+		mu_test(seconds < 8); // an ALPHAJET takes 7
+		memory_reset_tmp();
+		count++;
+	}
+	mu_test(count > 70);
 }

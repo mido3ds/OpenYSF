@@ -150,11 +150,9 @@ static void _trim_follow(const Events& events, Aircraft& self, float air_density
 	float trim = 0;
 	const float speed = aircraft_airspeed(self);
 	const float aoa = aircraft_angle_of_attack(self);
-	if (aircraft_on_ground(self) || speed < maneuver.speed_min) {
-		held.reset();
-	} else if (self.is_realistic && (aoa > self.cl_consts.aoa_crit_pos || aoa < self.cl_consts.aoa_crit_neg)) {
-		held.reset(); // it would pull the stick back to hold the height, and nobody who lets go of it would get out of a spin
-		return;
+	const bool stalled = self.is_realistic && (aoa > self.cl_consts.aoa_crit_pos || aoa < self.cl_consts.aoa_crit_neg);
+	if (aircraft_on_ground(self) || speed < maneuver.speed_min || stalled) {
+		held.reset(); // back to the middle, to hold the height would hold it in the stall
 	} else {
 		constexpr float NEAR = 1;       // degrees, the wings still pull after the stick is released
 		constexpr float SECONDS = 6;    // until it climbs as before, airliners need some of them to turn the nose
