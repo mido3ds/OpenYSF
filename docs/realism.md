@@ -1,6 +1,6 @@
 # Realistic flight
 
-Status: specification of 2026-12-24. Step 1 of the *Order of the work* is written, so both flights are still the same.
+Status: specification of 2026-12-24. Steps 1 and 2 of the *Order of the work* are written: engines, drag, fuel and loads, and the numbers of the first ten types.
 
 Aircraft shall fly as the real ones do, and still be flown with a keyboard and a mouse. Two things are in the way. Many numbers of
 the original `.dat` files are far from real: an F-15C can fly at full dry power for 4.8 hours. And a lot of what real air does to an
@@ -94,9 +94,10 @@ prove the method: F-16C, F-15C, A-10A, MiG-21, AV-8B, P-51, Spitfire, Cessna 172
   - With afterburner a low-bypass engine has the better one of its own formula and that of a turbojet. Its own one alone ends at Mach 2.2, where an F-15 still flies.
   - The air in the inlet gets too hot for the engine beyond 1.0 times its temperature at the sea, with afterburner 1.08 times. That fits the F100 engine of NASA
     TP-1538 best. An engine is also made for the cruise of its aircraft, or Concorde would have no thrust there.
-- **Propellers** lose power with the density of the air, but those of `WW2...` have a supercharger and keep all of it up to 5,000 m.
+- **Propellers** lose power with the density of the air, but those of `WW2...` have a supercharger and keep all of it up to 5,000 m, and turboprops up to
+  3,000 m, because their turbine can do more near the ground than the gearbox may take.
 - **Drag by lift** is a parabola around the angle without lift. With the switch off it begins at 0 degrees, where a wing already lifts what it carries in the
-  cruise. Both reference points stay what they are. In the cruise at most 30% of the drag is by lift, else some of the original files can't hold their speed there.
+  cruise. Both reference points stay what they are. In the cruise at most half of the drag is by lift, because nobody cruises slower than at his best glide.
 - **Drag** near the speed of sound grows by Mach number and not by speed. It's highest at Mach 1.1, and after that it goes evenly to what the engine can
   overcome at `MAXSPEED`. If it grew until `MAXSPEED` an F-16 would fly Mach 1.3 without its afterburner. `CRITSPED` and a subsonic `MAXSPEED` count at the altitude
   of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for.
@@ -201,7 +202,7 @@ Retuning them is the largest risk of all this. A pilot never gets other physics 
 - `test_assets_realism.cpp`, with the original files: a table of what each type can do, with its weight, altitude and source. Tested are the stall speed, the top
   speed at its best altitude, the first climb and the run to take off. The sustained turn of fighters and the top speed at the sea are tested where there is a source. Of
   helicopters it's the top speed, the climb and the highest hover. All within 10%. A number that no public source has is left out with a comment, and
-  a type with fewer than three isn't done.
+  a type with fewer than three isn't done. The numbers are in `tests/realism/`, one or more files that the test reads when it runs, see the README there.
 - **Missions**: `test_assets_winning` has to win what it wins today. If it doesn't, the pilots change and not the missions.
 - **Network**: a client whose own switch is off flies realistically with a server that has it on, and has his own setting again after that.
 - **Speed**: a step of the simulation with 20 aircraft takes at most 1.3 times as long in a Release build.
@@ -225,8 +226,8 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
 ## What isn't known yet
 
 - Whether public sources have enough for the rarer types, such as T-2, AMX, MU-2 and G4M.
-- Whether the three classes of engines are enough. A-10 and S-3 have high-bypass engines and count as turbojets by the rule above. If the table
-  shows that this matters, the class gets a list of names.
+- How to get the fuel of a cruise right. The three classes of engines are enough for what an aircraft can do, once A-10 and S-3 have a name in the list, but
+  not for that: an F-15 and an A-10 burn within 10% of what is published, an F-16 18% more, an AV-8B 41% and a MiG-21 64% more, a B747 20% and a C-130 31% less.
 - How well the reach of the rotor in the models fits. AH-1 and AH-64 give 6.6 and 6.3 m. In UH-60 and V-107 the blades are children of the
   hub, which nobody has measured yet.
 - How it feels. Tests can't tell, somebody has to fly it.

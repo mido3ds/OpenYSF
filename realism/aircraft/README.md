@@ -23,4 +23,7 @@ WEIGHCLN <value with unit>   # <source: document, page>
   for speeds, `m`, `ft`, `km` or `SM` for lengths, `m^2` for areas, `deg` or `rad` for angles, and `%` for `INITFUEL`. A number without the unit
   that it needs is a mistake, even 0. `MACH` is always 340.29 m/s, the speed of sound at the sea.
 
+What the type can do then is compared with published numbers, see [tests/realism](../../tests/realism/README.md). Numbers that nobody publishes, such as the
+throttle in the cruise, are fitted to these and say so.
+
 A file with a mistake isn't used at all, and the log says why. `open-ysf-tests realism` finds such files too.

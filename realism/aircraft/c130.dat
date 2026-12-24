@@ -1,0 +1,44 @@
+# C-130H, four T56-A-15. Numbers in brackets are these sources:
+#  [1] NASA, Converting a C-130 Hercules into a Compound Helicopter, 2010, page 7, https://ntrs.nasa.gov/api/citations/20100023291/downloads/20100023291.pdf (it quotes Jane's All the World's Aircraft 1995-1996)
+#  [2] Standard Aircraft Characteristics EC-130Q, NAVAIR 00-110ATC130-5, March 1970, page 3, https://web.archive.org/web/20111014180159id_/http://alternatewars.com/SAC/EC-130Q_TACAMO_SAC_-_March_1970.pdf
+#  [3] Purdue University, T56 family, column T56-A-14, https://engineering.purdue.edu/~propulsi/propulsion/jets/tprops/t56.html
+#  [4] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, type C130, page 41 of the PDF, https://www.eurocontrol.int/archive_download/all/node/10065
+#  [5] FAA Aircraft Characteristics Database, row C130, https://www.faa.gov/airports/engineering/aircraft_char_database/aircraft_data
+#  [6] Standard Aircraft Characteristics EC-130Q, NAVAIR 00-110ATC130-5, March 1970, page 4, https://web.archive.org/web/20111014180159id_/http://alternatewars.com/SAC/EC-130Q_TACAMO_SAC_-_March_1970.pdf
+#
+IDENTIFY "C-130_HERCULES"
+WEIGHCLN  76469lb     # [1]
+WEIGFUEL  44330lb     # [1]
+WINGAREA  162.16m^2   # 1,745.5 sq ft [2]
+REALPROP 0 MAXPOWER 4591HP      # [2]
+REALPROP 0 AREAPERBLADE 0.933m^2    # Fitted to tests/realism/first.txt
+REALPROP 0 LIFTCENTER 1.154m      # so that the tip is 6.75 ft from the middle [2]
+REALPROP 0 CD 0deg 0.00828 15deg 0.0702 # Fitted to tests/realism/first.txt
+REALPROP 0 RPMCTLRANGE 1000 1021   # 13,820 rpm of the engine, 0.0739 of it at the propeller [2]; [2]
+REALPROP 1 MAXPOWER 4591HP      # [2]
+REALPROP 1 AREAPERBLADE 0.933m^2    # Fitted to tests/realism/first.txt
+REALPROP 1 LIFTCENTER 1.154m      # so that the tip is 6.75 ft from the middle [2]
+REALPROP 1 CD 0deg 0.00828 15deg 0.0702 # Fitted to tests/realism/first.txt
+REALPROP 1 RPMCTLRANGE 1000 1021   # 13,820 rpm of the engine, 0.0739 of it at the propeller [2]; [2]
+REALPROP 2 MAXPOWER 4591HP      # [2]
+REALPROP 2 AREAPERBLADE 0.933m^2    # Fitted to tests/realism/first.txt
+REALPROP 2 LIFTCENTER 1.154m      # so that the tip is 6.75 ft from the middle [2]
+REALPROP 2 CD 0deg 0.00828 15deg 0.0702 # Fitted to tests/realism/first.txt
+REALPROP 2 RPMCTLRANGE 1000 1021   # 13,820 rpm of the engine, 0.0739 of it at the propeller [2]; [2]
+REALPROP 3 MAXPOWER 4591HP      # [2]
+REALPROP 3 AREAPERBLADE 0.933m^2    # Fitted to tests/realism/first.txt
+REALPROP 3 LIFTCENTER 1.154m      # so that the tip is 6.75 ft from the middle [2]
+REALPROP 3 CD 0deg 0.00828 15deg 0.0702 # Fitted to tests/realism/first.txt
+REALPROP 3 RPMCTLRANGE 1000 1021   # 13,820 rpm of the engine, 0.0739 of it at the propeller [2]; [2]
+FUELMILI  1.25kg      # 0.54 lb/(shp h) [3]
+REFVCRUS  297kt       # at 58,960 kg [4]
+REFACRUS  20000ft     # the same
+REFTCRUS  0.654       # Fitted to tests/realism/first.txt
+REFVLAND  112.8kt     # 117 kt at 130,000 lb, for the weight here [5]
+REFAOALD  7.66deg     # Fitted to tests/realism/first.txt
+REFTHRLD  0.217       # Fitted to tests/realism/first.txt
+CRITAOAP  14.4deg     # Fitted to tests/realism/first.txt
+CLBYFLAP  0.3         # Fitted to tests/realism/first.txt [6]; [6]
+CRITSPED  345kt       # Fitted to tests/realism/first.txt
+MAXSPEED  348kt       # 331 kt is the limit at 19,500 ft, with the reserve that the crash needs [6]
+REFLNRWY  1530ft      # at 100,631 lb [6]

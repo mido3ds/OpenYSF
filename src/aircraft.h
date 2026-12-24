@@ -221,7 +221,7 @@ struct Aircraft {
 		// only for a realistic flight
 		EngineKind kind;
 		float throttle_ratio;    // the engine is made for air that is as hot in the inlet as in the cruise, see _jet_share()
-		bool is_supercharged;    // full power up to some altitude, see _supercharger()
+		float full_power_altitude; // m, a propeller engine loses power only above it
 		float burner;            // 0..1, how much of the afterburner burns, a moment after AircraftControls::afterburner
 
 		// at the sea, propellers if there are any, then propeller_power, then the two others

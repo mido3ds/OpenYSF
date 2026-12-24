@@ -510,7 +510,7 @@ TEST_SUITE_REALISTIC(test_realism_supercharger) {
 	World world {};
 	auto& propeller = _flying_with(world, "aircraft/tail_wheel.dat", "CATEGORY WW2FIGHTER");
 	const float high = thrust(propeller, 5000);
-	propeller.engine.is_supercharged = false;
+	propeller.engine.full_power_altitude = 0;
 	mu_test(high > 1.2f * thrust(propeller, 5000));
 }
 

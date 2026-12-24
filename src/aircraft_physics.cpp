@@ -147,11 +147,9 @@ static float _jet_share(const Aircraft& self, bool afterburner, float speed, flo
 }
 
 // times the power that a propeller engine has by the density of the air alone
-static float _supercharger(const Aircraft& self, float air_density) {
-	// shortcut: one altitude for all, because no file has one. A P-51D has 1,630 HP at the sea and 1,410 at 26,000 ft, a Spitfire IX
-	// 1,720 HP at 5,750 ft and 1,595 at 16,000 ft.
-	constexpr float SUPERCHARGER_ALTITUDE = 5000;
-	return self.engine.is_supercharged ? air_density_at(0) / std::max(air_density, air_density_at(SUPERCHARGER_ALTITUDE)) : 1;
+static float _power_scale(const Aircraft& self, float air_density) {
+	const float altitude = self.engine.full_power_altitude;
+	return altitude > 0 ? air_density_at(0) / std::max(air_density, air_density_at(altitude)) : 1;
 }
 
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density) {
@@ -159,7 +157,7 @@ float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburne
 	if (!engine.propellers.empty()) {
 		float force = 0;
 		for (const auto& propeller : engine.propellers) {
-			force += propeller_calc_thrust(propeller, throttle, speed, air_density, _supercharger(self, air_density));
+			force += propeller_calc_thrust(propeller, throttle, speed, air_density, _power_scale(self, air_density));
 		}
 		return force;
 	}
@@ -172,7 +170,7 @@ float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburne
 		if (speed < engine.propeller_landing_speed) {
 			force *= 2 - speed / engine.propeller_landing_speed;
 		}
-		return throttle * force * air_density / air_density_at(0) * _supercharger(self, air_density);
+		return throttle * force * air_density / air_density_at(0) * _power_scale(self, air_density);
 	}
 	if (self.is_realistic) {
 		return throttle * force * _jet_share(self, afterburner, speed, air_density);
@@ -270,7 +268,7 @@ float aircraft_fuel_rate(const Aircraft& self, float speed, float air_density) {
 	// flow at take-off, the median of 426 engines
 	constexpr float IDLE = 0.1f;
 	if (!_is_jet(engine.kind)) {
-		const float power = engine.speed_percent * air_density / air_density_at(0) * _supercharger(self, air_density);
+		const float power = engine.speed_percent * air_density / air_density_at(0) * _power_scale(self, air_density);
 		return engine.fuel_mili * std::max(power, IDLE);
 	}
 	// FUELMILI is for all of THRMILIT, and each newton costs more the faster it flies. The same table has 1.71 times as much for the

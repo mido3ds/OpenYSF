@@ -1,0 +1,36 @@
+# F-15C, two F100-PW-220. Numbers in brackets are these sources:
+#  [1] T.O. 1F-15A-1, Flight Manual F-15A/B/C/D Block 7 and up, change 5 of 1 March 1986, https://archive.org/details/f-15-a-b-c-d-block7-flight-manual
+#  [2] Aerospaceweb, F-15 Eagle, https://aerospaceweb.org/aircraft/fighter/f15/
+#  [3] Wikipedia, Pratt & Whitney F100, section F100-PW-100 (names DTIC and the Smithsonian as its sources), https://en.wikipedia.org/wiki/Pratt_%26_Whitney_F100
+#  [4] Wikipedia, Pratt & Whitney F100, section F100-PW-220, https://en.wikipedia.org/wiki/Pratt_%26_Whitney_F100
+#
+IDENTIFY "F-15C_EAGLE"
+IDENTIFY "F-15D_EAGLE"
+IDENTIFY "F-15DJ_EAGLE"
+IDENTIFY "F-15DJ_EAGLE_CHAIRO"
+IDENTIFY "F-15DJ_EAGLE_KURO"
+IDENTIFY "F-15DJ_EAGLE_MADARA"
+IDENTIFY "F-15DJ_EAGLE_MIDORI"
+IDENTIFY "F-15DJ_EAGLE_NAKAAO"
+IDENTIFY "F-15DJ_EAGLE_SOTOAO"
+IDENTIFY "F-15DJ_EAGLE_SOTOMIDORI"
+IDENTIFY "F-15J_EAGLE"
+WEIGHCLN  28500lb     # without fuel [1] page A1-5 (pdf page 245)
+WEIGFUEL  13450lb     # [1] page 1-15 (pdf page 34)
+WINGAREA  56.49m^2    # 608 sq ft [2]
+THRMILIT  29380lb     # two of 14,690 lbf [3]
+THRAFTBN  47860lb     # two of 23,930 lbf [3]
+FUELMILI  2.70kg      # 0.73 lb/(lbf h) [4]
+FUELABRN  8.0kg       # 1,631 lb/min in all at 300 kt at the sea, less the part of FUELMILI, divided by the thrust formula [1] page A9-10 (pdf page 358)
+REFVCRUS  480kt       # at 40,000 lb [1] page A5-33 (pdf page 313)
+REFACRUS  30000ft     # the same
+REFTCRUS  0.358       # Fitted to tests/realism/first.txt
+REFVLAND  157.2kt     # 153.5 kt at 40,000 lb, and more with the full tank here, by the root of the weight [1] page A8-3 (pdf page 335)
+REFAOALD  12.2deg     # Fitted to tests/realism/first.txt, sources have only units of the indicator
+REFTHRLD  0.404       # Fitted to tests/realism/first.txt
+CRITAOAP  21.6deg     # Fitted to tests/realism/first.txt
+MXIPTAOA  28deg       # nothing keeps the pilot from a stall
+CLBYFLAP  0.0629      # Fitted to tests/realism/first.txt [1] page A1-8 (pdf page 248); [1] page A1-7 (pdf page 247)
+CRITSPED  265m/s      # Fitted to tests/realism/first.txt
+MAXSPEED  649.2m/s    # Mach 2.2 above 11 km, where sound has 295.07 m/s. Published is 2.24, but then it is 11% too fast at the sea [1] page A9-4C (pdf page 346)
+REFLNRWY  3050ft      # at 35,000 lb [1] page A8-6 (pdf page 338)

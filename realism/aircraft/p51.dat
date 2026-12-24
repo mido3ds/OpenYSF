@@ -1,0 +1,38 @@
+# P-51D, engine V-1650-7. Numbers in brackets are these sources:
+#  [1] Air Ministry aircraft data sheet, Mustang IV (P-51D, V-1650-7), 24 July 1944, http://www.wwiiaircraftperformance.org/mustang/mustang-IV-ads.jpg
+#  [2] USAAF Memorandum Report TSCEP5E-1908, 15 June 1945, flight tests of P-51D-15-NA 44-15342, http://www.wwiiaircraftperformance.org/mustang/p51d-15342.html
+#  [3] North American Aviation Report NA-46-130, 6 February 1946, calculated performance of the P-51D, http://www.wwiiaircraftperformance.org/mustang/p-51d-na-46-130.html
+#  [4] AN 01-60JE-1, Pilot's Flight Operating Instructions P-51D-5, 5 April 1944, page 12 of the PDF, http://www.wwiiaircraftperformance.org/mustang/P-51D-manual-5april44.pdf
+#  [5] AN 01-60JE-1, Pilot's Flight Operating Instructions P-51D-5, 5 April 1944, page 53 of the PDF, http://www.wwiiaircraftperformance.org/mustang/P-51D-manual-5april44.pdf
+#  [6] Forum thread on technical data of the P-51D propeller, https://ww2aircraft.net/forum/threads/p-51d-propeller-technical-data-request.24166
+#  [7] Flight Operation Instruction Chart P-51D/K, V-1650-7, 9,600 to 8,000 lb with wing racks, 20 August 1944, http://www.wwiiaircraftperformance.org/mustang/p_51_flightopschart_199.jpg
+#  [8] AN 01-60JE-1, Pilot's Flight Operating Instructions P-51D-5, 5 April 1944, page 25 of the PDF, http://www.wwiiaircraftperformance.org/mustang/P-51D-manual-5april44.pdf
+#  [9] NACA Report 868, figure 47, page 40 of the PDF, https://ntrs.nasa.gov/api/citations/19930090943/downloads/19930090943.pdf
+#  [10] AAF Materiel Command, Performance Data on Fighter Aircraft, 26 July 1944, http://www.wwiiaircraftperformance.org/mustang/Performance_Data_on_Fighter_Aircraft.pdf
+#  [11] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#
+IDENTIFY "P-51_MUSTANG"
+WEIGHCLN  7860lb      # without fuel [1]
+WEIGFUEL  1614lb      # 269 US gal of 6 lb [2]; [2]; [3]
+WINGAREA  21.68m^2    # 233.4 sq ft [1]
+REALPROP 0 MAXPOWER 1630HP      # [2]
+REALPROP 0 IDLEPOWER 20HP        # the propeller takes it by the cube of its speed, 700 of 3,000 rpm of the engine
+REALPROP 0 AREAPERBLADE 0.399m^2    # Fitted to tests/realism/first.txt
+REALPROP 0 CD 0deg 0.006 15deg 0.293    # Fitted to tests/realism/first.txt
+REALPROP 0 LIFTCENTER 0.976m      # so that the tip is 5.58 ft from the middle [4]
+REALPROP 0 RPMCTLRANGE 1000 1437   # 3,000 rpm of the engine, 0.479 of it at the propeller [5]; [6]
+FUELMILI  0.160kg     # 211 US gal/h [7]; [3]
+REFVCRUS  582.6km/h   # 362 mph with the highest continuous power [2]
+REFACRUS  10000ft     # [2]
+REFTCRUS  0.657       # Fitted to tests/realism/first.txt
+REFVLAND  189.9km/h   # 115 mph at 9,000 lb, and more with the full tank here, by the root of the weight [5]
+REFAOALD  9.89deg     # Fitted to tests/realism/first.txt
+REFTHRLD  0.382       # Fitted to tests/realism/first.txt
+CRITAOAP  16.8deg     # Fitted to tests/realism/first.txt
+CLBYFLAP  0.276       # Fitted to tests/realism/first.txt [8] figure 24; [3]
+CDBYFLAP  1.85        # Fitted to tests/realism/first.txt
+MXIPTROL  94deg       # [9]
+CRITSPED  740km/h     # Fitted to tests/realism/first.txt
+MAXSPEED  812.7km/h   # 505 mph, the limit in a dive. The engine alone is too weak for it [10]
+REFLNRWY  1200ft      # [5]
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [11]

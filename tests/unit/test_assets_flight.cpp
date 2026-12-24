@@ -104,17 +104,26 @@ static float _error_percent(float value, float reference) {
 	return (value / reference - 1) * 100;
 }
 
+// Part of the drag in the cruise that comes from lift, in a realistic flight
+static float _part_by_lift(const Aircraft& self) {
+	const float by_lift = self.cd_consts.induced * aircraft_no_lift_aoa(self) * aircraft_no_lift_aoa(self);
+	return self.is_realistic ? by_lift / (by_lift + self.cd_consts.zero) : 0;
+}
+
 // still: m/s that it gets faster in 20 s when it has nearly arrived
 static void _cruise(float still, int tries) {
 	_for_each_aircraft([still, tries](World& world, Aircraft& self, const Reference& ref) {
-		_put_in_air(self, ref.cruise_altitude, ref.cruise_speed * 0.9f);
+		// The thrust of a jet grows with its speed, and who is slower has more drag by lift. So who has much of that needs his throttle to get
+		// back to the speed of the cruise, real ones too. He only has to keep it.
+		const bool returns = _part_by_lift(self) < 0.3f;
+		_put_in_air(self, ref.cruise_altitude, ref.cruise_speed * (returns ? 0.9f : 1.0f));
 		self.controls.gear = {0, 0};
 		self.controls.throttle = self.engine.speed_percent = ref.cruise_throttle;
 		self.controls.variable_wing = {0, 0};
 
 		// until it doesn't get faster anymore
 		float speed = 0;
-		for (int i = 0; i < tries && std::abs(aircraft_airspeed(self) - speed) > still; i++) {
+		for (int i = 0; i < tries && (std::abs(aircraft_airspeed(self) - speed) > still || (!returns && i < 15)); i++) {
 			speed = aircraft_airspeed(self);
 			_fly_level(world, clamp(0.02f * (ref.cruise_altitude + self.translation.y), -5.0f, 5.0f), 20);
 		}
@@ -135,11 +144,9 @@ TEST_SUITE(test_assets_flight_cruise) {
 	_cruise(0.05f, 100);
 }
 
-// The thrust of a jet grows with its speed, and who is slower has more drag by lift. So whoever cruises near the speed of his best glide
-// gets there slowly, B-2_SPIRIT with the numbers of its file most of all
 TEST_SUITE_REALISTIC(test_assets_flight_cruise_realistic) {
 	TEST_NEEDS_ASSETS();
-	_cruise(0.005f, 300);
+	_cruise(0.005f, 300); // some arrive slowly
 }
 
 TEST_SUITE(test_assets_flight_top_speed) {
@@ -208,9 +215,8 @@ static void _approach() {
 			self.aircraft_template.short_name, speed_error, aoa, ref.landing_aoa, throttle, ref.landing_throttle, -self.translation.y);
 		mu_test(std::abs(speed_error) < 1);
 		mu_test(std::abs(aoa - ref.landing_aoa) < 1);
-		// in a realistic flight no more than 30% of the drag in the cruise are by lift, see _aircraft_fit_coeffs(). Who has that needs less here.
-		const float by_lift = self.cd_consts.induced * aircraft_no_lift_aoa(self) * aircraft_no_lift_aoa(self);
-		const bool is_limited = self.is_realistic && by_lift > 0.299f * (by_lift + self.cd_consts.zero);
+		// in a realistic flight no more than half of the drag in the cruise is by lift, see _aircraft_fit_coeffs(). Who has that needs less here.
+		const bool is_limited = _part_by_lift(self) > 0.499f;
 		limited += is_limited;
 		mu_test(std::abs(throttle - ref.landing_throttle) < 0.1f || (is_limited && throttle < ref.landing_throttle));
 	});
@@ -222,9 +228,9 @@ TEST_SUITE_TWICE(test_assets_flight_approach) {
 	_approach();
 }
 
-// longest: times REFLNRWY
-static void _land(float longest) {
-	_for_each_aircraft([longest](World& world, Aircraft& self, const Reference& ref) {
+// late: seconds until the brakes hold as REFLNRWY says. longest: times REFLNRWY
+static void _land(float late, float longest) {
+	_for_each_aircraft([=](World& world, Aircraft& self, const Reference& ref) {
 		// sinks by 1 m/s, main wheels are 0.5 m above the ground
 		_put_in_air(self, 0, ref.landing_speed);
 		self.velocity.y = 1;
@@ -255,7 +261,7 @@ static void _land(float longest) {
 		const float distance = self.translation.z - touch_down;
 		fmt::print(stderr, "landing {:24} {:4.0f} m of {:4.0f}, {:3.0f} s, bounce {:4.2f} m, {:3.1f} g\n",
 			self.aircraft_template.short_name, distance, ref.landing_runway, seconds, bounce, max_g);
-		mu_test(distance < longest * ref.landing_runway);
+		mu_test(distance < longest * ref.landing_runway + late * ref.landing_speed);
 		mu_test(bounce < 0.5f);
 		mu_test(max_g < 3);
 		mu_test(self.velocity == glm::vec3{});
@@ -265,19 +271,18 @@ static void _land(float longest) {
 
 TEST_SUITE(test_assets_flight_landing) {
 	TEST_NEEDS_ASSETS();
-	_land(1);
+	_land(0, 1);
 }
 
 // The brakes alone stop it in REFLNRWY, once its weight is on the wheels. Until the nose is down it's the drag by lift that brakes, and some have
-// less of that, see _approach()
+// less of that, see _approach(). Real brakes stop an A-10 so soon that these seconds count, and the wings of a B747 carry half of it for long.
 TEST_SUITE_REALISTIC(test_assets_flight_landing_realistic) {
 	TEST_NEEDS_ASSETS();
-	_land(1.1f);
+	_land(2, 1.15f);
 }
 
-TEST_SUITE_TWICE(test_assets_flight_take_off) {
-	TEST_NEEDS_ASSETS();
-	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
+static void _take_off(float longest) {
+	_for_each_aircraft([longest](World& world, Aircraft& self, const Reference& ref) {
 		// stands still without brakes and with idle engine
 		self.controls.wheel_brake = false;
 		const auto parked = self.translation;
@@ -301,9 +306,20 @@ TEST_SUITE_TWICE(test_assets_flight_take_off) {
 		fmt::print(stderr, "takeoff {:24} 10 m high after {:4.0f} m, {:4.1f} s, landing speed {:+5.1f}%\n",
 			self.aircraft_template.short_name, self.translation.z, seconds, speed_error);
 		mu_test(wheels_height() >= 10);
-		mu_test(self.translation.z > 100 && self.translation.z < 2000);
+		mu_test(self.translation.z > 100 && self.translation.z < longest);
 		mu_test(speed_error < 50);
 	});
+}
+
+TEST_SUITE(test_assets_flight_take_off) {
+	TEST_NEEDS_ASSETS();
+	_take_off(2000);
+}
+
+// a real B747 with full tanks needs more
+TEST_SUITE_REALISTIC(test_assets_flight_take_off_realistic) {
+	TEST_NEEDS_ASSETS();
+	_take_off(2500);
 }
 
 // The stick is held half back from the beginning. With a tail wheel that keeps the tail down, and the wings of SPITFIRE
@@ -354,7 +370,11 @@ static void _stall(float altitude) {
 		const float aoa = aircraft_angle_of_attack(self);
 		fmt::print(stderr, "stall {:24} aoa {:5.1f}, critical {:4.1f}, sinks {:4.1f} m/s, 30 s later aoa {:+4.1f} speed {:5.1f} m/s\n",
 			self.aircraft_template.short_name, max_aoa, crit, max_sink, aoa, aircraft_airspeed(self));
-		mu_test(max_aoa > crit);
+		if (self.is_realistic && self.maneuver.pitch_input_max < 0.9f * crit) {
+			mu_test(max_aoa < crit); // the computer of an F-16 doesn't let its pilot stall
+		} else {
+			mu_test(max_aoa > crit);
+		}
 		mu_test(max_sink > 5);
 		mu_test(std::abs(aoa) < 10);
 		mu_test(aircraft_airspeed(self) > ref.landing_speed);
@@ -421,10 +441,10 @@ TEST_SUITE_TWICE(test_assets_flight_g_limit) {
 }
 
 // Straight up with the nozzles down and nobody at the stick.
-TEST_SUITE_TWICE(test_assets_flight_vertical_take_off) {
-	TEST_NEEDS_ASSETS();
+static void _take_off_vertically(float fuel) {
 	int count = 0;
 	_for_each_aircraft([&](World& world, Aircraft& self, const Reference&) {
+		self.mass.fuel *= fuel;
 		if (!self.has.nozzle || self.engine.nozzle_dirs[1].y > -0.9f) {
 			return;
 		}
@@ -448,6 +468,17 @@ TEST_SUITE_TWICE(test_assets_flight_vertical_take_off) {
 		mu_test(glm::length(glm::vec2(self.velocity.x, self.velocity.z)) < 1);
 	});
 	mu_test(count > 0);
+}
+
+TEST_SUITE(test_assets_flight_vertical_take_off) {
+	TEST_NEEDS_ASSETS();
+	_take_off_vertically(1);
+}
+
+// a real one is too heavy for that with more fuel
+TEST_SUITE_REALISTIC(test_assets_flight_vertical_take_off_realistic) {
+	TEST_NEEDS_ASSETS();
+	_take_off_vertically(0.3f);
 }
 
 // The starts in the air of the shipped sceneries, and the player doesn't touch the stick

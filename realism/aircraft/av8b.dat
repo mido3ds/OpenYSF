@@ -1,0 +1,23 @@
+# AV-8B, engine F402-RR-406. Numbers in brackets are these sources:
+#  [1] NAVAIR 00-110AV8-4, Standard Aircraft Characteristics AV-8B Harrier II, October 1986, https://web.archive.org/web/20010613110302/http://www.history.navy.mil:80/planes/av-8b.pdf
+#  [2] A1-AV8BB-NFM-000, NATOPS Flight Manual AV-8B/TAV-8B, 15 March 2008, https://archive.org/details/a-1-av-8-bb-nfm-000-natops-flight-manual-av-8-b-tav-8-b-march-2008
+# The wing gets more drag than a real one from these numbers, because the formulas for thrust don't know how much of it a Pegasus loses with speed.
+#
+IDENTIFY "AV-8B_HARRIER"
+WEIGHCLN  13086lb     # with pilot, without fuel [1] page 3 (pdf page 4)
+WEIGFUEL  7759lb      # [1] page 4 (pdf page 5)
+WINGAREA  21.37m^2    # 230 sq ft [1] page 3 (pdf page 4)
+THRMILIT  18720lb     # combat thrust, as in all rows of the table [1] page 4 (pdf page 5)
+FUELMILI  1.55kg      # 0.659 lb/(lbf h) [1] page 3 (pdf page 4)
+REFVCRUS  456kt       # mean of a flight, 21,201 lb at its begin [1] page 4 (pdf page 5)
+REFACRUS  36000ft     # where the weight here needs the same lift. The source has 40,400 ft and climbs as it gets lighter [1] page 4 (pdf page 5)
+REFTCRUS  0.849       # Fitted to tests/realism/first.txt
+REFVLAND  163.5kt     # 154 kt at 18,500 lb, for the full tank here [2] page 10-20 (pdf page 362)
+REFAOALD  10deg       # [2] page 11-29 (pdf page 411)
+REFTHRLD  0.393       # Fitted to tests/realism/first.txt
+CRITAOAP  20.4deg     # Fitted to tests/realism/first.txt. The source has 18.5 [2] page 11-18 (pdf page 400)
+CLBYFLAP  0.0667      # Fitted to tests/realism/first.txt [1] page 4 (pdf page 5); [1] page 4 (pdf page 5)
+MXIPTROL  120deg      # [2] page 2-40 (pdf page 118)
+CRITSPED  275m/s      # Fitted to tests/realism/first.txt
+MAXSPEED  535kt       # at 30,000 ft, 574 at the sea [1] page 4 (pdf page 5)
+REFLNRWY  1420ft      # at 13,919 lb [1] page 4 (pdf page 5)

@@ -43,6 +43,16 @@ static EngineKind _engine_kind(const Aircraft& self) {
 	return category == "NORMAL" || category == "UTILITY" || category == "HEAVYBOMBER" ? EngineKind::HIGH_BYPASS : EngineKind::TURBOJET;
 }
 
+// shortcut: one number for all of a kind, because no file has one
+static float _full_power_altitude(const Aircraft& self) {
+	if (self.engine.kind == EngineKind::TURBOPROP) {
+		// The turbine could do more near the ground than its gearbox may take. Without that a C-130 with a real wing is 30 kt too slow.
+		return 3000;
+	}
+	// superchargers: a P-51D has 1,630 HP at the sea and 1,410 at 26,000 ft, a Spitfire IX 1,720 HP at 5,750 ft and 1,595 at 16,000 ft
+	return datmap_get_str(self.dat, "CATEGORY").starts_with("WW2") ? 5000 : 0;
+}
+
 // Drag near the speed of sound in a realistic flight, see Aircraft::cd_consts. Like _aircraft_fit_coeffs() without it, but by Mach number.
 static void _aircraft_fit_waves(Aircraft& self, float weight, float cruise_speed, float cruise_altitude, float speed_crit, float speed_max) {
 	// The Mach number where the air makes the most drag.
@@ -157,9 +167,9 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 		cd.induced = std::max((landing_cd - cd.zero) / (landing_aoa * (landing_aoa - 2 * drag_from)), 0.0f);
 	}
 	if (self.is_realistic && aircraft_no_lift_aoa(self) < 0) {
-		// The same drag in the cruise, but a part of it comes from lift. With half of it that would be the speed of the best glide, and who
-		// gets a bit slower there gets even slower. The thrust of a jet falls then too, so with more than a third nobody could cruise.
-		constexpr float PART_MAX = 0.3f;
+		// The same drag in the cruise, but a part of it comes from lift. With half of it that is the speed of the best glide, and nobody
+		// cruises slower than that.
+		constexpr float PART_MAX = 0.5f;
 		const float squared = aircraft_no_lift_aoa(self) * aircraft_no_lift_aoa(self);
 		cd.induced = std::min(cd.induced, PART_MAX * std::max(cd.zero, 0.0f) / squared);
 		cd.zero -= cd.induced * squared;
@@ -492,7 +502,7 @@ void aircraft_load(Aircraft& self, bool is_realistic) {
 	self.engine.propeller_landing_speed = get("REFVLAND", 0);
 	self.engine.propellers = propellers_from_dat(self.dat);
 	self.engine.kind = _engine_kind(self);
-	self.engine.is_supercharged = is_realistic && datmap_get_str(self.dat, "CATEGORY").starts_with("WW2");
+	self.engine.full_power_altitude = is_realistic ? _full_power_altitude(self) : 0;
 	// THRSTREV 0.2                  #EFFICIENCY OF THRUST REVERSER
 	self.engine.reverser_efficiency = get("THRSTREV", 0);
 	// TRSTDIR0 0.0m 0.0m 1.0m       #Thrust vector 0
