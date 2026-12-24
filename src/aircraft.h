@@ -358,6 +358,9 @@ void aircraft_begin_in_the_air(Aircraft& self, float air_density);
 // at least one wheel pressed on the ground or a deck in the last simulation step, or the belly if the wheels are up
 inline bool aircraft_on_ground(const Aircraft& self) { return self.forces.ground > 0; }
 
+// parts of a landing gear that is folded more than that don't carry the aircraft
+constexpr float GEAR_CARRIES = 0.5f;
+
 // It's destroyed and has hit land, water, a building or a tree. False as long as a wreck flies on.
 inline bool aircraft_has_crashed(const Aircraft& self) { return self.damage.destroyed && self.crash.wreck != Wreck::FLIES; }
 

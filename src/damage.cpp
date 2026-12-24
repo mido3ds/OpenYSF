@@ -15,9 +15,6 @@ constexpr float SINK_FATAL    = 10;
 constexpr float GROUND_SPEED_HARMLESS = 10.3f;
 constexpr float SPEED_STANDING = 1;
 
-// parts of a landing gear that is folded more than that don't carry the aircraft
-constexpr float GEAR_CARRIES = 0.5f;
-
 // MAXSPEED is the speed never to exceed, and by 14 CFR 23.1505 it is at most 0.9 of the one that the aircraft is built for
 constexpr float SPEED_BREAKS = 1 / 0.9f;
 

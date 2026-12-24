@@ -21,7 +21,6 @@ struct Settings {
 	float ui_scale = 1; // of the menus, they grow with the window too
 	bool sound = true;
 	float volume = 1;   // 0..1
-	bool aircraft_sounds = false; // engines, gear, flaps, horns and the wind around them
 	bool opening_demo = true; // something flies behind the main menu
 
 	// what the program and the menus begin with. If the user doesn't have it the first one by name is taken.

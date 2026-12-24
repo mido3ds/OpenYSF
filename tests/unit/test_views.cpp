@@ -35,13 +35,15 @@ TEST_SUITE(test_views_outside_of_the_player) {
 	auto& plane = _views_world(world);
 	auto& camera = world.camera;
 
-	for (const auto mode : {CameraMode::Chase, CameraMode::FixedPoint, CameraMode::VariablePoint, CameraMode::Chase}) {
+	for (const auto mode : {CameraMode::Chase, CameraMode::Chase, CameraMode::FixedPoint, CameraMode::VariablePoint, CameraMode::FixedPoint, CameraMode::Chase}) {
+		world.events.cycle_backward = mode != CameraMode::Chase; // Shift
 		_press(world, &Events::outside_cycle);
 		mu_test(camera.mode == mode);
 		mu_test(almost_equal(camera.target_pos, plane.translation));
 	}
 
 	// it flies by, the camera stays where it is
+	world.events.cycle_backward = true;
 	_press(world, &Events::outside_cycle);
 	const auto place = camera.position;
 	mu_test(place.z > 300 && place.x > 1);
@@ -134,6 +136,19 @@ TEST_SUITE(test_views_outside_begin_behind_the_tail) {
 	}
 	_press(world, &Events::outside_relative); // it's there already, and stays as the user has turned it
 	mu_test(!_is_behind_the_tail(world, camera));
+
+	// F2 brings it back whenever the user wants, and it stays there while the aircraft turns
+	for (int i = 0; i < 3; i++) {
+		_press(world, &Events::outside_cycle);
+		mu_test(camera.mode == CameraMode::Chase && _is_behind_the_tail(world, camera));
+		camera.pitch = 2;
+	}
+	_press(world, &Events::outside_cycle);
+	for (int i = 0; i < 36; i++) {
+		plane.orientation = glm::angleAxis(glm::radians(10.0f), glm::vec3{0, 1, 0}) * plane.orientation;
+		sys::camera_update(world);
+		mu_test(_is_behind_the_tail(world, camera));
+	}
 }
 
 TEST_SUITE(test_views_crash) {

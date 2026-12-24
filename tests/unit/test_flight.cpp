@@ -612,11 +612,42 @@ TEST_SUITE(test_flight_fixed_gear) {
 	World jet {}, fixed {};
 	auto& a = _parked(jet);
 	auto& b = _parked(fixed, "tail_wheel.dat");
-	a.controls.gear.command = b.controls.gear.command = 0;
+	for (auto* self : {&a, &b}) {
+		self->translation.y -= 1000;
+		self->forces.ground = 0;
+		self->controls.gear.command = 0;
+	}
 	sim_advance(jet, 1);
 	sim_advance(fixed, 1);
 	mu_test(a.controls.gear.actual < 1);
 	mu_test(b.controls.gear.actual == 1);
+}
+
+// Nobody can fold the gear that the aircraft stands on, parked or fast. It has to be asked again in the air.
+TEST_SUITE(test_flight_gear_stays_down_on_the_ground) {
+	for (const float speed : {0, 5, 60}) {
+		World world {};
+		auto& self = _parked(world);
+		self.velocity.z = speed;
+		self.controls.gear.command = 0;
+		sim_advance(world, 5);
+		mu_test(aircraft_on_ground(self) && !self.damage.destroyed);
+		mu_test(self.controls.gear.command == 1 && self.controls.gear.actual == 1);
+
+		self.translation.y -= 1000;
+		sim_advance(world, 1);
+		mu_test(self.controls.gear.actual == 1);
+		self.controls.gear.command = 0;
+		sim_advance(world, 1);
+		mu_test(self.controls.gear.command == 0 && self.controls.gear.actual < 1);
+	}
+
+	// and it doesn't lift who lies on his belly
+	World world {};
+	auto& self = _parked(world);
+	self.controls.gear = {0, 0};
+	sim_advance(world, 5);
+	mu_test(aircraft_on_ground(self) && self.controls.gear.command == 0 && self.controls.gear.actual == 0);
 }
 
 // a fighter doesn't roll on for half a turn after the key is released

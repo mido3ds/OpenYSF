@@ -87,7 +87,6 @@ static const SettingInfo SETTINGS[] = {
 	{"ui_scale",            PLACE(ui_scale), 0.5, 2},
 	{"sound",               PLACE(sound)},
 	{"volume",              PLACE(volume), 0, 1},
-	{"aircraft_sounds",     PLACE(aircraft_sounds)},
 	{"opening_demo",        PLACE(opening_demo)},
 
 	{"scenery",             PLACE(default_scenery)},

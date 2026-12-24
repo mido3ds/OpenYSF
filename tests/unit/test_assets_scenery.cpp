@@ -48,6 +48,22 @@ TEST_SUITE(test_assets_scenery_starts_are_above_ground) {
 	});
 }
 
+TEST_SUITE(test_assets_scenery_seas_are_water) {
+	TEST_NEEDS_ASSETS();
+	int seas = 0, silent = 0;
+	_foreach_scenery([&](const mu::Str& name, World& world) {
+		const bool looks_like_sea = world.scenery.land_map.around.color.a == 0;
+		fmt::print(stderr, "{} {}\n", name, looks_like_sea);
+		mu_test((scenery_surface_at(world.scenery, 4e5, -3e5).area == AreaKind::WATER) == looks_like_sea);
+		seas += looks_like_sea;
+		silent += looks_like_sea && world.scenery.root_fld.default_area == AreaKind::NOAREA;
+		if (name == "HAWAII") { // its AREA LAND goes out to the sea there
+			mu_test(scenery_surface_at(world.scenery, 39820, -8540).area == AreaKind::WATER);
+		}
+	});
+	mu_test(seas > silent && silent >= 3); // NAHA_AIRPORT and others have no DEFAREA
+}
+
 static double _double_area(glm::dvec2 a, glm::dvec2 b, glm::dvec2 c) {
 	return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }

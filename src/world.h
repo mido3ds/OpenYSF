@@ -105,7 +105,7 @@ struct Events {
 
 	// happened once: stay set until the camera handles them
 	bool cockpit_cycle; // cockpit, then the external cameras of the aircraft
-	bool outside_cycle; // chase, fixed point, variable point
+	bool outside_cycle; // chase, with Shift fixed point, variable point
 	bool outside_angle_toggle; // orbit, or the same from a fixed angle
 	bool outside_relative;     // orbit
 	bool computer_cycle;       // from another aircraft to the player

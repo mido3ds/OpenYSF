@@ -310,7 +310,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   sinking as it does (`Aircraft::climb_held`), whatever its speed does. The keys and axes of the trim end that until the next start
   (`Aircraft::trims_itself`), and so does `set aircraft.trim`. Pilots and other aircraft don't have it.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
-  the commands to the rest in every step, so pilots don't have to ask.
+  the commands to the rest in every step, so pilots don't have to ask. It also keeps the gear down that the aircraft stands on.
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
   taxiway or airport). Nothing else may assume a flat ground at y=0. Aircraft use `world_surface_at(world, pos)`, which adds the
   decks of ships, bridges and islands (`CARRIER` in the `.dat`).
@@ -322,7 +322,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   0 isn't there: the picture cuts it off, and `scenery_surface_at` finds the ground at 0. Only a terrain at sea level has such feet.
 - **Coasts** are bent by `coast_bend()` of `src/shaders/terrain.h`, up to some hundred metres, but not within 20 m of anything that somebody has built,
   a start or a mountain, and little up to 700 m (`LandMap::Cell::bend`). What a mission places doesn't count (`Field::gobs_of_scenery`), others may not have it. `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
-  C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file.
+  C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file:
+  what one sees as water is water (`land_map_shows_water()`), also where a file has no `DEFAREA` (NAHA_AIRPORT) or an `AREA LAND` that goes out to the sea (HAWAII).
 - **Trees and villages** are in no file, and as solid as they look: aircraft and `World::vehicle` crash into them (`DamageCause::TREE`, `HOUSE`), weapons,
   gunners and cameras don't see them. They follow only from the scenery and `Nature::clearings`, never from settings, so they are the same for everybody
   in a network game. `nature_chunk()` makes the trees of a square when somebody asks. Whoever puts something on the ground doesn't have to care:
@@ -447,7 +448,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Sound**: only `sounds.cpp` plays something, once after each `sim_advance`, and it only reads. To add a sound for something that
   happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
   anymore, so nobody has to stop it. There may be no audio device or no file in `sound/`, then everything else works.
-  What an aircraft sounds like by itself (engine, wind, gear, flaps, horns) is off until `Settings::aircraft_sounds` is on, weapons, explosions and messages aren't.
+  Nothing is heard behind the main menu (`shell_shows_demo()`).
 - **Network**: whoever flies an aircraft simulates it, the server does all the rest and decides what weapons hit. `Aircraft::is_remote`
   is flown by another computer: only `net_aircraft_advance` moves it, and pilots, gunners and crashes leave it alone. `net_may_damage`
   is asked by `aircraft_damage` and `ground_obj_damage`, so callers don't have to. Nobody has to tell the network anything: after each
@@ -839,9 +840,9 @@ CameraMode, keys are the default ones of BUTTON_FUNCTIONS:
   Cockpit       F1  eye of the pilot (COCKPITP), draws cockpit_model of this aircraft in place of its model
   EXCAMERA      F1  cameras of the .dat file, Camera::camera_index
   BombingAim    F1  after them, as long as there are bombs without high drag
-  Chase         F2  behind the player, level
-  FixedPoint    F2  the player flies by
-  VariablePoint F2  same, but the camera goes ahead whenever it has passed
+  Chase         F2  behind the tail of the player, level. Stays there until U, M, H and K turn it, F2 brings it back
+  FixedPoint    Shift+F2  the player flies by
+  VariablePoint Shift+F2  same, but the camera goes ahead whenever it has passed
   Computer      F3  from another aircraft (view_target) to the player
   Weapon        F4  behind what the player fired last, stays where that hit something
   Orbit         F7  around the aircraft and turns with it, U, M, H and K turn it
@@ -923,7 +924,6 @@ src/gpu.h:
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu, until then sanitizers leave out the check of alignment.
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
-- Where the areas (`PST`) and the pictures of a file disagree one can stand on what looks like water, most in HAWAII.
 - How much forest there is, how high trees are, and all of the villages is invented.
 - Lamps and transparent faces throw no shadows. What is glass, how much paint shines and how dirty buildings are is guessed.
 - How big clouds are and how they look is guessed, files only have their altitudes. One sees through them only as a whole: what is behind some of a cloud and

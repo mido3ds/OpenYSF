@@ -181,9 +181,12 @@ static void _apply_keys(const World& world, Camera& self, const Events& events) 
 	if (events.cockpit_cycle) {
 		_cockpit_cycle(world, self);
 	}
-	if (events.outside_cycle) {
-		_mode_set(self, self.mode == CameraMode::Chase ? CameraMode::FixedPoint
-			: self.mode == CameraMode::FixedPoint ? CameraMode::VariablePoint : CameraMode::Chase);
+	if (events.outside_cycle && events.cycle_backward) {
+		_mode_set(self, self.mode == CameraMode::FixedPoint ? CameraMode::VariablePoint : CameraMode::FixedPoint);
+	} else if (events.outside_cycle) {
+		_mode_set(self, CameraMode::Chase);
+		self.pitch = 0; // also when the user has turned it
+		self.yaw = CAMERA_ABOVE_TAIL;
 	}
 	if (events.outside_angle_toggle) {
 		_outside_angle_toggle(world, self);

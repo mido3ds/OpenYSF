@@ -17,13 +17,13 @@ struct World;
 // Keys are the ones of the YSFLIGHT manual. control.cpp has the names of all of them in the same order.
 enum class CameraMode {
 	Orbit,         // F7: around the aircraft, turns with it
-	Chase,         // F2: behind the aircraft, level
+	Chase,         // F2: behind the tail, level, stays there until the user turns it
 	Tower,         // F8: towers of the scenery
 	EXCAMERA,      // F1: EXCAMERA of the .dat file
 	Cockpit,       // F1
 	FixedAngle,    // F7 again: around the aircraft, always from the same direction
-	FixedPoint,    // F2 again: the aircraft flies by
-	VariablePoint, // F2 again: the same, but the camera goes to another point ahead whenever the aircraft has passed
+	FixedPoint,    // Shift+F2: the aircraft flies by
+	VariablePoint, // Shift+F2 again: the same, but the camera goes to another point ahead whenever the aircraft has passed
 	Computer,      // F3: from another aircraft to the player
 	Weapon,        // F4: behind what the player fired last, or behind the player until there is something
 	ILS,           // F8 after the towers, F6 in old ctlassign.cfg

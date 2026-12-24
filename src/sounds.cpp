@@ -23,7 +23,7 @@ static const AudioBuffer* _sound(const World& world, mu::StrView name) {
 }
 
 static void _play(World& world, mu::StrView name, const AudioSource& source) {
-	if (const auto* sound = _sound(world, name)) {
+	if (const auto* sound = _sound(world, name); sound && !shell_shows_demo(world)) {
 		audio_device_play(world.audio_device, *sound, source);
 	}
 }
@@ -62,7 +62,7 @@ static void _aircraft_loops(const World& world, int index, mu::Vec<AudioLoop>& l
 			loops.push_back(AudioLoop { .key = _loop_key(kind, index), .audio = sound, .source = source });
 		}
 	};
-	if (!self.visible || self.damage.destroyed || !world.settings.aircraft_sounds) {
+	if (!self.visible || self.damage.destroyed) {
 		return;
 	}
 
@@ -98,7 +98,7 @@ static void _aircraft_loops(const World& world, int index, mu::Vec<AudioLoop>& l
 
 // around the camera, when it moves through the air
 static void _wind_loop(const World& world, mu::Vec<AudioLoop>& loops) {
-	if (glm::length(world.camera.velocity) == 0 || !world.settings.aircraft_sounds) {
+	if (glm::length(world.camera.velocity) == 0) {
 		return; // a tower has windows
 	}
 	constexpr float GAIN = 0.5f, SPEED_LOUDEST = 250; // m/s
@@ -117,7 +117,7 @@ static void _aircraft_changes(World& world, Aircraft& self) {
 	const bool on_ground = aircraft_on_ground(self);
 	const float gear = self.controls.gear.command;
 
-	if (heard.is_known && self.visible && !self.damage.destroyed && world.settings.aircraft_sounds) {
+	if (heard.is_known && self.visible && !self.damage.destroyed) {
 		constexpr float SPEED_MIN = 10; // m/s, slower wheels don't squeal
 		constexpr double BOUNCE = 1; // seconds, all that is one landing
 		if (on_ground && !heard.on_ground && self.controls.gear.actual > 0.5f && glm::length(self.velocity) > SPEED_MIN
@@ -219,7 +219,9 @@ namespace sys {
 	void sounds_update(World& world) {
 		DEF_SYSTEM
 
-		audio_device_volume_set(world.audio_device, world.settings.sound ? world.settings.volume : 0);
+		// nothing at all is heard behind the main menu, also not the end of what the last flight has played
+		const bool is_silent = !world.settings.sound || shell_shows_demo(world);
+		audio_device_volume_set(world.audio_device, is_silent ? 0 : world.settings.volume);
 
 		const auto& camera = world.camera;
 		audio_device_listener_set(world.audio_device, AudioListener {
@@ -230,11 +232,13 @@ namespace sys {
 		});
 
 		mu::Vec<AudioLoop> loops(mu::memory::tmp());
-		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
-			_aircraft_loops(world, i, loops);
-			_aircraft_changes(world, world.aircrafts[i]);
+		if (!shell_shows_demo(world)) {
+			for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+				_aircraft_loops(world, i, loops);
+				_aircraft_changes(world, world.aircrafts[i]);
+			}
+			_wind_loop(world, loops);
 		}
-		_wind_loop(world, loops);
 		audio_device_loops_set(world.audio_device, loops);
 
 		for (const auto& event : world.damage_events) {
