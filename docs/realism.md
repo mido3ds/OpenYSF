@@ -86,16 +86,28 @@ prove the method: F-16C, F-15C, A-10A, MiG-21, AV-8B, P-51, Spitfire, Cessna 172
 ## Energy and engines
 
 - **Thrust** depends on Mach number and air density by the simple formulas for classes of engines in Mattingly, Heiser and Pratt, *Aircraft
-  Engine Design*. The class follows from keys: with `AFTBURNR` or a supersonic `MAXSPEED` it's a low-bypass engine, `CATEGORY` `NORMAL`,
-  `UTILITY` and `HEAVYBOMBER` have a high-bypass one, all other jets are turbojets. `THRMILIT` and `THRAFTBN` are at the sea and standing still.
-  The callers of `aircraft_calc_thrust()` stay as they are, because in the standard atmosphere the speed of sound follows from the density.
-- **Drag** near the speed of sound grows by Mach number and not by speed: `CRITSPED` and `MAXSPEED` count at the altitude of the cruise.
-- **Fuel** burns by the thrust that the engine makes, `FUELMILI / THRMILIT` for each newton, and not less than at idle. So who flies high
-  flies far. The afterburner burns `FUELABRN` more.
-- **Spool-up**: a jet needs seconds from idle to full power and is slowest near idle, a piston engine follows at once, a turboprop is in
-  between. The afterburner lights a moment after the key. This replaces `ENGINE_PROPELLERS_RESISTENCE`.
+  Engine Design*, second edition, equations 2.53 to 2.55b. The class follows from keys: with `AFTBURNR` or a supersonic `MAXSPEED` it's a low-bypass engine,
+  `CATEGORY` `NORMAL`, `UTILITY` and `HEAVYBOMBER` have a high-bypass one, all other jets are turbojets. A-10 and S-3 have a high-bypass one by their name,
+  because as a turbojet an A-10 that climbs right is 18% too slow. `THRMILIT` and `THRAFTBN` are at the sea and standing still, so the factors of the book that
+  make dry thrust from that with afterburner are left out. The callers of `aircraft_calc_thrust()` stay as they are, because in the standard atmosphere the
+  speed of sound follows from the density.
+  - With afterburner a low-bypass engine has the better one of its own formula and that of a turbojet. Its own one alone ends at Mach 2.2, where an F-15 still flies.
+  - The air in the inlet gets too hot for the engine beyond 1.0 times its temperature at the sea, with afterburner 1.08 times. That fits the F100 engine of NASA
+    TP-1538 best. An engine is also made for the cruise of its aircraft, or Concorde would have no thrust there.
+- **Propellers** lose power with the density of the air, but those of `WW2...` have a supercharger and keep all of it up to 5,000 m.
+- **Drag by lift** is a parabola around the angle without lift. With the switch off it begins at 0 degrees, where a wing already lifts what it carries in the
+  cruise. Both reference points stay what they are. In the cruise at most 30% of the drag is by lift, else some of the original files can't hold their speed there.
+- **Drag** near the speed of sound grows by Mach number and not by speed. It's highest at Mach 1.1, and after that it goes evenly to what the engine can
+  overcome at `MAXSPEED`. If it grew until `MAXSPEED` an F-16 would fly Mach 1.3 without its afterburner. `CRITSPED` and a subsonic `MAXSPEED` count at the altitude
+  of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for.
+- **Fuel** burns by the thrust that the engine makes, `FUELMILI / THRMILIT` for each newton, and not less than at idle, which is 10% of `FUELMILI`. So who flies high
+  flies far. Each newton costs more the faster it flies: 1.7 times as much at Mach 0.8 for a high-bypass engine and 1.3 times for the others, as in the
+  engine databank of the ICAO. The afterburner burns `FUELABRN` more.
+- **Spool-up**: a jet needs 5 seconds from idle to full power and is slowest near idle, which is what 14 CFR 33.73(b) allows. A piston engine follows at once, a
+  turboprop needs 2. The afterburner lights when the engine is at 80%, and all of it burns after 4 seconds. This replaces `ENGINE_PROPELLERS_RESISTENCE`, but
+  not yet for helicopters.
 - **Loads**: the springs and the roll of `_turn()` get weaker by what fuel and weapons add to the inertia. What hangs far out on the wings
-  counts more for the roll.
+  counts more for the roll. `aircraft_turning()` knows that, for the physics and for the pilots.
 - **Roll**: below the speed where the wings reach the allowed g, the rate goes with the airspeed, because a full aileron makes the same spiral
   through the air at any speed. `MXIPTROL` is what it is at that speed.
 

@@ -292,3 +292,434 @@ TEST_SUITE(test_realism_files_of_the_repository) {
 	aircraft_dat(_template("aircraft/plane.dat"), true);
 	mu_test(logs.warnings == 0 && logs.errors == 0);
 }
+
+///////////////////////////// energy and engines /////////////////////////////
+
+// one of the fixtures with other lines at the end of its .dat file, which count more. It's in the air, clean and with full tanks
+static Aircraft& _flying_with(World& world, mu::StrView dat, mu::StrView lines) {
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr;
+	const auto path = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-realism-{}.dat", SDL_GetPerformanceCounter()).c_str();
+	mu_defer(std::filesystem::remove(path));
+	const auto content = mu::file_content_str(fixture_path(dat).c_str(), mu::memory::tmp()) + "\n" + mu::Str(lines) + "\n";
+	FILE* file = fopen(path.string().c_str(), "wb");
+	mu_test(file && fwrite(content.data(), 1, content.size(), file) == content.size());
+	fclose(file);
+
+	auto& self = world.aircrafts[0];
+	self.aircraft_template.dat = path.string().c_str();
+	sim_load(world);
+	aircraft_unload_weapons(self);
+	mu_test(self.is_realistic == test_is_realistic && datmap_get_floats(self.dat, "WEIGFUEL", {&self.mass.fuel}));
+	self.translation = {0, -3000, 0};
+	self.velocity = {0, 0, 150};
+	self.controls.gear = {0, 0};
+	self.controls.wheel_brake = false;
+	return self;
+}
+
+static bool _near(float value, float expected, float part) {
+	return std::abs(value / expected - 1) <= part;
+}
+
+// Newtons that are missing for level flight at full power or at a part of it, and the lift is the weight
+static float _drag_less_thrust(const Aircraft& self, float altitude, float speed, float throttle, bool afterburner) {
+	const float density = air_density_at(altitude);
+	const float force = 0.5f * density * speed * speed * self.wing_area;
+	const float at_0 = aircraft_calc_lift_coeff(self, 0);
+	const float aoa = (aircraft_mass_total(self) * GRAVITY / force - at_0) / (aircraft_calc_lift_coeff(self, 1) - at_0);
+	return force * aircraft_calc_drag_coeff(self, aoa, speed, density, 1e6f) - aircraft_calc_thrust(self, throttle, afterburner, speed, density);
+}
+
+// m/s, the highest one at which it doesn't get slower
+static float _top_speed(const Aircraft& self, float altitude, float throttle, bool afterburner) {
+	float top = 0;
+	for (float speed = 100; speed < 900; speed += 0.5f) {
+		top = _drag_less_thrust(self, altitude, speed, throttle, afterburner) <= 0 ? speed : top;
+	}
+	return top;
+}
+
+TEST_SUITE_REALISTIC(test_realism_air) {
+	// U.S. Standard Atmosphere, 1976: at 30,000 and 40,000 ft
+	mu_test(_near(speed_of_sound_in(air_density_at(0)), 340.29f, 0.001f));
+	mu_test(_near(speed_of_sound_in(air_density_at(9144)), 303.1f, 0.001f));
+	mu_test(_near(speed_of_sound_in(air_density_at(12192)), 295.07f, 0.001f));
+	mu_test(_near(air_temperature_ratio(air_density_at(30'000)), 216.65f / 288.15f, 0.001f));
+}
+
+TEST_SUITE_REALISTIC(test_realism_thrust) {
+	World world {};
+	auto& self = _flying_with(world, "aircraft/jet.dat", "");
+	self.engine.thrust_mili = self.engine.thrust_abrn = 1;
+	self.engine.throttle_ratio = 0;
+	const auto share = [&](EngineKind kind, bool afterburner, float altitude, float mach) {
+		self.engine.kind = kind;
+		const float density = air_density_at(altitude);
+		return aircraft_calc_thrust(self, 1, afterburner, mach * speed_of_sound_in(density), density);
+	};
+
+	// calculated by hand from the equations 2.53 to 2.55b
+	constexpr struct { EngineKind kind; bool afterburner; float at_sea, high, fast; } ROWS[] {
+		{EngineKind::LOW_BYPASS,  false, 0.867f, 0.453f, 0.011f},
+		{EngineKind::LOW_BYPASS,  true,  1.297f, 0.453f, 0.651f},
+		{EngineKind::TURBOJET,    false, 0.883f, 0.388f, 0.296f},
+		{EngineKind::TURBOJET,    true,  1.232f, 0.426f, 0.651f},
+		{EngineKind::HIGH_BYPASS, false, 0.602f, 0.254f, 0.006f},
+	};
+	for (const auto& row : ROWS) {
+		mu_test(std::abs(share(row.kind, row.afterburner, 0, 0) - 1) < 1e-4f); // THRMILIT and THRAFTBN
+		mu_test(std::abs(share(row.kind, row.afterburner, 0, 0.8f) - row.at_sea) < 0.002f);
+		mu_test(std::abs(share(row.kind, row.afterburner, 9144, 0.8f) - row.high) < 0.002f);
+		mu_test(std::abs(share(row.kind, row.afterburner, 12192, 2) - row.fast) < 0.002f);
+		for (float altitude = 0; altitude <= 25'000; altitude += 1000) {
+			for (float mach = 0; mach <= 4; mach += 0.1f) {
+				const float thrust = share(row.kind, row.afterburner, altitude, mach);
+				mu_test(thrust >= 0 && thrust < 3);
+			}
+		}
+	}
+
+	// F100, lbf at 0, 10,000, 20,000, 30,000 and 40,000 ft and Mach 0.2 to 1.0. NASA TP-1538, table VI, page 99 of the PDF,
+	// https://ntrs.nasa.gov/citations/19800005879
+	constexpr float MILITARY[5][5] {
+		{12680, 9150, 6313, 4040, 2470}, {12610, 9312, 6610, 4290, 2600}, {12640, 9839, 7090, 4660, 2840},
+		{12390, 10176, 7750, 5320, 3250}, {11680, 9848, 8050, 6100, 3800},
+	};
+	constexpr float MAXIMUM[5][5] {
+		{21420, 15700, 11225, 7323, 4435}, {22700, 16860, 12250, 8154, 5000}, {24240, 18910, 13760, 9285, 5700},
+		{26070, 21075, 15975, 11115, 6860}, {28886, 23319, 18300, 13484, 8642},
+	};
+	const auto errors = [&](const float (&table)[5][5], bool afterburner) { // {mean, worst}
+		const float standing = table[0][0] / share(EngineKind::LOW_BYPASS, afterburner, 0, 0.2f);
+		glm::vec2 out {};
+		for (int i = 0; i < 25; i++) {
+			const float thrust = standing * share(EngineKind::LOW_BYPASS, afterburner, (i % 5) * 3048, 0.2f * (i / 5 + 1));
+			const float error = std::abs(thrust / table[i / 5][i % 5] - 1);
+			out = {out.x + error / 25, std::max(out.y, error)};
+		}
+		return out;
+	};
+	const auto dry = errors(MILITARY, false), wet = errors(MAXIMUM, true);
+	fmt::print(stderr, "F100: dry {:.3f}, at most {:.3f}, with afterburner {:.3f}, at most {:.3f}\n", dry.x, dry.y, wet.x, wet.y);
+	mu_test(dry.x < 0.09f && dry.y < 0.26f && wet.x < 0.11f && wet.y < 0.18f);
+}
+
+TEST_SUITE_REALISTIC(test_realism_engine_kinds) {
+	const auto kind = [](mu::StrView dat, mu::StrView lines) {
+		World world {};
+		return _flying_with(world, dat, lines).engine.kind;
+	};
+	const char* const JET = "aircraft/jet.dat";
+	const char* const SLOW = "AFTBURNR FALSE\nMAXSPEED 900km/h\n";
+	const auto slow = [&](const char* line) { return kind(JET, mu::Str(SLOW) + line); };
+	mu_test(kind(JET, "") == EngineKind::LOW_BYPASS); // has an afterburner
+	mu_test(kind(JET, "AFTBURNR FALSE\nMAXSPEED 1.2MACH") == EngineKind::LOW_BYPASS);
+	mu_test(slow("CATEGORY ATTACKER") == EngineKind::TURBOJET);
+	for (const char* category : {"CATEGORY NORMAL", "CATEGORY UTILITY", "CATEGORY HEAVYBOMBER"}) {
+		mu_test(slow(category) == EngineKind::HIGH_BYPASS);
+	}
+	mu_test(slow("CATEGORY ATTACKER\nIDENTIFY \"A-10A_THUNDERBOLT2\"") == EngineKind::HIGH_BYPASS);
+
+	mu_test(kind("aircraft/light.dat", "") == EngineKind::PISTON);
+	mu_test(kind("aircraft/light.dat", "PROPELLR 2000HP") == EngineKind::TURBOPROP);
+	mu_test(kind("aircraft/light.dat", "PROPELLR 2000HP\nCATEGORY WW2FIGHTER") == EngineKind::PISTON);
+	mu_test(kind("aircraft/tail_wheel.dat", "CATEGORY NORMAL\nREALPROP 0 MAXPOWER 1000HP") == EngineKind::TURBOPROP);
+}
+
+TEST_SUITE_REALISTIC(test_realism_drag) {
+	World world {};
+	auto& self = _flying_with(world, "aircraft/jet.dat", "THRAFTBN 12t"); // MAXSPEED is Mach 1.13 at 11 km
+	const float cruise_speed = 700 / 3.6f, weight = aircraft_mass_total(self) * GRAVITY;
+
+	// the reference values are true
+	mu_test(std::abs(_drag_less_thrust(self, 5000, cruise_speed, 0.8f, false)) < 0.005f * aircraft_calc_thrust(self, 0.8f, false, cruise_speed, air_density_at(5000)));
+	self.controls.flap = self.controls.gear = {1, 1};
+	mu_test(_near(aircraft_calc_lift_coeff(self, 10) * 0.5f * air_density_at(0) * 60 * 60 * self.wing_area, weight, 0.005f));
+	mu_test(std::abs(_drag_less_thrust(self, 0, 60, 0.4f, false)) < 0.005f * aircraft_calc_thrust(self, 0.4f, false, 60, air_density_at(0)));
+	self.controls.flap = self.controls.gear = {0, 0};
+
+	// a parabola around the angle without lift
+	const auto drag = [&](float aoa) { return aircraft_calc_drag_coeff(self, aoa, 100, air_density_at(0), 1e6f); };
+	const float no_lift = aircraft_no_lift_aoa(self);
+	mu_test(no_lift < 0 && std::abs(aircraft_calc_lift_coeff(self, no_lift)) < 1e-5f);
+	for (const float away : {1.0f, 5.0f, 10.0f}) {
+		mu_test(_near(drag(no_lift + away), drag(no_lift - away), 1e-3f));
+		mu_test(_near(drag(no_lift + 2 * away) - drag(no_lift), 4 * (drag(no_lift + away) - drag(no_lift)), 1e-2f));
+	}
+	mu_test(drag(0) > drag(no_lift));
+
+	// waves come by Mach number and not by speed
+	const auto at_mach = [&](float mach, float altitude) {
+		const float density = air_density_at(altitude);
+		return aircraft_calc_drag_coeff(self, 0, mach * speed_of_sound_in(density), density, 1e6f);
+	};
+	for (const float mach : {0.5f, 0.9f, 1.0f, 1.1f, 1.3f}) {
+		mu_test(_near(at_mach(mach, 0), at_mach(mach, 9000), 1e-3f));
+	}
+	mu_test(at_mach(1.05f, 0) > 1.3f * at_mach(0.7f, 0));
+
+	mu_test(_near(_top_speed(self, 11'000, 1, true), 1200 / 3.6f, 0.01f));
+}
+
+// who is subsonic everywhere has his MAXSPEED at the altitude of his cruise
+TEST_SUITE_REALISTIC(test_realism_subsonic_top_speed) {
+	World world {};
+	auto& self = _flying_with(world, "aircraft/jet.dat", "MAXSPEED 1000km/h");
+	mu_test(_near(_top_speed(self, 5000, 1, true), 1000 / 3.6f, 0.01f));
+}
+
+TEST_SUITE_REALISTIC(test_realism_supersonic) {
+	const float density = air_density_at(11'000), sound = speed_of_sound_in(density);
+	for (const float max_mach : {1.13f, 1.3f, 1.45f, 1.6f, 1.8f, 2.0f, 2.3f}) {
+		World world {};
+		auto& self = _flying_with(world, "aircraft/jet.dat",
+			mu::str_tmpf("CRITSPED 270m/s\nMAXSPEED {}m/s\nTHRAFTBN 14t\nREFTCRUS 0.4\nREFTHRLD 0.3", max_mach * sound));
+		float most = 0, most_mach = 0;
+		for (float mach = 0.3f; mach < max_mach; mach += 0.01f) {
+			const float cd = aircraft_calc_drag_coeff(self, 0, mach * sound, density, 1e6f);
+			if (cd > most) {
+				most = cd;
+				most_mach = mach;
+			}
+		}
+		const float top = _top_speed(self, 11'000, 1, true) / sound, dry = _top_speed(self, 11'000, 1, false) / sound;
+		fmt::print(stderr, "Mach {}: {} with afterburner, {} without, most drag at {}\n", max_mach, top, dry, most_mach);
+		mu_test(max_mach < 1.5f || std::abs(most_mach - 1.1f) < 0.011f);
+		mu_test(_near(top, max_mach, 0.035f));
+		mu_test(dry > 0.8f && dry < 1.1f);
+	}
+
+	// who can't reach it at all has waves too, else he would be faster than sound without his afterburner
+	World world {};
+	auto& weak = _flying_with(world, "aircraft/jet.dat", "CRITSPED 270m/s\nMAXSPEED 700m/s\nREFTCRUS 0.4\nREFTHRLD 0.3");
+	mu_test(_top_speed(weak, 11'000, 1, true) < 650 && _top_speed(weak, 11'000, 1, false) / sound < 1.1f);
+}
+
+// WW2FIGHTER and its kind don't lose power until they are high
+TEST_SUITE_REALISTIC(test_realism_supercharger) {
+	World worlds[2] {};
+	const auto& fighter = _flying_with(worlds[0], "aircraft/light.dat", "CATEGORY WW2FIGHTER");
+	const auto& light = _flying_with(worlds[1], "aircraft/light.dat", "CATEGORY NORMAL");
+	const auto thrust = [](const Aircraft& self, float altitude) { return aircraft_calc_thrust(self, 1, false, 60, air_density_at(altitude)); };
+	mu_test(_near(thrust(fighter, 5000), thrust(fighter, 0), 1e-3f) && _near(thrust(fighter, 0), thrust(light, 0), 1e-3f));
+	mu_test(_near(thrust(fighter, 9000) / thrust(fighter, 5000), air_density_at(9000) / air_density_at(5000), 1e-3f));
+	mu_test(_near(thrust(light, 5000) / thrust(light, 0), air_density_at(5000) / air_density_at(0), 1e-3f));
+
+	// blades too
+	World world {};
+	auto& propeller = _flying_with(world, "aircraft/tail_wheel.dat", "CATEGORY WW2FIGHTER");
+	const float high = thrust(propeller, 5000);
+	propeller.engine.is_supercharged = false;
+	mu_test(high > 1.2f * thrust(propeller, 5000));
+}
+
+// it stays where it is with the speed that it has, and nothing burns
+static void _advance_in_place(World& world, Aircraft& self, float seconds) {
+	const auto position = self.translation, velocity = self.velocity;
+	const auto orientation = self.orientation;
+	const float fuel = self.mass.fuel;
+	for (int i = 0; i < std::round(seconds / SIM_DT); i++) {
+		sys::_aircrafts_apply_physics(world);
+		self.translation = position;
+		self.velocity = velocity;
+		self.orientation = orientation;
+		self.angular_velocity = {};
+		self.mass.fuel = fuel;
+	}
+}
+
+TEST_SUITE_REALISTIC(test_realism_fuel) {
+	World world {};
+	auto& self = _flying_with(world, "aircraft/jet.dat", "");
+	const auto rate = [&](float throttle, float burner, float altitude, float mach) {
+		self.engine.speed_percent = throttle;
+		self.engine.burner = burner;
+		const float density = air_density_at(altitude);
+		return aircraft_fuel_rate(self, mach * speed_of_sound_in(density), density);
+	};
+	mu_test(_near(rate(1, 0, 0, 0), 1, 1e-3f) && _near(rate(1, 1, 0, 0), 3, 1e-3f)); // FUELMILI and FUELABRN
+	mu_test(_near(rate(0, 0, 0, 0), 0.1f, 1e-3f) && _near(rate(0, 0, 9144, 0.8f), 0.1f, 1e-3f));
+	mu_test(_near(rate(0.5f, 0, 0, 0), 0.5f, 1e-3f));
+	mu_test(rate(1, 0, 9144, 0.8f) < 0.65f * rate(1, 0, 0, 0)); // who flies high flies far
+	mu_test(rate(1, 0, 0, 0.8f) > 1.1f * rate(1, 0, 0, 0)); // and each newton costs more when it's fast
+	mu_test(rate(1, 1, 9144, 0.8f) < 0.65f * rate(1, 1, 0, 0));
+
+	// it burns what that says, a tank under the wing first
+	self.controls.throttle = self.engine.speed_percent = 1;
+	self.engine.burner = 0;
+	const float fuel = self.mass.fuel, before = rate(1, 0, 3000, 150 / speed_of_sound_in(air_density_at(3000)));
+	self.weapons.hardpoints = {{.pos = {2, 0, 0}, .kind = WeaponKind::FUEL, .count = 1, .fuel = 100}};
+	aircraft_count_weapons(self);
+	for (int i = 0; i < 600; i++) {
+		sys::_aircrafts_apply_physics(world);
+	}
+	mu_test(self.mass.fuel == fuel && _near(100 - self.weapons.hardpoints[0].fuel, 10 * before, 0.05f));
+	self.mass.fuel = 0;
+	mu_test(rate(1, 0, 0, 0) == 0);
+
+	// a propeller burns by the power that it gets
+	World others[2] {};
+	const auto& light = _flying_with(others[0], "aircraft/light.dat", "CATEGORY NORMAL");
+	auto& fighter = _flying_with(others[1], "aircraft/light.dat", "CATEGORY WW2FIGHTER");
+	others[0].aircrafts[0].engine.speed_percent = fighter.engine.speed_percent = 0.8f;
+	const float thin = air_density_at(4000) / air_density_at(0);
+	mu_test(_near(aircraft_fuel_rate(light, 50, air_density_at(0)), 0.08f, 1e-3f));
+	mu_test(_near(aircraft_fuel_rate(light, 50, air_density_at(4000)), 0.08f * thin, 1e-3f));
+	mu_test(_near(aircraft_fuel_rate(fighter, 50, air_density_at(4000)), 0.08f, 1e-3f));
+
+	// as before in a flight of before, wherever it is
+	self.is_realistic = false;
+	self.mass.fuel = 1;
+	self.controls.afterburner = true;
+	mu_test(rate(0.7f, 0, 9144, 0.8f) == (1.0f + 2.0f) * 0.7f);
+}
+
+TEST_SUITE_REALISTIC(test_realism_spool_up) {
+	const auto seconds_to = [](World& world, Aircraft& self, float throttle, float until) {
+		self.controls.throttle = throttle;
+		const bool up = until > self.engine.speed_percent;
+		float seconds = 0;
+		while (up ? self.engine.speed_percent < until : self.engine.speed_percent > until) {
+			_advance_in_place(world, self, SIM_DT);
+			seconds += SIM_DT;
+			mu_test(seconds < 10);
+		}
+		return seconds;
+	};
+	World world {};
+	auto& jet = _flying_with(world, "aircraft/jet.dat", "");
+	jet.engine.speed_percent = 0;
+	const float slow = seconds_to(world, jet, 1, 0.25f), rest = seconds_to(world, jet, 1, 0.95f);
+	mu_test(slow > 2 && slow + rest > 4.4f && slow + rest < 5);
+	mu_test(slow + rest + seconds_to(world, jet, 1, 1) < 5.1f && jet.engine.speed_percent == 1);
+	const float down = seconds_to(world, jet, 0, 0);
+	mu_test(down > 4 && down < 5.1f && jet.engine.speed_percent == 0);
+
+	// the afterburner lights when the engine is fast enough, and needs a moment
+	const auto thrust_at = [&](float burner) {
+		const float density = air_density_at(3000);
+		return glm::mix(aircraft_calc_thrust(jet, 1, false, 150, density), aircraft_calc_thrust(jet, 1, true, 150, density), burner);
+	};
+	jet.controls.throttle = 1;
+	jet.controls.afterburner = true;
+	_advance_in_place(world, jet, 3);
+	mu_test(jet.engine.speed_percent < AFTERBURNER_THROTTLE_THRESHOLD && jet.engine.burner == 0);
+	jet.engine.speed_percent = 1;
+	_advance_in_place(world, jet, SIM_DT);
+	mu_test(_near(jet.forces.thrust, thrust_at(0), 0.01f));
+	_advance_in_place(world, jet, 2);
+	mu_test(_near(jet.forces.thrust, thrust_at(0.5f), 0.01f));
+	_advance_in_place(world, jet, 2);
+	mu_test(_near(jet.forces.thrust, thrust_at(1), 0.001f));
+	jet.controls.afterburner = false;
+	_advance_in_place(world, jet, 0.6f);
+	mu_test(_near(jet.forces.thrust, thrust_at(0), 0.001f));
+
+	World others[2] {};
+	auto& piston = _flying_with(others[0], "aircraft/light.dat", "");
+	auto& turboprop = _flying_with(others[1], "aircraft/light.dat", "PROPELLR 2000HP");
+	piston.engine.speed_percent = turboprop.engine.speed_percent = 0;
+	mu_test(seconds_to(others[0], piston, 1, 1) < 1.5f * SIM_DT);
+	mu_test(std::abs(seconds_to(others[1], turboprop, 1, 1) - 2) < 0.1f);
+}
+
+// four bombs of 500 lb, two at each side
+static void _load_bombs(Aircraft& self, float x, float z) {
+	self.weapons.hardpoints.clear();
+	for (const float side : {-1, 1}) {
+		self.weapons.hardpoints.push_back({.pos = {side * x, 0.5f, z}, .kind = WeaponKind::B500, .count = 2});
+	}
+	aircraft_count_weapons(self);
+}
+
+struct Rolled {
+	float seconds; // until it has turned by 60 degrees
+	float rate;    // radians/s in the end
+};
+
+static Rolled _roll(World& world, Aircraft& self) {
+	self.velocity = {0, 0, 200};
+	self.orientation = {1, 0, 0, 0};
+	self.angular_velocity = {};
+	self.controls.aileron = 1;
+	Rolled out {};
+	float turned = 0;
+	for (int i = 0; i < 300; i++) {
+		sys::_aircrafts_apply_physics(world);
+		turned += self.angular_velocity.z * SIM_DT;
+		out.seconds += turned < RADIANS_MAX / 6 ? (float) SIM_DT : 0;
+		out.rate = self.angular_velocity.z;
+		self.velocity = {0, 0, 200};
+		self.translation = {0, -3000, 0};
+	}
+	self.controls.aileron = 0;
+	return out;
+}
+
+TEST_SUITE_REALISTIC(test_realism_loads) {
+	World world {};
+	auto& self = _flying_with(world, "aircraft/jet.dat", "CROLLMAN 1");
+	const auto full = aircraft_turning(self);
+	self.mass.fuel = 1;
+	const auto clean = _roll(world, self);
+	const auto empty = aircraft_turning(self);
+	_load_bombs(self, 0.5f, 0);
+	mu_test(self.mass.load == 4 * weapon_spec(WeaponKind::B500).mass);
+	const auto near = _roll(world, self);
+	_load_bombs(self, 4.5f, 0);
+	const auto far = _roll(world, self);
+	fmt::print(stderr, "60 degrees after {:.2f} s, {:.2f} s with bombs in the middle, {:.2f} s with bombs far out\n", clean.seconds, near.seconds, far.seconds);
+	mu_test(far.seconds > 1.1f * near.seconds && near.seconds > clean.seconds);
+	mu_test(_near(far.rate, near.rate, 0.03f)); // it only takes longer
+
+	// a full tank turns the nose slower
+	mu_test(full.pitch_spring < 0.9f * empty.pitch_spring && full.yaw_spring < 0.9f * empty.yaw_spring);
+	mu_test(empty.pitch_spring <= self.maneuver.pitch_spring && full.pitch_damper >= 2 * std::sqrt(full.pitch_spring) - 1e-4f);
+	// bombs in the front do that too, and those far out only for the yaw
+	const auto far_out = aircraft_turning(self);
+	_load_bombs(self, 0, 4.5f);
+	const auto in_front = aircraft_turning(self);
+	mu_test(in_front.pitch_spring < 0.9f * far_out.pitch_spring && in_front.roll_damper > far_out.roll_damper);
+	mu_test(_near(far_out.pitch_spring, empty.pitch_spring, 1e-3f) && far_out.yaw_spring < 0.95f * empty.yaw_spring);
+
+	self.is_realistic = false;
+	mu_test(aircraft_turning(self).pitch_spring == self.maneuver.pitch_spring);
+}
+
+// a full aileron makes the same spiral through the air at any speed
+TEST_SUITE_REALISTIC(test_realism_roll) {
+	World world {};
+	auto& self = _flying_with(world, "aircraft/jet.dat", "CATEGORY FIGHTER");
+	const float corner = aircraft_stall_speed(self, air_density_at(3000)) * std::sqrt(self.crash.load_max / LOAD_BREAKS);
+	const auto rate_at = [&](float speed) {
+		self.velocity = {0, 0, speed};
+		_advance_in_place(world, self, SIM_DT);
+		return glm::degrees(aircraft_turning(self).roll_rate);
+	};
+	mu_test(_near(rate_at(corner / 3), 90 / 3.0f, 0.02f)); // MXIPTROL
+	mu_test(_near(rate_at(corner), 90, 0.02f) && _near(rate_at(2 * corner), 90, 1e-3f));
+}
+
+// computers know all that, so they don't swing
+TEST_SUITE_REALISTIC(test_realism_pilot_rolls) {
+	World world {};
+	auto& self = _flying_with(world, "aircraft/jet.dat", "");
+	_load_bombs(self, 4.5f, 2);
+	self.velocity = {0, 0, 180};
+	self.controls.throttle = self.engine.speed_percent = 0.8f;
+	const float bank = glm::radians(60.0f);
+	float highest = 0, seconds = 0;
+	for (int i = 0; i < 600; i++) {
+		// a level turn
+		const auto state = pilot_flight_state(world, self);
+		const auto front = heading_dir(heading_of(self.velocity));
+		pilot_steer(self, state, GRAVITY * std::tan(bank) * glm::vec3{front.z, 0, -front.x} + glm::vec3{0, 0.5f * self.velocity.y * -1, 0});
+		sys::_aircrafts_apply_physics(world);
+		const float now = std::acos(clamp(glm::dot(state.up, {0, -1, 0}), -1.0f, 1.0f));
+		highest = std::max(highest, now);
+		seconds += now < 0.9f * bank && highest < 0.9f * bank ? (float) SIM_DT : 0;
+	}
+	fmt::print(stderr, "a pilot with bombs banks 54 degrees after {:.1f} s, and {:.1f} at most\n", seconds, glm::degrees(highest));
+	mu_test(seconds < 5 && highest < bank + glm::radians(5.0f));
+}

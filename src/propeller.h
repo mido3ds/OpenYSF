@@ -22,4 +22,5 @@ mu::Vec<Propeller> propellers_from_dat(const DATMap& dat);
 // shortcut: how it is when the engine has settled, so PITCHCHGRATE, KGOVERNER, WEIGHTPERBLADE and GRAVITYCENTER, which
 // only say how fast that happens, aren't used, neither is ENGBRK* of one file. Keep the speed of the blades in Propeller
 // if somebody misses them.
-float propeller_calc_thrust(const Propeller& self, float throttle, float speed, float air_density);
+// power_scale: times the power that an engine without a supercharger has in this air
+float propeller_calc_thrust(const Propeller& self, float throttle, float speed, float air_density, float power_scale = 1);

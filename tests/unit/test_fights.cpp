@@ -168,7 +168,7 @@ TEST_SUITE_TWICE(test_fight_formation_in_turn) {
 }
 
 // beside each other after a take off, and their ways cross
-TEST_SUITE_TWICE(test_fight_ways_cross) {
+static void _ways_cross(float distance) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -181,7 +181,16 @@ TEST_SUITE_TWICE(test_fight_ways_cross) {
 		sim_advance(world, 0.25);
 		nearest = std::min(nearest, glm::distance(world.aircrafts[a].translation, world.aircrafts[b].translation));
 	}
-	mu_test(nearest > 15 && world.aircrafts[a].damage.taken == 0);
+	mu_test(nearest > distance && world.aircrafts[a].damage.taken == 0);
+}
+
+TEST_SUITE(test_fight_ways_cross) {
+	_ways_cross(15);
+}
+
+// they are slow, so they roll slower away from each other, and come half a metre nearer
+TEST_SUITE_REALISTIC(test_fight_ways_cross_realistic) {
+	_ways_cross(14);
 }
 
 TEST_SUITE_TWICE(test_fight_friends_do_not_count) {

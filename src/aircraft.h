@@ -86,6 +86,9 @@ void turrets_animate(Mesh& mesh, const mu::Vec<Turret>& turrets);
 // from the TURRET* keys, of aircraft and ground objects
 mu::Vec<Turret> turrets_from_dat(const DATMap& dat);
 
+// What the thrust of an engine follows from, and how fast it gets to full power
+enum class EngineKind { PISTON, TURBOPROP, TURBOJET, LOW_BYPASS, HIGH_BYPASS };
+
 struct Pose {
 	glm::vec3 translation;
 	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
@@ -179,6 +182,8 @@ struct Aircraft {
 		float decay_neg, decay_pos;       // and then it's gone after so many more
 		float by_flap, by_variable_wing;
 	} cl_consts;
+	// In a realistic flight drag by lift begins at the angle without lift, `zero` is what is left there, and the speeds of the waves are
+	// Mach numbers: m/s in air at the sea, SPEED_OF_SOUND_AT_SEA is Mach 1.
 	struct {
 		float zero;    // at no angle of attack
 		float induced; // for each squared degree
@@ -186,6 +191,8 @@ struct Aircraft {
 		// Between these speeds (m/s) drag grows from what `zero` makes to what the engine can overcome at most.
 		// wave_max is `zero` at the second one and faster. Both speeds are 0 if there is nothing to add.
 		float wave_speed_from, wave_speed_to, wave_max;
+		// only in a realistic flight: the second one is Mach 1.1 at most, and from there to MAXSPEED `zero` changes to wave_end
+		float wave_speed_end, wave_end;
 		float by_flap, by_gear, by_spoiler, by_variable_wing;
 	} cd_consts;
 
@@ -210,6 +217,12 @@ struct Aircraft {
 		float speed_percent; // 0 -> 1
 		bool cutoff = false;
 		float propeller_angle; // radians
+
+		// only for a realistic flight
+		EngineKind kind;
+		float throttle_ratio;    // the engine is made for air that is as hot in the inlet as in the cruise, see _jet_share()
+		bool is_supercharged;    // full power up to some altitude, see _supercharger()
+		float burner;            // 0..1, how much of the afterburner burns, a moment after AircraftControls::afterburner
 
 		// at the sea, propellers if there are any, then propeller_power, then the two others
 		mu::Vec<Propeller> propellers;
@@ -326,7 +339,10 @@ float aircraft_angle_of_attack(const Aircraft& self);
 bool aircraft_is_near_stall(const Aircraft& self);
 
 // altitude: m above the ground, wings that are near to it have less drag
-float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude);
+float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float air_density, float altitude);
+
+// degrees, below 0 where the wings lift nothing, 0 if they never lift anything
+float aircraft_no_lift_aoa(const Aircraft& self);
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack);
 
@@ -344,6 +360,17 @@ float aircraft_trim_for_aoa(const Aircraft& self, float aoa);
 
 // newtons, throttle: 0..1 of what the engine can do. Negative if a slow propeller holds the aircraft back
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density);
+
+// kg/s that the engine burns now, at that airspeed in m/s
+float aircraft_fuel_rate(const Aircraft& self, float speed, float air_density);
+
+// How strong the stick, the wings and the tail turn it with the mass and the speed that it has now, see _turn()
+struct AircraftTurning {
+	float pitch_spring, pitch_damper, yaw_spring, yaw_damper; // 1/s^2, 1/s
+	float roll_damper;
+	float roll_rate; // radians/s, with the stick at its side
+};
+AircraftTurning aircraft_turning(const Aircraft& self);
 
 void aircraft_unload(Aircraft& self);
 

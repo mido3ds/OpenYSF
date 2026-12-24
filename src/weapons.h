@@ -73,6 +73,9 @@ struct Hardpoint {
 	float fuel; // kg, in a tank
 };
 
+// kg of all that hangs there
+float hardpoint_mass(const Hardpoint& self);
+
 // How to fight: select a weapon, turn the nose to a target until locked_target isn't 0, and pull the trigger.
 // Bombs of an aircraft with a bay need an open one, see AircraftControls::bomb_bay.
 struct AircraftWeapons {

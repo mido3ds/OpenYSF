@@ -107,7 +107,8 @@ TEST_SUITE_TWICE(test_flight_same_at_30_60_and_240_hz) {
 		self.controls.wheel_brake = false;
 		self.controls.throttle = 1;
 		self.controls.trim = -0.5f;
-		for (int i = 0; i < 30 * fps; i++) {
+		const int seconds = test_is_realistic ? 32 : 30; // the thrust of a real jet gets less when it moves
+		for (int i = 0; i < seconds * fps; i++) {
 			sim_advance(world, 1.0 / fps);
 		}
 		return self;
@@ -343,27 +344,42 @@ TEST_SUITE_TWICE(test_flight_wind) {
 	mu_test(distance(5) > distance(0));
 }
 
-TEST_SUITE_TWICE(test_flight_ground_effect) {
+TEST_SUITE(test_flight_ground_effect) {
 	World world {};
 	auto& self = _flying(world, 100, 60);
 	mu_test(self.half_span == 5); // VAPORPO1
-	const auto drag_at = [&](float altitude) { return aircraft_calc_drag_coeff(self, 10, 60, altitude); };
-	const float zero = aircraft_calc_drag_coeff(self, 0, 60, 100);
+	const auto drag_at = [&](float altitude) { return aircraft_calc_drag_coeff(self, 10, 60, air_density_at(0), altitude); };
+	const float zero = aircraft_calc_drag_coeff(self, 0, 60, air_density_at(0), 100);
 	const float high = drag_at(1000) - zero;
 
 	// half of the span above the ground -> (16h/b)^2/(1+(16h/b)^2) = 64/65
 	mu_test(std::abs((drag_at(5) - zero) / high - 64 / 65.0f) < 0.001f);
 	// b/16 above the ground -> 1/2
 	mu_test(std::abs((drag_at(10 / 16.0f) - zero) / high - 0.5f) < 0.001f);
-	mu_test(aircraft_calc_drag_coeff(self, 0, 60, 0) == zero);
+	mu_test(aircraft_calc_drag_coeff(self, 0, 60, air_density_at(0), 0) == zero);
 }
 
-// drag is all that the engine can do at MAXSPEED, and nothing else changes below CRITSPED
-TEST_SUITE_TWICE(test_flight_max_speed) {
+// the same, but the wings make drag at 0 degrees already, because they lift there
+TEST_SUITE_REALISTIC(test_flight_ground_effect_realistic) {
+	World world {};
+	auto& self = _flying(world, 100, 60);
+	const auto drag_at = [&](float aoa, float altitude) { return aircraft_calc_drag_coeff(self, aoa, 60, air_density_at(0), altitude); };
+	const float no_lift = aircraft_no_lift_aoa(self);
+	const float zero = drag_at(no_lift, 100);
+	mu_test(no_lift < -0.5f && drag_at(no_lift, 0) == zero && drag_at(0, 1000) > zero);
+	for (const float aoa : {0.0f, 10.0f}) {
+		const float high = drag_at(aoa, 1000) - zero;
+		mu_test(std::abs((drag_at(aoa, 5) - zero) / high - 64 / 65.0f) < 0.002f);
+		mu_test(std::abs((drag_at(aoa, 10 / 16.0f) - zero) / high - 0.5f) < 0.002f);
+	}
+}
+
+// drag is all that the engine can do at MAXSPEED, and nothing else changes below CRITSPED. See test_realism_drag for the realistic one
+TEST_SUITE(test_flight_max_speed) {
 	World world {};
 	auto& self = _flying(world, 5000, 200);
 	const auto drag_at = [&](float speed) {
-		return aircraft_calc_drag_coeff(self, 0, speed, 5000) * 0.5f * air_density_at(5000) * speed * speed * self.wing_area;
+		return aircraft_calc_drag_coeff(self, 0, speed, air_density_at(5000), 5000) * 0.5f * air_density_at(5000) * speed * speed * self.wing_area;
 	};
 	const float critical = 850 / 3.6f, max = 1200 / 3.6f;
 	mu_test(std::abs(drag_at(critical) / drag_at(100) - std::pow(critical / 100, 2.0f)) < 0.01f);
@@ -401,7 +417,7 @@ TEST_SUITE_TWICE(test_flight_stall) {
 	mu_test(almost_equal(lift(-21), lift(-15) / 2));
 	mu_test(lift(-25) == 0);
 	// MAXCDAOA 45
-	const auto drag = [&](float aoa) { return aircraft_calc_drag_coeff(self, aoa, 100, 3000); };
+	const auto drag = [&](float aoa) { return aircraft_calc_drag_coeff(self, aoa, 100, air_density_at(3000), 3000); };
 	mu_test(drag(45) > drag(40));
 	mu_test(drag(45) == drag(80));
 

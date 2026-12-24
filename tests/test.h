@@ -16,6 +16,12 @@ int test_register(const char* name, void (*fn)(), bool is_realistic = false);
 	static const int _registered_##name = test_register(#name, name); \
 	static void name()
 
+// for the realistic flight only
+#define TEST_SUITE_REALISTIC(name) \
+	static void name(); \
+	static const int _registered_##name = test_register(#name, name, true); \
+	static void name()
+
 // Two suites, <name> and <name>_realistic: the flight of before has to pass it, and the realistic one too
 #define TEST_SUITE_TWICE(name) \
 	static void name(); \

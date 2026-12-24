@@ -180,7 +180,7 @@ static bool _stay_above_ground(const World& world, Aircraft& self, const FlightS
 	}
 	// First it rolls until the wings pull up, and until then they may pull down. Then it's a part of a circle until it flies level.
 	constexpr float REACTION = 0.8f; // seconds
-	const float roll = REACTION + 1.3f * _angle(state.up, {0, -1, 0}) / std::max(glm::radians(self.maneuver.roll_input_max), 0.2f);
+	const float roll = REACTION + 1.3f * _angle(state.up, {0, -1, 0}) / std::max(aircraft_turning(self).roll_rate, 0.2f);
 	const float turned = std::max(state.up.y, 0.0f) * std::abs(self.forces.airlift) / state.mass / airspeed * roll / 2;
 	const float dive = clamp(std::asin(clamp(-state.climb / airspeed, 0.0f, 1.0f)) + turned, 0.0f, RADIANS_MAX / 4);
 	const float radius = airspeed * airspeed / (GRAVITY * (load - 1));

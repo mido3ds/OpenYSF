@@ -127,6 +127,13 @@ static Hardpoint* _hardpoint_for(AircraftWeapons& self, WeaponKind kind) {
 
 ///////////////////////////// count /////////////////////////////
 
+float hardpoint_mass(const Hardpoint& self) {
+	if (self.kind == WeaponKind::NONE) {
+		return 0;
+	}
+	return self.count * weapon_spec(self.kind).mass + self.fuel + (self.kind == WeaponKind::FLR ? FLARE_POD_MASS : 0);
+}
+
 void aircraft_count_weapons(Aircraft& self) {
 	auto& weapons = self.weapons;
 	std::fill(std::begin(weapons.counts), std::end(weapons.counts), 0);
@@ -144,7 +151,7 @@ void aircraft_count_weapons(Aircraft& self) {
 			continue;
 		}
 		const auto& spec = weapon_spec(hardpoint.kind);
-		self.mass.load += hardpoint.count * spec.mass + hardpoint.fuel + (hardpoint.kind == WeaponKind::FLR ? FLARE_POD_MASS : 0);
+		self.mass.load += hardpoint_mass(hardpoint);
 		if (!hardpoint.internal) {
 			weapons.drag_area += spec.drag_area * (is_pod ? 1 : hardpoint.count);
 		}

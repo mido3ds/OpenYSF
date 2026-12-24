@@ -32,7 +32,7 @@ static Aircraft& _cruising(World& world) {
 
 // slower than sound and far from the ground
 static float _drag_coeff(const Aircraft& plane, float angle_of_attack) {
-	return aircraft_calc_drag_coeff(plane, angle_of_attack, 0, 1000);
+	return aircraft_calc_drag_coeff(plane, angle_of_attack, 0, air_density_at(0), 1000);
 }
 
 TEST_SUITE_TWICE(test_physics_parked) {

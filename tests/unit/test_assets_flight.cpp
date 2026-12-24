@@ -104,9 +104,9 @@ static float _error_percent(float value, float reference) {
 	return (value / reference - 1) * 100;
 }
 
-TEST_SUITE_TWICE(test_assets_flight_cruise) {
-	TEST_NEEDS_ASSETS();
-	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
+// still: m/s that it gets faster in 20 s when it has nearly arrived
+static void _cruise(float still, int tries) {
+	_for_each_aircraft([still, tries](World& world, Aircraft& self, const Reference& ref) {
 		_put_in_air(self, ref.cruise_altitude, ref.cruise_speed * 0.9f);
 		self.controls.gear = {0, 0};
 		self.controls.throttle = self.engine.speed_percent = ref.cruise_throttle;
@@ -114,7 +114,7 @@ TEST_SUITE_TWICE(test_assets_flight_cruise) {
 
 		// until it doesn't get faster anymore
 		float speed = 0;
-		for (int i = 0; i < 100 && std::abs(aircraft_airspeed(self) - speed) > 0.05f; i++) {
+		for (int i = 0; i < tries && std::abs(aircraft_airspeed(self) - speed) > still; i++) {
 			speed = aircraft_airspeed(self);
 			_fly_level(world, clamp(0.02f * (ref.cruise_altitude + self.translation.y), -5.0f, 5.0f), 20);
 		}
@@ -130,7 +130,19 @@ TEST_SUITE_TWICE(test_assets_flight_cruise) {
 	});
 }
 
-TEST_SUITE_TWICE(test_assets_flight_top_speed) {
+TEST_SUITE(test_assets_flight_cruise) {
+	TEST_NEEDS_ASSETS();
+	_cruise(0.05f, 100);
+}
+
+// The thrust of a jet grows with its speed, and who is slower has more drag by lift. So whoever cruises near the speed of his best glide
+// gets there slowly, B-2_SPIRIT with the numbers of its file most of all
+TEST_SUITE_REALISTIC(test_assets_flight_cruise_realistic) {
+	TEST_NEEDS_ASSETS();
+	_cruise(0.005f, 300);
+}
+
+TEST_SUITE(test_assets_flight_top_speed) {
 	TEST_NEEDS_ASSETS();
 	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
 		_put_in_air(self, ref.cruise_altitude, ref.max_speed * 0.9f);
@@ -149,9 +161,35 @@ TEST_SUITE_TWICE(test_assets_flight_top_speed) {
 	});
 }
 
-TEST_SUITE_TWICE(test_assets_flight_approach) {
+// The top speed of those that fly faster than sound is for 11 km
+TEST_SUITE_REALISTIC(test_assets_flight_top_speed_realistic) {
 	TEST_NEEDS_ASSETS();
-	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
+	int reached = 0;
+	_for_each_aircraft([&](World& world, Aircraft& self, const Reference& ref) {
+		const float high = std::max(ref.cruise_altitude, 11000.0f);
+		_put_in_air(self, ref.max_speed > 1.1f * speed_of_sound_in(air_density_at(high)) ? high : ref.cruise_altitude, ref.max_speed * 0.9f);
+		self.controls.gear = {0, 0};
+		self.controls.throttle = self.engine.speed_percent = 1;
+		self.controls.afterburner = self.engine.thrust_abrn > 0;
+		self.controls.variable_wing = {0, 0};
+		_fly_level(world, 0, 400);
+
+		const float speed_error = _error_percent(aircraft_airspeed(self), ref.max_speed);
+		// the drag without waves is already all that the engine can do there
+		const auto& cd = self.cd_consts;
+		const bool can_reach_it = cd.wave_speed_to > 0 && cd.wave_end > cd.zero;
+		fmt::print(stderr, "top {:24} speed {:+5.1f}% aoa {:+5.2f}{}\n", self.aircraft_template.short_name,
+			speed_error, aircraft_angle_of_attack(self), can_reach_it ? "" : ", engine is too weak");
+		mu_test(speed_error < 2.5f);
+		mu_test(speed_error > -5 || !can_reach_it);
+		reached += can_reach_it;
+	});
+	mu_test(reached > 20);
+}
+
+static void _approach() {
+	int limited = 0;
+	_for_each_aircraft([&](World& world, Aircraft& self, const Reference& ref) {
 		_put_in_air(self, 300, ref.landing_speed);
 		self.orientation = glm::angleAxis(glm::radians(ref.landing_aoa), glm::vec3{1, 0, 0});
 		self.controls.flap = {1, 1};
@@ -170,13 +208,23 @@ TEST_SUITE_TWICE(test_assets_flight_approach) {
 			self.aircraft_template.short_name, speed_error, aoa, ref.landing_aoa, throttle, ref.landing_throttle, -self.translation.y);
 		mu_test(std::abs(speed_error) < 1);
 		mu_test(std::abs(aoa - ref.landing_aoa) < 1);
-		mu_test(std::abs(throttle - ref.landing_throttle) < 0.1f);
+		// in a realistic flight no more than 30% of the drag in the cruise are by lift, see _aircraft_fit_coeffs(). Who has that needs less here.
+		const float by_lift = self.cd_consts.induced * aircraft_no_lift_aoa(self) * aircraft_no_lift_aoa(self);
+		const bool is_limited = self.is_realistic && by_lift > 0.299f * (by_lift + self.cd_consts.zero);
+		limited += is_limited;
+		mu_test(std::abs(throttle - ref.landing_throttle) < 0.1f || (is_limited && throttle < ref.landing_throttle));
 	});
+	mu_test(limited < 10);
 }
 
-TEST_SUITE_TWICE(test_assets_flight_landing) {
+TEST_SUITE_TWICE(test_assets_flight_approach) {
 	TEST_NEEDS_ASSETS();
-	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
+	_approach();
+}
+
+// longest: times REFLNRWY
+static void _land(float longest) {
+	_for_each_aircraft([longest](World& world, Aircraft& self, const Reference& ref) {
 		// sinks by 1 m/s, main wheels are 0.5 m above the ground
 		_put_in_air(self, 0, ref.landing_speed);
 		self.velocity.y = 1;
@@ -207,12 +255,24 @@ TEST_SUITE_TWICE(test_assets_flight_landing) {
 		const float distance = self.translation.z - touch_down;
 		fmt::print(stderr, "landing {:24} {:4.0f} m of {:4.0f}, {:3.0f} s, bounce {:4.2f} m, {:3.1f} g\n",
 			self.aircraft_template.short_name, distance, ref.landing_runway, seconds, bounce, max_g);
-		mu_test(distance < ref.landing_runway);
+		mu_test(distance < longest * ref.landing_runway);
 		mu_test(bounce < 0.5f);
 		mu_test(max_g < 3);
 		mu_test(self.velocity == glm::vec3{});
 		mu_test(std::abs(-self.translation.y - self.landing_gear.rest_height) < 0.05f);
 	});
+}
+
+TEST_SUITE(test_assets_flight_landing) {
+	TEST_NEEDS_ASSETS();
+	_land(1);
+}
+
+// The brakes alone stop it in REFLNRWY, once its weight is on the wheels. Until the nose is down it's the drag by lift that brakes, and some have
+// less of that, see _approach()
+TEST_SUITE_REALISTIC(test_assets_flight_landing_realistic) {
+	TEST_NEEDS_ASSETS();
+	_land(1.1f);
 }
 
 TEST_SUITE_TWICE(test_assets_flight_take_off) {
@@ -270,15 +330,14 @@ TEST_SUITE_TWICE(test_assets_flight_take_off_by_trim) {
 	});
 }
 
-TEST_SUITE_TWICE(test_assets_flight_stall) {
-	TEST_NEEDS_ASSETS();
-	_for_each_aircraft([](World& world, Aircraft& self, const Reference& ref) {
+static void _stall(float altitude) {
+	_for_each_aircraft([altitude](World& world, Aircraft& self, const Reference& ref) {
 		const float crit = self.cl_consts.aoa_crit_pos;
 		mu_test(aircraft_calc_lift_coeff(self, crit) > aircraft_calc_lift_coeff(self, crit - 5));
 		mu_test(aircraft_calc_lift_coeff(self, crit) > 2 * std::abs(aircraft_calc_lift_coeff(self, crit + 15)));
 
 		// no engine, the stick is pulled to the end, until it falls
-		_put_in_air(self, 5000, ref.landing_speed * 1.5f);
+		_put_in_air(self, altitude, ref.landing_speed * 1.5f);
 		self.controls.gear = {0, 0};
 		self.controls.elevator = -1;
 		self.mass.fuel = 0;
@@ -300,6 +359,17 @@ TEST_SUITE_TWICE(test_assets_flight_stall) {
 		mu_test(std::abs(aoa) < 10);
 		mu_test(aircraft_airspeed(self) > ref.landing_speed);
 	});
+}
+
+TEST_SUITE(test_assets_flight_stall) {
+	TEST_NEEDS_ASSETS();
+	_stall(5000);
+}
+
+// some fall faster now, and are on the ground after 90 s
+TEST_SUITE_REALISTIC(test_assets_flight_stall_realistic) {
+	TEST_NEEDS_ASSETS();
+	_stall(9000);
 }
 
 // aircraft_load() ignores the ones that nothing can fly with, but these fly, helicopters too

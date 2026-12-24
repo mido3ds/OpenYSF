@@ -30,6 +30,7 @@ FlightState pilot_flight_state(const World& world, const Aircraft& self) {
 void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& accel, float quickness) {
 	auto& controls = self.controls;
 	const auto& maneuver = self.maneuver;
+	const auto turning = aircraft_turning(self);
 
 	// what the wings have to do: gravity pulls to the other side
 	auto lift = accel - glm::vec3{0, GRAVITY, 0};
@@ -41,9 +42,9 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 	const float effect = clamp((state.airspeed - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.0f, 1.0f);
 
 	const float bank_error = std::atan2(glm::dot(glm::cross(state.up, lift), state.air_dir), glm::dot(state.up, lift));
-	const float roll_by_stick = effect * maneuver.roll_damper * glm::radians(maneuver.roll_input_max); // radians/s^2
+	const float roll_by_stick = effect * turning.roll_damper * turning.roll_rate; // radians/s^2
 	controls.aileron = roll_by_stick <= 0.01f ? 0 : clamp((quickness * quickness * bank_error
-		- (2 * quickness - maneuver.roll_damper) * self.angular_velocity.z) / roll_by_stick, -1.0f, 1.0f);
+		- (2 * quickness - turning.roll_damper) * self.angular_velocity.z) / roll_by_stick, -1.0f, 1.0f);
 	controls.rudder = ADVERSE_YAW_COEFF * controls.aileron; // no sideslip, see _turn() of the physics
 
 	// degrees of angle of attack that give that force, thrust helps when the nose is up
@@ -59,13 +60,12 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 		float aoa = clamp((pull * state.mass - lift_at_0) / lift_by_degree,
 			STALL_MARGIN * aoa_min, STALL_MARGIN * std::min(aoa_max, self.cl_consts.aoa_crit_pos));
 
-		const float spring = effect * maneuver.pitch_spring;
+		const float spring = effect * turning.pitch_spring;
 		if (spring > 0.1f && !aircraft_on_ground(self)) {
-			const float damper = std::max(maneuver.pitch_damper, 2 * std::sqrt(maneuver.pitch_spring));
 			const auto path_omega = glm::inverse(self.orientation) * (glm::cross(state.air_dir, self.acceleration) / std::max(state.airspeed, 1.0f));
 			const float now = aircraft_angle_of_attack(self);
 			const float turns = glm::degrees(self.angular_velocity.x - path_omega.x);
-			aoa = now + (quickness * quickness * (aoa - now) - (2 * quickness - damper) * turns) / spring;
+			aoa = now + (quickness * quickness * (aoa - now) - (2 * quickness - turning.pitch_damper) * turns) / spring;
 			aoa = clamp(aoa, aoa_min, aoa_max);
 		}
 		stick_back = aoa > 0 ? aoa / aoa_max : aoa_min < 0 ? -aoa / aoa_min : 0;

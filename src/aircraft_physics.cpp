@@ -46,12 +46,24 @@ bool aircraft_is_near_stall(const Aircraft& self) {
 		&& (aoa > WARNING * self.cl_consts.aoa_crit_pos || aoa < WARNING * self.cl_consts.aoa_crit_neg);
 }
 
-float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude) {
+float aircraft_no_lift_aoa(const Aircraft& self) {
+	return self.cl_consts.slope > 0 ? -self.cl_consts.zero / self.cl_consts.slope : 0;
+}
+
+float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float air_density, float altitude) {
 	const auto& c = self.cd_consts;
+	if (self.is_realistic) {
+		airspeed *= SPEED_OF_SOUND_AT_SEA / speed_of_sound_in(air_density);
+	}
 
 	float zero = c.zero;
 	if (airspeed >= c.wave_speed_to && c.wave_speed_to > 0) {
 		zero = c.wave_max;
+		if (self.is_realistic) {
+			// and faster than MAXSPEED it grows again, else the air that rams into the inlets would push some even further
+			zero = glm::mix(c.wave_max, c.wave_end, _ramp(airspeed, c.wave_speed_to, c.wave_speed_end))
+				* std::pow(std::max(airspeed / c.wave_speed_end, 1.0f), 2.0f);
+		}
 	} else if (airspeed > c.wave_speed_from && c.wave_speed_to > 0) {
 		// the force grows evenly, so there is one speed for each throttle setting
 		const auto squared = [](float v) { return v * v; };
@@ -67,10 +79,14 @@ float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, floa
 		ground_effect = height * height / (1 + height * height);
 	}
 
-	// wings add nothing between no lift at all and cruise, that is at no angle of attack
-	const float no_lift_aoa = self.cl_consts.slope > 0 ? -self.cl_consts.zero / self.cl_consts.slope : 0;
+	const float no_lift_aoa = aircraft_no_lift_aoa(self);
 	float aoa = clamp(angle_of_attack, -c.aoa_max, c.aoa_max);
-	aoa = aoa > 0 ? aoa : std::min(aoa - no_lift_aoa, 0.0f);
+	if (self.is_realistic) {
+		aoa -= no_lift_aoa;
+	} else {
+		// wings add nothing between no lift at all and cruise, that is at no angle of attack
+		aoa = aoa > 0 ? aoa : std::min(aoa - no_lift_aoa, 0.0f);
+	}
 	return (zero + ground_effect * std::min(c.induced * aoa * aoa, DRAG_COEFF_PLATE))
 		* (1 + c.by_flap * self.controls.flap.actual
 			+ c.by_gear * self.controls.gear.actual
@@ -90,12 +106,60 @@ float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack) {
 			+ c.by_variable_wing * self.controls.variable_wing.actual);
 }
 
+static bool _is_jet(EngineKind kind) {
+	return kind == EngineKind::TURBOJET || kind == EngineKind::LOW_BYPASS || kind == EngineKind::HIGH_BYPASS;
+}
+
+// The part of its thrust at the sea and standing still that a jet has left, at full throttle. Mattingly, Heiser and Pratt, Aircraft
+// Engine Design, 2nd ed., equations 2.53 (high bypass), 2.54a and 2.54b (low bypass with and without afterburner), 2.55a and 2.55b
+// (the same of a turbojet). The dry ones have a factor in the book that makes dry thrust of that with afterburner, THRMILIT has it already.
+static float _jet_share(const Aircraft& self, bool afterburner, float speed, float air_density) {
+	const auto kind = self.engine.kind;
+	const float density = air_density / air_density_at(0);
+	if (!_is_jet(kind)) {
+		return density; // no wheel turns a propeller here, see _aircraft_fit_coeffs()
+	}
+	const float temperature = air_temperature_ratio(air_density);
+	const float mach = speed / (SPEED_OF_SOUND_AT_SEA * std::sqrt(temperature));
+	// how hot and how dense the air is when the inlet has stopped it, 1 -> as at the sea and standing still
+	const float ram = 1 + 0.2f * mach * mach;
+	const float inlet_temperature = temperature * ram;
+	const float inlet_pressure = density * temperature * ram * ram * ram * std::sqrt(ram);
+	// Hotter than this an engine has to burn less fuel, or its turbine melts. 1.08 fits an F100 best (NASA TP-1538, table VI). It's
+	// made for the cruise of its aircraft too, else Concorde would have no thrust there.
+	const float hot = std::max(inlet_temperature - std::max(afterburner ? 1.08f : 1.0f, self.engine.throttle_ratio), 0.0f);
+
+	float share;
+	const float turbojet_with_afterburner = 1 - 0.3f * (inlet_temperature - 1) - 0.1f * std::sqrt(mach) - 1.5f * hot / inlet_temperature;
+	if (kind == EngineKind::HIGH_BYPASS) {
+		share = 1 - 0.49f * std::sqrt(mach) - 3 * hot / (1.5f + mach);
+	} else if (kind == EngineKind::LOW_BYPASS && afterburner) {
+		// by 2.54a alone nothing is left at Mach 2.2, where an F-15 flies
+		share = std::max(1 - 3.5f * hot / inlet_temperature, turbojet_with_afterburner);
+	} else if (kind == EngineKind::LOW_BYPASS) {
+		share = 1 - 3.8f * hot / inlet_temperature;
+	} else if (afterburner) {
+		share = turbojet_with_afterburner;
+	} else {
+		share = 1 - 0.16f * std::sqrt(mach) - 24 * hot / ((9 + mach) * inlet_temperature);
+	}
+	return std::max(inlet_pressure * share, 0.0f);
+}
+
+// times the power that a propeller engine has by the density of the air alone
+static float _supercharger(const Aircraft& self, float air_density) {
+	// shortcut: one altitude for all, because no file has one. A P-51D has 1,630 HP at the sea and 1,410 at 26,000 ft, a Spitfire IX
+	// 1,720 HP at 5,750 ft and 1,595 at 16,000 ft.
+	constexpr float SUPERCHARGER_ALTITUDE = 5000;
+	return self.engine.is_supercharged ? air_density_at(0) / std::max(air_density, air_density_at(SUPERCHARGER_ALTITUDE)) : 1;
+}
+
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density) {
 	const auto& engine = self.engine;
 	if (!engine.propellers.empty()) {
 		float force = 0;
 		for (const auto& propeller : engine.propellers) {
-			force += propeller_calc_thrust(propeller, throttle, speed, air_density);
+			force += propeller_calc_thrust(propeller, throttle, speed, air_density, _supercharger(self, air_density));
 		}
 		return force;
 	}
@@ -108,6 +172,10 @@ float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburne
 		if (speed < engine.propeller_landing_speed) {
 			force *= 2 - speed / engine.propeller_landing_speed;
 		}
+		return throttle * force * air_density / air_density_at(0) * _supercharger(self, air_density);
+	}
+	if (self.is_realistic) {
+		return throttle * force * _jet_share(self, afterburner, speed, air_density);
 	}
 	return throttle * force * air_density / air_density_at(0);
 }
@@ -189,7 +257,51 @@ glm::vec3 aircraft_forces_total(const Aircraft& self) {
 	return aircraft_weight(self) + aircraft_airlift(self) + aircraft_side(self) + aircraft_drag(self) + aircraft_thrust(self);
 }
 
-static void _engine_advance(Aircraft& self) {
+float aircraft_fuel_rate(const Aircraft& self, float speed, float air_density) {
+	const auto& engine = self.engine;
+	if (self.mass.fuel <= 0) {
+		return 0;
+	}
+	if (!self.is_realistic || self.rotor.exists) {
+		return (engine.fuel_mili + (self.controls.afterburner ? engine.fuel_abrn : 0)) * engine.speed_percent;
+	}
+
+	// ICAO Aircraft Engine Emissions Databank as copied by OpenAP (github.com/TUDelft-CNS-ATM/openap, engines.csv): idle is 9.9% of the
+	// flow at take-off, the median of 426 engines
+	constexpr float IDLE = 0.1f;
+	if (!_is_jet(engine.kind)) {
+		const float power = engine.speed_percent * air_density / air_density_at(0) * _supercharger(self, air_density);
+		return engine.fuel_mili * std::max(power, IDLE);
+	}
+	// FUELMILI is for all of THRMILIT, and each newton costs more the faster it flies. The same table has 1.71 times as much for the
+	// cruise at Mach 0.8, and 1.34 times for a JT8D, which has little bypass.
+	const float by_mach = engine.kind == EngineKind::HIGH_BYPASS ? 0.9f : 0.4f;
+	const float dry = engine.speed_percent * _jet_share(self, false, speed, air_density);
+	float rate = engine.fuel_mili * std::max(dry * (1 + by_mach * speed / speed_of_sound_in(air_density)), IDLE);
+	if (engine.burner > 0) {
+		rate += engine.fuel_abrn * engine.burner * engine.speed_percent * _jet_share(self, true, speed, air_density);
+	}
+	return rate;
+}
+
+// how much Aircraft::engine.speed_percent changes in a step at most
+static float _engine_step(const Aircraft& self) {
+	constexpr float DT = SIM_DT;
+	const auto& engine = self.engine;
+	if (!self.is_realistic || self.rotor.exists) {
+		return DT / ENGINE_PROPELLERS_RESISTENCE;
+	}
+	if (engine.kind == EngineKind::PISTON) {
+		return 1;
+	}
+	if (engine.kind == EngineKind::TURBOPROP) {
+		return DT / 2; // shortcut: guessed, the propeller turns as fast as before and only its blades have to follow
+	}
+	// 4.7 seconds from idle to 95%, and most of them near idle. 14 CFR 33.73(b) allows 5 for that, from idle to 95% of the thrust.
+	return DT * (0.05f + 0.5f * engine.speed_percent);
+}
+
+static void _engine_advance(Aircraft& self, float air_density) {
 	constexpr float DT = SIM_DT;
 
 	self.controls.throttle = clamp(self.controls.throttle, 0.0f, 1.0f);
@@ -198,15 +310,19 @@ static void _engine_advance(Aircraft& self) {
 	}
 
 	if (self.mass.fuel > 0) {
-		const float rate = self.engine.fuel_mili + (self.controls.afterburner ? self.engine.fuel_abrn : 0);
-		const float burnt = rate * self.engine.speed_percent * DT;
+		const float burnt = aircraft_fuel_rate(self, aircraft_airspeed(self), air_density) * DT;
 		self.mass.fuel = std::max(self.mass.fuel - (burnt - aircraft_take_tank_fuel(self, burnt)), 0.0f);
 	}
 	self.engine.cutoff = self.mass.fuel <= 0;
 
 	const float target = self.engine.cutoff ? 0.0f : self.controls.throttle;
-	constexpr float MAX_STEP = DT / ENGINE_PROPELLERS_RESISTENCE;
-	self.engine.speed_percent += clamp(target - self.engine.speed_percent, -MAX_STEP, MAX_STEP);
+	const float max_step = _engine_step(self);
+	self.engine.speed_percent += clamp(target - self.engine.speed_percent, -max_step, max_step);
+
+	// NASA, Augmentor transient capability of an F100 engine (Burcham and Pai, https://ntrs.nasa.gov/citations/19860015882), page 9 of the PDF:
+	// all of it burns 4 seconds after the throttle has moved. shortcut: guessed that it's out after half a second
+	const bool is_lit = self.controls.afterburner && !self.engine.cutoff && self.engine.speed_percent >= AFTERBURNER_THROTTLE_THRESHOLD;
+	self.engine.burner = clamp(self.engine.burner + (is_lit ? DT / 4 : -DT / 0.5f), 0.0f, 1.0f);
 }
 
 static bool _points_down(const glm::vec3& nozzle_dir) {
@@ -281,7 +397,11 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation)
 	const float dynamic_force = self.forces.dynamic = 0.5f * air_density * speed * speed * self.wing_area;
 
 	self.forces.thrust = self.engine.cutoff ? 0.0f
-		: aircraft_calc_thrust(self, self.engine.speed_percent, self.controls.afterburner, speed, air_density);
+		: aircraft_calc_thrust(self, self.engine.speed_percent, self.controls.afterburner && !self.is_realistic, speed, air_density);
+	if (self.is_realistic && self.engine.burner > 0 && !self.engine.cutoff) {
+		self.forces.thrust = glm::mix(self.forces.thrust, aircraft_calc_thrust(self, self.engine.speed_percent, true, speed, air_density),
+			self.engine.burner);
+	}
 	if (self.engine.reverser_efficiency > 0 && self.forces.thrust > 0) {
 		self.forces.thrust *= 1 - self.controls.reverser.actual * (1 + self.engine.reverser_efficiency);
 	}
@@ -290,7 +410,7 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation)
 	self.forces.thrust *= clamp(1 + _hovers(self) * self.velocity.y / NO_THRUST_CLIMB, 0.5f, 1.5f);
 	self.forces.weight  = aircraft_mass_total(self) * GRAVITY;
 	self.forces.airlift = dynamic_force * aircraft_calc_lift_coeff(self, aoa);
-	self.forces.drag    = dynamic_force * aircraft_calc_drag_coeff(self, aoa, speed, aircraft_altitude(self, ground_y));
+	self.forces.drag    = dynamic_force * aircraft_calc_drag_coeff(self, aoa, speed, air_density, aircraft_altitude(self, ground_y));
 	self.forces.side    = -dynamic_force * SIDE_FORCE_SLOPE * std::sin(_sideslip(self));
 }
 
@@ -394,10 +514,50 @@ static glm::vec2 _aoa_limits(const Aircraft& self) {
 	return (limits * self.forces.weight - self.forces.dynamic * lift_at_0) / force_per_degree;
 }
 
+AircraftTurning aircraft_turning(const Aircraft& self) {
+	const auto& maneuver = self.maneuver;
+	// shortcut: damped at least critically, else most jets swing for seconds, use only B when compared to YSFLIGHT.
+	const auto critical = [](float spring, float damper) { return std::max(damper, 2 * std::sqrt(spring)); };
+	AircraftTurning out {
+		.pitch_spring = maneuver.pitch_spring, .pitch_damper = critical(maneuver.pitch_spring, maneuver.pitch_damper),
+		.yaw_spring = maneuver.yaw_spring, .yaw_damper = critical(maneuver.yaw_spring, maneuver.yaw_damper),
+		.roll_damper = maneuver.roll_damper, .roll_rate = glm::radians(maneuver.roll_input_max),
+	};
+	if (!self.is_realistic || self.rotor.exists) {
+		return out;
+	}
+
+	// The keys are for the clean aircraft. What it carries has to turn with it, the more the farther away from the middle it is.
+	// shortcut: fuel is where the rest of the aircraft is, so tanks at the tips of the wings count too little
+	const auto inertia = [&self](float mass) { // around x, y and z, of what is spread evenly
+		const float pitch = self.landing_gear.pitch_inertia, roll = self.landing_gear.roll_inertia;
+		return mass * glm::vec3{pitch, pitch + roll, roll};
+	};
+	const auto clean = inertia(self.mass.clean);
+	auto all = clean + inertia(self.mass.fuel + self.weapons.payload);
+	for (const auto& hardpoint : self.weapons.hardpoints) {
+		const float x2 = hardpoint.pos.x * hardpoint.pos.x, z2 = hardpoint.pos.z * hardpoint.pos.z;
+		all += hardpoint_mass(hardpoint) * glm::vec3{z2, x2 + z2, x2};
+	}
+	const auto share = clean / all;
+	out.pitch_spring *= share.x;
+	out.pitch_damper = critical(out.pitch_spring, maneuver.pitch_damper * share.x);
+	out.yaw_spring *= share.y;
+	out.yaw_damper = critical(out.yaw_spring, maneuver.yaw_damper * share.y);
+	out.roll_damper *= share.z; // the ailerons get weaker too, so the rate stays
+
+	// A full aileron makes the same spiral through the air at any speed. MXIPTROL is what that gives where the wings reach the allowed g.
+	const float lift_max = self.forces.dynamic * aircraft_calc_lift_coeff(self, std::min(self.cl_consts.aoa_crit_pos, maneuver.pitch_input_max));
+	const float allowed = self.crash.load_max / LOAD_BREAKS * self.forces.weight;
+	if (allowed > 0) { // the forces of the last step
+		out.roll_rate *= std::sqrt(clamp(lift_max / allowed, 0.0f, 1.0f));
+	}
+	return out;
+}
+
 // The stick asks for an angle of attack (MXIPTAOA) and a roll speed (MXIPTROL), the rudder for a sideslip (MXIPTSSA).
 // "CPITMANE corresponds to Spring Constant K, CPITSTAB corresponds to Damper Constant B" say the files, and that
-// "to be critically damped, B=2*sqrt(K)".
-// shortcut: damped at least critically, else most jets swing for seconds, use only B when compared to YSFLIGHT.
+// "to be critically damped, B=2*sqrt(K)". aircraft_turning() has what of it counts.
 // ground_velocity: m/s of the deck under it, or 0
 static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3& ground_velocity) {
 	constexpr float DT = SIM_DT;
@@ -436,6 +596,7 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 
 	// the wheels hold the wings level as long as they touch the ground
 	const float aileron = on_ground ? 0 : controls.aileron;
+	const auto turning = aircraft_turning(self);
 
 	// the nose has to turn with the path of flight to keep its angles to the air
 	glm::vec3 path_omega {};
@@ -451,14 +612,10 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	// the wing that goes down has less drag, so a roll to the right pulls the nose to the left
 	const float sideslip_target = (ADVERSE_YAW_COEFF * aileron - controls.rudder) * maneuver.yaw_input_max;
 
-	const auto damper = [](float spring, float damper) { return std::max(damper, 2 * std::sqrt(spring)); };
-	const float pitch_damper = damper(maneuver.pitch_spring, maneuver.pitch_damper);
-	const float yaw_damper   = damper(maneuver.yaw_spring, maneuver.yaw_damper);
-
 	// shortcut: guessed, by CROLLMAN alone a fighter rolls on for half a turn after the pilot let go of the stick. Only right in the
 	// middle, because pilot_steer() moves the stick as little as it takes, and counts on CROLLMAN for that.
 	constexpr float ROLL_STOPS = 3; // times as quick
-	const float roll_damper = maneuver.roll_damper * (aileron == 0 && !on_ground ? glm::mix(1.0f, ROLL_STOPS, effect) : 1);
+	const float roll_damper = turning.roll_damper * (aileron == 0 && !on_ground ? glm::mix(1.0f, ROLL_STOPS, effect) : 1);
 
 	auto hover_omega = glm::vec3{thrust_back, controls.rudder, aileron} * maneuver.hover_omega;
 	if (const float hovers = self.rotor.exists ? 1 : _hovers(self); hovers > 0 && !on_ground) {
@@ -467,16 +624,16 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 		hover_omega = {}; // on its wheels
 	}
 	const auto omega_target = hover * hover_omega
-		+ effect * glm::vec3{path_omega.x, path_omega.y, aileron * glm::radians(maneuver.roll_input_max)};
+		+ effect * glm::vec3{path_omega.x, path_omega.y, aileron * turning.roll_rate};
 	const float aoa_excess = aoa - clamp(aoa, std::min(c.aoa_crit_neg, -maneuver.pitch_input_max),
 		std::max(c.aoa_crit_pos, maneuver.pitch_input_max));
 	const float sideslip_excess = sideslip - clamp(sideslip, -maneuver.yaw_input_max, maneuver.yaw_input_max);
 	auto& omega = self.angular_velocity;
 	omega += DT * (contact.angular_accel + glm::vec3 {
-		maneuver.pitch_spring * glm::radians(effect * (aoa_target - aoa) - tail * aoa_excess)
-			- pitch_damper * (omega.x - omega_target.x),
-		maneuver.yaw_spring * glm::radians(effect * (sideslip - sideslip_target) + tail * sideslip_excess)
-			- yaw_damper * (omega.y - omega_target.y),
+		turning.pitch_spring * glm::radians(effect * (aoa_target - aoa) - tail * aoa_excess)
+			- turning.pitch_damper * (omega.x - omega_target.x),
+		turning.yaw_spring * glm::radians(effect * (sideslip - sideslip_target) + tail * sideslip_excess)
+			- turning.yaw_damper * (omega.y - omega_target.y),
 		- roll_damper * (omega.z - omega_target.z),
 	});
 
@@ -535,8 +692,9 @@ namespace sys {
 				const auto speeds = aircraft.variable_wing_speeds;
 				aircraft.controls.variable_wing.command = 1 - _ramp(aircraft_airspeed(aircraft), speeds[0], speeds[1]);
 			}
-			_controls_advance(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
-			_engine_advance(aircraft);
+			const float air_density = air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y);
+			_controls_advance(aircraft, air_density);
+			_engine_advance(aircraft, air_density);
 
 			const auto start = aircraft.translation;
 			const auto start_orientation = aircraft.orientation;

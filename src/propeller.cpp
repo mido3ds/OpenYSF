@@ -102,8 +102,8 @@ static BladesState _blades_at(const Propeller& self, float omega, float pitch, f
 	return blades(speed + low);
 }
 
-float propeller_calc_thrust(const Propeller& self, float throttle, float speed, float air_density) {
-	const float power = (self.power_idle + throttle * (self.power_max - self.power_idle)) * air_density / air_density_at(0);
+float propeller_calc_thrust(const Propeller& self, float throttle, float speed, float air_density, float power_scale) {
+	const float power = (self.power_idle + throttle * (self.power_max - self.power_idle)) * air_density / air_density_at(0) * power_scale;
 
 	const float omega_max = _omega_max(self, speed);
 
