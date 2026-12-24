@@ -101,6 +101,7 @@ TEST_SUITE(test_network_is_off_by_default) {
 }
 
 TEST_SUITE(test_network_players_see_each_other_fly) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	_fly(party.server, {0, -1000, 0}, 0, 100);
 	_fly(party.a, {500, -1000, 0}, 0, 100);
@@ -151,6 +152,7 @@ TEST_SUITE(test_network_players_see_each_other_fly) {
 }
 
 TEST_SUITE(test_network_survives_loss_and_latency) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	for (auto* world : party.all) {
 		world->network.link.loss = 0.15f;
@@ -177,6 +179,7 @@ TEST_SUITE(test_network_survives_loss_and_latency) {
 }
 
 TEST_SUITE(test_network_chat) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	net_chat_send(party.a, "hello all");
 	net_chat_send(party.server, "  hi\x01 Anna ");
@@ -195,6 +198,7 @@ TEST_SUITE(test_network_chat) {
 }
 
 TEST_SUITE(test_network_letters_with_accents) {
+	TEST_NEEDS_SOCKETS();
 	Party party {1};
 	Party::init_world(party.b);
 	party.join(party.b, "Bj\u00F6rn");
@@ -207,6 +211,7 @@ TEST_SUITE(test_network_letters_with_accents) {
 
 // what a mission or a game mode of the server says, everybody reads
 TEST_SUITE(test_network_outcome_reaches_all) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	const auto reads = [](const World& world, mu::StrView text) {
 		for (const auto& message : world.instruments.messages) {
@@ -230,6 +235,7 @@ TEST_SUITE(test_network_outcome_reaches_all) {
 }
 
 TEST_SUITE(test_network_server_decides_damage) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	_fly(party.a, {500, -1000, 0}, 0, 100);
 	_fly(party.b, {-500, -1000, 0}, 0, 100);
@@ -277,6 +283,7 @@ TEST_SUITE(test_network_server_decides_damage) {
 }
 
 TEST_SUITE(test_network_rules_and_weather_of_the_server) {
+	TEST_NEEDS_SOCKETS();
 	Party party(1);
 	party.server.environment.hour = 20.5f;
 	party.server.environment.visibility = 3000;
@@ -294,6 +301,7 @@ TEST_SUITE(test_network_rules_and_weather_of_the_server) {
 }
 
 TEST_SUITE(test_network_who_can_join) {
+	TEST_NEEDS_SOCKETS();
 	Party party(1);
 	const auto try_join = [&](NetOptions options) {
 		World world {};
@@ -330,6 +338,7 @@ TEST_SUITE(test_network_who_can_join) {
 }
 
 TEST_SUITE(test_network_full_server) {
+	TEST_NEEDS_SOCKETS();
 	Party party(0);
 	mu::Vec<std::unique_ptr<World>> clients;
 	const auto join = [&] {
@@ -370,6 +379,7 @@ TEST_SUITE(test_network_full_server) {
 }
 
 TEST_SUITE(test_network_timeouts) {
+	TEST_NEEDS_SOCKETS();
 	World world {};
 	airfield_world_init(world);
 	mu_test(net_join(world, NetOptions { .host = "127.0.0.1:1" }).empty()); // nobody is there
@@ -393,6 +403,7 @@ TEST_SUITE(test_network_timeouts) {
 }
 
 TEST_SUITE(test_network_join_at_a_start_position) {
+	TEST_NEEDS_SOCKETS();
 	Party party(0);
 	for (const auto& [name, expected] : {std::pair{"RUNWAY", "RUNWAY"}, {"NOWHERE", "AIR"}}) { // the host is at the first one
 		World world {};
@@ -409,6 +420,7 @@ TEST_SUITE(test_network_join_at_a_start_position) {
 }
 
 TEST_SUITE(test_network_other_scenery) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	party.server.scenery_templates["TEST_FIELD"].name = "TEST_FIELD";
 	party.server.scenery.scenery_template = party.server.scenery_templates["TEST_FIELD"];
@@ -431,6 +443,7 @@ TEST_SUITE(test_network_other_scenery) {
 
 // Whoever joins in the step after another scenery came must not get what was in the old one.
 TEST_SUITE(test_network_join_while_the_scenery_changes) {
+	TEST_NEEDS_SOCKETS();
 	Party party(1);
 	auto& server = party.server;
 	auto& templates = server.scenery_templates;
@@ -521,6 +534,7 @@ static bool _same_clearings(const World& a, const World& b) {
 }
 
 TEST_SUITE(test_network_trees_are_gone_for_all) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	const auto count = [](const World& world) { return world.scenery.nature.clearings.size(); };
 	party.run(1);
@@ -555,6 +569,7 @@ TEST_SUITE(test_network_trees_are_gone_for_all) {
 }
 
 TEST_SUITE(test_network_survives_garbage) {
+	TEST_NEEDS_SOCKETS();
 	Party party(1);
 	auto messages = _messages(party);
 	NetSocket stranger;
@@ -638,6 +653,7 @@ TEST_SUITE(test_network_survives_garbage) {
 }
 
 TEST_SUITE(test_network_refuses_another_version) {
+	TEST_NEEDS_SOCKETS();
 	Party party(0);
 	NetSocket socket;
 	mu_test(net_socket_open(socket, {NET_IP_LOOPBACK, 0}).empty());
@@ -671,6 +687,7 @@ TEST_SUITE(test_network_refuses_another_version) {
 
 // ground objects of a mission that runs on the server, and the ones that come and go later
 TEST_SUITE(test_network_ground_objects) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	Mission mission {.title = "a test", .scenery = "TEST_AIRFIELD", .has_scenery_ground_objs = false, .has_scenery_traffic = false};
 	mission.aircrafts.push_back({.name = "TEST_PLANE", .is_player = true, .iff = 2, .position = glm::vec3{0, -1500, 0}, .attitude = glm::vec3{},
@@ -788,6 +805,7 @@ static void _run_straight(Party& party, double secs, const std::function<void()>
 }
 
 TEST_SUITE(test_network_guns) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	_duel(party, 300);
 	const auto anna = party.a.network.player, bob = party.b.network.player;
@@ -809,6 +827,7 @@ TEST_SUITE(test_network_guns) {
 
 // The guns on the ground aim in every world, and only those of the server fire.
 TEST_SUITE(test_network_guns_on_the_ground) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	Turret turret {.min = {-RADIANS_MAX / 2, -1}, .max = {RADIANS_MAX / 2, 1.5f}};
 	turret.weapon = {.kind = WeaponKind::GUN, .rounds = 1000, .interval = 0.1f, .interval_max = 0.1f,
@@ -832,6 +851,7 @@ TEST_SUITE(test_network_guns_on_the_ground) {
 }
 
 TEST_SUITE(test_network_missiles_and_loadouts) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	for (auto* world : party.all) {
 		world->network.link.latency = 0.05f;
@@ -862,6 +882,7 @@ TEST_SUITE(test_network_missiles_and_loadouts) {
 }
 
 TEST_SUITE(test_network_shots_that_nobody_can_fire) {
+	TEST_NEEDS_SOCKETS();
 	Party party;
 	_duel(party, 300);
 	auto& peer = party.server.network.server.peers[0];

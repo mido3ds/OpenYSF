@@ -26,6 +26,13 @@ set(CMAKE_INSTALL_RPATH "$ORIGIN")
 set(CMAKE_BUILD_RPATH "$ORIGIN")
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
+if(EMSCRIPTEN)
+	# glslang is built without exceptions, and emcc would give it another longjmp that doesn't go with them
+	add_compile_options(-fwasm-exceptions -sSUPPORT_LONGJMP=wasm)
+	add_link_options(-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=8MB)
+	set(OPENYSF_LINK_FOR_NODE -sNODERAWFS -sEXIT_RUNTIME) # a program of the command line, with the files of this computer
+endif()
+
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
 # the pinned freetype, glm and others declare a minimum that CMake >= 4 refuses
@@ -108,6 +115,7 @@ CPMAddPackage(
 )
 add_executable(open-ysf-shaders tools/shaders/main.cpp)
 target_link_libraries(open-ysf-shaders PRIVATE glslang SPIRV glslang-default-resource-limits spirv-cross-msl)
+target_link_options(open-ysf-shaders PRIVATE ${OPENYSF_LINK_FOR_NODE})
 set_target_properties(open-ysf-shaders PROPERTIES CXX_STANDARD 20)
 
 file(GLOB OPENYSF_SHADERS CONFIGURE_DEPENDS src/shaders/*.vert src/shaders/*.frag)
@@ -161,6 +169,9 @@ set_target_properties(_imgui _implot PROPERTIES CXX_STANDARD 20)
 # game code, everything but main(). Globbed so that adding a file doesn't touch this one
 file(GLOB OPENYSF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
+if(NOT EMSCRIPTEN)
+	list(REMOVE_ITEM OPENYSF_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/web.cpp)
+endif()
 add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES} ${OPENYSF_SHADERS_DIR}/shaders.gen.h)
 target_include_directories(open-ysf-lib PRIVATE ${OPENYSF_SHADERS_DIR})
 
@@ -215,6 +226,8 @@ target_link_libraries(open-ysf PRIVATE open-ysf-lib)
 file(GLOB OPENYSF_TESTS_SOURCES CONFIGURE_DEPENDS tests/*.cpp tests/*.h tests/unit/*.cpp)
 add_executable(open-ysf-tests ${OPENYSF_TESTS_SOURCES})
 target_link_libraries(open-ysf-tests PRIVATE open-ysf-lib)
+target_link_options(open-ysf-tests PRIVATE ${OPENYSF_LINK_FOR_NODE})
+target_compile_definitions(open-ysf-tests PRIVATE $<$<BOOL:${EMSCRIPTEN}>:OPENYSF_TESTS_IN_NODE>)
 # not src/ itself, its math.h would hide the standard one
 target_include_directories(open-ysf-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(open-ysf-tests PRIVATE OPENYSF_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
@@ -231,7 +244,9 @@ set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_BINARY
 
 # end-to-end tests, each file drives the real game in its own ctest test
 find_package(Python3 3.8 COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
+if(EMSCRIPTEN)
+	# they start the game as a program
+elseif(Python3_Interpreter_FOUND)
 	set(E2E_SHARDS_test_assets_aircraft 4) # takes long, runs as that many tests at once
 	set(E2E_SHARDS_test_assets_crash 2)
 	set(E2E_SHARDS_test_assets_missions 6)

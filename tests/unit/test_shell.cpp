@@ -481,6 +481,7 @@ static int _free_port() {
 }
 
 TEST_SUITE(test_shell_network) {
+	TEST_NEEDS_SOCKETS();
 	ShellTest test;
 	auto& world = test.world;
 	shell_begin(world);

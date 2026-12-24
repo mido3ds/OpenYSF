@@ -149,6 +149,7 @@ TEST_SUITE(test_parser_files) {
 	if (!std::ifstream(dir / "air.txt").is_open()) { // root may read everything
 		mu_test(_file_read_fails(path("air.txt")));
 	}
+	fs::permissions(dir / "air.txt", fs::perms::owner_all); // else remove_all() fails in node
 
 	// the order of a file system is any
 	mu_test((dir_files(path(""), "air", ".lst") == mu::Vec<mu::Str> {path("air_a.lst"), path("air_b.lst")}));

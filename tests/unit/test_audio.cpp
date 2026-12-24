@@ -236,6 +236,7 @@ TEST_SUITE(test_audio_without_device) {
 
 // SDL mixes in its own thread while the game changes everything
 TEST_SUITE(test_audio_threads) {
+	TEST_NEEDS_THREADS();
 	SDL_setenv_unsafe("SDL_AUDIO_DRIVER", "dummy", 1);
 	mu_test(SDL_Init(SDL_INIT_AUDIO));
 	AudioDevice device {};

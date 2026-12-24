@@ -78,6 +78,7 @@ static mu::Vec<T> _read(const GpuTexture& texture, glm::ivec2 size) {
 
 // Aircraft touch what one sees: the GPU makes the same ground as the CPU.
 TEST_SUITE(test_land_map_picture_agrees_with_the_simulation) {
+	TEST_NEEDS_GPU();
 	mu_test(fixture_gpu_init());
 
 	World world {};

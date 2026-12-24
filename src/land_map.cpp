@@ -179,9 +179,14 @@ static void _cells_make(LandMap& self, const mu::Vec<LandTriangle>& stays, const
 	const Grid grid { self.corner, self.spacing, self.size };
 
 	mu::Vec<uint16_t> to_stays, to_clear;
+#ifdef __EMSCRIPTEN__ // has no threads
+	to_stays = _steps_to(grid, stays);
+	to_clear = _steps_to(grid, clear);
+#else
 	std::thread other([&] { to_stays = _steps_to(grid, stays); });
 	to_clear = _steps_to(grid, clear);
 	other.join();
+#endif
 
 	self.cells.assign(to_clear.size(), LandMap::Cell { .allowed = uint8_t(is_fertile_around ? 255 : 0) });
 	for (const auto& [t, is_fertile] : land) {
