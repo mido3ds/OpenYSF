@@ -69,7 +69,7 @@ WEIGHCLN <value with unit>   # <source: document, page>
 - Each other key replaces all lines of that key in the original, in `DATMap::map` and in `DATMap::lines`. One that the original lacks
   is added. `REALPROP 0 CD` is one key, as it is in `DATMap`.
 - Only keys about mass, engine, fuel, wings, speeds, turning and landing are allowed. A key about the model, the cockpit or weapons is a
-  mistake that a test finds. So is a key that no original file has, or an `IDENTIFY` that is in two of our files.
+  mistake that a test finds. So is a key that no original file has, a number without its unit, or an `IDENTIFY` that is in two of our files.
 - Four places read the `.dat` of an aircraft: `aircraft_load()`, `mode_start()`, the demo of `flight_setup.cpp`, and the list of
   `shell_flight.cpp`. All get it from one new function, `aircraft_dat(template, realistic)`. `mode_start()` and the list run before the scenery
   is loaded, so they ask for what the user wants, and the two others for what the flight has.

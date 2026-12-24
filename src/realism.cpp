@@ -5,30 +5,52 @@
 #include <filesystem>
 #include <optional>
 
+// What a number is, which decides about its unit. parser_accept_unit() takes "8.6" and "8.6 t" for 8.6 kg, and nobody would notice.
+enum class Quantity { NONE, PLAIN, PERCENT, MASS, POWER, SPEED, LENGTH, AREA, ANGLE };
+using enum Quantity;
+
+constexpr struct { Quantity quantity; mu::StrView unit; } UNITS[] {
+	{PLAIN, ""}, {PLAIN, "%"},
+	{PERCENT, "%"},
+	{MASS, "kg"}, {MASS, "t"}, {MASS, "lb"},
+	{POWER, "HP"},
+	{SPEED, "m/s"}, {SPEED, "kt"}, {SPEED, "km/h"}, {SPEED, "MACH"},
+	{LENGTH, "m"}, {LENGTH, "ft"}, {LENGTH, "km"}, {LENGTH, "SM"},
+	{AREA, "m^2"},
+	{ANGLE, "deg"}, {ANGLE, "rad"},
+};
+
 // What our files may correct: mass, engine, fuel, wings, speeds, turning and landing, as far as the game reads it.
 struct RealismKey {
-	mu::StrView name; // "REALPROP CD" is for all engines, "REALPROP 0 CD" and so on
-	int numbers;      // that come after it, 0 for TRUE or FALSE
+	mu::StrView name;    // "REALPROP CD" is for all engines, "REALPROP 0 CD" and so on
+	Quantity numbers[4]; // that come after it, none of them for TRUE or FALSE
 };
 constexpr RealismKey KEYS[] {
-	{"WEIGHCLN", 1}, {"WEIGFUEL", 1},
-	{"INITFUEL", 1}, {"FUELMILI", 1}, {"FUELABRN", 1},
+	{"WEIGHCLN", {MASS}}, {"WEIGFUEL", {MASS}},
+	{"INITFUEL", {PERCENT}}, {"FUELMILI", {MASS}}, {"FUELABRN", {MASS}},
 
-	{"AFTBURNR", 0}, {"THRMILIT", 1}, {"THRAFTBN", 1}, {"THRSTREV", 1},
-	{"PROPELLR", 1}, {"PROPEFCY", 1}, {"PROPVMIN", 1}, {"NREALPRP", 1},
-	{"REALPROP NBLADE", 1}, {"REALPROP AREAPERBLADE", 1}, {"REALPROP LIFTCENTER", 1}, {"REALPROP CL", 4}, {"REALPROP CD", 4},
-	{"REALPROP MINPITCH", 1}, {"REALPROP MAXPITCH", 1}, {"REALPROP IDLEPOWER", 1}, {"REALPROP MAXPOWER", 1}, {"REALPROP RPMCTLRANGE", 2},
+	{"AFTBURNR", {}}, {"THRMILIT", {MASS}}, {"THRAFTBN", {MASS}}, {"THRSTREV", {PLAIN}},
+	{"PROPELLR", {POWER}}, {"PROPEFCY", {PLAIN}}, {"PROPVMIN", {SPEED}}, {"NREALPRP", {PLAIN}},
+	{"REALPROP NBLADE", {PLAIN}}, {"REALPROP AREAPERBLADE", {AREA}}, {"REALPROP LIFTCENTER", {LENGTH}},
+	{"REALPROP CL", {ANGLE, PLAIN, ANGLE, PLAIN}}, {"REALPROP CD", {ANGLE, PLAIN, ANGLE, PLAIN}},
+	{"REALPROP MINPITCH", {ANGLE}}, {"REALPROP MAXPITCH", {ANGLE}},
+	{"REALPROP IDLEPOWER", {POWER}}, {"REALPROP MAXPOWER", {POWER}}, {"REALPROP RPMCTLRANGE", {PLAIN, PLAIN}},
 
-	{"WINGAREA", 1}, {"CRITAOAP", 1}, {"CRITAOAM", 1}, {"FLATCLR1", 1}, {"FLATCLR2", 1}, {"CLDECAY1", 1}, {"CLDECAY2", 1}, {"MAXCDAOA", 1},
-	{"CLBYFLAP", 1}, {"CDBYFLAP", 1}, {"CDBYGEAR", 1}, {"CDSPOILR", 1}, {"CLVARGEO", 1}, {"CDVARGEO", 1}, {"VGWSPED1", 1}, {"VGWSPED2", 1},
+	{"WINGAREA", {AREA}}, {"CRITAOAP", {ANGLE}}, {"CRITAOAM", {ANGLE}},
+	{"FLATCLR1", {ANGLE}}, {"FLATCLR2", {ANGLE}}, {"CLDECAY1", {ANGLE}}, {"CLDECAY2", {ANGLE}}, {"MAXCDAOA", {ANGLE}},
+	{"CLBYFLAP", {PLAIN}}, {"CDBYFLAP", {PLAIN}}, {"CDBYGEAR", {PLAIN}}, {"CDSPOILR", {PLAIN}},
+	{"CLVARGEO", {PLAIN}}, {"CDVARGEO", {PLAIN}}, {"VGWSPED1", {SPEED}}, {"VGWSPED2", {SPEED}},
 
-	{"REFVCRUS", 1}, {"REFACRUS", 1}, {"REFTCRUS", 1}, {"REFVLAND", 1}, {"REFAOALD", 1}, {"REFTHRLD", 1}, {"CRITSPED", 1}, {"MAXSPEED", 1},
+	{"REFVCRUS", {SPEED}}, {"REFACRUS", {LENGTH}}, {"REFTCRUS", {PLAIN}},
+	{"REFVLAND", {SPEED}}, {"REFAOALD", {ANGLE}}, {"REFTHRLD", {PLAIN}},
+	{"CRITSPED", {SPEED}}, {"MAXSPEED", {SPEED}},
 
-	{"MXIPTAOA", 1}, {"MXIPTSSA", 1}, {"MXIPTROL", 1}, {"MANESPD1", 1}, {"MANESPD2", 1},
-	{"CPITMANE", 1}, {"CPITSTAB", 1}, {"CYAWMANE", 1}, {"CYAWSTAB", 1}, {"CROLLMAN", 1},
-	{"PSTMPTCH", 1}, {"PSTMYAW_", 1}, {"PSTMROLL", 1}, {"PSTMSPD1", 1}, {"PSTMSPD2", 1}, {"PSTMPWR1", 1}, {"PSTMPWR2", 1},
+	{"MXIPTAOA", {ANGLE}}, {"MXIPTSSA", {ANGLE}}, {"MXIPTROL", {ANGLE}}, {"MANESPD1", {SPEED}}, {"MANESPD2", {SPEED}},
+	{"CPITMANE", {PLAIN}}, {"CPITSTAB", {PLAIN}}, {"CYAWMANE", {PLAIN}}, {"CYAWSTAB", {PLAIN}}, {"CROLLMAN", {PLAIN}},
+	{"PSTMPTCH", {ANGLE}}, {"PSTMYAW_", {ANGLE}}, {"PSTMROLL", {ANGLE}},
+	{"PSTMSPD1", {SPEED}}, {"PSTMSPD2", {SPEED}}, {"PSTMPWR1", {PLAIN}}, {"PSTMPWR2", {PLAIN}},
 
-	{"REFLNRWY", 1}, {"TIREFRIC", 1},
+	{"REFLNRWY", {LENGTH}}, {"TIREFRIC", {PLAIN}},
 };
 
 // The wings are made of these together, see _aircraft_fit_coeffs(). Half of them real and half not would make some that nothing has.
@@ -59,17 +81,22 @@ template<typename... Args>
 	throw ParserError(mu::str_tmpf(what, args...).c_str());
 }
 
-// Exactly so many numbers, with their units and spaces between them. Whoever reads them later takes "8.6 t" for 8.6 kg.
-static void _numbers_check(const DATMap::Line& line, int count) {
+// Exactly the numbers of the key, each with a unit of its kind and spaces between them.
+static void _numbers_check(const DATMap::Line& line, const RealismKey& key) {
 	auto parser = parser_from_str(line.value, mu::memory::tmp());
 	parser.file_path = line.key; // for its messages
-	for (int i = 0; i < count; i++) {
-		const float number = parser_token_float(parser) * parser_accept_unit(parser);
-		if (!std::isfinite(number)) {
-			parser_panic(parser, "the number is too big");
+	for (const auto quantity : key.numbers) {
+		if (quantity == NONE) {
+			break;
 		}
-		if (!parser_finished(parser)) {
-			parser_expect(parser, ' ');
+		const float number = parser_token_float(parser);
+		const auto rest = mu::StrView(parser.str).substr(parser.pos);
+		const auto unit = rest.substr(0, rest.find(' '));
+		if (std::none_of(std::begin(UNITS), std::end(UNITS), [&](const auto& it) { return it.quantity == quantity && it.unit == unit; })) {
+			parser_panic(parser, "a unit is missing or wrong");
+		}
+		if (!std::isfinite(number * (float) parser_accept_unit(parser))) {
+			parser_panic(parser, "the number is too big");
 		}
 		while (parser_accept(parser, ' ')) { }
 	}
@@ -106,8 +133,8 @@ static DATMap _file_read(mu::StrView path, mu::Vec<mu::Str>& names) {
 		if (out.map.contains(line.key)) {
 			_refuse("{} is there twice", line.key);
 		}
-		if (key->numbers > 0) {
-			_numbers_check(line, key->numbers);
+		if (key->numbers[0] != NONE) {
+			_numbers_check(line, *key);
 		} else if (line.value != "TRUE" && line.value != "FALSE") {
 			_refuse("{} should be TRUE or FALSE, not '{}'", line.key, line.value);
 		}

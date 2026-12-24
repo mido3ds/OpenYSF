@@ -19,7 +19,8 @@ WEIGHCLN <value with unit>   # <source: document, page>
 - Behind each number is its source: a document and the page. A number that is calculated says from what. None is from memory.
 - Either all of `REFVCRUS`, `REFACRUS`, `REFTCRUS`, `REFVLAND`, `REFAOALD`, `REFTHRLD`, `WINGAREA` and `WEIGHCLN` are there or none of them,
   because the lift and the drag of the wings follow from all together. Helicopters are free of that.
-- A unit stands behind its number without a space: `kg`, `t`, `lb`, `m`, `ft`, `km`, `SM`, `m/s`, `kt`, `km/h`, `MACH`, `m^2`, `deg`, `rad`, `sec`, `HP`, `%`.
-  `MACH` is always 340.29 m/s, the speed of sound at the sea.
+- A unit stands behind its number without a space: `kg`, `t` or `lb` for weights, fuel and thrust, `HP` for power, `m/s`, `kt`, `km/h` or `MACH`
+  for speeds, `m`, `ft`, `km` or `SM` for lengths, `m^2` for areas, `deg` or `rad` for angles, and `%` for `INITFUEL`. A number without the unit
+  that it needs is a mistake, even 0. `MACH` is always 340.29 m/s, the speed of sound at the sea.
 
 A file with a mistake isn't used at all, and the log says why. `open-ysf-tests realism` finds such files too.

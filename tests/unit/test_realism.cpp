@@ -209,6 +209,8 @@ TEST_SUITE(test_realism_mistakes) {
 	}
 
 	const mu::Str name = "IDENTIFY TEST_PLANE\n";
+	const mu::Str wings = "WINGAREA 55m^2\nREFVCRUS 750km/h\nREFACRUS 6000m\nREFTCRUS 75%\nREFVLAND 65m/s\nREFAOALD 9deg\nREFTHRLD 0.45\n";
+	const auto weightless = wings + "WEIGHCLN 9";
 	for (const char* line : {
 		"HRDPOINT 1m 0m 0m AIM9", // a weapon
 		"WEIGHTCLN 9t", "REALPROP 0 WINGAREA 9m^2", "CD 0deg 0.01 20deg 0.2", // no such keys
@@ -220,6 +222,10 @@ TEST_SUITE(test_realism_mistakes) {
 		"IDENTIFY \"\"",
 		"AUTOCALC\nHTRADIUS 5m",
 		"WEIGHCLN 9t", "WINGAREA 9m^2\nWEIGHCLN 9t", // only a part of what makes the wings
+		"FUELMILI 1", "THRMILIT 65", "PROPELLR 900", "PROPVMIN 60", "REFLNRWY 700", "MXIPTAOA 20", "INITFUEL 75", "FUELABRN 0", // no unit
+		"REALPROP 0 AREAPERBLADE 1", "REALPROP 0 CD 0 0.01 20 0.2",
+		"FUELMILI 1m", "THRMILIT 9kt", "PROPVMIN 60ft", "MXIPTAOA 20m", "CLBYFLAP 0.1deg", "REALPROP 0 CD 0deg 0.01deg 20deg 0.2", // a wrong one
+		weightless.c_str(),
 	}) {
 		LogCounter logs;
 		write("a.dat", name + "INITFUEL 50%\n" + line + "\n");
@@ -243,6 +249,8 @@ TEST_SUITE(test_realism_mistakes) {
 	mu_test(datmap_get_str(dat, "INITFUEL") == "40%" && datmap_get_str(dat, "CROLLMAN") == "-.5" && dat.map.contains("REALPROP 1 CL"));
 	mu_test(_is_original(light));
 	mu_test(logs.warnings == 2);
+	write("b.dat", name + weightless + "t\n"); // all of it, with units
+	mu_test(datmap_get_str(aircraft_dat(plane, true), "WEIGHCLN") == "9t");
 	write("c.dat", "IDENTIFY \"TEST_HELICOPTER\"\nWEIGHCLN 3t\n"); // its wings are nothing
 	mu_test(datmap_get_str(aircraft_dat(_template("modes/helicopter.dat"), true), "WEIGHCLN") == "3t");
 }
