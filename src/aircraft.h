@@ -297,6 +297,7 @@ struct Aircraft {
 		bool was_on_ground;            // at the end of the last step, for a wreck too
 	} crash;
 
+	bool steers_by_wheel = false; // the nose or tail wheel touches the ground, else only the fin turns it there
 	// the ship or bridge that the wheels are on, -1 if they are on the ground or in the air, see GroundSurface::deck
 	int deck = -1;
 	glm::vec3 deck_velocity; // m/s where the aircraft is, zero if the wheels are on the ground or in the air
@@ -339,6 +340,8 @@ glm::mat4 aircraft_transformation(const Aircraft& self);
 
 // degrees between the nose and where the air comes from, +ve -> air comes from below, 0 if it stands still
 float aircraft_angle_of_attack(const Aircraft& self);
+// radians, +ve -> air comes from the right
+float aircraft_sideslip(const Aircraft& self);
 
 // soon it has no lift anymore, upside down too
 bool aircraft_is_near_stall(const Aircraft& self);

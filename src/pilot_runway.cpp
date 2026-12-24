@@ -140,6 +140,18 @@ static bool _clear_to_take_off(const World& world, int index) {
 
 ////////////////////////////// on the ground //////////////////////////////
 
+static float _speed_on_ground(const Aircraft& self) {
+	return glm::dot(self.velocity - self.deck_velocity, aircraft_angles(self).front);
+}
+
+// The stick for who rolls. Slower than that many times the stall speed it holds a tail wheel down, because that steers better than the fin.
+static float _stick_on_ground(const Aircraft& self, const FlightState& state, float until) {
+	const auto& wheels = self.landing_gear.wheels;
+	const bool on_tail = self.is_realistic && wheels[2].z < wheels[0].z && state.airspeed < until * state.stall_speed;
+	const float aoa = on_tail ? 0.85f * self.cl_consts.aoa_crit_pos : 0; // it may already fly for a moment, see pilot_steer()
+	return clamp(-aoa / std::max(self.maneuver.pitch_input_max, 1.0f) - self.controls.trim, -1.0f, 1.0f);
+}
+
 // turn the wheels so that it rolls through the target, by a part of a circle
 static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 	const auto way = target - self.translation;
@@ -147,7 +159,19 @@ static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 	const float distance = std::max(glm::length(glm::vec2(way.x, way.z)), 1.0f);
 	const float angle = std::abs(turn) > RADIANS_MAX / 4 ? std::copysign(MAX_WHEEL_STEER_ANGLE, turn)
 		: std::atan(2 * self.landing_gear.wheelbase * std::sin(turn) / distance);
-	self.controls.rudder = clamp(angle / MAX_WHEEL_STEER_ANGLE, -1.0f, 1.0f);
+	float rudder = angle / MAX_WHEEL_STEER_ANGLE;
+	const auto& maneuver = self.maneuver;
+	if (self.is_realistic && !self.steers_by_wheel && maneuver.yaw_input_max > 0) {
+		// The tail is up and only the fin turns it, which wants to go into the wind. This is the sideslip that turns it as fast, see _turn() of the physics.
+		constexpr float QUICKNESS = 2; // 1/s
+		const auto turning = aircraft_turning(self);
+		const float wanted = 2 * _speed_on_ground(self) * std::sin(turn) / distance, turns = self.angular_velocity.y; // radians/s
+		const float effect = clamp((aircraft_airspeed(self) - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.1f, 1.0f);
+		const float sideslip = glm::degrees(aircraft_sideslip(self)
+			- (QUICKNESS * (wanted - turns) + turning.yaw_damper * (1 - effect) * turns) / (turning.yaw_spring * effect));
+		rudder = -sideslip / maneuver.yaw_input_max;
+	}
+	self.controls.rudder = clamp(rudder, -1.0f, 1.0f);
 	self.controls.aileron = 0;
 }
 
@@ -155,10 +179,6 @@ static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 static glm::vec3 _runway_ahead(const Aircraft& self, const Runway& runway, float speed) {
 	const float ahead = std::max(3 * speed, 4 * self.landing_gear.wheelbase);
 	return runway.touchdown + (_place(runway, self.translation).along + ahead) * runway.dir;
-}
-
-static float _speed_on_ground(const Aircraft& self) {
-	return glm::dot(self.velocity - self.deck_velocity, aircraft_angles(self).front);
 }
 
 static void _stand(Aircraft& self) {
@@ -456,7 +476,7 @@ static void _take_off(World& world, int index, const FlightState& state) {
 		}
 		return;
 	}
-	controls.elevator = -controls.trim;
+	controls.elevator = _stick_on_ground(self, state, 1.1f);
 	_steer_wheels(self, _runway_ahead(self, runway, speed));
 }
 
@@ -674,7 +694,7 @@ static void _roll_out(World& world, int index, const FlightState& state) {
 	}
 	controls.throttle = 0;
 	controls.afterburner = false;
-	controls.elevator = -controls.trim;
+	controls.elevator = _stick_on_ground(self, state, 0.9f); // it shall not jump
 	controls.spoiler.command = 1;
 	controls.wheel_brake = true;
 	_steer_wheels(self, _runway_ahead(self, runway, speed));

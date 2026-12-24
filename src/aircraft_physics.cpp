@@ -25,7 +25,7 @@ static float _ramp(float x, float from, float to) {
 	return x >= to ? 1.0f : x <= from ? 0.0f : (x - from) / (to - from);
 }
 
-static float _sideslip(const Aircraft& self) {
+float aircraft_sideslip(const Aircraft& self) {
 	const auto v = glm::inverse(self.orientation) * (self.velocity - self.wind);
 	return glm::length(v) < 0.1f ? 0.0f : std::atan2(v.x, std::sqrt(v.y * v.y + v.z * v.z));
 }
@@ -430,7 +430,7 @@ static WingHalves _wing_halves(const Aircraft& self, const WindAround& wind, boo
 	const auto& c = self.cl_consts;
 	const auto& maneuver = self.maneuver;
 	const float aoa = aircraft_angle_of_attack(self);
-	const float sideslip = clamp(glm::degrees(_sideslip(self)), -maneuver.yaw_input_max, maneuver.yaw_input_max);
+	const float sideslip = clamp(glm::degrees(aircraft_sideslip(self)), -maneuver.yaw_input_max, maneuver.yaw_input_max);
 	const float left_more = SHADOW * (aoa < 0 ? -sideslip : sideslip) + BADLY_RIGGED;
 	const float middle = aircraft_wing_half_middle(self);
 	WingHalves out {.gust = middle > 0 ? (to_body * (wind.right - wind.left)).y / (2 * middle) : 0}; // down is +ve
@@ -510,7 +510,7 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation,
 	self.forces.weight  = aircraft_mass_total(self) * GRAVITY;
 	self.forces.airlift = dynamic_force * (aircraft_calc_lift_coeff(self, aoa) + halves.lift);
 	self.forces.drag    = dynamic_force * (aircraft_calc_drag_coeff(self, aoa, speed, air_density, aircraft_altitude(self, ground_y)) + halves.drag);
-	self.forces.side    = -dynamic_force * SIDE_FORCE_SLOPE * std::sin(_sideslip(self));
+	self.forces.side    = -dynamic_force * SIDE_FORCE_SLOPE * std::sin(aircraft_sideslip(self));
 }
 
 // what the ground does to the wheels in this step
@@ -666,7 +666,7 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	const float speed = glm::length(air_velocity);
 
 	// 1 -> the wings have stalled, because air comes from below or above them
-	const float aoa = aircraft_angle_of_attack(self), sideslip = glm::degrees(_sideslip(self));
+	const float aoa = aircraft_angle_of_attack(self), sideslip = glm::degrees(aircraft_sideslip(self));
 	const auto& c = self.cl_consts;
 	const float stalled = std::max(_ramp(aoa, c.aoa_crit_pos, c.aoa_crit_pos + c.flat_pos),
 		_ramp(-aoa, -c.aoa_crit_neg, -c.aoa_crit_neg + c.flat_neg));
@@ -766,7 +766,7 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 		- roll_damper * (omega.z - omega_target.z) + wings * turning.roll_damper * halves.gust,
 	});
 
-	if (contact.wheels[2] && controls.gear.actual > 0.5f) {
+	if (self.steers_by_wheel) {
 		// steer, but not more than tyres can hold
 		const float along = glm::dot(self.velocity - contact.velocity, self.orientation * glm::vec3{0, 0, 1});
 		const float max_omega = WHEEL_SIDE_GRIP * GRAVITY / std::max(std::abs(along), 0.1f);
@@ -834,6 +834,7 @@ namespace sys {
 			const auto halves = _wing_halves(aircraft, wind, contact.normal_accel > 0, air_density);
 			_forces_update(aircraft, surface.y, world.scenery.root_fld.base_elevation, halves);
 			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
+			aircraft.steers_by_wheel = contact.wheels[2] && aircraft.controls.gear.actual > 0.5f;
 
 			aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft)
 				+ contact.normal_accel * contact.normal + carrier_pull(world, aircraft);

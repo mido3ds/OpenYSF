@@ -57,6 +57,57 @@ TEST_SUITE_TWICE(test_assets_pilot_climbs_after_take_off) {
 	}
 }
 
+// With a tail wheel the wind turns the nose, and in a take-off the propeller too, most of all when the tail is up. All stay on the runway, which is 45 m wide.
+TEST_SUITE_REALISTIC(test_assets_pilot_takes_off_in_wind) {
+	TEST_NEEDS_ASSETS()
+
+	for (const glm::vec3 wind : {glm::vec3{0, 0, -10}, {5, 0, 0}, {-5, 0, 0}}) {
+		for (const auto* name : {"CESSNA_172R", "P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "A6M5_ZERO", "LANCASTER", "C-130_HERCULES"}) {
+			World world {};
+			_init(world);
+			world.wind = wind;
+			const int index = airfield_add_plane(world, 0, {0, 0, -1500}, 0, 0, name);
+			auto& self = world.aircrafts[index];
+			self.controls = {.wheel_brake = true, .gear = {1, 1}};
+			self.engine.speed_percent = 0;
+			self.should_be_parked = true;
+			sim_advance(world, 1);
+			pilot_command(self, {.task = PilotTask::HEADING, .altitude = 1000});
+			float aside = 0;
+			for (int i = 0; i < 90 * 60; i++) {
+				sim_advance(world, SIM_DT);
+				aside = aircraft_on_ground(self) ? std::max(aside, std::abs(self.translation.x)) : aside;
+			}
+			mu::log_info("'{}' takes off in wind {} {} at most {:.1f} m beside, and is at {:.0f} m", name, wind.x, wind.z, aside, -self.translation.y);
+			mu_test(aside < 18 && -self.translation.y > 50 && !self.damage.destroyed);
+			memory_reset_tmp();
+		}
+	}
+}
+
+TEST_SUITE_REALISTIC(test_assets_pilot_lands_in_wind) {
+	TEST_NEEDS_ASSETS()
+
+	for (const glm::vec3 wind : {glm::vec3{0, 0, -10}, {5, 0, 0}, {-5, 0, 0}}) {
+		for (const auto* name : {"CESSNA_172R", "P-51_MUSTANG", "SPITFIRE", "A6M5_ZERO", "G4M_TYPE1BOMBER", "B747", "F-15C_EAGLE", "KFIR"}) {
+			World world {};
+			_init(world);
+			world.wind = wind;
+			const int index = airfield_add_plane(world, 0, {200, -500, -10'000}, 0, 90, name);
+			const auto& self = world.aircrafts[index];
+			pilot_command(world.aircrafts[index], {.task = PilotTask::LAND, .name = "TEST_ILS"});
+			float aside = 0;
+			for (int i = 0; i < 1500 * 60 && self.pilot.phase != PilotPhase::TAXI_IN; i++) {
+				sim_advance(world, SIM_DT);
+				aside = aircraft_on_ground(self) ? std::max(aside, std::abs(self.translation.x)) : aside;
+			}
+			mu::log_info("'{}' lands in wind {} {} at most {:.1f} m beside, damage {}", name, wind.x, wind.z, aside, self.damage.taken);
+			mu_test(self.pilot.phase == PilotPhase::TAXI_IN && aside < 15 && self.damage.taken == 0);
+			memory_reset_tmp();
+		}
+	}
+}
+
 TEST_SUITE_TWICE(test_assets_pilot_dogfight) {
 	TEST_NEEDS_ASSETS()
 
