@@ -8,6 +8,7 @@
 #  [7] NASA Ames, Verification of a Motion Cueing Strategy for Stall Recovery Training, 2019, page 3, https://ntrs.nasa.gov/api/citations/20190027096/downloads/20190027096.pdf
 #  [8] TAIC report 03-003, Boeing 747-412 9V-SMT, Auckland, 12 March 2003, page 9, https://www.taic.org.nz/sites/default/files/inquiry/documents/03-003.pdf
 #  [9] NASA CR-114494 (Boeing D6-30643 volume II), The Simulation of a Jumbo Jet Transport Aircraft, 1970, page 14.2-25 (416 of the PDF), https://ntrs.nasa.gov/api/citations/19730001300/downloads/19730001300.pdf
+#  [10] NASA CR-2144, Heffley and Jewell, Aircraft Handling Qualities Data, 1972, table IX-2 on page 217 (223 of the PDF), https://ntrs.nasa.gov/api/citations/19730003312/downloads/19730003312.pdf
 #
 IDENTIFY "B747"
 WEIGHCLN  178755kg    # [1]
@@ -20,9 +21,10 @@ REFACRUS  36000ft     # [4]
 REFTCRUS  0.879       # Fitted to tests/realism/first.txt
 REFVLAND  171.8kt     # 157 kt at 285,763 kg, for the full tank here [5]
 REFAOALD  5.3deg      # [6]
-REFTHRLD  0.494       # Fitted to tests/realism/first.txt
-CRITAOAP  12deg       # [7]
-CLBYFLAP  0.451       # Fitted to tests/realism/first.txt [8] which quotes the flight manual
+REFTHRLD  0.44        # Fitted to tests/realism/first.txt
+CRITAOAP  11.5deg     # [7]
+CLBYFLAP  0.447       # Fitted to tests/realism/first.txt [8] which quotes the flight manual
+CDBYFLAP  0.92        # so that the drag coefficient is 0.102 where that for lift is 1.11, as that of a 747-100 before it lands [10]
 MXIPTROL  15.5deg     # [9]
 CRITSPED  261m/s      # Fitted to tests/realism/first.txt
 MAXSPEED  271.5m/s    # Mach 0.92 above 11 km, the limit [2]
