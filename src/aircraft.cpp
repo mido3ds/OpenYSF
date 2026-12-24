@@ -894,7 +894,7 @@ namespace sys {
 			}
 			if (aircraft.should_be_trimmed) {
 				aircraft.should_be_trimmed = false;
-				aircraft.wind = world.wind; // without the gusts, they are over soon
+				aircraft.wind = wind_steady_at(world, aircraft.translation); // without the gusts, they are over soon
 				aircraft_begin_in_the_air(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 			}
 		}

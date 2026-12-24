@@ -302,7 +302,7 @@ struct World {
 	Scenery scenery;
 	Airports airports;
 	PilotMenu pilot_menu;
-	glm::vec3 wind; // m/s, where the air goes to, without turbulence, see wind_at()
+	glm::vec3 wind; // m/s, where the free air goes to, high up and without gusts, see wind_at()
 	Environment environment;
 	Instruments instruments; // of the player
 	MissionRun mission;
@@ -394,6 +394,14 @@ void aircraft_wreck_advance(World& world, int index);
 
 // m/s, where the air goes to at a point of the world, with turbulence. What flies must use it and not World::wind.
 glm::vec3 wind_at(const World& world, const glm::vec3& pos);
+// the same without gusts, for what will be there for a while
+glm::vec3 wind_steady_at(const World& world, const glm::vec3& pos);
+
+// Metres above the ground from which on the wind is World::wind. It's weaker below, but only in a realistic flight.
+constexpr float WIND_FREE_HEIGHT = 600;
+// wind_steady_at() in two steps, for who asks often: looking for the ground is slow
+float wind_height_at(const World& world, const glm::vec3& pos);
+glm::vec3 wind_at_height(const World& world, float height);
 
 // How much of the view the clouds around a point hide, 0..1. Clouds go with the wind.
 float cloud_density_at(const World& world, const glm::vec3& pos);

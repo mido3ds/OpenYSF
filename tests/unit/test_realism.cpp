@@ -783,3 +783,59 @@ TEST_SUITE_REALISTIC(test_realism_pilot_rolls) {
 	fmt::print(stderr, "a pilot with bombs banks 54 degrees after {:.1f} s, and {:.1f} at most\n", seconds, glm::degrees(highest));
 	mu_test(seconds < 5 && highest < bank + glm::radians(5.0f));
 }
+
+///////////////////////////// wind /////////////////////////////
+
+TEST_SUITE_REALISTIC(test_realism_wind_by_height) {
+	World world {};
+	airfield_world_init(world);
+	sim_advance(world, SIM_DT);
+	mu_test(wind_at(world, {0, -5, 0}) == glm::vec3{}); // still air
+
+	world.wind = {10, 0, 0};
+	mu_test(wind_at_height(world, 600) == world.wind && wind_at(world, {0, -2000, 0}) == world.wind);
+	mu_test(_near(glm::length(wind_at_height(world, 10)), 5.57f, 0.01f)); // (10/600)^(1/7)
+	mu_test(_near(glm::length(wind_at_height(world, 100)), 7.74f, 0.01f));
+	const auto low = wind_at_height(world, 10); // it goes to the east, and more to the north near the ground
+	mu_test(low.y == 0 && _near(glm::degrees(std::atan2(low.z, low.x)), 10.1f, 0.02f));
+
+	// above the ground and not above the sea, the ridge is 600 m high
+	const float ridge = scenery_surface_at(world.scenery, 16000, 0).y;
+	mu_test(ridge < -500 && glm::distance(wind_steady_at(world, {16000, ridge - 10, 0}), low) < 1e-3f);
+	mu_test(glm::distance(wind_steady_at(world, {0, -10, 0}), low) < 1e-3f);
+
+	world.is_realistic = false;
+	mu_test(wind_at(world, {0, -5, 0}) == world.wind && wind_steady_at(world, {0, -5, 0}) == world.wind);
+}
+
+// a start in the air, smoke and trails go with the wind of their height
+TEST_SUITE_REALISTIC(test_realism_wind_of_others) {
+	World world {};
+	fixture_world_init(world);
+	sim_load(world);
+	world.wind = {0, 0, -10};
+	auto& self = world.aircrafts[0];
+	aircraft_set_start(self, StartInfo { .position = {0, -60, 0}, .speed = 120, .throttle = 0.6f, .landing_gear_is_out = false });
+	sim_load(world);
+	const auto wind = wind_steady_at(world, self.translation);
+	mu_test(glm::length(wind) < 8 && glm::distance(self.wind, wind) < 1e-3f);
+	mu_test(_near(aircraft_airspeed(self), 120, 0.01f));
+
+	uint32_t end = 0;
+	effects_trail(world, end, {.life = 5, .radius = 1, .steps = 1}, {0, -5, 0}, {}, glm::vec4{1});
+	const auto air = world.effects.trail_points[end % world.effects.trail_points.size()].air;
+	mu_test(end > 0 && glm::distance(air, wind_steady_at(world, {0, -5, 0})) < 0.5f && glm::length(air) < 6);
+
+	// a fire on the ground
+	aircraft_damage(world, 0, 1e6, DamageCause::GROUND, {});
+	self.translation.y = -5;
+	sys::effects_update(world);
+	int count = 0;
+	for (const auto& particle : world.effects.particles) {
+		if (particle.life > 0) {
+			count++;
+			mu_test(std::hypot(particle.air.x, particle.air.z) < 6);
+		}
+	}
+	mu_test(count > 0);
+}

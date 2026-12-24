@@ -38,10 +38,39 @@ static float _noise(glm::dvec3 p, int seed) {
 
 ///////////////////////////// wind /////////////////////////////
 
+// Metres above the ground (not a deck, the wind blows around a ship as over the sea), where that matters for the wind. Most aircraft are above
+// all mountains, and there this costs nothing.
+float wind_height_at(const World& world, const glm::vec3& pos) {
+	const float top = world.scenery.ground.top; // world y, so the smaller one is higher
+	if (!world.is_realistic || world.wind == glm::vec3{} || pos.y < top - WIND_FREE_HEIGHT) {
+		return WIND_FREE_HEIGHT;
+	}
+	return scenery_surface_at(world.scenery, pos.x, pos.z).y - pos.y;
+}
+
+glm::vec3 wind_at_height(const World& world, float height) {
+	if (!world.is_realistic || height >= WIND_FREE_HEIGHT) {
+		return world.wind;
+	}
+	// The power law, 1/7 is for flat open land in neutral air.
+	constexpr float LOWEST = 2; // m, below that it would soon stand still
+	const float share = std::pow(std::max(height, LOWEST) / WIND_FREE_HEIGHT, 1 / 7.0f);
+	// Friction turns it to the left on the northern half of the earth, where all sceneries are.
+	// shortcut: how far is guessed, 10 degrees at 10 m. Textbooks have 10 over water to 45 over rough land, GroundSurface::area knows which.
+	constexpr float TURN = 0.4f; // radians
+	const float angle = TURN * (1 - share), c = std::cos(angle), s = std::sin(angle);
+	return share * glm::vec3{c * world.wind.x - s * world.wind.z, world.wind.y, s * world.wind.x + c * world.wind.z};
+}
+
+glm::vec3 wind_steady_at(const World& world, const glm::vec3& pos) {
+	return wind_at_height(world, wind_height_at(world, pos));
+}
+
 glm::vec3 wind_at(const World& world, const glm::vec3& pos) {
+	const auto steady = wind_steady_at(world, pos);
 	const float turbulence = world.environment.turbulence;
 	if (turbulence <= 0) {
-		return world.wind;
+		return steady;
 	}
 
 	// The air moves with the wind and its gusts stay as they are in it, which is known as Taylor's hypothesis.
@@ -53,7 +82,7 @@ glm::vec3 wind_at(const World& world, const glm::vec3& pos) {
 		// noise is mostly between -0.5 and 0.5, and turbulence should be what is typical
 		gust[axis] = 2 * _noise(in_air / 300.0, axis) + _noise(in_air / 70.0, 3 + axis);
 	}
-	return world.wind + gust * turbulence * (1 + cloud_density_at(world, pos));
+	return steady + gust * turbulence * (1 + cloud_density_at(world, pos));
 }
 
 ///////////////////////////// clouds /////////////////////////////

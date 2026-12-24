@@ -483,6 +483,30 @@ TEST_SUITE(test_weapons_bombs_fall) {
 	mu_test(own_damage == 0);
 }
 
+// the bomb sight knows that the wind gets weaker on the way down
+TEST_SUITE_REALISTIC(test_weapons_bomb_sight_in_wind) {
+	World world {};
+	weapons_world_init(world);
+	auto& self = weapons_add(world, "fighter.dat", {0, -300, 0}, 0, 200);
+	aircraft_unload_weapons(self);
+	mu_test(aircraft_load_weapon(self, weapon_spec(B500HD).name, 1) == 1);
+	aircraft_select_weapon(self, B500HD);
+	self.weapons.hardpoints[4].pos = self.weapons.hardpoints[5].pos = {0, 0, 0};
+	glm::vec3 calm, predicted, hit {};
+	mu_test(aircraft_bomb_impact(world, self, B500HD, calm));
+	world.wind = {10, 0, 0};
+	mu_test(aircraft_bomb_impact(world, self, B500HD, predicted));
+	mu_test(aircraft_fire_weapon(world, 0, B500HD));
+	weapons_run(world, 20, [&] {
+		for (const auto& event : world.weapon_events) {
+			hit = event.kind == WeaponEventKind::EXPLODED ? event.position : hit;
+		}
+	});
+	fmt::print(stderr, "the wind blows it {:.1f} m aside, and {:.1f} m were predicted\n", hit.x, predicted.x);
+	mu_test(std::abs(calm.x) < 0.1f && predicted.x > 40 && predicted.x < 49); // 51 with the same wind everywhere
+	mu_test(glm::distance(hit, predicted) < 4); // nobody can predict gusts
+}
+
 TEST_SUITE(test_weapons_bomb_blast) {
 	World world {};
 	weapons_world_init(world);

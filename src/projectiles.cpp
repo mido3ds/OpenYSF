@@ -261,9 +261,14 @@ bool aircraft_bomb_impact(const World& world, const Aircraft& self, WeaponKind k
 		return false;
 	}
 	auto position = self.translation, velocity = self.velocity;
+	float ground = 0, look_again = 0;
 	for (float secs = 0; secs < 60; secs += STEP) {
+		if (secs >= look_again) { // it's slow, and the ground doesn't change much in half a second
+			ground = position.y + wind_height_at(world, position);
+			look_again = secs + 0.5f;
+		}
 		const auto from = position;
-		_fall(kind, position, velocity, world.wind, STEP);
+		_fall(kind, position, velocity, wind_at_height(world, ground - position.y), STEP);
 		if (float t; _ground_hit(world.scenery, from, position, t)) {
 			point = glm::mix(from, position, t);
 			return true;
