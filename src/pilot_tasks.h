@@ -44,5 +44,8 @@ float pilot_landing_distance(const Aircraft& self, const FlightState& state);
 // pilot_combat.cpp, false if there is no enemy
 bool pilot_fight(World& world, int index, const FlightState& state);
 
+// Pull up if the ground comes nearer than so many metres, whatever else it wants. True if it does.
+bool pilot_stay_above_ground(const World& world, Aircraft& self, const FlightState& state, float margin);
+
 // if a missile comes near
 void pilot_dispense_flares(World& world, int index);

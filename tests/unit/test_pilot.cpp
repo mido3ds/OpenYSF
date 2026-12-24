@@ -220,6 +220,86 @@ TEST_SUITE_REALISTIC(test_pilot_fights_near_ridge_from_many_places) {
 	}
 }
 
+// Who comes out of a turn fast and right before the slope has to pull harder than on a route.
+TEST_SUITE_REALISTIC(test_pilot_fights_in_front_of_ridge) {
+	for (const auto& [x, altitude] : {std::pair{13000.0f, 300.0f}, {13500.0f, 300.0f}, {14000.0f, 400.0f}}) {
+		World world {};
+		airfield_world_init(world);
+		airfield_put_in_air(world.aircrafts[0], {22000, -900, 0}, 0, 60);
+		pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE, .position = {22000, 0, 0}, .altitude = 900, .speed = 60});
+		const int hunter = airfield_add_plane(world, 1, {x, -altitude, 0}, 90, 240);
+		airfield_load_gun(world.aircrafts[hunter], 3000);
+		pilot_command(world.aircrafts[hunter], {.task = PilotTask::DOGFIGHT});
+		sim_advance(world, 30);
+		mu_test(!world.aircrafts[hunter].damage.destroyed);
+	}
+}
+
+// A narrow one fits between what it sees 2, 4 and 7 seconds ahead. It mustn't forget it there.
+TEST_SUITE_REALISTIC(test_pilot_fights_over_narrow_ridge) {
+	for (const auto& [x, altitude, speed] : {std::tuple{6000.0f, 200.0f, 160.0f}, {7500.0f, 400.0f, 200.0f}, {9000.0f, 300.0f, 200.0f}, {8000.0f, 500.0f, 240.0f}}) {
+		World world {};
+		airfield_world_init(world);
+		SceneryTemplate scenery_template;
+		scenery_template.name = "TEST_NARROW_RIDGE";
+		scenery_template.fld = fixture_path("pilots/narrow_ridge.fld");
+		scenery_template.stp = fixture_path("scenery/starts.stp");
+		world.scenery = scenery_new(scenery_template);
+		sim_advance(world, SIM_DT);
+		airfield_put_in_air(world.aircrafts[0], {15000, -600, 0}, 0, 60);
+		pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE, .position = {15000, 0, 0}, .altitude = 600, .speed = 60});
+		const int hunter = airfield_add_plane(world, 1, {x, -altitude, 0}, 90, speed);
+		airfield_load_gun(world.aircrafts[hunter], 3000);
+		pilot_command(world.aircrafts[hunter], {.task = PilotTask::DOGFIGHT});
+		bool was_there = false;
+		for (int i = 0; i < 60 * 60; i++) {
+			sim_advance(world, SIM_DT);
+			const auto& pos = world.aircrafts[hunter].translation;
+			was_there |= -scenery_surface_at(world.scenery, pos.x, pos.z).y > 100;
+			mu_assert(!world.aircrafts[hunter].damage.destroyed);
+		}
+		mu_test(was_there);
+	}
+}
+
+// Who looks for an enemy behind him in a steep climb pushes over the top of it, before he is too slow for that.
+TEST_SUITE_REALISTIC(test_pilot_fights_over_the_top) {
+	World world {};
+	airfield_world_init(world);
+	airfield_put_in_air(world.aircrafts[0], {-3000, -5000, -20000}, 0, 100);
+	pilot_command(world.aircrafts[0], {.task = PilotTask::STRAIGHT});
+	const int hunter = airfield_add_plane(world, 1, {0, -3000, -20000}, 90, 80);
+	auto& self = world.aircrafts[hunter];
+	airfield_load_gun(self, 3000);
+	self.orientation = orientation_from_attitude({.heading = 90, .pitch = 60});
+	self.velocity = 80.0f * (self.orientation * glm::vec3{0, 0, 1});
+	pilot_command(self, {.task = PilotTask::DOGFIGHT});
+	float slowest = INFINITY; // in parts of the stall speed
+	for (int i = 0; i < 30 * 60; i++) {
+		sim_advance(world, SIM_DT);
+		const auto& now = world.aircrafts[hunter];
+		const float aoa = aircraft_angle_of_attack(now);
+		mu_assert(aoa < now.cl_consts.aoa_crit_pos && aoa > now.cl_consts.aoa_crit_neg);
+		slowest = std::min(slowest, aircraft_airspeed(now) / aircraft_stall_speed(now, air_density_at(-now.translation.y)));
+	}
+	mu_test(slowest > 0.8f);
+}
+
+// In air that sinks faster than it can climb it goes down too, and doesn't get slower and slower.
+TEST_SUITE_REALISTIC(test_pilot_in_sinking_air) {
+	World world {};
+	airfield_world_init(world);
+	auto& plane = world.aircrafts[0];
+	airfield_put_in_air(plane, {0, -4000, -20000}, 0, 90);
+	plane.engine.thrust_mili *= 0.35f;
+	plane.engine.thrust_abrn = plane.engine.thrust_mili;
+	pilot_command(plane, {.task = PilotTask::HEADING, .altitude = 4000, .speed = 90});
+	world.wind = {0, 25, 0};
+	sim_advance(world, 60);
+	mu_test(aircraft_airspeed(plane) > 1.15f * aircraft_stall_speed(plane, air_density_at(-plane.translation.y)));
+	mu_test(plane.translation.y > -4000 + 300); // it can't stay there
+}
+
 // a ridge is in the way that is higher than it flies
 TEST_SUITE_TWICE(test_pilot_avoids_terrain) {
 	World world {};
@@ -467,6 +547,35 @@ TEST_SUITE_TWICE(test_pilot_formation) {
 	mu_test(world.aircrafts[wingman].weapons.smoke_on);
 	sim_advance(world, 1);
 	mu_test(!world.aircrafts[wingman].weapons.smoke_on);
+}
+
+// A leader dives and pulls up as hard as he can. Who follows him some hundred metres away has to look at the ground himself.
+TEST_SUITE_REALISTIC(test_pilot_formation_in_a_dive) {
+	constexpr float SPEED = 190, RADIUS = SPEED * SPEED / (5 * GRAVITY), BOTTOM = 300;
+	for (const float right : {-400.0f, 100.0f, 400.0f}) {
+		World world {};
+		airfield_world_init(world);
+		const glm::vec3 place {-15000, -2500, 0};
+		airfield_put_in_air(world.aircrafts[0], place, 0, SPEED);
+		const int wingman = airfield_add_plane(world, 0, place + glm::vec3{right, 0, -100}, 0, SPEED);
+		pilot_command(world.aircrafts[wingman], {.task = PilotTask::FORMATION, .target = world.aircrafts[0].id, .position = pilot_formation_place(0)});
+		float pitch = glm::radians(-60.0f);
+		const auto dive = [&](Aircraft& self) {
+			self.orientation = orientation_from_attitude({.pitch = glm::degrees(pitch)});
+			self.velocity = SPEED * aircraft_angles(self).front;
+			self.angular_velocity = {};
+		};
+		dive(world.aircrafts[wingman]);
+		for (int i = 0; i < 30 * 60; i++) {
+			if (-world.aircrafts[0].translation.y < BOTTOM + RADIUS * (1 - std::cos(pitch))) {
+				pitch = std::min(pitch + SPEED / RADIUS * (float) SIM_DT, 0.0f);
+			}
+			dive(world.aircrafts[0]);
+			sim_advance(world, SIM_DT);
+			mu_assert(-world.aircrafts[wingman].translation.y > 50);
+		}
+		mu_test(!world.aircrafts[wingman].damage.destroyed);
+	}
 }
 
 // no fuel, no fight

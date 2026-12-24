@@ -148,7 +148,7 @@ TEST_SUITE_TWICE(test_assets_pilot_traffic) {
 	mu_test(flew >= 2);
 }
 
-// Gusts of 5 m/s stall nobody who turns around and around. In 10 m/s a C172 stalls all the time and loses 1300 m, that is a thunderstorm.
+// Gusts of 5 m/s stall nobody who turns around and around.
 TEST_SUITE_REALISTIC(test_assets_pilot_in_gusts) {
 	TEST_NEEDS_ASSETS()
 
@@ -171,5 +171,34 @@ TEST_SUITE_REALISTIC(test_assets_pilot_in_gusts) {
 		mu::log_info("'{}' has at most {:.2f} of the critical angle, at {} m", name, most, -self.translation.y);
 		mu_test(most < 1);
 		mu_test(std::abs(-self.translation.y - 2000) < 100);
+	}
+}
+
+// In those of a thunderstorm the light ones do stall. Then they fly again at once, ailerons against the wing that drops would make a spin of it.
+TEST_SUITE_REALISTIC(test_assets_pilot_in_a_thunderstorm) {
+	TEST_NEEDS_ASSETS()
+
+	struct Storm {
+		const char* name;
+		float gusts, altitude;
+		int first_place, places; // the gusts are others everywhere
+	};
+	for (const auto& [name, gusts, altitude, first_place, places] : {Storm{"PIPER_ARCHER(WASHIN-AIR_MARKING)", 10, 800, 0, 6},
+			{"PIPER_ARCHER(WASHIN-AIR_MARKING)", 7, 600, 0, 5}, {"PIPER_ARCHER(WASHIN-AIR_MARKING)", 7, 800, 22, 1}, {"CESSNA_172R", 10, 800, 0, 3}}) {
+		float lowest = INFINITY;
+		for (int i = first_place; i < first_place + places; i++) {
+			World world {};
+			_init(world);
+			const int index = airfield_add_plane(world, 0, {10000.0f * i, -altitude, -100'000}, 0, 55, name);
+			world.environment.turbulence = gusts;
+			pilot_command(world.aircrafts[index], {.task = PilotTask::CIRCLE, .position = {10000.0f * i, 0, -100'000}, .altitude = altitude});
+			for (int k = 0; k < 180 * 60; k++) {
+				sim_advance(world, SIM_DT);
+				lowest = std::min(lowest, -world.aircrafts[index].translation.y);
+			}
+			mu_test(!world.aircrafts[index].damage.destroyed);
+			memory_reset_tmp();
+		}
+		mu::log_info("'{}' in gusts of {} m/s is at least {} m high", name, gusts, lowest);
 	}
 }

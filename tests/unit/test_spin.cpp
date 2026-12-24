@@ -309,6 +309,22 @@ TEST_SUITE_REALISTIC(test_spin_of_pilots) {
 	mu_test(_highest_of_pilot(10) < self.cl_consts.aoa_crit_pos); // as rough as the menu has it, and without the limit of pilots it stalls
 }
 
+// Ailerons against the wing that drops would only stall it deeper.
+TEST_SUITE_REALISTIC(test_spin_of_pilots_ends) {
+	World world {};
+	auto& self = _slow(world, 6000);
+	mu_test(std::abs(_spin(world, 8, 1).turns) > 0.5f && _is_stalled(self));
+	const auto up = 5 * GRAVITY * glm::vec3{0, -1, 0};
+	pilot_steer(self, pilot_flight_state(world, self), up);
+	mu_test(self.controls.aileron * self.angular_velocity.z > 0);
+	for (int i = 0; i < 10 * 60; i++) {
+		pilot_steer(self, pilot_flight_state(world, self), up);
+		sim_advance(world, SIM_DT);
+		mu_assert(i < 2 * 60 || !_is_stalled(self));
+	}
+	mu_test(std::abs(_bank(self)) < 30 && std::abs(_around(self)) < 0.3f);
+}
+
 // Those of the first ten types that stall by the stick. B747 and C-130 are too heavy to turn twice in that time, F-16 has a limiter.
 TEST_SUITE_REALISTIC(test_assets_spin) {
 	TEST_NEEDS_ASSETS();

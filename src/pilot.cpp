@@ -441,6 +441,11 @@ static void _fly_formation(World& world, int index, const FlightState& state) {
 	const float limit = 0.7f * state.load_max * GRAVITY;
 	accel = glm::clamp(accel, -limit, limit);
 
+	// Who follows his leader in a dive has to pull up by himself, as in a fight. He may be faster and need more room for it.
+	constexpr float STEEP = 0.3f;
+	if (self.is_realistic && state.climb < -STEEP * state.airspeed && pilot_stay_above_ground(world, self, state, 30)) {
+		return;
+	}
 	// the ground, by the same look ahead as others
 	Course course { .track = state.track, .climb = state.climb, .speed = leader_speed };
 	pilot_avoid_terrain(world, self, state, course, 30);
