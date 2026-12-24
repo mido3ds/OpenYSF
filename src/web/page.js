@@ -2,6 +2,7 @@
 //
 // ?control      a script gives the commands of --control, see tests/e2e/web_game.py. With ?size=<w>x<h>
 // ?depth=slow   draw as browsers without EXT_clip_control have to, see gpu_webgl.cpp
+// ?fps          show the pictures of the last second, and the longest time between two of them
 const query = new URLSearchParams(location.search);
 const is_controlled = query.has("control");
 const element = id => document.getElementById(id);
@@ -93,9 +94,17 @@ globalThis.Module = {
 		element("message").textContent = "Starting";
 		element("progress").removeAttribute("value");
 	},
-	// the game calls it when it's ready
+	// the game calls it while it compiles its shaders, which a browser remembers for the next visit
+	game_prepares: (ready, all) => {
+		element("message").textContent = `Preparing the graphics, ${ready} of ${all}`;
+		element("progress").value = ready / all;
+	},
+	// and then this
 	game_has_begun: () => {
 		element("start").hidden = true;
+		if (query.has("fps")) {
+			fps_show();
+		}
 		if (is_controlled) {
 			control_obey();
 		}
@@ -122,6 +131,24 @@ async function game_load() {
 		await script_run("open-ysf-assets.js");
 	}
 	await script_run("open-ysf.js");
+}
+
+///////////////////////////// ?fps /////////////////////////////
+
+function fps_show() {
+	element("fps").hidden = false;
+	let begin = performance.now(), last = begin, count = 0, longest = 0;
+	requestAnimationFrame(function frame(now) {
+		count++;
+		longest = Math.max(longest, now - last);
+		last = now;
+		if (now - begin >= 1000) {
+			element("fps").textContent = `${Math.round(count * 1000 / (now - begin))} fps, longest ${Math.round(longest)} ms`;
+			begin = now;
+			count = longest = 0;
+		}
+		requestAnimationFrame(frame);
+	});
 }
 
 ///////////////////////////// ?control /////////////////////////////

@@ -34,6 +34,17 @@ html, body {
 	display: none;
 }
 
+#fps {
+	position: fixed;
+	top: env(safe-area-inset-top);
+	left: 50%;
+	transform: translateX(-50%);
+	padding: 0 8px;
+	background: #10161dcc;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+
 #message {
 	max-width: 60ch;
 	white-space: pre-wrap;

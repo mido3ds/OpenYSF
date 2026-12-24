@@ -60,7 +60,9 @@ struct Program {
 	const GpuShader *vertex, *fragment;
 	bool has_slow_depth;
 	GLuint id;
+	GLuint shaders[2]; // until it's ready
 	GLuint array; // for vertices that are elsewhere in each frame
+	bool is_ready;
 };
 
 struct Pipeline {
@@ -116,7 +118,9 @@ struct State {
 static struct {
 	EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context;
 	bool has_window;
-	bool has_clip_control, has_depth_clamp;
+	SDL_GPUTexture* shown = nullptr; // by gpu_show() since the last gpu_wait()
+	bool has_clip_control, has_depth_clamp, compiles_in_background;
+	bool is_prepared; // by gpu_prepare()
 	float anisotropy;
 	int samples_max, uniforms_alignment;
 
@@ -155,6 +159,7 @@ mu::Str gpu_init(SDL_Window* window) {
 	const bool slow_depth = depth_env && mu::StrView(depth_env) == "slow";
 	g.has_clip_control = !slow_depth && emscripten_webgl_enable_EXT_clip_control(context);
 	g.has_depth_clamp = !slow_depth && emscripten_webgl_enable_extension(context, "EXT_depth_clamp");
+	g.compiles_in_background = emscripten_webgl_enable_extension(context, "KHR_parallel_shader_compile");
 	if (emscripten_webgl_enable_extension(context, "EXT_texture_filter_anisotropic")) {
 		glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &g.anisotropy);
 	}
@@ -191,14 +196,6 @@ bool gpu_exists() {
 
 SDL_GPUDevice* gpu_device() {
 	return nullptr;
-}
-
-void gpu_wait() {
-	if (gpu_exists()) { // glFinish() doesn't wait in a browser, but who asks for a pixel has to
-		uint8_t pixel[4];
-		glBindFramebuffer(GL_FRAMEBUFFER, 0);
-		glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
-	}
 }
 
 ///////////////////////////// buffers and textures /////////////////////////////
@@ -425,32 +422,44 @@ static GLuint _shader_new(const GpuShader& info, bool has_slow_depth) {
 	return id;
 }
 
-static size_t _program(const GpuShader& vertex, const GpuShader& fragment, bool has_slow_depth) {
+// begins to compile it if it's new
+static size_t _program_begin(const GpuPipeline& info) {
+	const bool has_slow_depth = info.depth != GpuDepth::NONE && (!g.has_clip_control || (info.clamps_depth && !g.has_depth_clamp));
 	for (size_t i = 0; i < g.programs.size(); i++) {
 		const auto& program = g.programs[i];
-		if (program.vertex == &vertex && program.fragment == &fragment && program.has_slow_depth == has_slow_depth) {
+		if (program.vertex == info.vertex && program.fragment == info.fragment && program.has_slow_depth == has_slow_depth) {
 			return i;
 		}
 	}
-	Program self { .vertex = &vertex, .fragment = &fragment, .has_slow_depth = has_slow_depth, .id = glCreateProgram() };
-	const GLuint shaders[] {_shader_new(vertex, has_slow_depth), _shader_new(fragment, has_slow_depth)};
-	for (const auto shader : shaders) {
+	if (g.is_prepared) {
+		mu::log_warning("{} and {} are compiled in the middle of the game, add them to PROGRAMS in web.cpp", info.vertex->name, info.fragment->name);
+	}
+	Program self { .vertex = info.vertex, .fragment = info.fragment, .has_slow_depth = has_slow_depth, .id = glCreateProgram(),
+		.shaders = {_shader_new(*info.vertex, has_slow_depth), _shader_new(*info.fragment, has_slow_depth)} };
+	for (const auto shader : self.shaders) {
 		glAttachShader(self.id, shader);
 	}
 	glLinkProgram(self.id);
+	g.programs.push_back(self);
+	return g.programs.size() - 1;
+}
+
+// waits until it's compiled
+static void _program_finish(Program& self) {
+	const auto &vertex = *self.vertex, &fragment = *self.fragment;
 	GLint is_linked = 0;
 	glGetProgramiv(self.id, GL_LINK_STATUS, &is_linked);
 	if (!is_linked && !emscripten_is_webgl_context_lost(g.context)) {
 		char log[2000] {};
 		mu::Str all;
-		for (const auto shader : shaders) {
+		for (const auto shader : self.shaders) {
 			glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
 			all += log;
 		}
 		glGetProgramInfoLog(self.id, sizeof(log), nullptr, log);
 		mu::panic("the browser can't make {} and {}: {}{}", vertex.name, fragment.name, all, log);
 	}
-	for (const auto shader : shaders) {
+	for (const auto shader : self.shaders) {
 		glDeleteShader(shader);
 	}
 
@@ -470,16 +479,42 @@ static size_t _program(const GpuShader& vertex, const GpuShader& fragment, bool 
 		}
 	}
 	glGenVertexArrays(1, &self.array);
-	g.programs.push_back(self);
-	return g.programs.size() - 1;
+	self.is_ready = true;
+}
+
+size_t gpu_prepare(std::span<const GpuPipeline> pipelines) {
+	if (!gpu_exists()) {
+		return pipelines.size();
+	}
+	size_t ready = 0;
+	bool has_waited = false;
+	for (const auto& info : pipelines) {
+		auto& program = g.programs[_program_begin(info)];
+		if (!program.is_ready && !has_waited) {
+			GLint is_compiled = true;
+			if (g.compiles_in_background) {
+				glGetProgramiv(program.id, GL_COMPLETION_STATUS_KHR, &is_compiled);
+			}
+			has_waited = !g.compiles_in_background; // for one in each call, so that the page can show how far it is
+			if (is_compiled) {
+				_program_finish(program);
+			}
+		}
+		ready += program.is_ready;
+	}
+	g.is_prepared = ready == pipelines.size();
+	return ready;
 }
 
 void gpu_pipeline_use(const GpuPipeline& info) {
 	const auto found = std::find_if(g.pipelines.begin(), g.pipelines.end(), [&](const Pipeline& p) { return p.info == info; });
 	g.next.pipeline = found - g.pipelines.begin();
 	if (found == g.pipelines.end()) {
-		const bool has_slow_depth = info.depth != GpuDepth::NONE && (!g.has_clip_control || (info.clamps_depth && !g.has_depth_clamp));
-		g.pipelines.push_back(Pipeline { info, _program(*info.vertex, *info.fragment, has_slow_depth) });
+		const auto program = _program_begin(info);
+		if (!g.programs[program].is_ready) {
+			_program_finish(g.programs[program]);
+		}
+		g.pipelines.push_back(Pipeline { info, program });
 	}
 }
 
@@ -766,6 +801,7 @@ void gpu_frame_end(SDL_GPUTexture*, glm::ivec2) {
 
 void gpu_show(SDL_GPUTexture* picture, glm::ivec2 size) {
 	_replay();
+	g.shown = picture;
 	if (!g.has_window) {
 		return;
 	}
@@ -778,6 +814,15 @@ void gpu_show(SDL_GPUTexture* picture, glm::ivec2 size) {
 	glColorMask(true, true, true, true);
 	glBlitFramebuffer(0, 0, size.x, size.y, 0, page.y, page.x, 0, GL_COLOR_BUFFER_BIT, size == page ? GL_NEAREST : GL_LINEAR);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void gpu_wait() {
+	// glFinish() doesn't wait in a browser, but who asks for a pixel of the finished picture has to
+	if (const auto picture = std::exchange(g.shown, nullptr)) {
+		uint8_t pixel[16];
+		glBindFramebuffer(GL_FRAMEBUFFER, _framebuffer(picture));
+		glReadPixels(0, 0, 1, 1, picture->format, picture->type, pixel);
+	}
 }
 
 bool gpu_frame_end_and_read(SDL_GPUTexture* picture, glm::ivec2 size, mu::Vec<uint8_t>& out_rgba, int bytes_of_pixel) {

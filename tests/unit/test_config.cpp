@@ -123,6 +123,29 @@ TEST_SUITE(test_config_dir) {
 	mu_test(config_read_file(blocked).empty());
 }
 
+TEST_SUITE(test_settings_for_phone) {
+	const auto phone = [](int width, int height) {
+		Settings self;
+		settings_for_phone(self, {width, height});
+		return self;
+	};
+	const auto self = phone(2556, 1179);
+	mu_test(std::abs(self.rendering.resolution - 0.59f) < 0.01f);
+	mu_test(self.rendering.samples == 0);
+	mu_test(self.rendering.detail == 0);
+	mu_test(self.ui_scale > 1);
+	mu_test(_parsed(settings_to_str(self)).rendering.resolution == self.rendering.resolution);
+
+	mu_test(std::abs(phone(1334, 750).rendering.resolution - 0.93f) < 0.01f);
+	mu_test(phone(750, 1334).rendering.resolution == phone(1334, 750).rendering.resolution); // the user will turn it
+	mu_test(phone(4000, 3000).rendering.resolution == 0.5f);
+	mu_test(phone(640, 360).rendering.resolution == 1);
+	mu_test(phone(0, 0).rendering.resolution == 1);
+
+	mu_test(Settings {}.rendering.resolution == 1);
+	mu_test(_parsed("resolution 0.1").rendering.resolution == 1); // isn't one
+}
+
 TEST_SUITE(test_graphics_quality) {
 	Settings self;
 	settings_set_graphics(self, GraphicsQuality::LOW);

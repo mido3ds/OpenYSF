@@ -236,6 +236,7 @@ static const Property PROPERTIES[] = {
 	{"settings.radar_altitude_min", 1, 0, 1e5, WORLD_SETTER(world.settings.hud.radar_altitude_min = v[0])}, // metres
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
 	{"settings.antialiasing",     1,  0, 16, WORLD_SETTER(world.settings.rendering.samples = v[0])}, // samples of each pixel
+	{"settings.resolution",       1,  0.5, 1, WORLD_SETTER(world.settings.rendering.resolution = v[0])}, // of the page, only in a browser
 	{"settings.detail",           1,  0, 2, WORLD_SETTER(world.settings.rendering.detail = v[0])}, // low, medium, high
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
 	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun at noon, +y is down

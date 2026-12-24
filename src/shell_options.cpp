@@ -82,6 +82,12 @@ static void _draw_graphics(World& world) {
 	if (ui_choice(ui, "Anti-aliasing", samples, {"Off", "2x", "4x", "8x"})) {
 		rendering.samples = SAMPLES[samples];
 	}
+#ifdef __EMSCRIPTEN__
+	float percent = std::round(100 * rendering.resolution);
+	if (ui_number(ui, "Resolution", percent, 50, 100, "%.0f%%")) {
+		rendering.resolution = percent / 100;
+	}
+#endif
 	ui_toggle(ui, "Shadows", rendering.shadows);
 	ui_toggle(ui, "Fog", rendering.fog_enabled);
 	ui_toggle(ui, "Clouds", rendering.clouds);

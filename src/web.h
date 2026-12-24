@@ -2,7 +2,12 @@
 
 // Between the game and the page around it (src/web/page.js), only in the browser build.
 
+#include <glm/vec2.hpp>
+
 struct World;
 
-// The game is ready, the page may call it from now on. It doesn't end when main() returns.
-void web_begin(World& world);
+// The last thing that main() does. Compiles all shaders, then `frame` is called for each picture of the page, or scripts have control.
+void web_begin(World& world, void (*frame)(World&));
+
+// how big the page is if the first pointer of this device is a finger, otherwise 0
+glm::ivec2 web_phone_pixels();

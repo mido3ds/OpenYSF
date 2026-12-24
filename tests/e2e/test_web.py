@@ -1,6 +1,8 @@
 """The game on a page, as it is in a browser build."""
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 import harness
 
@@ -23,6 +25,33 @@ class TestWeb(unittest.TestCase):
             self.assertEqual(here["name"], there["name"])
             for a, b in zip(here["position"], there["position"]):
                 self.assertAlmostEqual(a, b, delta=0.01)
+
+    def test_resolution(self):
+        with harness.fixture_game(size=(320, 240)) as game, tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "picture.png"
+            means = []
+            for resolution, size in ((1, (320, 240)), (0.5, (160, 120))):
+                game.set("settings.resolution", resolution)
+                game.screenshot(path)
+                width, height, pixels = harness.read_png(path)
+                self.assertEqual((width, height), size)
+                means.append([sum(channel) / len(pixels) for channel in zip(*pixels)])
+            for whole, half in zip(*means):
+                self.assertAlmostEqual(whole, half, delta=3)
+
+    def test_compiles_all_shaders_before_it_begins(self):
+        # it takes seconds at the first visit, and Safari takes the graphics away from a page that keeps it waiting for so long
+        with harness.fixture_game() as game, tempfile.TemporaryDirectory() as directory:
+            game.script("""(() => {
+                const gl = GL.currentContext.GLctx, link = gl.linkProgram.bind(gl);
+                globalThis.links = 0;
+                gl.linkProgram = program => { links++; link(program); };
+            })()""")
+            game.command("spawn", "TEST_PLANE")
+            game.set("environment.clouds", 0.5, 600, 900)
+            game.step()
+            game.screenshot(Path(directory) / "picture.png")
+            self.assertLessEqual(game.script("links"), 1, "but the one of ImGui")
 
     def test_goes_on_when_the_browser_refuses_something(self):
         with harness.fixture_game() as game:  # as it does with the mouse

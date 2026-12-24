@@ -46,6 +46,7 @@ struct Settings {
 
 	struct {
 		int samples = 4; // of each pixel for anti-aliasing, 0 turns it off
+		float resolution = 1; // only in a browser: how much of the page's width and height the picture has. Menus are always sharp
 		float hud_line_width = 2.0f; // pixels, more in pictures that are higher than 680
 
 		bool wireframe = false; // only the edges of meshes, to look for mistakes
@@ -85,6 +86,9 @@ struct Settings {
 
 // anti-aliasing, shadows, clouds and fog together
 void settings_set_graphics(Settings& self, GraphicsQuality quality);
+
+// what a phone begins with. pixels: of its screen, however it is held
+void settings_for_phone(Settings& self, glm::ivec2 pixels);
 
 // Aircraft/physics constants
 constexpr float PROPOLLER_MAX_ANGLE_SPEED = 10 * RADIANS_MAX;

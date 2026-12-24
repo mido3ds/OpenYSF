@@ -119,4 +119,6 @@ class WebGame(Game):
         self._browser.close()
         self._server.shutdown()
         self._server.server_close()
+        if missing := [line for line in self._log_text.splitlines() if "PROGRAMS" in line]:
+            raise GameError("\n".join(missing))
         return 0

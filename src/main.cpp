@@ -1,7 +1,6 @@
 #include "world.h"
 #include "net_launch.h"
 #ifdef __EMSCRIPTEN__
-	#include <emscripten.h>
 	#include "web.h"
 #endif
 
@@ -145,21 +144,18 @@ int main(int argc, char* argv[]) {
 
 	signal_listen(world.signals.quit);
 
-#ifdef __EMSCRIPTEN__
-	web_begin(world);
-	if (world.controlled) {
-		return 0;
-	}
-#else
+#ifndef __EMSCRIPTEN__
 	if (world.controlled) {
 		control_loop(world);
 		return 0;
 	}
 #endif
 
-	shell_begin(world, !mission_path.empty() || mode_args || multiplayer.what != NetLaunch::NOTHING);
+	if (!world.controlled) {
+		shell_begin(world, !mission_path.empty() || mode_args || multiplayer.what != NetLaunch::NOTHING);
+	}
 #ifdef __EMSCRIPTEN__
-	emscripten_set_main_loop_arg([](void* world) { _frame(*(World*) world); }, &world, 0, false);
+	web_begin(world, _frame);
 #else
 	while (!signal_handle(world.signals.quit)) {
 		_frame(world);

@@ -24,11 +24,13 @@ constexpr SDL_WindowFlags WND_FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIX
 }
 
 glm::ivec2 window_drawable_size(const World& world) {
-	if (world.headless) {
-		return world.headless_size;
+	auto size = world.headless_size;
+	if (!world.headless) {
+		SDL_GetWindowSizeInPixels(world.sdl_window, &size.x, &size.y);
 	}
-	glm::ivec2 size;
-	SDL_GetWindowSizeInPixels(world.sdl_window, &size.x, &size.y);
+#ifdef __EMSCRIPTEN__
+	size = glm::round(glm::vec2(size) * world.settings.rendering.resolution); // gpu_show() makes it as big as the page
+#endif
 	return size;
 }
 
