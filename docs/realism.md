@@ -190,10 +190,12 @@ the square of the speed.
 - Near the ground the wind makes gusts by itself, as strong and as large as in the low-altitude model of MIL-F-8785C. `Environment::turbulence` comes on
   top of that, as strong at the ground as high up. In calm air there are none. All of it follows from the wind 20 ft above the ground: a tenth of that up and down, twice as much level at 10 m, and the same from
   1000 ft on. Up to there they get larger with the height, and then they fade until 600 m. The smallest are 16 m, so below 23 m those up and down are larger than in the model.
-  They are made of noise on a grid, which is stronger and flat at the corners. Its strength is divided out, and the grid of each size is somewhere else. Else a runway at x=0 had gusts that roll nobody.
+  They are made of noise on a grid, which is stronger and flat at the corners. Its strength is divided out, else the level ones would be 11% too strong 10 m above the ground and those up and down 12% too weak. The grid
+  of each size is somewhere else, else gusts would roll nobody above a runway at x=0.
 - Air follows the slopes: it rises where the wind blows up a hill and sinks behind it, less with height, and it's rougher behind. The slope comes from
   `scenery_surface_at()` at a few places around, for aircraft only and not for bombs and flares, which are many. These are 200 m before and after, along the wind. How it fades (to a third in 300 m), that it follows no slope above
-  0.6, and how rough it is behind are guessed. From 300 m on it also fades until 600 m, or one would feel a step there.
+  0.6, and how rough it is behind are guessed. From 300 m on it also fades until 600 m, else one would feel a step
+  there, of 1.6 m/s above the steepest slope in a wind of 20 m/s.
 - Both halves of the wing ask for the wind at their own place, so gusts roll an aircraft. `wind_around()` has all of that: what the slopes do and the gusts of both halves. A helicopter has no halves.
 - Who stands on his wheels only has the air from the front for his wings and tail, or gusts would lift his nose wheel in a wind from the side and turn him. So lift, drag, stick, pedals and fin get weaker the more
   it comes from the side, and only the force on the side of the fuselage has all of it.
