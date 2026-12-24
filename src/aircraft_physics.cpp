@@ -38,6 +38,12 @@ float aircraft_angle_of_attack(const Aircraft& self) {
 	return glm::degrees(std::atan2(v.y, v.z));
 }
 
+// Wings and tail need air from the front. In flight it always comes from there, but wheels hold an aircraft across to the wind, and gusts would lift
+// its nose wheel then and turn it.
+static float _speed_from_front(const Aircraft& self, bool on_ground) {
+	return self.is_realistic && on_ground ? std::max((glm::inverse(self.orientation) * (self.velocity - self.wind)).z, 0.0f) : aircraft_airspeed(self);
+}
+
 bool aircraft_is_near_stall(const Aircraft& self) {
 	constexpr float WARNING = 0.9f; // of the critical angle, 14 CFR 23.207 wants it at least 5 kt before the stall
 	constexpr float SPEED_MIN = 10; // m/s, who hovers has any angle
@@ -485,7 +491,7 @@ static WingHalves _wing_halves(const Aircraft& self, const WindAround& wind, boo
 }
 
 // base_elevation: metres from the sea up to y=0
-static void _forces_update(Aircraft& self, float ground_y, float base_elevation, const WingHalves& halves) {
+static void _forces_update(Aircraft& self, float ground_y, float base_elevation, const WingHalves& halves, bool on_ground) {
 	const float air_density = air_density_at(base_elevation - self.translation.y);
 	if (self.rotor.exists) {
 		helicopter_forces_update(self, ground_y, air_density);
@@ -493,7 +499,8 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation,
 	}
 	const float speed = aircraft_airspeed(self);
 	const float aoa = aircraft_angle_of_attack(self);
-	const float dynamic_force = self.forces.dynamic = 0.5f * air_density * speed * speed * self.wing_area;
+	const float from_front = _speed_from_front(self, on_ground);
+	const float dynamic_force = self.forces.dynamic = 0.5f * air_density * from_front * from_front * self.wing_area;
 
 	self.forces.thrust = self.engine.cutoff ? 0.0f
 		: aircraft_calc_thrust(self, self.engine.speed_percent, self.controls.afterburner && !self.is_realistic, speed, air_density);
@@ -510,7 +517,7 @@ static void _forces_update(Aircraft& self, float ground_y, float base_elevation,
 	self.forces.weight  = aircraft_mass_total(self) * GRAVITY;
 	self.forces.airlift = dynamic_force * (aircraft_calc_lift_coeff(self, aoa) + halves.lift);
 	self.forces.drag    = dynamic_force * (aircraft_calc_drag_coeff(self, aoa, speed, air_density, aircraft_altitude(self, ground_y)) + halves.drag);
-	self.forces.side    = -dynamic_force * SIDE_FORCE_SLOPE * std::sin(aircraft_sideslip(self));
+	self.forces.side    = -0.5f * air_density * speed * speed * self.wing_area * SIDE_FORCE_SLOPE * std::sin(aircraft_sideslip(self));
 }
 
 // what the ground does to the wheels in this step
@@ -583,7 +590,7 @@ static void _propeller_pull(Aircraft& self, const GroundContact& contact, float 
 	constexpr float PULL = 40;          // parts of the full rudder, where the torque is the weight times the span
 	constexpr float PULL_MAX = 0.7f;    // with more nobody takes off with keys
 	constexpr float ON_WHEEL = 0.02f;   // that part is left. Tires hold the nose, and the same pedal turns the wheel by 29 degrees and the air by 5
-	constexpr float ROLL = 0.5f;        // of the torque, wings are rigged against the rest. With all of it a P-51 rolls over when a key pulls it off
+	constexpr float ROLL = 0.2f;        // of the torque, wings are rigged against the rest. With a third of it an MU-2 rolls over when a key pulls it off too early
 	constexpr float BLADES_OMEGA = 150; // radians/s, of who has no REALPROP
 
 	auto& forces = self.forces;
@@ -715,17 +722,12 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 
 	// 0 -> too slow for wings and tail to do anything. A helicopter has no input angles, it always hovers.
 	const float wings = maneuver.pitch_input_max > 0 ? 1 - on_thrust : 0;
-	const float effect = wings * _ramp(speed, maneuver.speed_min, maneuver.speed_full);
-	// Wings and tail need air from the front. In flight it always comes from there, but wheels hold an aircraft across to the wind, and gusts would lift
-	// its nose wheel then and turn it.
-	const float from_front = self.is_realistic && contact.normal_accel > 0 ? std::max((glm::inverse(self.orientation) * air_velocity).z, 0.0f) : speed;
-	const float pitch_effect = wings * _ramp(from_front, maneuver.speed_min, maneuver.speed_full);
-	const float pitch_tail = wings * std::min(std::pow(from_front / std::max(maneuver.speed_full, 1.0f), 2.0f), 1.0f);
+	const bool on_ground = contact.normal_accel > 0;
+	const float from_front = _speed_from_front(self, on_ground);
+	const float effect = wings * _ramp(from_front, maneuver.speed_min, maneuver.speed_full);
 	// Even without control the tail doesn't let the nose go further away from the air than the stick can, or than a
 	// stall, so whatever falls gets fast enough for the controls again.
-	const float tail = wings * std::min(std::pow(speed / std::max(maneuver.speed_full, 1.0f), 2.0f), 1.0f);
-
-	const bool on_ground = contact.normal_accel > 0;
+	const float tail = wings * std::min(std::pow(from_front / std::max(maneuver.speed_full, 1.0f), 2.0f), 1.0f);
 
 	constexpr float BUFFET_BEGINS = 0.8f; // of the critical angle
 	constexpr float BUFFET_SPEED = 10;    // m/s
@@ -764,7 +766,7 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	// shortcut: guessed, by CROLLMAN alone a fighter rolls on for half a turn after the pilot let go of the stick. Only right in the
 	// middle, because pilot_steer() moves the stick as little as it takes, and counts on CROLLMAN for that.
 	constexpr float ROLL_STOPS = 3; // times as quick
-	const float roll_damper = turning.roll_damper * (aileron == 0 && !on_ground && !halves.stalled ? glm::mix(1.0f, ROLL_STOPS, effect) : 1);
+	const float roll_stops = aileron == 0 && !on_ground && !halves.stalled ? glm::mix(1.0f, ROLL_STOPS, effect) : 1;
 
 	auto hover_omega = glm::vec3{thrust_back, controls.rudder, aileron} * maneuver.hover_omega;
 	if (const float hovers = self.rotor.exists ? 1 : _hovers(self); hovers > 0 && !on_ground) {
@@ -798,11 +800,12 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 			halves.roll - BODY * turning.roll_damper * (omega.z - hover * hover_omega.z)};
 	}
 	omega += DT * (contact.angular_accel + glm::vec3 {
-		turning.pitch_spring * glm::radians(pitch_effect * (aoa_target - aoa) - pitch_tail * aoa_excess)
+		turning.pitch_spring * glm::radians(effect * (aoa_target - aoa) - tail * aoa_excess)
 			- turning.pitch_damper * (omega.x - omega_target.x),
 		turning.yaw_spring * glm::radians(effect * (sideslip - sideslip_target) + tail * sideslip_excess)
 			- turning.yaw_damper * (omega.y - omega_target.y),
-		- roll_damper * (omega.z - omega_target.z) + wings * turning.roll_damper * halves.gust - self.forces.propeller_roll,
+		// The air and the propeller roll it as much with the stick in the middle as beside it, where a mouse leaves it.
+		- turning.roll_damper * roll_stops * (omega.z - omega_target.z) + roll_stops * (wings * turning.roll_damper * halves.gust - self.forces.propeller_roll),
 	});
 
 	if (self.steers_by_wheel) {
@@ -871,7 +874,7 @@ namespace sys {
 			const auto contact = _ground_contact(aircraft, world);
 			const auto surface = world_surface_at(world, aircraft.translation);
 			const auto halves = _wing_halves(aircraft, wind, contact.normal_accel > 0, air_density);
-			_forces_update(aircraft, surface.y, world.scenery.root_fld.base_elevation, halves);
+			_forces_update(aircraft, surface.y, world.scenery.root_fld.base_elevation, halves, contact.normal_accel > 0);
 			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
 			aircraft.steers_by_wheel = contact.wheels[2] && aircraft.controls.gear.actual > 0.5f;
 			_propeller_pull(aircraft, contact, air_density);

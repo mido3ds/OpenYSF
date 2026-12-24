@@ -934,27 +934,39 @@ TEST_SUITE_REALISTIC(test_realism_hill) {
 }
 
 TEST_SUITE_TWICE(test_realism_gusts_roll) {
-	const auto fastest = [](float wind, float turbulence) {
+	struct Rolled {
+		float fastest, bank; // degrees/s and degrees, the most of it
+	};
+	const auto fly = [](float wind, float turbulence, float x = 3000, float aileron = 0) {
 		World world {};
 		airfield_world_init(world);
 		auto& self = world.aircrafts[0];
 		world.camera.aircraft = nullptr;
-		airfield_put_in_air(self, {3000, -200, -5000}, 0, 100);
+		airfield_put_in_air(self, {x, -200, -5000}, 0, 100);
+		self.controls.aileron = aileron;
 		world.wind = {0, 0, wind};
 		world.environment.turbulence = turbulence;
-		float most = 0;
+		Rolled most {};
 		for (int i = 0; i < 20 * 60; i++) {
 			sys::_aircrafts_apply_physics(world);
 			world.sim.time += SIM_DT;
-			most = std::max(most, std::abs(glm::degrees(self.angular_velocity.z)));
+			most.fastest = std::max(most.fastest, std::abs(glm::degrees(self.angular_velocity.z)));
+			most.bank = std::max(most.bank, std::abs(glm::degrees(std::asin((self.orientation * glm::vec3{1, 0, 0}).y))));
 		}
 		return most;
 	};
-	const float calm = fastest(0, 0), wind = fastest(-10, 0), rough = fastest(0, 3);
+	const float calm = fly(0, 0).fastest, wind = fly(-10, 0).fastest, rough = fly(0, 3).fastest;
 	fmt::print(stderr, "rolls at most {:.3f} degrees/s in calm air, {:.2f} in wind, {:.2f} in gusts\n", calm, wind, rough);
 	mu_test(calm < 0.01f);
 	if (test_is_realistic) {
 		mu_test(wind > 1 && rough > 8);
+		// also right above x=0, where runways lie and all noise has its grid
+		const float wind_at_0 = fly(-10, 0, 0).fastest, rough_at_0 = fly(0, 3, 0).fastest;
+		// and as far with the stick in the middle as with one that a mouse has left beside it
+		const auto keys = fly(-10, 0, 3000, 0), mouse = fly(-10, 0, 3000, 1e-4f);
+		fmt::print(stderr, "above x=0 {:.2f} in wind, {:.2f} in gusts. Banks {:.2f} degrees with keys, {:.2f} with a mouse\n", wind_at_0, rough_at_0, keys.bank, mouse.bank);
+		mu_test(wind_at_0 > 1 && rough_at_0 > 8);
+		mu_test(keys.bank > 1 && _near(keys.bank, mouse.bank, 0.2f));
 	} else {
 		mu_test(wind < 0.01f); // turbulence rolls it a bit, because it slips
 	}
@@ -963,7 +975,7 @@ TEST_SUITE_TWICE(test_realism_gusts_roll) {
 // brakes hold who is parked, also in gusts from the side, and his nose stays on the ground
 TEST_SUITE_REALISTIC(test_realism_parked_in_wind) {
 	for (const auto* dat : {"jet.dat", "tail_wheel.dat"}) {
-		for (const glm::vec3 wind : {glm::vec3{0, 0, -12}, {12, 0, 0}, {-12, 0, 0}, {0, 0, 12}}) {
+		for (const glm::vec3 wind : {glm::vec3{0, 0, -12}, {12, 0, 0}, {-12, 0, 0}, {0, 0, 12}, {30, 0, 0}, {-30, 0, 0}}) {
 			World world {};
 			fixture_world_init(world);
 			world.camera.aircraft = nullptr;
@@ -1049,6 +1061,20 @@ TEST_SUITE_REALISTIC(test_realism_propeller_pull) {
 	// the wing on the left goes down, and the nose to the left
 	at(1, 1);
 	mu_test(self.angular_velocity.z < 0 && self.angular_velocity.y < 0);
+
+	// as far with the stick in the middle as with one that a mouse has left beside it
+	const auto bank_with = [&](float aileron) {
+		self.controls.aileron = aileron;
+		at(1, 1);
+		for (int i = 0; i < 3 * 60; i++) {
+			sys::_aircrafts_apply_physics(world);
+		}
+		self.controls.aileron = 0;
+		return glm::degrees(std::asin((self.orientation * glm::vec3{1, 0, 0}).y));
+	};
+	const float keys = bank_with(0), left = bank_with(-1e-4f), right = bank_with(1e-4f);
+	fmt::print(stderr, "banks {:.2f} degrees with keys, {:.2f} and {:.2f} with a mouse\n", keys, left, right);
+	mu_test(keys < -0.3f && _near(left, keys, 0.2f) && _near(right, keys, 0.2f));
 
 	// however strong the engine is, somebody has to hold it
 	self.engine.propellers[0].power_max *= 10;
