@@ -74,7 +74,7 @@ static void _aircraft_loops(const World& world, int index, mu::Vec<AudioLoop>& l
 			add(LoopKind::ENGINE, mu::str_tmpf("prop{}", step), source(PROPELLER_GAIN, 50));
 		} else {
 			add(LoopKind::ENGINE, mu::str_tmpf("engine{}", step), source(ENGINE_GAIN, 100));
-			if (self.controls.afterburner && self.has_afterburner) {
+			if (aircraft_burner_is_lit(self) && self.has_afterburner) {
 				add(LoopKind::BURNER, "burner", source(BURNER_GAIN, 150));
 			}
 		}

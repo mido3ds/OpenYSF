@@ -131,6 +131,14 @@ TEST_SUITE(test_hud_values) {
 	world.instruments.stall = world.instruments.pull_up = true;
 	_draw(world);
 	mu_test(_shows(world, "GEAR MOVE") && _shows(world, "BRK ON") && _shows(world, "AB"));
+	plane.is_realistic = true; // then a slow engine can't light it yet
+	plane.engine.speed_percent = 0.5f;
+	_draw(world);
+	mu_test(!_shows(world, "AB") && _shows(world, "42%"));
+	plane.engine.speed_percent = AFTERBURNER_THROTTLE_THRESHOLD;
+	_draw(world);
+	mu_test(_shows(world, "AB"));
+	plane.is_realistic = false;
 	mu_test(_shows(world, "STALL") && _shows(world, "PULL UP"));
 	mu_test(_shows(world, "5 MILES") && _shows(world, "AIR"));
 	plane.weapons.selected = WeaponKind::B500;

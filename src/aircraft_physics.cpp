@@ -255,6 +255,10 @@ glm::vec3 aircraft_forces_total(const Aircraft& self) {
 	return aircraft_weight(self) + aircraft_airlift(self) + aircraft_side(self) + aircraft_drag(self) + aircraft_thrust(self);
 }
 
+bool aircraft_burner_is_lit(const Aircraft& self) {
+	return self.controls.afterburner && (!self.is_realistic || self.engine.speed_percent >= AFTERBURNER_THROTTLE_THRESHOLD);
+}
+
 float aircraft_fuel_rate(const Aircraft& self, float speed, float air_density) {
 	const auto& engine = self.engine;
 	if (self.mass.fuel <= 0) {
@@ -319,7 +323,7 @@ static void _engine_advance(Aircraft& self, float air_density) {
 
 	// NASA, Augmentor transient capability of an F100 engine (Burcham and Pai, https://ntrs.nasa.gov/citations/19860015882), page 9 of the PDF:
 	// all of it burns 4 seconds after the throttle has moved. shortcut: guessed that it's out after half a second
-	const bool is_lit = self.controls.afterburner && !self.engine.cutoff && self.engine.speed_percent >= AFTERBURNER_THROTTLE_THRESHOLD;
+	const bool is_lit = aircraft_burner_is_lit(self) && !self.engine.cutoff;
 	self.engine.burner = clamp(self.engine.burner + (is_lit ? DT / 4 : -DT / 0.5f), 0.0f, 1.0f);
 }
 

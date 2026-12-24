@@ -515,6 +515,12 @@ TEST_SUITE(test_systems_animation_of_engines) {
 	mu_test(!visible("BURNER"));
 	plane.controls.afterburner = true;
 	mu_test(visible("BURNER"));
+	plane.is_realistic = true; // then a slow engine can't light it yet
+	mu_test(visible("BURNER"));
+	plane.engine.speed_percent = 0.5f;
+	mu_test(!visible("BURNER"));
+	plane.is_realistic = false;
+	mu_test(visible("BURNER"));
 	plane.engine.cutoff = true;
 	mu_test(!visible("BURNER"));
 }

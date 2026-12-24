@@ -372,7 +372,7 @@ static float _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	_bar(pen, {-1.16f, -0.80f}, {-1.10f, -0.42f}, data.throttle, "THR", TEXT * 0.8f);
 	_bar(pen, {-1.00f, -0.80f}, {-0.94f, -0.42f}, data.fuel, "FUEL", TEXT * 0.8f);
 	pen_text(pen, mu::str_tmpf("{:.0f}%", 100 * data.fuel), {-0.97f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
-	pen_text(pen, controls.afterburner ? "AB" : mu::str_tmpf("{:.0f}%", 100 * data.throttle), {-1.13f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
+	pen_text(pen, aircraft_burner_is_lit(aircraft) ? "AB" : mu::str_tmpf("{:.0f}%", 100 * data.throttle), {-1.13f, -0.42f + TEXT * 0.4f}, TEXT * 0.8f, PenAlign::CENTER);
 	_control_positions(self, {-0.89f, -0.79f}, {-0.65f, -0.55f}); // left of panels
 
 	if (!has_panel) {

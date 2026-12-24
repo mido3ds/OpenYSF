@@ -73,6 +73,13 @@ TEST_SUITE(test_sounds_engines) {
 	world.aircrafts[1].has_propellers = true;
 	_frame(world);
 	mu_test(_count(world, "engine9") == 1 && _count(world, "burner") == 1);
+	plane.is_realistic = true; // then a slow engine can't light it yet
+	plane.engine.speed_percent = 0.5f;
+	mu_test(_count_after_frame(world, "burner") == 0);
+	plane.engine.speed_percent = 1;
+	mu_test(_count_after_frame(world, "burner") == 1);
+	plane.is_realistic = false;
+	_frame(world);
 	mu_test(_count(world, "prop4") == 1 && _count(world, "engine4") == 1);
 	plane.engine.speed_percent = NAN;
 	_frame(world); // not out of bounds

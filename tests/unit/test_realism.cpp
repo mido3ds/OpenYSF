@@ -617,8 +617,13 @@ TEST_SUITE_REALISTIC(test_realism_spool_up) {
 	jet.controls.afterburner = true;
 	_advance_in_place(world, jet, 3);
 	mu_test(jet.engine.speed_percent < AFTERBURNER_THROTTLE_THRESHOLD && jet.engine.burner == 0);
+	mu_test(jet.controls.afterburner && !aircraft_burner_is_lit(jet)); // no flame yet
+	jet.is_realistic = false;
+	mu_test(aircraft_burner_is_lit(jet));
+	jet.is_realistic = true;
 	jet.engine.speed_percent = 1;
 	_advance_in_place(world, jet, SIM_DT);
+	mu_test(aircraft_burner_is_lit(jet));
 	mu_test(_near(jet.forces.thrust, thrust_at(0), 0.01f));
 	_advance_in_place(world, jet, 2);
 	mu_test(_near(jet.forces.thrust, thrust_at(0.5f), 0.01f));
