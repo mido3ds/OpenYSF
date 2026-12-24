@@ -443,8 +443,8 @@ static void _stall(float altitude) {
 		const float aoa = aircraft_angle_of_attack(self);
 		fmt::print(stderr, "stall {:24} aoa {:5.1f}, critical {:4.1f}, sinks {:4.1f} m/s, 30 s later aoa {:+4.1f} speed {:5.1f} m/s\n",
 			self.aircraft_template.short_name, max_aoa, crit, max_sink, aoa, aircraft_airspeed(self));
-		if (self.is_realistic && self.maneuver.pitch_input_max < 0.9f * crit) {
-			mu_test(max_aoa < crit); // the computer of an F-16 doesn't let its pilot stall
+		if (self.is_realistic && self.maneuver.pitch_input_max < crit) {
+			mu_test(max_aoa < crit); // the computer of an F-16 doesn't let its pilot stall, and the stick of an A6M5 doesn't go that far
 		} else {
 			mu_test(max_aoa > crit);
 		}
@@ -459,10 +459,10 @@ TEST_SUITE(test_assets_flight_stall) {
 	_stall(5000);
 }
 
-// some fall faster now, and are on the ground after 90 s
+// Some fall faster now, most of all in a spin, and would be on the ground after 90 s.
 TEST_SUITE_REALISTIC(test_assets_flight_stall_realistic) {
 	TEST_NEEDS_ASSETS();
-	_stall(9000);
+	_stall(12000);
 }
 
 // aircraft_load() ignores the ones that nothing can fly with, but these fly, helicopters too

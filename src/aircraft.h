@@ -361,6 +361,8 @@ float aircraft_level_aoa(const Aircraft& self, float air_density, float load = 0
 // as far as TRIM_MAX lets it
 float aircraft_stick_aoa(const Aircraft& self, float stick_back);
 float aircraft_trim_for_aoa(const Aircraft& self, float aoa);
+// metres from the middle to where the air meets one half of the wing
+float aircraft_wing_half_middle(const Aircraft& self);
 
 // newtons, throttle: 0..1 of what the engine can do. Negative if a slow propeller holds the aircraft back
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density);
