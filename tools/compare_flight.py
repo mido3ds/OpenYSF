@@ -119,6 +119,7 @@ def measure(exe, *args):
     with Game(exe, size=(64, 48), timeout=600, args=args) as game:
         game.set("settings.traffic", 0)
         game.command("load-scenery", "HAWAII")
+        game.set("wind", 10, 0, 5)  # in calm air nobody looks for the ground below him
         game.command("remove", 0)
         for i, name in enumerate(game.names("aircraft")[::4][:20]):
             game.command("spawn", name)

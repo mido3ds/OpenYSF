@@ -392,7 +392,7 @@ void aircraft_respawn(World& world, int index);
 // Move a destroyed aircraft by one simulation step: it falls, slides and stays there.
 void aircraft_wreck_advance(World& world, int index);
 
-// m/s, where the air goes to at a point of the world, with turbulence. What flies must use it and not World::wind.
+// m/s, where the air goes to at a point of the world, with gusts. What flies must use it and not World::wind.
 glm::vec3 wind_at(const World& world, const glm::vec3& pos);
 // the same without gusts, for what will be there for a while
 glm::vec3 wind_steady_at(const World& world, const glm::vec3& pos);
@@ -402,6 +402,13 @@ constexpr float WIND_FREE_HEIGHT = 600;
 // wind_steady_at() in two steps, for who asks often: looking for the ground is slow
 float wind_height_at(const World& world, const glm::vec3& pos);
 glm::vec3 wind_at_height(const World& world, float height);
+
+// For an aircraft, whose air also follows the slopes. half: from pos to the middle of the right half of the wing, 0 if nobody asks for left and right
+struct WindAround {
+	glm::vec3 middle;
+	glm::vec3 left, right; // how much more than that there is at each half
+};
+WindAround wind_around(const World& world, const glm::vec3& pos, const glm::vec3& half);
 
 // How much of the view the clouds around a point hide, 0..1. Clouds go with the wind.
 float cloud_density_at(const World& world, const glm::vec3& pos);

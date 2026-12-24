@@ -62,27 +62,80 @@ glm::vec3 wind_at_height(const World& world, float height) {
 	return share * glm::vec3{c * world.wind.x - s * world.wind.z, world.wind.y, s * world.wind.x + c * world.wind.z};
 }
 
+// Noise whose pieces are about `size` metres large, and its standard deviation is 1. It's mixed of fixed sizes, because noise that is stretched by
+// the height would race past everybody who climbs.
+static float _gust(const glm::dvec3& in_air, float size, int seed) {
+	constexpr float NOISE = 0.37f; // standard deviation of _noise()
+	const float power = std::log2(clamp(size, 16.0f, 512.0f)), low = std::floor(power), part = power - low;
+	const double small = std::exp2(low);
+	return (std::sqrt(1 - part) * _noise(in_air / small, seed + 3 * (int) low)
+		+ (part > 0 ? std::sqrt(part) * _noise(in_air / (2 * small), seed + 3 * (int) low + 3) : 0)) / NOISE;
+}
+
+// what comes on top of the steady wind, height: see wind_height_at(), rough: times as strong as above flat land
+static glm::vec3 _gusts(const World& world, const glm::vec3& pos, float height, float rough) {
+	// The air moves with the wind and its gusts stay as they are in it, which is known as Taylor's hypothesis.
+	const auto in_air = glm::dvec3(pos) - glm::dvec3(world.wind) * world.sim.time;
+	glm::vec3 gusts {-0.0f}; // who adds that has the same bits as before
+	if (world.is_realistic && height < WIND_FREE_HEIGHT) {
+		// MIL-F-8785C, 3.7.3.4 and its figures 10 and 11. The curves of these as formulas are in the documentation of MATLAB's block "Dryden Wind Turbulence
+		// Model (Discrete)": h in feet from 10 to 1000, u20 is the wind 20 ft above the ground. From there they fade up to WIND_FREE_HEIGHT.
+		constexpr float FT = 0.3048f;
+		const float h = clamp(height / FT, 10.0f, 1000.0f), u20 = glm::length(wind_at_height(world, 20 * FT));
+		const float curve = 0.177f + 0.000823f * h;
+		const float up = 0.1f * u20 * rough * clamp((WIND_FREE_HEIGHT - height) / (WIND_FREE_HEIGHT - 1000 * FT), 0.0f, 1.0f); // m/s
+		const float level = up / std::pow(curve, 0.4f);
+		// The scale length, h up and down, is the integral of the correlation. That of _noise() is 0.67 of its size, and across the way it's half of that.
+		const float up_size = 0.75f * h * FT, level_size = 1.5f * h * FT / std::pow(curve, 1.2f);
+		gusts = {level * _gust(in_air, level_size, 10), up * _gust(in_air, up_size, 11), level * _gust(in_air, level_size, 12)};
+	}
+	if (const float turbulence = world.environment.turbulence; turbulence > 0) {
+		// shortcut: gusts of two sizes, and as strong near the ground as above it. Use the spectrum of von Karman when somebody
+		// compares it to real turbulence.
+		glm::vec3 gust;
+		for (int axis = 0; axis < 3; axis++) {
+			// noise is mostly between -0.5 and 0.5, and turbulence should be what is typical
+			gust[axis] = 2 * _noise(in_air / 300.0, axis) + _noise(in_air / 70.0, 3 + axis);
+		}
+		gusts += gust * turbulence * (1 + cloud_density_at(world, pos));
+	}
+	return gusts;
+}
+
 glm::vec3 wind_steady_at(const World& world, const glm::vec3& pos) {
 	return wind_at_height(world, wind_height_at(world, pos));
 }
 
 glm::vec3 wind_at(const World& world, const glm::vec3& pos) {
-	const auto steady = wind_steady_at(world, pos);
-	const float turbulence = world.environment.turbulence;
-	if (turbulence <= 0) {
-		return steady;
-	}
+	const float height = wind_height_at(world, pos);
+	return wind_at_height(world, height) + _gusts(world, pos, height, 1);
+}
 
-	// The air moves with the wind and its gusts stay as they are in it, which is known as Taylor's hypothesis.
-	// shortcut: gusts of two sizes, and as strong near the ground as above it. Use the spectrum of von Karman when somebody
-	// compares it to real turbulence.
-	const auto in_air = glm::dvec3(pos) - glm::dvec3(world.wind) * world.sim.time;
-	glm::vec3 gust;
-	for (int axis = 0; axis < 3; axis++) {
-		// noise is mostly between -0.5 and 0.5, and turbulence should be what is typical
-		gust[axis] = 2 * _noise(in_air / 300.0, axis) + _noise(in_air / 70.0, 3 + axis);
+WindAround wind_around(const World& world, const glm::vec3& pos, const glm::vec3& half) {
+	const float height = wind_height_at(world, pos);
+	auto steady = wind_at_height(world, height);
+	float rough = 1;
+	if (const float speed = std::hypot(steady.x, steady.z); height < WIND_FREE_HEIGHT && speed > 0) {
+		// Air has to go up where the ground does, less the higher it is above it. Behind a hill it's rough.
+		// shortcut: all four are guessed, and valleys, cliffs and what goes around a hill are left out. Use a table of the terrain when somebody soars.
+		constexpr float FAR = 200;        // m, before and after, it flows over smaller hills
+		constexpr float FADES = 300;      // m of height, until a third is left
+		constexpr float SLOPE_MAX = 0.6f; // it doesn't follow steeper ones
+		constexpr float ROUGH = 5;
+		const float x = FAR * steady.x / speed, z = FAR * steady.z / speed;
+		// y is down, so +ve -> the ground sinks along the wind
+		const float sinks = scenery_surface_at(world.scenery, pos.x + x, pos.z + z).y - scenery_surface_at(world.scenery, pos.x - x, pos.z - z).y;
+		const float slope = clamp(sinks / (2 * FAR), -SLOPE_MAX, SLOPE_MAX) * std::exp(-std::max(height, 0.0f) / FADES);
+		steady.y += speed * slope;
+		rough += ROUGH * std::max(slope, 0.0f);
 	}
-	return steady + gust * turbulence * (1 + cloud_density_at(world, pos));
+	const auto gusts = _gusts(world, pos, height, rough);
+	WindAround out {.middle = steady + gusts};
+	if (half != glm::vec3{}) {
+		out.left = _gusts(world, pos - half, height, rough) - gusts;
+		out.right = _gusts(world, pos + half, height, rough) - gusts;
+	}
+	return out;
 }
 
 ///////////////////////////// clouds /////////////////////////////

@@ -408,12 +408,13 @@ float aircraft_wing_half_middle(const Aircraft& self) {
 // What both halves of the wing do once one of them has stalled, to add to aircraft_calc_lift_coeff() and to the springs and dampers of
 // _turn(), which are for a wing that flies.
 struct WingHalves {
-	bool stalled;    // at least one of them, else all is 0
+	float gust;      // radians/s, how fast the air around it rolls, +ve -> right wing down. Also of a wing that flies
+	bool stalled;    // at least one of them, else all that follows is 0
 	float lift, drag; // coefficients
 	float roll, yaw; // radians/s^2, +ve -> right wing down, nose right
 };
 
-static WingHalves _wing_halves(const World& world, const Aircraft& self, bool on_ground, float air_density) {
+static WingHalves _wing_halves(const Aircraft& self, const WindAround& wind, bool on_ground, float air_density) {
 	// shortcut: both are guessed. The fuselage keeps the air away from the half behind it, so in a slip or skid that one stalls first
 	// (FAA-H-8083-3C, chapter 5). And nobody has ever built two halves that are the same.
 	constexpr float SHADOW = 0.7f;       // degrees of angle of attack for each degree of sideslip
@@ -432,12 +433,13 @@ static WingHalves _wing_halves(const World& world, const Aircraft& self, bool on
 	const float sideslip = clamp(glm::degrees(_sideslip(self)), -maneuver.yaw_input_max, maneuver.yaw_input_max);
 	const float left_more = SHADOW * (aoa < 0 ? -sideslip : sideslip) + BADLY_RIGGED;
 	const float middle = aircraft_wing_half_middle(self);
+	WingHalves out {.gust = middle > 0 ? (to_body * (wind.right - wind.left)).y / (2 * middle) : 0}; // down is +ve
 
-	// most of the time none is near its stall, whatever it rolls and the gusts do, and wind_at() is slow
-	const float fastest = (std::abs(self.angular_velocity.z) + glm::radians(maneuver.roll_input_max)) * middle + 3 * world.environment.turbulence;
+	// most of the time none is near its stall, whatever it rolls and the gusts do
+	const float fastest = (std::abs(self.angular_velocity.z) + glm::radians(maneuver.roll_input_max)) * middle + std::max(glm::length(wind.left), glm::length(wind.right));
 	const float margin = std::abs(left_more) + glm::degrees(std::atan(fastest / speed));
 	if (aoa + margin < c.aoa_crit_pos && aoa - margin > c.aoa_crit_neg) {
-		return {};
+		return out;
 	}
 
 	const float lift_at_0 = aircraft_calc_lift_coeff(self, 0), slope = aircraft_calc_lift_coeff(self, 1) - lift_at_0;
@@ -445,15 +447,12 @@ static WingHalves _wing_halves(const World& world, const Aircraft& self, bool on
 	// as much as _turn() lets the ailerons do at this speed, or they would only stall the wing that they should lift
 	const float ailerons = self.controls.aileron * turning.roll_rate * _ramp(speed, maneuver.speed_min, maneuver.speed_full);
 	const float roll = self.angular_velocity.z - ailerons;
-	WingHalves out {};
 	float lift[2], lost[2], drag[2]; // coefficients, lost: what is missing to a wing that never stalls
 	for (int i = 0; i < 2; i++) {
 		const float side = i == 0 ? -1 : 1;
 		auto there = air;
 		there.y += roll * side * middle;
-		if (world.environment.turbulence > 0) {
-			there -= to_body * (wind_at(world, self.translation + self.orientation * glm::vec3{side * middle, 0, 0}) - self.wind);
-		}
+		there -= to_body * (i == 0 ? wind.left : wind.right);
 		// from the angle in the middle on, because it may fall backwards, where 180 degrees are next to -180
 		const float angle = aoa + std::remainder(glm::degrees(std::atan2(there.y, there.z)) - aoa, (float) DEGREES_MAX);
 		const float lift_angle = angle - side * left_more;
@@ -473,7 +472,7 @@ static WingHalves _wing_halves(const World& world, const Aircraft& self, bool on
 		}
 	}
 	if (!out.stalled || !(slope > 0) || !(middle > 0)) {
-		return {};
+		return {.gust = out.gust};
 	}
 	out.lift = (lift[0] + lift[1]) / 2 - aircraft_calc_lift_coeff(self, aoa);
 	out.drag = (drag[0] + drag[1]) / 2 - aircraft_calc_drag_coeff(self, aoa, speed, air_density, HIGH);
@@ -679,6 +678,11 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	// 0 -> too slow for wings and tail to do anything. A helicopter has no input angles, it always hovers.
 	const float wings = maneuver.pitch_input_max > 0 ? 1 - on_thrust : 0;
 	const float effect = wings * _ramp(speed, maneuver.speed_min, maneuver.speed_full);
+	// Wings and tail need air from the front. In flight it always comes from there, but wheels hold an aircraft across to the wind, and gusts would lift
+	// its nose wheel then and turn it.
+	const float from_front = self.is_realistic && contact.normal_accel > 0 ? std::max((glm::inverse(self.orientation) * air_velocity).z, 0.0f) : speed;
+	const float pitch_effect = wings * _ramp(from_front, maneuver.speed_min, maneuver.speed_full);
+	const float pitch_tail = wings * std::min(std::pow(from_front / std::max(maneuver.speed_full, 1.0f), 2.0f), 1.0f);
 	// Even without control the tail doesn't let the nose go further away from the air than the stick can, or than a
 	// stall, so whatever falls gets fast enough for the controls again.
 	const float tail = wings * std::min(std::pow(speed / std::max(maneuver.speed_full, 1.0f), 2.0f), 1.0f);
@@ -755,11 +759,11 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 			halves.roll - BODY * turning.roll_damper * (omega.z - hover * hover_omega.z)};
 	}
 	omega += DT * (contact.angular_accel + glm::vec3 {
-		turning.pitch_spring * glm::radians(effect * (aoa_target - aoa) - tail * aoa_excess)
+		turning.pitch_spring * glm::radians(pitch_effect * (aoa_target - aoa) - pitch_tail * aoa_excess)
 			- turning.pitch_damper * (omega.x - omega_target.x),
 		turning.yaw_spring * glm::radians(effect * (sideslip - sideslip_target) + tail * sideslip_excess)
 			- turning.yaw_damper * (omega.y - omega_target.y),
-		- roll_damper * (omega.z - omega_target.z),
+		- roll_damper * (omega.z - omega_target.z) + wings * turning.roll_damper * halves.gust,
 	});
 
 	if (contact.wheels[2] && controls.gear.actual > 0.5f) {
@@ -812,7 +816,9 @@ namespace sys {
 				continue;
 			}
 
-			aircraft.wind = wind_at(world, aircraft.translation);
+			const auto wind = wind_around(world, aircraft.translation, aircraft.is_realistic && !aircraft.rotor.exists
+				? aircraft.orientation * glm::vec3{aircraft_wing_half_middle(aircraft), 0, 0} : glm::vec3{});
+			aircraft.wind = wind.middle;
 			if (aircraft.auto_variable_wing) {
 				const auto speeds = aircraft.variable_wing_speeds;
 				aircraft.controls.variable_wing.command = 1 - _ramp(aircraft_airspeed(aircraft), speeds[0], speeds[1]);
@@ -825,7 +831,7 @@ namespace sys {
 			const auto start_orientation = aircraft.orientation;
 			const auto contact = _ground_contact(aircraft, world);
 			const auto surface = world_surface_at(world, aircraft.translation);
-			const auto halves = _wing_halves(world, aircraft, contact.normal_accel > 0, air_density);
+			const auto halves = _wing_halves(aircraft, wind, contact.normal_accel > 0, air_density);
 			_forces_update(aircraft, surface.y, world.scenery.root_fld.base_elevation, halves);
 			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
 

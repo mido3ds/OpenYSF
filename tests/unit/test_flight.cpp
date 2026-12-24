@@ -325,7 +325,7 @@ TEST_SUITE_TWICE(test_flight_wind) {
 	sim_advance(parked, 10);
 	mu_test(c.velocity == glm::vec3{});
 	mu_test(glm::distance(c.translation, start) < 0.001f);
-	mu_test(std::abs(aircraft_airspeed(c) - (c.is_realistic ? glm::length(wind_at_height(parked, 0)) : 10)) < 0.001f); // it's weaker near the ground
+	mu_test(std::abs(aircraft_airspeed(c) - (c.is_realistic ? glm::length(wind_at_height(parked, 0)) : 10)) < (c.is_realistic ? 2 : 0.001f)); // it's weaker near the ground, with gusts
 
 	// head wind makes the way to take off shorter
 	const auto distance = [](float wind) {

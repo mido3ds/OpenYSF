@@ -839,3 +839,119 @@ TEST_SUITE_REALISTIC(test_realism_wind_of_others) {
 	}
 	mu_test(count > 0);
 }
+
+// Mean and standard deviation of the wind along 10 km from south to north, at places and times that know nothing of each other
+struct WindSeen {
+	glm::vec3 mean, deviation;
+};
+
+static WindSeen _wind_seen(World& world, float x, float above) {
+	constexpr int COUNT = 5000;
+	glm::dvec3 sum {}, squares {};
+	for (int i = 0; i < COUNT; i++) {
+		const float z = -5000 + 2.0f * i;
+		world.sim.time = 100 * i; // the wind has brought other air
+		const glm::dvec3 wind {wind_around(world, {x, scenery_surface_at(world.scenery, x, z).y - above, z}, {}).middle};
+		sum += wind;
+		squares += wind * wind;
+	}
+	const auto mean = sum / (double) COUNT;
+	return {mean, glm::sqrt(glm::max(squares / (double) COUNT - mean * mean, glm::dvec3{}))};
+}
+
+// MIL-F-8785C 3.7.3.4
+TEST_SUITE_REALISTIC(test_realism_gusts) {
+	World world {};
+	airfield_world_init(world);
+	const auto still = wind_around(world, {0, -5, 0}, {5, 0, 0});
+	mu_test(still.middle == glm::vec3{} && still.left == glm::vec3{} && still.right == glm::vec3{});
+
+	world.wind = {10, 0, 0};
+	for (const float height : {10.0f, 30.0f, 100.0f, 300.0f}) {
+		const auto seen = _wind_seen(world, 3000, height);
+		const float up = 0.1f * glm::length(wind_at_height(world, 20 * 0.3048f)), level = up / std::pow(0.177f + 0.000823f * height / 0.3048f, 0.4f);
+		fmt::print(stderr, "{} m: gusts {:.2f} {:.2f} {:.2f}, should be {:.2f} and {:.2f}\n", height, seen.deviation.x, seen.deviation.y, seen.deviation.z, level, up);
+		mu_test(_near(seen.deviation.x, level, 0.35f) && _near(seen.deviation.z, level, 0.35f) && _near(seen.deviation.y, up, 0.35f));
+		mu_test(glm::distance(seen.mean, wind_at_height(world, height)) < 0.3f);
+	}
+	mu_test(_wind_seen(world, 3000, 700).deviation == glm::vec3{});
+
+	// their size grows with the height, but they don't race past who climbs, also after an hour and far from the origin
+	world.sim.time = 3600;
+	float most = 0;
+	for (float height = 20; height < 500; height++) {
+		most = std::max(most, glm::distance(wind_at(world, {90000, -height, 90000}), wind_at(world, {90000, -height - 1, 90000})));
+	}
+	fmt::print(stderr, "the wind changes by {:.2f} m/s in a metre of height\n", most);
+	mu_test(most < 0.5f);
+}
+
+// the ridge of the airfield is 600 m high at x=16000, and rises 15 m in 100
+TEST_SUITE_REALISTIC(test_realism_hill) {
+	World world {};
+	airfield_world_init(world);
+	mu_test(_wind_seen(world, 14000, 50).mean == glm::vec3{});
+
+	world.wind = {10, 0, 0};
+	const auto before = _wind_seen(world, 14000, 50), behind = _wind_seen(world, 18000, 50), high = _wind_seen(world, 14000, 300), flat = _wind_seen(world, 3000, 50);
+	fmt::print(stderr, "air rises {:.2f} m/s, {:.2f} m/s at 300 m, sinks {:.2f} m/s behind, gusts {:.2f}, {:.2f} behind, {:.2f} over flat land\n", -before.mean.y, -high.mean.y, behind.mean.y,
+		before.deviation.x, behind.deviation.x, flat.deviation.x);
+	mu_test(before.mean.y < -0.6f && before.mean.y > -1.2f);
+	mu_test(behind.mean.y > 0.6f && behind.mean.y < 1.2f);
+	mu_test(high.mean.y < -0.2f && high.mean.y > before.mean.y);
+	mu_test(behind.deviation.x > 1.3f * before.deviation.x && _near(before.deviation.x, flat.deviation.x, 0.2f));
+	// what falls doesn't know of it
+	glm::vec3 sum {};
+	for (int i = 0; i < 1000; i++) {
+		const glm::vec3 pos {14000, 0, -5000 + 10 * i};
+		sum += wind_at(world, {pos.x, scenery_surface_at(world.scenery, pos.x, pos.z).y - 50, pos.z}) / 1000.0f;
+	}
+	mu_test(std::abs(sum.y) < 0.2f);
+}
+
+TEST_SUITE_TWICE(test_realism_gusts_roll) {
+	const auto fastest = [](float wind, float turbulence) {
+		World world {};
+		airfield_world_init(world);
+		auto& self = world.aircrafts[0];
+		world.camera.aircraft = nullptr;
+		airfield_put_in_air(self, {3000, -200, -5000}, 0, 100);
+		world.wind = {0, 0, wind};
+		world.environment.turbulence = turbulence;
+		float most = 0;
+		for (int i = 0; i < 20 * 60; i++) {
+			sys::_aircrafts_apply_physics(world);
+			world.sim.time += SIM_DT;
+			most = std::max(most, std::abs(glm::degrees(self.angular_velocity.z)));
+		}
+		return most;
+	};
+	const float calm = fastest(0, 0), wind = fastest(-10, 0), rough = fastest(0, 3);
+	fmt::print(stderr, "rolls at most {:.3f} degrees/s in calm air, {:.2f} in wind, {:.2f} in gusts\n", calm, wind, rough);
+	mu_test(calm < 0.01f);
+	if (test_is_realistic) {
+		mu_test(wind > 1 && rough > 8);
+	} else {
+		mu_test(wind < 0.01f); // turbulence rolls it a bit, because it slips
+	}
+}
+
+// brakes hold who is parked, also in gusts from the side, and his nose stays on the ground
+TEST_SUITE_REALISTIC(test_realism_parked_in_wind) {
+	for (const auto* dat : {"jet.dat", "tail_wheel.dat"}) {
+		for (const glm::vec3 wind : {glm::vec3{0, 0, -12}, {12, 0, 0}, {-12, 0, 0}, {0, 0, 12}}) {
+			World world {};
+			fixture_world_init(world);
+			world.camera.aircraft = nullptr;
+			world.aircrafts[0].aircraft_template.dat = fixture_path(mu::str_format("aircraft/{}", dat));
+			sim_advance(world, 1);
+			world.wind = wind;
+			const auto& self = world.aircrafts[0];
+			const auto place = self.translation, front = aircraft_angles(self).front;
+			sim_advance(world, 30);
+			const float turned = glm::degrees(std::acos(clamp(glm::dot(front, aircraft_angles(self).front), -1.0f, 1.0f)));
+			fmt::print(stderr, "{} in wind {} {}: moved {:.4f} m, turned {:.3f} degrees\n", dat, wind.x, wind.z, glm::distance(place, self.translation), turned);
+			mu_test(glm::distance(place, self.translation) < 0.05f && turned < 0.5f);
+		}
+	}
+}
