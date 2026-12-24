@@ -21,19 +21,22 @@ static float _hash(int x, int y, int z, int seed) {
 	return ((h ^ (h >> 16)) & 0xFFFFFF) / (float) 0x1000000;
 }
 
-// -1..1, smooth, changes from one whole number to the next
-static float _noise(glm::dvec3 p, int seed) {
+// -1..1, smooth, changes from one whole number to the next. Between them it's a mean of random numbers, so it's up to 2.8 times as strong at whole
+// numbers. If it's `even` its standard deviation is 1 everywhere, or gusts above a runway would be too strong or too weak forever by its height.
+static float _noise(glm::dvec3 p, int seed, bool even = false) {
 	p = glm::clamp(p, -1e9, 1e9); // so that it has a whole number
 	const auto corner = glm::floor(p);
 	const glm::ivec3 i {corner};
 	glm::vec3 f {p - corner};
 	f = f * f * (3.0f - 2.0f * f);
-	float sum = 0;
+	float sum = 0, squares = 0;
 	for (int k = 0; k < 8; k++) {
 		const int x = k & 1, y = k >> 1 & 1, z = k >> 2;
-		sum += (x ? f.x : 1 - f.x) * (y ? f.y : 1 - f.y) * (z ? f.z : 1 - f.z) * _hash(i.x + x, i.y + y, i.z + z, seed);
+		const float weight = (x ? f.x : 1 - f.x) * (y ? f.y : 1 - f.y) * (z ? f.z : 1 - f.z);
+		sum += weight * _hash(i.x + x, i.y + y, i.z + z, seed);
+		squares += weight * weight;
 	}
-	return 2 * sum - 1;
+	return even ? (2 * sum - 1) * std::sqrt(3 / squares) : 2 * sum - 1;
 }
 
 ///////////////////////////// wind /////////////////////////////
@@ -62,14 +65,26 @@ glm::vec3 wind_at_height(const World& world, float height) {
 	return share * glm::vec3{c * world.wind.x - s * world.wind.z, world.wind.y, s * world.wind.x + c * world.wind.z};
 }
 
+// Noise is flat where it has a whole number, so there no gust rolls anybody. Without another shift for each size all of them have that at 0, where a runway may lie.
+static double _shift(int seed) {
+	return 0.37 * seed;
+}
+
 // Noise whose pieces are about `size` metres large, and its standard deviation is 1. It's mixed of fixed sizes, because noise that is stretched by
 // the height would race past everybody who climbs.
 static float _gust(const glm::dvec3& in_air, float size, int seed) {
-	constexpr float NOISE = 0.37f; // standard deviation of _noise()
 	const float power = std::log2(clamp(size, 16.0f, 512.0f)), low = std::floor(power), part = power - low;
-	const double small = std::exp2(low);
-	return (std::sqrt(1 - part) * _noise(in_air / small, seed + 3 * (int) low)
-		+ (part > 0 ? std::sqrt(part) * _noise(in_air / (2 * small), seed + 3 * (int) low + 3) : 0)) / NOISE;
+	const auto of_size = [&](int exponent) {
+		const int its_seed = seed + 3 * exponent;
+		return _noise(in_air / std::exp2((double) exponent) + _shift(its_seed), its_seed, true);
+	};
+	return std::sqrt(1 - part) * of_size(low) + (part > 0 ? std::sqrt(part) * of_size(low + 1) : 0);
+}
+
+// 1 up to 1000 ft above the ground, 0 from WIND_FREE_HEIGHT on, so that nobody feels a step there
+static float _fades_to_free(float height) {
+	constexpr float FROM = 1000 * 0.3048f;
+	return clamp((WIND_FREE_HEIGHT - height) / (WIND_FREE_HEIGHT - FROM), 0.0f, 1.0f);
 }
 
 // what comes on top of the steady wind, height: see wind_height_at(), rough: times as strong as above flat land
@@ -83,19 +98,20 @@ static glm::vec3 _gusts(const World& world, const glm::vec3& pos, float height, 
 		constexpr float FT = 0.3048f;
 		const float h = clamp(height / FT, 10.0f, 1000.0f), u20 = glm::length(wind_at_height(world, 20 * FT));
 		const float curve = 0.177f + 0.000823f * h;
-		const float up = 0.1f * u20 * rough * clamp((WIND_FREE_HEIGHT - height) / (WIND_FREE_HEIGHT - 1000 * FT), 0.0f, 1.0f); // m/s
+		const float up = 0.1f * u20 * rough * _fades_to_free(height); // m/s
 		const float level = up / std::pow(curve, 0.4f);
-		// The scale length, h up and down, is the integral of the correlation. That of _noise() is 0.67 of its size, and across the way it's half of that.
-		const float up_size = 0.75f * h * FT, level_size = 1.5f * h * FT / std::pow(curve, 1.2f);
+		// The scale length, h up and down, is the integral of the correlation. That of _noise() is 0.7 of its size, and across the way it's half of that.
+		const float up_size = 0.71f * h * FT, level_size = 1.43f * h * FT / std::pow(curve, 1.2f);
 		gusts = {level * _gust(in_air, level_size, 10), up * _gust(in_air, up_size, 11), level * _gust(in_air, level_size, 12)};
 	}
 	if (const float turbulence = world.environment.turbulence; turbulence > 0) {
 		// shortcut: gusts of two sizes, and as strong near the ground as above it. Use the spectrum of von Karman when somebody
 		// compares it to real turbulence.
 		glm::vec3 gust;
+		const double shifted = world.is_realistic ? 1 : 0; // with the switch off nothing may change
 		for (int axis = 0; axis < 3; axis++) {
 			// noise is mostly between -0.5 and 0.5, and turbulence should be what is typical
-			gust[axis] = 2 * _noise(in_air / 300.0, axis) + _noise(in_air / 70.0, 3 + axis);
+			gust[axis] = 2 * _noise(in_air / 300.0 + shifted * _shift(axis), axis) + _noise(in_air / 70.0 + shifted * _shift(3 + axis), 3 + axis);
 		}
 		gusts += gust * turbulence * (1 + cloud_density_at(world, pos));
 	}
@@ -125,7 +141,7 @@ WindAround wind_around(const World& world, const glm::vec3& pos, const glm::vec3
 		const float x = FAR * steady.x / speed, z = FAR * steady.z / speed;
 		// y is down, so +ve -> the ground sinks along the wind
 		const float sinks = scenery_surface_at(world.scenery, pos.x + x, pos.z + z).y - scenery_surface_at(world.scenery, pos.x - x, pos.z - z).y;
-		const float slope = clamp(sinks / (2 * FAR), -SLOPE_MAX, SLOPE_MAX) * std::exp(-std::max(height, 0.0f) / FADES);
+		const float slope = clamp(sinks / (2 * FAR), -SLOPE_MAX, SLOPE_MAX) * std::exp(-std::max(height, 0.0f) / FADES) * _fades_to_free(height);
 		steady.y += speed * slope;
 		rough += ROUGH * std::max(slope, 0.0f);
 	}

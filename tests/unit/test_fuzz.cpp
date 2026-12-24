@@ -241,6 +241,7 @@ TEST_SUITE_TWICE(test_fuzz_flights) {
 		world.scenery = scenery_new(scenery);
 		world.camera.aircraft = &aircraft_add(world, plane);
 		world.environment.turbulence = fuzz.below(2);
+		world.wind = fuzz.below(2) ? glm::vec3{10, 0, -5} : glm::vec3{};
 		world.environment.clouds = {CloudLayer { .coverage = 0.3f, .bottom = 500, .top = 900 }};
 		sim_load(world);
 		aircraft_add(world, enemy).iff = 1;

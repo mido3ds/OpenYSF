@@ -850,7 +850,7 @@ static WindSeen _wind_seen(World& world, float x, float above) {
 	glm::dvec3 sum {}, squares {};
 	for (int i = 0; i < COUNT; i++) {
 		const float z = -5000 + 2.0f * i;
-		world.sim.time = 100 * i; // the wind has brought other air
+		world.sim.time = 100.7 * i; // the wind has brought other air, and not only from corners of the grid of the noise
 		const glm::dvec3 wind {wind_around(world, {x, scenery_surface_at(world.scenery, x, z).y - above, z}, {}).middle};
 		sum += wind;
 		squares += wind * wind;
@@ -871,10 +871,28 @@ TEST_SUITE_REALISTIC(test_realism_gusts) {
 		const auto seen = _wind_seen(world, 3000, height);
 		const float up = 0.1f * glm::length(wind_at_height(world, 20 * 0.3048f)), level = up / std::pow(0.177f + 0.000823f * height / 0.3048f, 0.4f);
 		fmt::print(stderr, "{} m: gusts {:.2f} {:.2f} {:.2f}, should be {:.2f} and {:.2f}\n", height, seen.deviation.x, seen.deviation.y, seen.deviation.z, level, up);
-		mu_test(_near(seen.deviation.x, level, 0.35f) && _near(seen.deviation.z, level, 0.35f) && _near(seen.deviation.y, up, 0.35f));
+		mu_test(_near(seen.deviation.x, level, 0.1f) && _near(seen.deviation.z, level, 0.1f) && _near(seen.deviation.y, up, 0.1f));
 		mu_test(glm::distance(seen.mean, wind_at_height(world, height)) < 0.3f);
 	}
 	mu_test(_wind_seen(world, 3000, 700).deviation == glm::vec3{});
+
+	// They are as large as in the model: its correlation is 0.37 at the scale length along the way, and 0.46 at half of the one across it
+	for (const float height : {30.0f, 100.0f}) {
+		const float h = height / 0.3048f, level = height / std::pow(0.177f + 0.000823f * h, 1.2f), up = height / 2;
+		const auto steady = wind_at_height(world, height);
+		double along_sum = 0, along_squares = 0, up_sum = 0, up_squares = 0;
+		for (int i = 0; i < 20'000; i++) {
+			world.sim.time = 77.7 * i;
+			const glm::vec3 pos {3000 + 3.3f * (i % 100), -height, 1.7f * i};
+			const auto here = wind_at(world, pos) - steady;
+			along_sum += here.x * (wind_at(world, pos + glm::vec3{level, 0, 0}) - steady).x;
+			along_squares += here.x * here.x;
+			up_sum += here.y * (wind_at(world, pos + glm::vec3{up, 0, 0}) - steady).y;
+			up_squares += here.y * here.y;
+		}
+		fmt::print(stderr, "{} m: correlation {:.2f} after {:.0f} m, up and down {:.2f} after {:.0f} m\n", height, along_sum / along_squares, level, up_sum / up_squares, up);
+		mu_test(_near(along_sum / along_squares, 0.45f, 0.25f) && _near(up_sum / up_squares, 0.46f, 0.25f));
+	}
 
 	// their size grows with the height, but they don't race past who climbs, also after an hour and far from the origin
 	world.sim.time = 3600;
@@ -900,6 +918,12 @@ TEST_SUITE_REALISTIC(test_realism_hill) {
 	mu_test(behind.mean.y > 0.6f && behind.mean.y < 1.2f);
 	mu_test(high.mean.y < -0.2f && high.mean.y > before.mean.y);
 	mu_test(behind.deviation.x > 1.3f * before.deviation.x && _near(before.deviation.x, flat.deviation.x, 0.2f));
+	// and nobody feels a step where the free air begins
+	world.wind = {20, 0, 0};
+	const float ridge = scenery_surface_at(world.scenery, 14000, 0).y;
+	const auto below = wind_around(world, {14000, ridge - 599.5f, 0}, {}).middle, above = wind_around(world, {14000, ridge - 600.5f, 0}, {}).middle;
+	mu_test(above == world.wind && glm::distance(below, above) < 0.05f);
+	world.wind = {10, 0, 0};
 	// what falls doesn't know of it
 	glm::vec3 sum {};
 	for (int i = 0; i < 1000; i++) {
