@@ -173,11 +173,14 @@ the square of the speed.
 - With several engines the torque counts by the mass and the span of the aircraft, which makes it small.
 - At no throttle setting may it need more than 70% of the pedals, else nobody can take off with keys.
 - The number is the torque divided by weight and span, times 40, which is guessed. So fighters of the war need 0.67 to 0.7, a C172 0.1 and a C-130 0.16. Who has no `REALPROP` gets the torque
-  of blades with 150 radians/s, and half of the torque lowers the wing, because the others are rigged against it.
+  of blades with 150 radians/s, and a fifth of the torque lowers the wing, because the others are rigged against it. With a third of it an MU-2 rolls over when a key pulls it off
+  too early.
+- It lowers the wing as much with the stick exactly in the middle, where keys leave it, as beside it, where a mouse does. The same goes for gusts.
 - As long as the nose or tail wheel is on the ground only 2% of it is left. The same pedal turns the wheel by 29 degrees and the air by 5, and tires hold the nose. So a P-51 swings when its tail comes up,
   and leaves a runway of 45 m without pedals. A C172 is 12 m aside when it flies.
-- Who holds the whole stick back without a pedal while he is too slow loses a wing and stays on the ground: P-51, Spitfire, PIPER_ARCHER, FW190 and HURRICANE at the landing speed and below. With keys for pedals and
-  ailerons all types take off, if one lets go of the stick when the cockpit shakes. PIPER_ARCHER and HURRICANE have no numbers of ours yet, and stay there without a propeller that pulls too.
+- Who holds the whole stick back from less than the landing speed on may lose a wing and stay on the ground, also with keys for pedals and ailerons: P-51, Spitfire, C172, ECLIPSE, FW190 and MU-2 at some of these speeds,
+  HURRICANE and PIPER_ARCHER up to 1.1 times the landing speed. With these keys all 13 types that were tried take off, if one lets go of the stick when the cockpit shakes, but a HURRICANE only from its landing speed on.
+  PIPER_ARCHER, ECLIPSE and HURRICANE have no numbers of ours yet, and stay there without a propeller that pulls too.
 
 ## Wind and air
 
@@ -186,12 +189,14 @@ the square of the speed.
   The height is above the ground or the sea and not above a deck, so on a carrier one has 61%.
 - Near the ground the wind makes gusts by itself, as strong and as large as in the low-altitude model of MIL-F-8785C. `Environment::turbulence` comes on
   top of that, as strong at the ground as high up. In calm air there are none. All of it follows from the wind 20 ft above the ground: a tenth of that up and down, twice as much level at 10 m, and the same from
-  1000 ft on. Up to there they get larger with the height, and then they fade until 600 m. The smallest are 16 m, so below 30 m those up and down are larger than in the model.
+  1000 ft on. Up to there they get larger with the height, and then they fade until 600 m. The smallest are 16 m, so below 23 m those up and down are larger than in the model.
+  They are made of noise on a grid, which is stronger and flat at the corners. Its strength is divided out, and the grid of each size is somewhere else. Else a runway at x=0 had gusts that roll nobody.
 - Air follows the slopes: it rises where the wind blows up a hill and sinks behind it, less with height, and it's rougher behind. The slope comes from
   `scenery_surface_at()` at a few places around, for aircraft only and not for bombs and flares, which are many. These are 200 m before and after, along the wind. How it fades (to a third in 300 m), that it follows no slope above
-  0.6, and how rough it is behind are guessed.
+  0.6, and how rough it is behind are guessed. From 300 m on it also fades until 600 m, or one would feel a step there.
 - Both halves of the wing ask for the wind at their own place, so gusts roll an aircraft. `wind_around()` has all of that: what the slopes do and the gusts of both halves. A helicopter has no halves.
-- Who stands on his wheels only has the air from the front for his wings and tail, or gusts would lift his nose wheel in a wind from the side and turn him.
+- Who stands on his wheels only has the air from the front for his wings and tail, or gusts would lift his nose wheel in a wind from the side and turn him. So lift, drag, stick, pedals and fin get weaker the more
+  it comes from the side, and only the force on the side of the fuselage has all of it.
 - `aircraft_bomb_impact()`, the start in the air and the smoke used `world.wind` directly. They get the wind of their height by `wind_steady_at()`, without gusts, because nobody can predict them.
 
 ## Helicopters and the Harrier
@@ -229,8 +234,10 @@ They already ask the flight model what an aircraft can do (`aircraft_stall_speed
 - Pilots who wait for thrust have to give throttle earlier, most of all in a landing that goes wrong and in a formation.
 - `Pilot::returns_to_base` and the fuel for that have to fit the real consumption.
 - Approaches end in the weaker wind near the ground.
-- With a tail wheel they hold the tail down until they fly, because the wheel steers better than the fin, and after a landing until 0.9 times the stall speed. When the tail is up they ask for the sideslip that
-  turns the nose as fast as the wheel would. So all stay on the runway in 10 m/s from ahead and 5 from the side.
+- With a tail wheel they hold the tail down, because the wheel steers better than the fin, but only as far as the wings carry less than 80% of the weight before they fly and 90% after a landing. With more they hop. When
+  they let it up at 0.9 times the stall speed after a landing, HURRICANE and FW190 left the runway in 5 m/s from the side. Who has a nose wheel pushes it down. When the wheel is up they ask for the sideslip that
+  turns the nose as fast as the wheel would. So all 13 types that were tried stay on the runway in 10 m/s from ahead and 5 from the side, and all but the B-29 in 10 from the side.
+- In rough air they brake the fall all the way down to the ground, and give throttle where the air sinks with them.
 
 Retuning them is the largest risk of all this. A pilot never gets other physics to make a test pass.
 
@@ -290,8 +297,8 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
   (`MANESPD1`), hardly spin and take 6 to 18 seconds to fly again. Step 7 gives them numbers of ours.
 - How to keep all fighting pilots off a mountain. Of 224 aircraft in 44 fights at SMALL_MAP one A-10 flew into it, which came out of a dive right in front of a slope that is steeper
   than it can climb. With the switch off it's two.
-- How to land and take off in 10 m/s from the side with a tail wheel. The pedals of these types give 5 degrees of sideslip and the wind alone makes more. Computers leave the runway then: A6M5, P-51,
-  Spitfire, HURRICANE, FW190 and B-29 after they have landed, by 60 to 380 m, and LANCASTER, HURRICANE, B-29 and Spitfire when they take off. With the switch off most of them do that too. Real ones aren't allowed to.
-- How to land softly in rough air. In 10 m/s with a turbulence of 2 B747, G4M, P-51 and Spitfire sink with 5 to 8 m/s when they touch, and take some damage. With the switch off
-  a P-51 and a G4M are destroyed. To come in faster made it worse.
+- How to land and take off with a B-29 in 10 m/s from the side. The pedals give 5 degrees of sideslip and the wind alone makes more, so computers are up to 30 m beside the middle of the runway then, which is 45 m wide. A Spitfire
+  just stays on it with 22 m. With the switch off types with a tail wheel leave it by 76 to 243 m in half of that wind.
+- How to land softly in rough air. In 10 m/s with a turbulence of 2 one of 208 landings of 13 types brought some damage, a B747 that touched with 5.4 m/s, and 47 do with the switch
+  off. With a turbulence of 3 it's 10 of 312, and one of these, a G4M, was lost.
 - How it feels. Tests can't tell, somebody has to fly it. Nobody has seen yet how much the view shakes, 0.3 degrees at most, or heard the rumble.
