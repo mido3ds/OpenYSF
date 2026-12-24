@@ -57,55 +57,91 @@ TEST_SUITE_TWICE(test_assets_pilot_climbs_after_take_off) {
 	}
 }
 
+static void _take_off_in(const glm::vec3& wind, std::initializer_list<const char*> names) {
+	for (const auto* name : names) {
+		World world {};
+		_init(world);
+		world.wind = wind;
+		const int index = airfield_add_plane(world, 0, {0, 0, -1500}, 0, 0, name);
+		auto& self = world.aircrafts[index];
+		self.controls = {.wheel_brake = true, .gear = {1, 1}};
+		self.engine.speed_percent = 0;
+		self.should_be_parked = true;
+		sim_advance(world, 1);
+		pilot_command(self, {.task = PilotTask::HEADING, .altitude = 1000});
+		float aside = 0;
+		for (int i = 0; i < 90 * 60; i++) {
+			sim_advance(world, SIM_DT);
+			aside = aircraft_on_ground(self) ? std::max(aside, std::abs(self.translation.x)) : aside;
+		}
+		mu::log_info("'{}' takes off in wind {} {} at most {:.1f} m beside, and is at {:.0f} m", name, wind.x, wind.z, aside, -self.translation.y);
+		mu_test(aside < 18 && -self.translation.y > 50 && !self.damage.destroyed);
+		memory_reset_tmp();
+	}
+}
+
+static void _land_in(const glm::vec3& wind, float turbulence, float aside_max, std::initializer_list<const char*> names) {
+	for (const auto* name : names) {
+		World world {};
+		_init(world);
+		world.wind = wind;
+		world.environment.turbulence = turbulence;
+		const int index = airfield_add_plane(world, 0, {200, -500, -10'000}, 0, 90, name);
+		const auto& self = world.aircrafts[index];
+		pilot_command(world.aircrafts[index], {.task = PilotTask::LAND, .name = "TEST_ILS"});
+		float aside = 0;
+		for (int i = 0; i < 1500 * 60 && self.pilot.phase != PilotPhase::TAXI_IN; i++) {
+			sim_advance(world, SIM_DT);
+			aside = aircraft_on_ground(self) ? std::max(aside, std::abs(self.translation.x)) : aside;
+		}
+		mu::log_info("'{}' lands in wind {} {} at most {:.1f} m beside, damage {}", name, wind.x, wind.z, aside, self.damage.taken);
+		mu_test(self.pilot.phase == PilotPhase::TAXI_IN && aside < aside_max && self.damage.taken == 0);
+		memory_reset_tmp();
+	}
+}
+
 // With a tail wheel the wind turns the nose, and in a take-off the propeller too, most of all when the tail is up. All stay on the runway, which is 45 m wide.
 TEST_SUITE_REALISTIC(test_assets_pilot_takes_off_in_wind) {
 	TEST_NEEDS_ASSETS()
 
 	for (const glm::vec3 wind : {glm::vec3{0, 0, -10}, {5, 0, 0}, {-5, 0, 0}}) {
-		for (const auto* name : {"CESSNA_172R", "P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "A6M5_ZERO", "LANCASTER", "C-130_HERCULES"}) {
-			World world {};
-			_init(world);
-			world.wind = wind;
-			const int index = airfield_add_plane(world, 0, {0, 0, -1500}, 0, 0, name);
-			auto& self = world.aircrafts[index];
-			self.controls = {.wheel_brake = true, .gear = {1, 1}};
-			self.engine.speed_percent = 0;
-			self.should_be_parked = true;
-			sim_advance(world, 1);
-			pilot_command(self, {.task = PilotTask::HEADING, .altitude = 1000});
-			float aside = 0;
-			for (int i = 0; i < 90 * 60; i++) {
-				sim_advance(world, SIM_DT);
-				aside = aircraft_on_ground(self) ? std::max(aside, std::abs(self.translation.x)) : aside;
-			}
-			mu::log_info("'{}' takes off in wind {} {} at most {:.1f} m beside, and is at {:.0f} m", name, wind.x, wind.z, aside, -self.translation.y);
-			mu_test(aside < 18 && -self.translation.y > 50 && !self.damage.destroyed);
-			memory_reset_tmp();
-		}
+		_take_off_in(wind, {"CESSNA_172R", "P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "A6M5_ZERO", "LANCASTER", "C-130_HERCULES"});
 	}
 }
+
+constexpr auto LANDING_IN_WIND = {"CESSNA_172R", "P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "A6M5_ZERO", "G4M_TYPE1BOMBER", "B747", "F-15C_EAGLE", "KFIR"};
 
 TEST_SUITE_REALISTIC(test_assets_pilot_lands_in_wind) {
 	TEST_NEEDS_ASSETS()
 
-	for (const glm::vec3 wind : {glm::vec3{0, 0, -10}, {5, 0, 0}, {-5, 0, 0}}) {
-		for (const auto* name : {"CESSNA_172R", "P-51_MUSTANG", "SPITFIRE", "A6M5_ZERO", "G4M_TYPE1BOMBER", "B747", "F-15C_EAGLE", "KFIR"}) {
-			World world {};
-			_init(world);
-			world.wind = wind;
-			const int index = airfield_add_plane(world, 0, {200, -500, -10'000}, 0, 90, name);
-			const auto& self = world.aircrafts[index];
-			pilot_command(world.aircrafts[index], {.task = PilotTask::LAND, .name = "TEST_ILS"});
-			float aside = 0;
-			for (int i = 0; i < 1500 * 60 && self.pilot.phase != PilotPhase::TAXI_IN; i++) {
-				sim_advance(world, SIM_DT);
-				aside = aircraft_on_ground(self) ? std::max(aside, std::abs(self.translation.x)) : aside;
-			}
-			mu::log_info("'{}' lands in wind {} {} at most {:.1f} m beside, damage {}", name, wind.x, wind.z, aside, self.damage.taken);
-			mu_test(self.pilot.phase == PilotPhase::TAXI_IN && aside < 15 && self.damage.taken == 0);
-			memory_reset_tmp();
-		}
-	}
+	_land_in({0, 0, -10}, 0, 15, LANDING_IN_WIND);
+}
+
+TEST_SUITE_REALISTIC(test_assets_pilot_lands_in_wind_from_left) {
+	TEST_NEEDS_ASSETS()
+
+	_land_in({5, 0, 0}, 0, 15, LANDING_IN_WIND);
+}
+
+TEST_SUITE_REALISTIC(test_assets_pilot_lands_in_wind_from_right) {
+	TEST_NEEDS_ASSETS()
+
+	_land_in({-5, 0, 0}, 0, 15, LANDING_IN_WIND);
+}
+
+// Their rudder is too weak for that, only the tail wheel holds them.
+TEST_SUITE_REALISTIC(test_assets_pilot_on_tail_wheel_in_side_wind) {
+	TEST_NEEDS_ASSETS()
+
+	_land_in({10, 0, 0}, 0, 22, {"P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "A6M5_ZERO", "LANCASTER"});
+	_take_off_in({10, 0, 0}, {"P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "A6M5_ZERO", "LANCASTER"});
+}
+
+// Air that sinks throws them on the runway if they don't brake early enough.
+TEST_SUITE_REALISTIC(test_assets_pilot_lands_in_rough_air) {
+	TEST_NEEDS_ASSETS()
+
+	_land_in({0, 0, -10}, 2, 22, {"CESSNA_172R", "P-51_MUSTANG", "SPITFIRE", "G4M_TYPE1BOMBER", "B747"});
 }
 
 TEST_SUITE_TWICE(test_assets_pilot_dogfight) {

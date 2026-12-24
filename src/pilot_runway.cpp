@@ -144,11 +144,15 @@ static float _speed_on_ground(const Aircraft& self) {
 	return glm::dot(self.velocity - self.deck_velocity, aircraft_angles(self).front);
 }
 
-// The stick for who rolls. Slower than that many times the stall speed it holds a tail wheel down, because that steers better than the fin.
-static float _stick_on_ground(const Aircraft& self, const FlightState& state, float until) {
-	const auto& wheels = self.landing_gear.wheels;
-	const bool on_tail = self.is_realistic && wheels[2].z < wheels[0].z && state.airspeed < until * state.stall_speed;
-	const float aoa = on_tail ? 0.85f * self.cl_consts.aoa_crit_pos : 0; // it may already fly for a moment, see pilot_steer()
+// The stick for who rolls. Wheels steer better than the fin, so with the switch on a nose wheel is pushed down, and a tail wheel is held down as far as
+// the wings don't carry more than that share of the weight then.
+static float _stick_on_ground(const Aircraft& self, const FlightState& state, float share) {
+	float aoa = 0;
+	if (self.is_realistic) {
+		constexpr float NOSE_DOWN = -5; // degrees
+		const auto& wheels = self.landing_gear.wheels;
+		aoa = wheels[2].z > wheels[0].z ? NOSE_DOWN : clamp(aircraft_level_aoa(self, state.air_density, share - 1), 0.0f, self.maneuver.pitch_input_max);
+	}
 	return clamp(-aoa / std::max(self.maneuver.pitch_input_max, 1.0f) - self.controls.trim, -1.0f, 1.0f);
 }
 
@@ -166,7 +170,8 @@ static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 		constexpr float QUICKNESS = 2; // 1/s
 		const auto turning = aircraft_turning(self);
 		const float wanted = 2 * _speed_on_ground(self) * std::sin(turn) / distance, turns = self.angular_velocity.y; // radians/s
-		const float effect = clamp((aircraft_airspeed(self) - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.1f, 1.0f);
+		const float from_front = glm::dot(self.velocity - self.wind, aircraft_angles(self).front);
+		const float effect = clamp((from_front - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.1f, 1.0f);
 		const float sideslip = glm::degrees(aircraft_sideslip(self)
 			- (QUICKNESS * (wanted - turns) + turning.yaw_damper * (1 - effect) * turns) / (turning.yaw_spring * effect));
 		rudder = -sideslip / maneuver.yaw_input_max;
@@ -476,7 +481,7 @@ static void _take_off(World& world, int index, const FlightState& state) {
 		}
 		return;
 	}
-	controls.elevator = _stick_on_ground(self, state, 1.1f);
+	controls.elevator = _stick_on_ground(self, state, 0.8f);
 	_steer_wheels(self, _runway_ahead(self, runway, speed));
 }
 
@@ -660,7 +665,13 @@ static void _final(World& world, int index, const FlightState& state) {
 	}
 	if (!on_ship && height < FLARE_SECONDS * -std::min(state.climb, 0.0f) + 1) {
 		climb = std::max(climb, -std::max(height / FLARE_SECONDS, TOUCHDOWN_SINK));
-		speed = 1.05f * state.stall_speed;
+		// Air that sinks pushes it down faster than the engine can wait for. shortcut: both numbers are guessed
+		const bool falls = self.is_realistic && state.climb < climb - 1.5f;
+		speed = falls ? speed + 10 : 1.05f * state.stall_speed;
+		if (self.is_realistic) {
+			// It has to brake all the way down, but pilot_follow() only gives 0.8 m/s^2 for each m/s that is missing. So ask for that much more.
+			climb += std::max(-state.climb - TOUCHDOWN_SINK, 0.0f) / (0.8f * FLARE_SECONDS);
+		}
 	}
 
 	Course course {
