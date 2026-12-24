@@ -254,6 +254,6 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
   the wings reach the allowed g. So it's 30% too slow below that and more than twice too fast in a dive. A P-51 fits.
 - How well the reach of the rotor in the models fits. AH-1 and AH-64 give 6.6 and 6.3 m. In UH-60 and V-107 the blades are children of the
   hub, which nobody has measured yet.
-- Whether ALPHAJET, HAWK, B-2, G4M and LANCASTER get out of a stall as they should. By their original numbers they fall slower than their controls need
+- Whether ALPHAJET, AMX, HAWK, B-2, G4M and LANCASTER get out of a stall as they should. By their original numbers they fall slower than their controls need
   (`MANESPD1`), hardly spin and take 6 to 10 seconds to fly again. Step 7 gives them numbers of ours.
 - How it feels. Tests can't tell, somebody has to fly it. Nobody has seen yet how much the view shakes, 0.3 degrees at most, or heard the rumble.
