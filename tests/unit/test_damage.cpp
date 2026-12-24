@@ -345,9 +345,8 @@ TEST_SUITE(test_wreck_falls_and_stays) {
 	mu_test(std::isfinite(plane.current_aabb.min.x));
 }
 
-// whatever way it hits the ground it lies on its belly or its back in the end, and slides the less the steeper it came
+// whatever way it hits the ground it lies there on its belly or its back in the end
 TEST_SUITE(test_wreck_falls_over) {
-	float slid[2];
 	int i = 0;
 	for (const auto degrees : {glm::vec3{0, -60, 0}, {0, -20, 0}, {0, 0, 70}, {0, 10, 170}, {30, 80, 0}}) {
 		World world {};
@@ -367,12 +366,9 @@ TEST_SUITE(test_wreck_falls_over) {
 		mu_test(plane.velocity == glm::vec3(0, 0, 0) && plane.angular_velocity == glm::vec3(0, 0, 0));
 		mu_test(std::abs(aircraft_angles(plane).up.y) > 0.99f);
 		mu_test((aircraft_angles(plane).up.y > 0) == (degrees.z == 170));
-		if (i < 2) {
-			slid[i++] = glm::distance(plane.translation, hit);
-		}
+		mu_test(glm::length(glm::vec2(plane.translation.x - hit.x, plane.translation.z - hit.z)) < 5); // of the last step
+		i++;
 	}
-	mu_test(slid[0] < 10);
-	mu_test(slid[1] > 100 && slid[1] < 1000);
 }
 
 TEST_SUITE(test_respawn) {
@@ -424,4 +420,130 @@ TEST_SUITE(test_respawn) {
 	sim_advance(world, 1);
 	mu_test(player.damage.destroyed == false);
 	mu_test(player.engine.speed_percent > 0);
+}
+
+// how deep (m) its highest point is
+static float _top_depth(const Aircraft& self) {
+	float top = 1000;
+	for (const auto& v : self.collision_model.vertices) {
+		top = std::min(top, (aircraft_transformation(self) * glm::vec4(v, 1)).y);
+	}
+	return top;
+}
+
+// it has crashed: from now on it doesn't go anywhere but down
+static void _test_stays_there(World& world, float secs) {
+	auto& plane = world.aircrafts[0];
+	const auto place = plane.translation;
+	for (int i = 0; i < secs / SIM_DT; i++) {
+		const float before = plane.translation.y;
+		sim_advance(world, SIM_DT);
+		mu_test(glm::length(glm::vec2(plane.translation.x - place.x, plane.translation.z - place.z)) < 0.01f);
+		mu_test(plane.velocity.x == 0 && plane.velocity.z == 0);
+		mu_test(plane.translation.y > before - 1); // falls over, but doesn't bounce
+	}
+	mu_test(plane.velocity == glm::vec3(0, 0, 0) && plane.angular_velocity == glm::vec3(0, 0, 0));
+}
+
+static void _fly_until_crash(World& world, float secs = 60) {
+	for (int i = 0; i < secs / SIM_DT && !aircraft_has_crashed(world.aircrafts[0]); i++) {
+		sim_advance(world, SIM_DT);
+	}
+	mu_test(aircraft_has_crashed(world.aircrafts[0]));
+}
+
+TEST_SUITE(test_crash_on_land_stops) {
+	for (const auto velocity : {glm::vec3{0, 5, 150}, {40, 30, 100}, {0, 200, 50}}) {
+		World world {};
+		auto& plane = _plane(world);
+		plane.controls.gear = {0, 0};
+		plane.translation = {0, -20, 0};
+		plane.velocity = velocity;
+		_fly_until_crash(world);
+		_test_stays_there(world, 10);
+		mu_test(std::abs(aircraft_angles(plane).up.y) > 0.99f);
+		mu_test(plane.crash.wreck == Wreck::LIES && aircraft_on_ground(plane));
+	}
+}
+
+// Wheels that break, and somebody who shoots at what rolls: it falls on its belly where it is.
+TEST_SUITE(test_crash_on_wheels_stops) {
+	World hard {}, shot {};
+	mu_test(_land(hard, {0, 11, 60}).destroyed && hard.aircrafts[0].crash.wreck != Wreck::FLIES);
+	_test_stays_there(hard, 5);
+
+	auto& plane = _plane(shot);
+	plane.velocity = {0, 0, 60};
+	plane.controls.wheel_brake = false;
+	sim_advance(shot, 0.1);
+	mu_test(aircraft_on_ground(plane) && plane.velocity.z > 50);
+	aircraft_damage(shot, 0, 1000, DamageCause::WEAPON, plane.translation);
+	mu_test(aircraft_has_crashed(plane));
+	_test_stays_there(shot, 5);
+}
+
+TEST_SUITE(test_crash_in_water_sinks) {
+	for (const bool was_shot : {false, true}) {
+		for (const float pitch : {0.0f, -80.0f}) {
+			World world {};
+			auto& plane = _plane(world);
+			world.scenery.root_fld.default_area = AreaKind::WATER;
+			plane.controls.gear = {0, 0};
+			plane.translation = {0, was_shot ? -200 : -30, 0};
+			plane.orientation = glm::quat_cast(transformation_matrix({}, {0, glm::radians(pitch), 0}));
+			plane.velocity = aircraft_angles(plane).front * 100.0f + glm::vec3{0, 10, 0};
+			if (was_shot) {
+				sim_advance(world, SIM_DT); // it stood on the ground before
+				aircraft_damage(world, 0, 1000, DamageCause::WEAPON, plane.translation);
+			}
+			_fly_until_crash(world);
+			mu_test(plane.crash.wreck == Wreck::IN_WATER);
+			mu_test(_top_depth(plane) < 1); // not at once
+			_test_stays_there(world, 20);
+			mu_test(_top_depth(plane) > 1 && _top_depth(plane) < 5);
+			mu_test(std::abs(aircraft_angles(plane).up.y) > 0.99f);
+			mu_test(!aircraft_on_ground(plane));
+
+			// a new one flies again
+			aircraft_respawn(world, 0);
+			mu_test(!aircraft_has_crashed(world.aircrafts[0]) && world.aircrafts[0].crash.wreck == Wreck::FLIES);
+		}
+	}
+}
+
+// a runway is land, whatever is around it
+TEST_SUITE(test_crash_on_a_runway_in_the_sea) {
+	World world {};
+	auto& plane = _plane(world);
+	world.scenery.root_fld.default_area = AreaKind::WATER;
+	world.scenery.root_fld.regions.push_back(FieldRegion {
+		.min = {-1000, -1000}, .max = {1000, 1000}, .transformation = glm::mat4(1), .id = FieldID::RUNWAY,
+	});
+	world.scenery.root_fld.should_be_transformed = true;
+	plane.controls.gear = {0, 0};
+	plane.translation = {0, -20, 0};
+	plane.velocity = {0, 20, 60};
+	_fly_until_crash(world);
+	mu_test(plane.crash.wreck == Wreck::LIES);
+}
+
+// Nothing but gravity and the air: it goes on in its direction.
+TEST_SUITE(test_wreck_flies_on) {
+	World world {};
+	auto& plane = _plane(world);
+	plane.translation = {0, -2000, 0};
+	plane.velocity = {20, 0, 150};
+	sim_advance(world, SIM_DT);
+	aircraft_damage(world, 0, 1000, DamageCause::WEAPON, plane.translation);
+	mu_test(!aircraft_has_crashed(plane));
+	auto position = plane.translation, velocity = plane.velocity;
+	for (int i = 0; i < 5 * 60; i++) {
+		sim_advance(world, SIM_DT);
+		const float speed = glm::length(velocity);
+		velocity += (glm::vec3{0, GRAVITY, 0} - velocity * (GRAVITY * speed / (100.0f * 100.0f))) * (float) SIM_DT;
+		position += velocity * (float) SIM_DT;
+		mu_test(!aircraft_has_crashed(plane) && glm::length(plane.angular_velocity) > 1);
+	}
+	mu_test(glm::distance(plane.translation, position) < 0.5f && glm::distance(plane.velocity, velocity) < 0.1f);
+	mu_test(plane.translation.z > 400 && plane.translation.x > 50);
 }

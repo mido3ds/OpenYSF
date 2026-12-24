@@ -65,7 +65,7 @@ void scenery_unload(Scenery& self);
 struct GroundSurface {
 	float y;          // world height, +y is down, so hills are negative
 	glm::vec3 normal; // unit length, points away from the ground
-	AreaKind area;    // water or land, NOAREA if the scenery doesn't say, which is dry too
+	AreaKind area;    // water or land, NOAREA if the scenery does not say and no water is to be seen, which is dry too
 	FieldID region;   // RUNWAY, TAXIWAY, AIRPORT_AREA or NONE
 	int deck = -1;    // index in World::ground_objs if it is the deck of one, see world_surface_at()
 };

@@ -259,6 +259,26 @@ TEST_SUITE(test_nature_aircraft_crash) {
 	_fly_through(world, tree, 6);
 	mu_test(self.damage.destroyed && self.damage.cause == DamageCause::TREE);
 
+	// it falls down where it is, and so does what was shot down before
+	const auto test_falls = [](World& world) {
+		const auto& self = world.aircrafts[0];
+		mu_test(aircraft_has_crashed(self) && self.velocity.x == 0 && self.velocity.z == 0);
+		const auto place = self.translation;
+		sim_advance(world, 10);
+		mu_test(glm::length(glm::vec2(self.translation.x - place.x, self.translation.z - place.z)) < 0.01f);
+		mu_test(self.velocity == glm::vec3(0, 0, 0) && self.crash.wreck == Wreck::LIES);
+	};
+	test_falls(world);
+	World shot {};
+	_init(shot);
+	_tree_in_forest(shot);
+	airfield_put_in_air(shot.aircrafts[0], {tree.x, -9, tree.z - 30}, 0, 120);
+	aircraft_damage(shot, 0, 1e6f, DamageCause::WEAPON, shot.aircrafts[0].translation);
+	mu_test(!aircraft_has_crashed(shot.aircrafts[0]));
+	sim_advance(shot, 0.4f);
+	test_falls(shot);
+	mu_test(shot.aircrafts[0].translation.z < tree.z + 5);
+
 	World other {};
 	_init(other);
 	const auto& village = other.scenery.nature.villages[0];
@@ -268,6 +288,7 @@ TEST_SUITE(test_nature_aircraft_crash) {
 	}
 	_fly_through(other, house, 3);
 	mu_test(other.aircrafts[0].damage.destroyed && other.aircrafts[0].damage.cause == DamageCause::HOUSE);
+	test_falls(other);
 
 	// somebody else decides what happens to his
 	World remote {};

@@ -15,16 +15,16 @@ constexpr float SINK_FATAL    = 10;
 constexpr float GROUND_SPEED_HARMLESS = 10.3f;
 constexpr float SPEED_STANDING = 1;
 
-// parts of a landing gear that is folded more than that don't carry the aircraft
-constexpr float GEAR_CARRIES = 0.5f;
-
 // MAXSPEED is the speed never to exceed, and by 14 CFR 23.1505 it is at most 0.9 of the one that the aircraft is built for
 constexpr float SPEED_BREAKS = 1 / 0.9f;
 
-// shortcut: a wreck falls as a stone that never gets faster than that (m/s), and slides with the friction of metal on concrete
+// shortcut: a wreck falls as a stone that never gets faster than that (m/s)
 constexpr float WRECK_SPEED_MAX = 100;
-constexpr float WRECK_FRICTION  = 0.6f;
 constexpr float WRECK_FALL_OVER_SPEED = 2; // radians/s, less the flatter it lies
+
+// shortcut: guessed so that one can see it go down and what is left there, no file says how deep water is
+constexpr float WRECK_SINK_SPEED = 2.5f; // m/s
+constexpr float WRECK_DEPTH = 1.5f;      // m, from the surface down to its highest point
 
 ObjectId object_id_next() {
 	static ObjectId last;
@@ -82,6 +82,7 @@ void aircraft_load_crash(Aircraft& self) {
 	datmap_get_floats(self.dat, "STRENGTH", {&self.damage.strength});
 
 	auto& crash = self.crash;
+	crash.wreck = Wreck::FLIES;
 	const auto* wheels = self.landing_gear.wheels;
 
 	// cessna172r.dat and mu2.dat have wheels that end above the lowest point of the body
@@ -190,7 +191,12 @@ void aircraft_damage(World& world, int index, float damage, DamageCause cause, c
 		self.controls.afterburner = false;
 		self.engine.cutoff = true;
 		self.forces = {};
-		if (!self.crash.was_on_ground) {
+		self.crash.wreck = Wreck::FLIES;
+		const bool ran_into_it = cause == DamageCause::GROUND_OBJECT || cause == DamageCause::TREE || cause == DamageCause::HOUSE;
+		// GROUND: _handle_ground() puts it back to where it was before, maybe high up, and it gets there in the next step
+		if (ran_into_it || (self.crash.was_on_ground && cause != DamageCause::GROUND)) {
+			aircraft_wreck_stop(self);
+		} else if (!self.crash.was_on_ground) {
 			self.angular_velocity += glm::vec3{-0.3f, 0, 1.5f}; // nobody holds it anymore: the nose falls and it rolls
 		}
 	}
@@ -250,25 +256,54 @@ struct LowestPoint {
 	float depth = -FLT_MAX;
 	glm::vec3 local, pos;
 	glm::vec3 normal; // of the ground there
+	int deck = -1;    // see GroundSurface::deck
 	bool at_wall = false; // others are in something so steep that it can't be the ground
 };
 
+// What is below the middle of a wreck, and holds it as if it went on to all sides.
+struct Roof {
+	int ground_obj = -1; // none
+	glm::vec3 point, normal;
+};
+
+static Roof _roof_below(const World& world, int index) {
+	constexpr float HIGHEST = 1000;    // m
+	constexpr float STEEPEST = 0.7f;   // cosine, on anything steeper it lies level
+	const auto& self = world.aircrafts[index];
+	const auto middle = glm::vec3(aircraft_transformation(self) * glm::vec4((self.initial_aabb.min + self.initial_aabb.max) / 2.0f, 1));
+	SegmentHit hit;
+	if (!world_segment_hit(world, middle, middle + glm::vec3{0, HIGHEST, 0}, index, hit) || hit.is_aircraft
+		|| world.ground_objs[hit.index].collision_model.radius < self.collision_model.radius) { // it crushes a car
+		return {};
+	}
+	return Roof { .ground_obj = hit.index, .point = hit.point, .normal = hit.normal.y < -STEEPEST ? hit.normal : glm::vec3{0, -1, 0} };
+}
+
 // look_for_walls: leave out what is deeper than it can get in one step, unless everything is
 template<typename Points>
-static LowestPoint _lowest_point(const World& world, const Aircraft& self, const Points& points, bool look_for_walls = false) {
+static LowestPoint _lowest_point(const World& world, const Aircraft& self, const Points& points, bool look_for_walls = false, const Roof& roof = {}) {
 	const auto transformation = aircraft_transformation(self);
 	// from where the aircraft was, because what is deep in a deck isn't above it anymore
 	const float y = std::min(self.translation.y, self.step_start.translation.y);
 	LowestPoint out, in_wall;
 	for (const auto& local : points) {
 		const auto pos = glm::vec3(transformation * glm::vec4(local, 1));
-		const auto ground = world_surface_at(world, {pos.x, y, pos.z});
+		auto ground = world_surface_at(world, {pos.x, y, pos.z});
+		if (roof.ground_obj != -1) {
+			const auto way = pos - roof.point;
+			const float roof_y = roof.point.y - (roof.normal.x * way.x + roof.normal.z * way.z) / roof.normal.y;
+			if (roof_y < ground.y) {
+				ground.y = roof_y;
+				ground.normal = roof.normal;
+				ground.deck = roof.ground_obj;
+			}
+		}
 		const float depth = pos.y - ground.y;
 		const float slope = glm::length(glm::vec2(ground.normal.x, ground.normal.z)) / -ground.normal.y;
 		const bool too_deep = look_for_walls && depth > 1 + 2 * glm::length(self.velocity) * (float) SIM_DT * (1 + slope);
 		auto& lowest = too_deep ? in_wall : out;
 		if (depth > lowest.depth) {
-			lowest = LowestPoint { .depth = depth, .local = local, .pos = pos, .normal = ground.normal };
+			lowest = LowestPoint { .depth = depth, .local = local, .pos = pos, .normal = ground.normal, .deck = ground.deck };
 		}
 	}
 	if (out.depth == -FLT_MAX) {
@@ -284,12 +319,91 @@ static bool _is_high(const Aircraft& self, const GroundSurface& surface) {
 	return aircraft_altitude(self, surface.y) > 10 * self.collision_model.radius;
 }
 
+static bool _is_over_water(const World& world, const Aircraft& self) {
+	const auto surface = world_surface_at(world, self.translation);
+	return surface.area == AreaKind::WATER && surface.region == FieldID::NONE;
+}
+
+bool damage_is_in_water(const World& world, const DamageEvent& event) {
+	if (!event.is_aircraft || event.index >= (int) world.aircrafts.size()) {
+		return false;
+	}
+	const auto& self = world.aircrafts[event.index];
+	switch (event.cause) {
+	case DamageCause::GROUND: case DamageCause::TAIL_STRIKE: case DamageCause::GEAR_UP: case DamageCause::HARD_LANDING: case DamageCause::NO_LANDING:
+		return self.crash.wreck == Wreck::IN_WATER || _is_over_water(world, self);
+	default: // it exploded in the air
+		return event.kind == DamageEventKind::WRECK_LANDED && self.crash.wreck == Wreck::IN_WATER;
+	}
+}
+
+void aircraft_wreck_stop(Aircraft& self) {
+	self.crash.wreck = Wreck::FALLS;
+	self.velocity = self.acceleration = self.angular_velocity = {};
+}
+
+// It stays there: on the ground, on the ground object `deck` if that isn't -1, or in the water.
+// position: where it touches that, in the world
+static void _wreck_land(World& world, int index, const glm::vec3& position, int deck) {
+	auto& self = world.aircrafts[index];
+	const bool in_water = deck == -1 && _is_over_water(world, self);
+	self.crash.wreck = in_water ? Wreck::IN_WATER : Wreck::LIES;
+	if (!self.crash.was_on_ground) {
+		self.crash.was_on_ground = true;
+		world.damage_events.push_back(DamageEvent {
+			.kind = DamageEventKind::WRECK_LANDED, .cause = self.damage.cause, .time = world.sim.time,
+			.is_aircraft = true, .index = index, .position = position, .velocity = self.velocity, .target = self.id,
+		});
+	}
+	self.deck = deck; // a ship takes it along
+	self.deck_velocity = self.velocity = self.acceleration = self.angular_velocity = {};
+	self.velocity.y = in_water ? WRECK_SINK_SPEED : 0;
+	self.forces.ground = in_water ? 0 : aircraft_mass_total(self) * GRAVITY;
+}
+
+static void _wreck_turn(Aircraft& self) {
+	if (const float omega = glm::length(self.angular_velocity); omega > 0.0001f) {
+		self.orientation = glm::normalize(self.orientation * glm::angleAxis(omega * (float) SIM_DT, self.angular_velocity / omega));
+	}
+}
+
+// it falls over until it lies on its belly or its back
+static void _wreck_fall_over(Aircraft& self, const glm::vec3& normal) {
+	const auto up = self.orientation * glm::vec3{0, -1, 0};
+	const auto target = glm::dot(up, normal) < 0 ? -normal : normal;
+	const auto axis = glm::cross(up, target); // as long as the sine of the angle
+	self.angular_velocity = glm::length(axis) < 0.01f ? glm::vec3{}
+		: glm::inverse(self.orientation) * axis * WRECK_FALL_OVER_SPEED;
+}
+
+static void _wreck_sink(const World& world, Aircraft& self) {
+	const auto transformation = aircraft_transformation(self);
+	float top = FLT_MAX;
+	for (const auto& local : self.crash.points) {
+		top = std::min(top, (transformation * glm::vec4(local, 1)).y);
+	}
+	const float surface = scenery_surface_at(world.scenery, self.translation.x, self.translation.z).y;
+	self.velocity.y = top < surface + WRECK_DEPTH ? WRECK_SINK_SPEED : 0;
+	self.translation.y += self.velocity.y * (float) SIM_DT;
+	_wreck_fall_over(self, {0, -1, 0});
+}
+
 void aircraft_wreck_advance(World& world, int index) {
 	constexpr float DT = SIM_DT;
 	auto& self = world.aircrafts[index];
-	auto& on_ground = self.crash.was_on_ground;
-	if (on_ground && self.velocity == glm::vec3(0, 0, 0) && self.angular_velocity == glm::vec3(0, 0, 0)) {
+	auto& wreck = self.crash.wreck;
+	const bool is_down = wreck == Wreck::LIES || (wreck == Wreck::IN_WATER && self.velocity.y == 0);
+	if (is_down && self.angular_velocity == glm::vec3(0, 0, 0)) {
 		return;
+	}
+	_wreck_turn(self);
+	if (wreck == Wreck::IN_WATER) {
+		_wreck_sink(world, self);
+		self.current_aabb = aabb_transform(self.initial_aabb, aircraft_transformation(self));
+		return;
+	}
+	if (wreck != Wreck::FLIES) {
+		self.velocity.x = self.velocity.z = 0; // that of the ship under it
 	}
 
 	const float drag = GRAVITY * glm::length2(self.velocity) / (WRECK_SPEED_MAX * WRECK_SPEED_MAX);
@@ -297,43 +411,30 @@ void aircraft_wreck_advance(World& world, int index) {
 	self.velocity += self.acceleration * DT;
 	const auto before = self.translation;
 	self.translation += self.velocity * DT;
-	if (const float omega = glm::length(self.angular_velocity); omega > 0.0001f) {
-		self.orientation = glm::normalize(self.orientation * glm::angleAxis(omega * DT, self.angular_velocity / omega));
-	}
 
+	const auto roof = wreck == Wreck::FLIES ? Roof{} : _roof_below(world, index);
 	LowestPoint lowest;
-	if (!_is_high(self, world_surface_at(world, self.translation))) {
-		lowest = _lowest_point(world, self, self.crash.points, true);
+	if (roof.ground_obj != -1 || !_is_high(self, world_surface_at(world, self.translation))) {
+		lowest = _lowest_point(world, self, self.crash.points, true, roof);
 	}
 	if (lowest.at_wall) {
 		self.translation = {before.x, self.translation.y, before.z};
-		self.velocity.x = self.velocity.z = 0;
-		lowest = _lowest_point(world, self, self.crash.points, true);
-	}
-	self.forces.ground = lowest.depth >= 0 ? aircraft_mass_total(self) * GRAVITY : 0;
-	if (lowest.depth >= 0) {
-		if (!on_ground) {
-			on_ground = true;
-			world.damage_events.push_back(DamageEvent {
-				.kind = DamageEventKind::WRECK_LANDED, .cause = self.damage.cause, .time = world.sim.time,
-				.is_aircraft = true, .index = index, .position = lowest.pos, .velocity = self.velocity, .target = self.id,
-			});
+		if (wreck == Wreck::FLIES) {
+			aircraft_wreck_stop(self);
 		}
-		// The ground takes all of the speed into it, and friction a part of that from the speed along it. So steep mountains
-		// stop it, and what weight does in each step makes it slide less far.
-		const auto& normal = lowest.normal;
-		self.translation -= normal * (lowest.depth * normal.y); // the shortest way out
-		const float into_ground = std::max(-glm::dot(self.velocity, normal), 0.0f);
-		self.velocity += into_ground * normal;
-		const float speed = glm::length(self.velocity), friction = WRECK_FRICTION * into_ground;
-		self.velocity *= speed > friction ? 1 - friction / speed : 0.0f;
-
-		// falls over until it lies on its belly or its back
-		const auto up = self.orientation * glm::vec3{0, -1, 0};
-		const auto target = glm::dot(up, normal) < 0 ? -normal : normal;
-		const auto axis = glm::cross(up, target); // as long as the sine of the angle
-		self.angular_velocity = glm::length(axis) < 0.01f ? glm::vec3{}
-			: glm::inverse(self.orientation) * axis * WRECK_FALL_OVER_SPEED;
+		lowest = _lowest_point(world, self, self.crash.points, true, roof);
+	}
+	if (lowest.depth >= 0) {
+		if (wreck != Wreck::LIES) {
+			_wreck_land(world, index, lowest.pos, lowest.deck);
+			if (wreck == Wreck::LIES) {
+				self.translation -= lowest.normal * (lowest.depth * lowest.normal.y); // the shortest way out of a mountain
+			}
+		} else {
+			self.translation.y -= lowest.depth;
+			self.velocity = self.acceleration = {};
+		}
+		_wreck_fall_over(self, lowest.normal);
 	}
 
 	self.current_aabb = aabb_transform(self.initial_aabb, aircraft_transformation(self));

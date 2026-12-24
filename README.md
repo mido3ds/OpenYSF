@@ -49,7 +49,7 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 | Z, C, X, axis 4 of a joystick | Rudder left, right, center |
 | Q, A, axis 3 of a joystick | Throttle up, down |
 | Tab | Afterburner |
-| G | Landing gear |
+| G | Landing gear, it stays down as long as the aircraft stands on it |
 | B | Brakes and spoilers, and the hook that catches the wires of a carrier: brake before you touch the deck |
 | F, W, S | Flaps: toggle, up a step, down a step |
 | Insert, Delete, T | Trim: nose down, nose up, as the stick is now. Until you use them, the aircraft goes on as it flies when you let go of the stick |
@@ -63,10 +63,11 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 | . | Thrust reverser |
 | Page Up, Page Down | Thrust vector: to cruise, to vertical |
 | F1 | Cockpit, then the other cameras of the aircraft, then the bomb sight if it has bombs |
-| F2 | Outside: behind the aircraft, from a fixed point, from points ahead of it |
+| F2 | Outside: behind the tail and turning with the aircraft, and back there after you have turned the camera |
+| Shift+F2 | The aircraft flies by: from a fixed point, from points ahead of it |
 | F3, Shift+F3 | From another aircraft to yours: next, previous |
 | F4 | Behind the missile, rocket or bomb that you fired last |
-| F7 | Around the aircraft: turn with it, or don't |
+| F7 | Around the aircraft, from behind its tail on: turn with it, or don't |
 | F8, Shift+F8 | Control towers and ILS: next, previous |
 | F9, Shift+F9 | Which aircraft F3, F7 and F8 are about: next, previous |
 | F10 | Fly the camera: the stick turns it, Space moves it forward, 2 back |
@@ -89,7 +90,7 @@ joysticks do, as far as OpenYSF has the function. Without that file they are the
 
 A game controller works like a joystick: left stick, right trigger for the throttle, right stick for the rudder, and D-pad as the hat.
 
-Not in YSFLIGHT: Enter after a crash. F11 toggles full screen, Shift+F11 the debug windows, and the mouse is free for these as long as the key left of 1 is held.
+Not in YSFLIGHT: Enter after a crash, the camera that circles around the wreck until then, and Shift+F2 for what F2 does there when it's pressed again. F11 toggles full screen, Shift+F11 the debug windows, and the mouse is free for these as long as the key left of 1 is held.
 The last three only if `ctlassign.cfg` gives them no function.
 
 # Your files
@@ -212,6 +213,7 @@ Both variables are optional: the default is the build of this repo, and the file
 - Mountains have finer shapes than in the files, coasts are bent, and there are forests, fields and villages that no file has. They are the same for
   everybody, and who touches a tree or a house crashes.
 - Light, sky, clouds and shadows are made by code for any hour of the day. Some options of old graphics cards in `flight.cfg` do nothing.
+- An aircraft that crashes stays where it hit the ground, a building or a tree. In water it sinks, without fire. One that is shot down burns on its way down.
 - Computers don't fly helicopters.
 - Paths in the `.lst` and `.dat` files must have the right case where the file system cares, as on Linux. Those of YSFLIGHT itself do.
 

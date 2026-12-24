@@ -63,15 +63,15 @@ class Menus(unittest.TestCase):
         self.assertEqual(state["player"], 0)
 
         # a pause: nothing moves, and the keys are for the menu
-        gear = state["aircraft"][0]["controls"]["gear"]["command"]
+        flap = state["aircraft"][0]["controls"]["flap"]["command"]
         self.press(game, "Escape")
         self.assertEqual(self.screen(game), "pause")
         before = game.state()["time"]
-        self.press(game, "G")
+        self.press(game, "F")
         game.step(30)
         state = game.state()
         self.assertEqual(state["time"], before)
-        self.assertEqual(state["aircraft"][0]["controls"]["gear"]["command"], gear)
+        self.assertEqual(state["aircraft"][0]["controls"]["flap"]["command"], flap)
         self.assertEqual(self.focus(game), "Resume")
         self.press(game, "Space")  # it presses too
         self.assertEqual(self.screen(game), "none")
@@ -163,28 +163,28 @@ class Menus(unittest.TestCase):
         self.assertEqual(self.value(game, "Land anywhere"), "true")
 
     def test_keys_stay(self):
-        def gear(game):
-            return game.state()["aircraft"][0]["controls"]["gear"]["command"]
+        def flap(game):
+            return game.state()["aircraft"][0]["controls"]["flap"]["command"]
 
         game = self.game()
         game.menu("open", "controls")
         game.menu("press", "Devices")
-        game.menu("press", "Landing gear")
+        game.menu("press", "Flaps")
         self.press(game, "J")
-        self.assertIn("J", self.value(game, "Landing gear").split(", "))
-        game.menu("press", "Clear Flaps")
+        self.assertIn("J", self.value(game, "Flaps").split(", "))
+        game.menu("press", "Clear Landing gear")
         game.menu("press", "Save")
         game.menu("press", "Resume")
-        before = gear(game)
+        before = flap(game)
         self.press(game, "J")
-        self.assertNotEqual(gear(game), before)
+        self.assertNotEqual(flap(game), before)
         self.assertTrue((self.config / "ctlassign.cfg").exists())
         self.assertEqual(game.close(), 0)
 
         game = self.game()
-        before = gear(game)
+        before = flap(game)
         self.press(game, "J")
-        self.assertNotEqual(gear(game), before)
+        self.assertNotEqual(flap(game), before)
 
     def test_joystick(self):
         game = self.game()

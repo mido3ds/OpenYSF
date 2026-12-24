@@ -54,6 +54,62 @@ class Crash(unittest.TestCase):
         self.game.step(300)
         self.assertEqual(self.plane()["position"], wreck["position"])
 
+    def test_camera_circles_around_the_wreck(self):
+        def camera():
+            return self.game.state()["camera"]
+
+        self.game.key("press", "F1")
+        self.game.step()
+        self.assertEqual(camera()["mode"], "cockpit")
+        self.assertTrue(self.fly((0, -60, 0), (0, 80, 100), 60)["destroyed"])
+        self.assertEqual(camera()["mode"], "fixed-angle")
+        self.game.step(300)  # it lies still
+        before = camera()["position"]
+        self.game.step(300)
+        moved = math.dist(before, camera()["position"])
+        self.assertGreater(moved, 5)
+        self.assertLess(math.dist(camera()["position"], self.plane()["position"]), 200)
+
+        self.game.key("press", "Return")
+        self.game.step(2)
+        self.assertFalse(self.plane()["damage"]["destroyed"])
+        self.assertEqual(camera()["mode"], "cockpit")
+
+    def test_sea_swallows_a_wreck(self):
+        with tempfile.TemporaryDirectory() as directory:
+            assets = Path(directory) / "assets"
+            shutil.copytree(harness.FIXTURES, assets)
+            shutil.copy(assets / "nature/scenery_country.lst", assets / "scenery")
+            self.game = harness.fixture_game(assets=assets)
+            self.addCleanup(self.game.close)
+            self.game.command("load-scenery", "TEST_COUNTRY")
+            self.game.step()
+
+            def contrast():  # between the wreck and the water around it, 0 to 255
+                pictures = []
+                for visible in (True, False):
+                    self.game.set("aircraft.0.visible", visible)
+                    self.game.screenshot(Path(directory) / "a.png")
+                    pictures.append(harness.read_png(Path(directory) / "a.png")[2])
+                self.game.set("aircraft.0.visible", True)
+                return max(abs(a - b) for one, other in zip(*pictures) for a, b in zip(one, other))
+
+            self.game.set("settings.hud", False)
+            self.assertTrue(self.fly((-15000, -20, 0), (0, 40, 100), 45)["destroyed"])
+            afloat = contrast()
+            self.game.step(1200)
+            wreck = self.plane()
+            self.assertEqual(wreck["velocity"], [0, 0, 0])
+            self.assertGreater(wreck["position"][1], 1.5)
+            self.assertEqual(self.game.state()["effects"]["particles"], 0)  # nothing burns
+            self.assertTrue(3 < contrast() < afloat * 0.8, (afloat, contrast()))
+
+            # on land it does
+            self.game.command("respawn", 0)
+            self.game.step()
+            self.assertTrue(self.fly((3000, -20, 0), (0, 40, 100), 1200)["destroyed"])
+            self.assertGreater(self.game.state()["effects"]["particles"], 0)
+
     def test_respawn(self):
         self.game.command("load-scenery", "TEST_FIELD_TURNED")
         self.game.command("start", "EAST")

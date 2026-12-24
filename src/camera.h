@@ -17,13 +17,13 @@ struct World;
 // Keys are the ones of the YSFLIGHT manual. control.cpp has the names of all of them in the same order.
 enum class CameraMode {
 	Orbit,         // F7: around the aircraft, turns with it
-	Chase,         // F2: behind the aircraft, level
+	Chase,         // F2: behind the tail, turns with the aircraft a moment later, until the user moves it
 	Tower,         // F8: towers of the scenery
 	EXCAMERA,      // F1: EXCAMERA of the .dat file
 	Cockpit,       // F1
 	FixedAngle,    // F7 again: around the aircraft, always from the same direction
-	FixedPoint,    // F2 again: the aircraft flies by
-	VariablePoint, // F2 again: the same, but the camera goes to another point ahead whenever the aircraft has passed
+	FixedPoint,    // Shift+F2: the aircraft flies by
+	VariablePoint, // Shift+F2 again: the same, but the camera goes to another point ahead whenever the aircraft has passed
 	Computer,      // F3: from another aircraft to the player
 	Weapon,        // F4: behind what the player fired last, or behind the player until there is something
 	ILS,           // F8 after the towers, F6 in old ctlassign.cfg
@@ -52,6 +52,8 @@ inline glm::mat4 projection_calc_mat(const PerspectiveProjection& self) {
 		* lens;
 }
 
+constexpr float CAMERA_ABOVE_TAIL = 15.0f / DEGREES_MAX * RADIANS_MAX; // where views from outside begin
+
 struct Camera {
 	Aircraft* aircraft;            // the player
 	int view_target = -1;          // F9: the aircraft that Orbit, FixedAngle, Tower, ILS and Computer are about. Index in
@@ -73,7 +75,7 @@ struct Camera {
 	glm::vec3 target_pos;
 	glm::vec3 velocity; // m/s, of what the camera is on or follows, 0 if it stands still. For sounds
 
-	float yaw   = 15.0f / DEGREES_MAX * RADIANS_MAX;
+	float yaw   = CAMERA_ABOVE_TAIL;
 	float pitch = 0.0f / DEGREES_MAX * RADIANS_MAX;
 	float fixed_heading; // FixedAngle: radians clockwise from north, of the aircraft when it began
 
@@ -81,12 +83,17 @@ struct Camera {
 
 	bool enable_rotating_around;
 
+	bool sees_crash;               // the player has crashed, and this camera went outside for that
+	CameraMode mode_before_crash;
+	int index_before_crash;        // camera_index
+
 	ObjectId weapon; // Weapon: the projectile that it follows, or followed until it hit something. 0 if there was none yet
 	float weapon_explosion; // m, how far away from it the explosion of that is in the picture and not around the camera
 
 	CameraMode _placed_mode = CameraMode::Orbit; // of the last frame
 	glm::vec3 _fixed_point;  // FixedPoint and VariablePoint: where it stands
 	float _observer_speed;   // m/s
+	glm::quat _tail_orientation; // Chase: of the aircraft, a moment ago
 };
 
 // the one that the picture is about, null if there is no player
