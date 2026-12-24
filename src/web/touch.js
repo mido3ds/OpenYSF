@@ -17,7 +17,7 @@ let throttle = null;   // where a finger holds it, 0..1 of its way
 
 ///////////////////////////// fingers /////////////////////////////
 
-const lets_go = []; // of each control, does nothing if nobody holds it
+const controls = []; // { target, end }, where end() lets go of it, and does nothing if nobody holds it
 
 // Calls down(event), move(event) as long as the finger is there, wherever it goes, and up() at its end, whatever that is.
 function finger_follow(target, { down, move, up }, is_for_us = () => true) {
@@ -39,10 +39,11 @@ function finger_follow(target, { down, move, up }, is_for_us = () => true) {
 	for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
 		target.addEventListener(name, event => event.pointerId === pointer && end());
 	}
-	lets_go.push(end);
+	controls.push({ target, end });
 }
 
-const all_let_go = () => lets_go.forEach(end => end());
+const let_go = inside => controls.forEach(({ target, end }) => inside.contains(target) && end());
+const all_let_go = () => let_go(document);
 
 function button_follow(target, down, up) {
 	finger_follow(target, {
@@ -167,15 +168,22 @@ function update() {
 		return;
 	}
 
-	const has_numbers = state.digits !== "";
+	const has_numbers = state.digits !== "" || state.turns;
 	const flies = !state.replay && !state.destroyed;
-	const show = (id, is_shown) => { element(id).hidden = !is_shown; };
+	const show = (id, is_shown) => {
+		if (!is_shown) {
+			let_go(element(id)); // before it's hidden, a knob has no place then
+		}
+		element(id).hidden = !is_shown;
+	};
 	show("more", shows_more && flies);
 	show("more_button", flies);
 	show("stick", flies);
 	show("throttle", flies);
 	show("buttons", flies && !shows_more && !has_numbers);
 	show("numbers", flies && !shows_more && has_numbers);
+	show("turn_left", state.turns);
+	show("turn_right", state.turns);
 	show("replay", state.replay);
 	show("again", state.destroyed && !state.replay);
 	show("full_screen", !!document.fullscreenEnabled);
@@ -193,7 +201,7 @@ function numbers_update(digits) {
 		return;
 	}
 	digits_shown = digits;
-	element("numbers").replaceChildren(...[...digits].map(digit => {
+	element("digits").replaceChildren(...[...digits].map(digit => {
 		const one = document.createElement("button");
 		one.textContent = digit;
 		one.addEventListener("pointerdown", () => key_press(digit));

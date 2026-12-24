@@ -9,6 +9,7 @@ import json
 import os
 import queue
 import sys
+import threading
 import urllib.parse
 from pathlib import Path
 
@@ -20,8 +21,9 @@ from web_run import Browser, Server  # noqa: E402
 
 
 class WebGame(Game):
-    def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None, args=(), cut=None, inject=None):
+    def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None, args=(), cut=None, silent=None, inject=None):
         """like those of Game, but without assets it takes the ones that the page was built with. cut: name of a file whose download ends in the middle.
+        silent: name of one that stops there, and nobody says that it ended.
         inject: a script that runs before that of the page. OPENYSF_CONFIG_DIR of `env` is a directory of the page, only /config stays when it's loaded again.
         Not headless: it draws to the page, and plays sound that nobody hears"""
         if args:
@@ -31,7 +33,8 @@ class WebGame(Game):
         if not self._page.is_file():
             raise GameError(f"no page {self._page}, build it first")
         self._assets = Path(assets).resolve() if assets else None
-        self._cut, self._inject = cut, inject
+        self._cut, self._silent, self._inject = cut, silent, inject
+        self._has_ended = threading.Event()
         self._commands, self._replies = queue.Queue(), queue.Queue()
         self._log_text = ""
         self._server = Server(self._handler())
@@ -71,12 +74,14 @@ class WebGame(Game):
                     self._send((game._assets / path.removeprefix("control/assets/")).read_bytes())
                 elif path == game._page.name and game._inject:
                     self._send((game._page.parent / path).read_bytes().replace(b"<head>", b"<head><script>" + game._inject.encode() + b"</script>"))
-                elif path == game._cut:
+                elif path in (game._cut, game._silent):
                     content = (game._page.parent / path).read_bytes()
                     self.send_response(200)
                     self.send_header("Content-Length", str(len(content)))
                     self.end_headers()
                     self.wfile.write(content[:len(content) // 2])
+                    if path == game._silent:
+                        game._has_ended.wait()
                     self.close_connection = True
                 else:
                     super().do_GET()
@@ -127,6 +132,7 @@ class WebGame(Game):
         return {**reply, "path": os.path.abspath(path)}
 
     def close(self):
+        self._has_ended.set()
         self._commands.put({"end": True})
         self._browser.close()
         self._server.shutdown()

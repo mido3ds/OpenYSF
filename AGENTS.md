@@ -1,11 +1,11 @@
 # OpenYSF Agent Knowledge Base
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ## Project Overview
 OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
 - Reads native YS formats: `.fld` (terrain), `.stp` (starts), `.dat` (params), `.dnm` (model), `.srf` (mesh), `.yfs` (missions)
 - Implements full flight model (lift/drag/thrust/weight), CLA/STA animation, scenery hierarchy
-- Stack: SDL 3 with SDL_GPU (Metal, Vulkan) + ImGui + ImPlot + FreeType + glm + mu (custom util lib)
+- Stack: SDL 3 with SDL_GPU (Metal, Vulkan), or WebGL 2 in browsers by Emscripten + ImGui + ImPlot + FreeType + glm + mu (custom util lib)
 - Main contributor: Mahmoud Adas.
 
 ## Golden Rule: Assets Are Read-Only
@@ -97,6 +97,10 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/dat.{h,cpp}`, `src/stp.{h,cpp}`, `src/templates.{h,cpp}` | `.dat`, `.stp`, `.lst` |
 | `src/parser.{h,cpp}` | Generic text parser (str, pos, line): accept/peek/expect/panic |
 | `src/math.{h,cpp}`, `src/gpu.{h,cpp}` | Geometry and flight math, the layer over SDL_GPU |
+| `src/gpu_webgl.cpp` | `gpu.h` by WebGL 2, in place of `gpu.cpp` in a browser build |
+| `src/web.{h,cpp}` | Between the game and the page: begins it when all shaders are ready, and what `page.js` and `touch.js` call |
+| `src/web/` | The page: `page.js` loads the game, saves, full screen, `?control` and `?fps`, `touch.js` the controls on a touch screen and the keyboard of a phone |
+| `tools/web_serve.py` | Serves the page to phones in the same network |
 | `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
 | `src/memory.h` | `memory_reset_tmp()` and `arena_reset()`, which free, see Contracts |
 | `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |
@@ -129,6 +133,9 @@ Build:
   ./build/bin/Debug/open-ysf [--assets <dir>] [--headless [--size <w>x<h>]] [--control] [--host | --join <host> | --dedicated]
   ctest --test-dir build -j4
 ```
+
+For browsers `emcmake cmake -S. -Bbuild-web -DCMAKE_BUILD_TYPE=Release` makes `bin/Release/open-ysf.html` with the files of `OPENYSF_ASSETS_DIR` in it, never commit or publish
+that directory. Later `cmake --build build-web` is enough. Files of `src/web` are copied by the build.
 
 `-DOPENYSF_PEDANTIC_BUILD=ON` shows warnings of our own code, there should be none. Sanitizers, with the check of alignment off because of
 the arena of mu (see Known problems), about 3 times slower:
@@ -180,6 +187,10 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   `OPENYSF_FUZZ_DIR=<assets>` takes a copy of the original files. Run them with sanitizers after a change of a parser:
   `OPENYSF_FUZZ=50 open-ysf-tests test_fuzz`. A crash leaves the files that made it in a temporary directory.
 - `mu_assert()` does nothing in a Release build, but it does in tests.
+- `ctest --test-dir build-web -j3` runs the suites that a browser build can have: most in node, those with pictures (`tests/web_run.py`) and some e2e files in a hidden Chrome.
+  `OPENYSF_WEB=$PWD/build-web/bin/Release/open-ysf.html python3 tests/e2e/test_rendering.py` runs an e2e file there, by `tests/e2e/web_game.py`. With `OPENYSF_DEPTH=slow` it
+  draws as browsers without `EXT_clip_control`. `test_web.py` has what only a page has: touch, saves, full screen, lost graphics.
+- Hidden Chrome refuses full screen and has no real fingers, so tests of these replace what the browser does. Try both on a phone after a change.
 - Never commit an original file, or a part or a screenshot of one.
 
 ## Control protocol
@@ -201,7 +212,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `set settings.collision 0` turns all of them off.
 - `state` has `instruments`: what the player reads on the HUD and the panel, in kt, ft and nautical miles, the stations, messages and
   the radar. `message <text>` shows a line to the player. `menu` is the title and the rows of the menu that is open.
-- `menu open <screen>`, `menu press <label>` and `menu set <label> <value>` use the menus, `menu` alone shows them: the screen, and kind,
+- `menu open <screen>`, `menu press <label>` and `menu set <label> <value>` use the menus, `menu` alone shows them: the screen, what went wrong (`error`), and kind,
   label, value, `enabled` and `focused` of each widget. A controlled game begins in a flight without them, and Escape opens the pause
   only after a script has opened one. `key` moves the focus as it does for a player, step twice before the next `menu`.
 - Without the environment variable `OPENYSF_CONFIG_DIR` headless and controlled games neither read nor write files of the user. Tests
@@ -423,6 +434,15 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   What is drawn once and stays (`_view_begin`) needs a `gpu_frame_split()` after it. Vertices of one frame go by `gpu_stream()`, and nobody waits for the GPU but `gpu_wait()`. Without a device buffers and textures are empty, and
   the simulation runs. A debug build panics at any mistake that SDL finds. Nothing is culled, some shipped models are open. A shader
   always gets a texture, `Canvas::white_texture` if there is none.
+- **WebGL**: `gpu.h` means the same in both files: the first row of a picture is the upper one, depth goes from 0 to 1. `tools/shaders` changes the GLSL for that. Nothing in a frame may ask
+  WebGL for something (`getParameter`, `getError`), the page stands still until the GPU has caught up, and sound cracks. All corners of a triangle have the same `flat` values, and
+  the first corner gives them. Shaders that belong together are in `PROGRAMS` of `web.cpp`, else the first picture with them comes late and a test fails.
+- **Page**: the browser calls the game for each picture, so nothing may wait or loop until something happens. There are no threads, sockets or `--dedicated`. `game_free()` never runs, so what has to be
+  kept is saved before, by `web_hidden()` too. `/config` is what the browser keeps, all other files are only in memory.
+  Two pages may be open at once: `saves_load()` only deletes what this one has seen.
+- **Touch**: buttons of `index.html` have the name of a function of `ctlassign.cfg` (`data-function`), or a key that nobody can change (`data-key`). They call
+  `input_function_press()` and `input_function_axis()`, which work beside the assigned keys. `input_release_all()` lets go of them. A control that gets hidden lets go before that. What they show comes from `web_state()`. `Input::uses_touch` leaves the
+  mouse free, and the mouse that browsers make of fingers is only for the menus. Menus scroll by a dragged finger, but a slider or a field to type in keeps it (`ShellUi::finger`).
 - **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
   friends, otherwise scripts can't control it. It never compares a key to do something in the game: that is a function in
   `BUTTON_FUNCTIONS` or `AXIS_FUNCTIONS`. To implement one that has no event yet, add a member to `Events` and put it there,
@@ -958,4 +978,6 @@ src/gpu.h:
   later.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
+- In a browser: sound is mixed between two pictures and comes 85 to 170 ms late, because a page without https has no other thread for it. The debug windows are of no use on a phone.
+  The first visit compiles the shaders for some seconds.
 - The menus have one language, and no map to choose a start position from.

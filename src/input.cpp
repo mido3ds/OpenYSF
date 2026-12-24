@@ -410,9 +410,9 @@ namespace sys {
 			if (shell_handle_event(world, event)) {
 				continue;
 			}
-			if ((event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which == SDL_TOUCH_MOUSEID)
-					|| (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.which == SDL_TOUCH_MOUSEID)) {
-				continue; // a finger is no stick, input_function_press() and input_function_axis() are for them
+			if (input.uses_touch && ((event.type == SDL_EVENT_MOUSE_MOTION && event.motion.which == SDL_TOUCH_MOUSEID)
+					|| (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.which == SDL_TOUCH_MOUSEID))) {
+				continue; // the page has a stick for fingers, input_function_press() and input_function_axis() are for them
 			}
 
 			if (event.type == SDL_EVENT_MOUSE_MOTION) {

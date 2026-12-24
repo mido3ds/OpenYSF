@@ -12,9 +12,13 @@ const element = id => document.getElementById(id);
 
 ///////////////////////////// messages /////////////////////////////
 
+const is_running = () => element("start").hidden;
+
 function show_error(text) {
 	console.error(text);
 	element("start").hidden = false;
+	Module.SDL3?.audioContext?.close(); // nobody else tells the engines to stop
+	document.exitPointerLock?.();
 	element("progress").hidden = true;
 	element("message").textContent = text;
 	element("reload").hidden = false;
@@ -22,8 +26,6 @@ function show_error(text) {
 		fetch("control/error", { method: "POST", body: element("start").innerText });
 	}
 }
-
-element("reload").addEventListener("click", () => location.reload());
 
 addEventListener("error", event => show_error(`OpenYSF has stopped: ${event.message}`));
 
@@ -41,8 +43,16 @@ function progress_show() {
 }
 
 async function download(name) {
+	const SILENCE = 20_000; // ms, a computer that sleeps doesn't say that it's gone
+	const silence = new AbortController();
+	let watch;
+	const heard = () => {
+		clearTimeout(watch);
+		watch = setTimeout(() => silence.abort(new Error("the server doesn't answer")), SILENCE);
+	};
 	try {
-		const response = await fetch(name, { cache: "no-cache" }); // asks if there is a newer one
+		heard();
+		const response = await fetch(name, { cache: "no-cache", signal: silence.signal }); // asks if there is a newer one
 		if (!response.ok) {
 			throw new Error(`the server says ${response.status}`);
 		}
@@ -50,6 +60,7 @@ async function download(name) {
 		const parts = [];
 		for (const reader = response.body.getReader();;) {
 			const { done, value } = await reader.read();
+			heard();
 			if (done) {
 				break;
 			}
@@ -63,6 +74,8 @@ async function download(name) {
 		return await new Blob(parts).arrayBuffer();
 	} catch (error) {
 		throw new Error(`OpenYSF couldn't load ${name}: ${error.message}. Load the page again to retry.`);
+	} finally {
+		clearTimeout(watch);
 	}
 }
 
@@ -115,8 +128,11 @@ globalThis.Module = {
 	game_has_begun: () => {
 		element("start").hidden = true;
 		touch_begin();
+		if (why_not_loaded) {
+			not_saved(why_not_loaded);
+		}
 		document.addEventListener("visibilitychange", visibility_changed);
-		document.addEventListener("pointerlockchange", () => document.pointerLockElement || Module.ccall("web_mouse_lost"));
+		document.addEventListener("pointerlockchange", () => document.pointerLockElement || !is_running() || Module.ccall("web_mouse_lost"));
 		if (query.has("fps")) {
 			fps_show();
 		}
@@ -131,17 +147,52 @@ function saves_load() {
 	const NAME = "saves";
 	FS.mkdirTree("/config");
 	FS.mount(IDBFS, { autoPersist: true }, "/config"); // writes each file there after it was closed
+	const sync = IDBFS.syncfs;
+	IDBFS.syncfs = (mount, populate, done) => sync(mount, populate, error => {
+		if (error && !populate) { // the disk may be full, and Emscripten tells nobody
+			not_saved(error);
+		}
+		done(error);
+	});
+	// Emscripten deletes all that this page doesn't have. Only what it had before was deleted here, another page may have saved the rest.
+	let known = new Set();
+	const reconcile = IDBFS.reconcile;
+	IDBFS.reconcile = (from, to, done) => {
+		if (from.type === "local") {
+			for (const path of Object.keys(to.entries)) {
+				if (!known.has(path) && !from.entries[path]) {
+					delete to.entries[path];
+				}
+			}
+		}
+		known = new Set(Object.keys(from.entries));
+		reconcile(from, to, done);
+	};
 	addRunDependency(NAME);
 	FS.syncfs(true, error => {
 		if (error) { // private windows may have none
-			Module.printErr(`nothing is saved, the browser doesn't want to: ${error.message ?? error}`);
+			why_not_loaded = error;
 			FS.unmount("/config");
 		}
 		removeRunDependency(NAME);
 	});
 }
 
+let why_not_loaded = null; // to tell when there is a game that can show it
+let has_told = false;
+
+function not_saved(error) {
+	if (has_told) {
+		return; // the game writes often
+	}
+	has_told = true;
+	Module.ccall("web_not_saved", null, ["string"], [error.message || String(error)]);
+}
+
 function visibility_changed() {
+	if (!is_running()) {
+		return;
+	}
 	if (document.hidden) {
 		Module.ccall("web_hidden");
 		Module.SDL3?.audioContext?.suspend();

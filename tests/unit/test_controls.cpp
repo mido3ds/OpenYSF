@@ -108,6 +108,13 @@ TEST_SUITE(test_finger_is_not_the_stick) {
 		sys::events_collect(world);
 	};
 	drag(SDL_TOUCH_MOUSEID);
+	mu_test(world.events.mouse_dx == 30 && world.events.fire_weapon); // the touch screen of a computer has nothing else to fly with
+
+	world.input.uses_touch = true; // the page has shown its controls
+	input_release_all(world);
+	events_clear_once(world.events);
+	sys::events_collect(world);
+	drag(SDL_TOUCH_MOUSEID);
 	mu_test(world.events.mouse_dx == 0 && world.events.mouse_dy == 0 && !world.events.fire_weapon);
 	drag(0);
 	mu_test(world.events.mouse_dx == 30 && world.events.mouse_dy == 20 && world.events.fire_weapon);

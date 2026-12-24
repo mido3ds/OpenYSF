@@ -167,6 +167,17 @@ extern "C" {
 		}
 	}
 
+	// what the user has saved is gone with the page
+	EMSCRIPTEN_KEEPALIVE void web_not_saved(const char* why) {
+		const auto text = mu::str_format("Nothing is saved, the browser doesn't want to: {}", why);
+		mu::log_error("{}", text);
+		if (shell_is_open(world->shell)) {
+			world->shell.error = text;
+		} else {
+			message_show(*world, text);
+		}
+	}
+
 	// Browsers give the mouse back when somebody presses Escape, and the game never sees that key. It also loses the mouse when it doesn't want it anymore.
 	EMSCRIPTEN_KEEPALIVE void web_mouse_lost() {
 		const bool wants_it = world->controlled || SDL_GetWindowRelativeMouseMode(world->sdl_window); // controlled games never have it
@@ -212,13 +223,19 @@ extern "C" {
 		static mu::Str out;
 		const auto* aircraft = world->camera.aircraft;
 		const auto mode = world->camera.mode;
+		const auto& instruments = world->instruments;
 		mu::Str digits; // of the rows of the menu that is open
 		for (const auto& row : menu_shown(*world).rows) {
-			digits += row[0];
+			const char digit = row[0]; // some rows only say something
+			const bool turns = instruments.menu_is_open && (digit == '7' || digit == '8'); // one holds these, see `turns` below
+			if (digit >= '0' && digit <= '9' && !turns) {
+				digits += digit;
+			}
 		}
 		out = mu::str_format(
-			R"({{"flying":{},"typing":{},"digits":"{}","view":"{}","replay":{},"destroyed":{},"throttle":{},"afterburner":{},"has_afterburner":{}}})",
+			R"({{"flying":{},"typing":{},"digits":"{}","turns":{},"view":"{}","replay":{},"destroyed":{},"throttle":{},"afterburner":{},"has_afterburner":{}}})",
 			!shell_is_open(world->shell), ImGui::GetIO().WantTextInput, digits,
+			instruments.menu_is_open && instruments.current != NavSource::ADF,
 			mode == CameraMode::Cockpit ? "cockpit" : mode == CameraMode::Chase ? "chase" : "",
 			world->replay.is_on, aircraft && aircraft->damage.destroyed && mission_may_respawn(*world),
 			aircraft ? aircraft->controls.throttle : world->vehicle.throttle,

@@ -799,7 +799,7 @@ TEST_SUITE(test_shell_search) {
 TEST_SUITE(test_shell_scrolls_by_finger) {
 	ShellTest test;
 	test.world.headless_size = {852, 393};
-	test.world.settings.ui_scale = 1.6f;
+	test.world.settings.ui_scale = 2; // the menu of a page is shorter, and has to scroll too
 	auto& io = ImGui::GetIO();
 	const auto content = [] {
 		for (auto* window : ImGui::GetCurrentContext()->Windows) {

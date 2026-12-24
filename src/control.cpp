@@ -757,6 +757,7 @@ static mu::Str _cmd_menu(World& world, const Args& args, mu::Str& out) {
 
 	_put(out, "screen", shell_screen_name(self.screen));
 	_put(out, "in_flight", self.in_flight);
+	_put(out, "error", self.error);
 	_open(out, "widgets", '[');
 	for (const auto& widget : shell_is_open(self) ? self.ui.widgets : mu::Vec<ShellWidget>()) {
 		_open(out, "", '{');

@@ -51,7 +51,11 @@
 				<div id="rudder"><i></i></div>
 			</div>
 			<div id="throttle"><i></i></div>
-			<div id="numbers"></div>
+			<div id="numbers">
+				<span id="digits"></span>
+				<button id="turn_left" data-function="ROTATEVORLEFT">Left</button>
+				<button id="turn_right" data-function="ROTATEVORRIGHT">Right</button>
+			</div>
 			<div id="replay">
 				<button data-key="Home">Begin</button>
 				<button data-key="X">Back</button>
@@ -70,10 +74,17 @@
 		<h1>OpenYSF</h1>
 		<p id="message">Loading</p>
 		<progress id="progress" max="1" value="0"></progress>
-		<button id="reload" hidden>Load again</button>
+		<button id="reload" onclick="location.reload()" hidden>Load again</button>
 	</div>
 	<div id="fps" hidden></div>
 	<noscript>OpenYSF needs JavaScript.</noscript>
-	<script type="module" src="page.js"></script>
+	<script>
+		function page_missing() { // the only thing that has to work without the other files
+			document.getElementById("message").textContent = "OpenYSF couldn't load its scripts. Load the page again to retry.";
+			document.getElementById("progress").hidden = true;
+			document.getElementById("reload").hidden = false;
+		}
+	</script>
+	<script type="module" src="page.js" onerror="page_missing()"></script>
 </body>
 </html>

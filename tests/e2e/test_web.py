@@ -2,10 +2,15 @@
 import os
 import shutil
 import tempfile
+import threading
+import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import harness
+import web_serve
 
 
 @unittest.skipUnless(os.environ.get("OPENYSF_WEB"), "OPENYSF_WEB isn't set, it's for a build with Emscripten")
@@ -94,6 +99,40 @@ class TestWeb(unittest.TestCase):
             harness.fixture_game(cut="open-ysf.wasm")
         self.assertIn("couldn't load open-ysf.wasm", str(caught.exception))
 
+    def test_says_that_the_server_is_silent(self):
+        # a computer that sleeps doesn't close its connections
+        hurry = "{ const wait = setTimeout; setTimeout = (does, time, ...rest) => wait(does, time / 20, ...rest); }"
+        with self.assertRaises(harness.GameError) as caught:
+            harness.fixture_game(silent="open-ysf.wasm", inject=hurry, timeout=15)
+        self.assertIn("couldn't load open-ysf.wasm: the server doesn't answer", str(caught.exception))
+        self.assertIn("Load again", str(caught.exception))
+
+    def test_says_that_its_own_script_did_not_arrive(self):
+        tell = """addEventListener("load", () => setTimeout(() => {
+            fetch("control/error", { method: "POST", body: document.querySelector("#start").innerText });
+        }, 300));"""
+        with self.assertRaises(harness.GameError) as caught:
+            harness.fixture_game(cut="touch.js", inject=tell, timeout=15)
+        self.assertIn("couldn't load", str(caught.exception))
+        self.assertIn("Load again", str(caught.exception))
+
+    def test_server_lets_nobody_keep_old_files(self):
+        # else an old script meets a new game after a build
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "page.js").write_text("1")
+            server = web_serve.Server(("127.0.0.1", 0), lambda *args: web_serve.Handler(*args, directory=directory))
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{server.server_port}/page.js"
+            with urllib.request.urlopen(url) as reply:
+                self.assertEqual(reply.headers["Cache-Control"], "no-cache")
+                since = reply.headers["Last-Modified"]
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(urllib.request.Request(url, headers={"If-Modified-Since": since}))
+            caught.exception.close()
+            self.assertEqual(caught.exception.code, 304, "nobody loads the same file twice")
+
 
 SAVES = {"OPENYSF_CONFIG_DIR": "/config/openysf"}
 HIDE = """((is_hidden) => {
@@ -169,7 +208,51 @@ class TestPage(unittest.TestCase):
             game.command("menu", "press", "Back")
             self.wait(game)
             self.assertEqual(self.options(game, "Sound")["Volume"], "30")
-            self.assertIn("nothing is saved", game.log())
+            self.assertIn("Nothing is saved", game.log())
+            self.assertIn("Nothing is saved", " ".join(game.state()["instruments"]["messages"]))
+
+    def test_full_disk(self):
+        full = "IDBObjectStore.prototype.put = () => { throw new DOMException('no room', 'QuotaExceededError'); };"
+        with harness.fixture_game(env=SAVES, inject=full) as game:
+            self.options(game, "Sound")
+            game.command("menu", "set", "Volume", "30")
+            game.step(2)
+            game.command("menu", "press", "Back")
+            self.wait(game)
+            self.assertIn("no room", game.log())
+            self.assertIn("no room", game.command("menu")["error"])
+
+            self.options(game, "Sound")
+            game.command("menu", "set", "Volume", "40")
+            game.step(2)
+            game.command("menu", "press", "Back")
+            self.wait(game)
+            self.assertEqual(game.log().count("Nothing is saved"), 1, "who has read it knows it")
+
+    def test_two_pages(self):
+        with harness.fixture_game(env=SAVES) as game:
+            def save(volume):
+                self.options(game, "Sound")
+                game.command("menu", "set", "Volume", volume)
+                game.step(2)
+                game.command("menu", "press", "Back")
+                self.wait(game)
+            save("30")
+            game.script("""new Promise((done, fail) => IDBFS.getDB("/config", (error, db) => {
+                const writes = db.transaction(["FILE_DATA"], "readwrite");
+                writes.objectStore("FILE_DATA").put({ timestamp: new Date(), mode: 0o100666, contents: new Uint8Array([1]) }, "/config/openysf/other.yfs");
+                writes.oncomplete = () => done(0);
+                writes.onerror = fail;
+            }))""")  # a flight that another page has saved
+            save("40")
+            game.reload()
+            self.assertEqual(sorted(game.script("FS.readdir('/config/openysf')")), [".", "..", "other.yfs", "settings.cfg"])
+            self.assertEqual(self.options(game, "Sound")["Volume"], "40")
+
+            game.script("FS.unlink('/config/openysf/other.yfs'), 0")  # it knows that one now, and may delete it
+            self.wait(game)
+            game.reload()
+            self.assertNotIn("other.yfs", game.script("FS.readdir('/config/openysf')"))
 
     def test_escape(self):
         # the browser takes the first one to give the mouse back, and the game never sees it
@@ -209,6 +292,25 @@ class TestPage(unittest.TestCase):
             game.command("help")
         self.assertIn("graphics", game.log())
         self.assertIn("Load again", game.log())
+
+    def test_silent_after_the_end(self):
+        # the engine would go on for ever, because nobody tells the mixer to stop
+        game = harness.fixture_game(headless=False)
+        self.addCleanup(game.close)
+        game.command("spawn", "TEST_PLANE")
+        game.step(2)
+        game.script(f"""(() => {{
+            const hide = {HIDE};
+            document.exitPointerLock = () => fetch("control/log", {{ method: "POST", body: "the mouse is free" }});
+            setTimeout(() => {{ hide(true); GL.currentContext.GLctx.getExtension("WEBGL_lose_context").loseContext(); }}, 200);
+            setTimeout(() => {{ hide(false); dispatchEvent(new Event("pointerup")); }}, 500);
+            setTimeout(() => fetch("control/log", {{ method: "POST", body: "sound: " + Module.SDL3.audioContext.state }}), 1000);
+        }})(), 0""")
+        end = time.monotonic() + 10
+        while "sound: " not in game.log() and time.monotonic() < end:
+            time.sleep(0.1)
+        self.assertIn("sound: closed", game.log())
+        self.assertIn("the mouse is free", game.log())
 
     def test_menus(self):
         not_here = {"Network play", "Players", "Exit", "Remember the window", "Limit the frame rate", "Frames in a second"}
@@ -388,6 +490,53 @@ class TestTouch(unittest.TestCase):
         self.wait()
         self.assertFalse(self.game.state()["menu"]["rows"])
         self.assertFalse(self.game.script("is_seen('#numbers')"))
+
+    def test_hidden_controls_are_let_go(self):
+        self.begin()
+        rounds = lambda: self.plane()["weapons"]["counts"]["GUN"]
+        self.do("finger('down', '#rudder', 0.1, 0.5, 1), finger('down', '[data-function=FIREWEAPON]', 0.5, 0.5, 2)")
+        self.assertLess(self.controls()["rudder"], -0.3)
+        self.do("tap('#more_button')")  # by the other hand
+        self.assertFalse(self.game.script("is_seen('#rudder')"))
+        self.assertFalse(self.game.script("document.querySelector('[data-function=FIREWEAPON]').classList.contains('down')"))
+        self.do("finger('move', '#rudder', 5, 0.5, 1)")
+        self.game.step(5)
+        self.assertAlmostEqual(self.controls()["rudder"], 0, delta=0.05)
+        before = rounds()
+        self.game.step(30)
+        self.assertEqual(rounds(), before)
+        self.do("tap('#more_button')")
+        self.assertEqual(self.game.script("document.querySelector('#rudder i').style.left"), "50%")
+
+    def test_stations_and_nobody(self):
+        self.begin()
+        numbers = "[...document.querySelectorAll('#numbers button')].filter(is_seen).map(button => button.textContent.trim())"
+
+        def tap_more(function):
+            self.do("tap('#more_button')")
+            self.wait()
+            self.do(f"tap('[data-function={function}]')")
+            self.wait()
+
+        for i in reversed(range(len(self.game.state()["aircraft"]))):
+            if i != self.index:
+                self.game.command("remove", i)
+        self.game.step(2)
+        tap_more("OPENRADIOCOMMMENU")
+        self.assertEqual(self.game.state()["menu"]["rows"], ["NOBODY"])
+        self.assertEqual(self.game.script(numbers), [])
+        tap_more("OPENVORMENU")
+        self.assertIn("NAV1", self.game.state()["menu"]["title"])
+        self.assertEqual(self.game.script(numbers)[-2:], ["Left", "Right"])
+        for _ in range(3):
+            tap_more("OPENVORMENU")
+        self.assertIn("HEADING BUG", self.game.state()["menu"]["title"])
+        self.assertEqual(self.game.script(numbers), ["Left", "Right"])
+        before = self.game.state()["instruments"]["heading_bug"]
+        self.do("finger('down', '[data-function=ROTATEVORRIGHT]')")
+        self.game.step(60)  # one goes on turning it as long as one holds it
+        self.do("finger('up', '[data-function=ROTATEVORRIGHT]')")
+        self.assertGreater((self.game.state()["instruments"]["heading_bug"] - before) % 360, 20)
 
     def test_crash_and_replay(self):
         self.begin()

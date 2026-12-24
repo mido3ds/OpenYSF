@@ -29,6 +29,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.path = ("/" + PAGE if path == "/" else path) + mark + query
         super().do_GET()
 
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")  # ask each time if there is a newer one, else old scripts meet a new game after a build
+        super().end_headers()
+
     def list_directory(self, path):
         self.send_error(404)
 

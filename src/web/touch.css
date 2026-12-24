@@ -174,7 +174,11 @@
 	width: auto;
 }
 
-#numbers button {
+#digits {
+	display: contents;
+}
+
+#digits button {
 	min-width: var(--unit);
 	font-size: 1.5em;
 }
