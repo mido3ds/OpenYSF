@@ -105,7 +105,7 @@ struct Events {
 
 	// happened once: stay set until the camera handles them
 	bool cockpit_cycle; // cockpit, then the external cameras of the aircraft
-	bool outside_cycle; // chase, fixed point, variable point
+	bool outside_cycle; // chase, with Shift fixed point, variable point
 	bool outside_angle_toggle; // orbit, or the same from a fixed angle
 	bool outside_relative;     // orbit
 	bool computer_cycle;       // from another aircraft to the player
@@ -386,8 +386,14 @@ void ground_obj_damage(World& world, int index, float damage, DamageCause cause,
 // It's loaded and stands there when this returns.
 void aircraft_respawn(World& world, int index);
 
-// Move a destroyed aircraft by one simulation step: it falls, slides and stays there.
+// Move a destroyed aircraft by one simulation step: it flies on until it hits something, and goes no further than that.
 void aircraft_wreck_advance(World& world, int index);
+
+// It ran into something, and falls straight down from where it is.
+void aircraft_wreck_stop(Aircraft& self);
+
+// The aircraft of the event came down in water, where nothing explodes or burns.
+bool damage_is_in_water(const World& world, const DamageEvent& event);
 
 // m/s, where the air goes to at a point of the world, with turbulence. What flies must use it and not World::wind.
 glm::vec3 wind_at(const World& world, const glm::vec3& pos);

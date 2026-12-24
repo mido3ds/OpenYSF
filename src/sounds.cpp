@@ -23,7 +23,7 @@ static const AudioBuffer* _sound(const World& world, mu::StrView name) {
 }
 
 static void _play(World& world, mu::StrView name, const AudioSource& source) {
-	if (const auto* sound = _sound(world, name)) {
+	if (const auto* sound = _sound(world, name); sound && !shell_shows_demo(world)) {
 		audio_device_play(world.audio_device, *sound, source);
 	}
 }
@@ -143,11 +143,11 @@ static void _damage_sound(World& world, const DamageEvent& event) {
 		_play(world, event.is_aircraft && event.index == player_index(world) ? "damage" : "hit",
 			_source_at(event.position, event.velocity, 0.7f, NEAR_HIT));
 		break;
-	case DamageEventKind::DESTROYED:
-		_play(world, "blast", _source_at(event.position, {}, 1, NEAR_EXPLOSION));
+	case DamageEventKind::DESTROYED: // no file sounds like a splash
+		_play(world, damage_is_in_water(world, event) ? "hit" : "blast", _source_at(event.position, {}, 1, NEAR_EXPLOSION));
 		break;
 	case DamageEventKind::WRECK_LANDED:
-		_play(world, "blast2", _source_at(event.position, {}, 1, NEAR_EXPLOSION));
+		_play(world, damage_is_in_water(world, event) ? "hit" : "blast2", _source_at(event.position, {}, 1, NEAR_EXPLOSION));
 		break;
 	}
 }
@@ -219,7 +219,9 @@ namespace sys {
 	void sounds_update(World& world) {
 		DEF_SYSTEM
 
-		audio_device_volume_set(world.audio_device, world.settings.sound ? world.settings.volume : 0);
+		// nothing at all is heard behind the main menu, also not the end of what the last flight has played
+		const bool is_silent = !world.settings.sound || shell_shows_demo(world);
+		audio_device_volume_set(world.audio_device, is_silent ? 0 : world.settings.volume);
 
 		const auto& camera = world.camera;
 		audio_device_listener_set(world.audio_device, AudioListener {
@@ -230,11 +232,13 @@ namespace sys {
 		});
 
 		mu::Vec<AudioLoop> loops(mu::memory::tmp());
-		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
-			_aircraft_loops(world, i, loops);
-			_aircraft_changes(world, world.aircrafts[i]);
+		if (!shell_shows_demo(world)) {
+			for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+				_aircraft_loops(world, i, loops);
+				_aircraft_changes(world, world.aircrafts[i]);
+			}
+			_wind_loop(world, loops);
 		}
-		_wind_loop(world, loops);
 		audio_device_loops_set(world.audio_device, loops);
 
 		for (const auto& event : world.damage_events) {

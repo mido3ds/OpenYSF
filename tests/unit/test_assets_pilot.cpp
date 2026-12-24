@@ -147,3 +147,29 @@ TEST_SUITE(test_assets_pilot_traffic) {
 	}
 	mu_test(flew >= 2);
 }
+
+// what flies behind the main menu, over each scenery. The first start of ATOLL is in a hall inside of a mountain
+TEST_SUITE(test_assets_pilot_demo) {
+	TEST_NEEDS_ASSETS();
+	for (const auto& [name, scenery_template] : scenery_templates_from_dir(assets_path("scenery"))) {
+		World world {};
+		signal_listen(world.signals.scenery_loaded); // aircrafts
+		signal_listen(world.signals.scenery_loaded); // ground objects
+		world.aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
+		world.ground_obj_templates = ground_obj_templates_from_dir(assets_path("ground"));
+		world.scenery = scenery_new(scenery_template);
+		sim_load(world);
+		flight_demo_begin(world, "F-18E_SUPERHORNET", 2);
+		const float altitude = -world.aircrafts[0].translation.y;
+		int wrecks = 0, seconds = 0;
+		for (; seconds < 10 && wrecks == 0; seconds++) {
+			for (int i = 0; i < 60; i++) {
+				sim_advance(world, SIM_DT);
+			}
+			memory_reset_tmp();
+			wrecks = std::count_if(world.aircrafts.begin(), world.aircrafts.end(), [](const auto& aircraft) { return aircraft.damage.destroyed; });
+		}
+		fmt::print(stderr, "{} from {:.0f} m, {} wrecks after {} s\n", name, altitude, wrecks, seconds);
+		mu_test(world.aircrafts.size() >= 3 && wrecks == 0);
+	}
+}

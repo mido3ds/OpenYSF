@@ -43,5 +43,6 @@ void sub_window_menu_choose(World& world) {
 		self.is_open = true;
 		self.menu_is_open = false;
 		self.events.*ITEMS[digit - 1].event = true;
+		self.events.cycle_backward = world.events.cycle_backward;
 	}
 }

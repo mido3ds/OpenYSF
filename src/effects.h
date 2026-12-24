@@ -76,7 +76,6 @@ struct AircraftEffects {
 	uint32_t vapor_trails[2], fire_trail;
 
 	float burning;  // seconds since it was destroyed
-	bool is_in_water;
 };
 
 // Continue a trail to where its source is now. Call it in each simulation step, and set `end` to 0 when the source stops.

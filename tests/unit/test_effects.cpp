@@ -202,6 +202,39 @@ TEST_SUITE(test_effects_events) {
 	mu_test(effects_count_particles(world) == 0);
 }
 
+// no explosion, no flames, and what burns already goes out
+TEST_SUITE(test_effects_no_fire_in_water) {
+	for (const bool was_shot : {false, true}) {
+		World world {};
+		fixture_world_init(world);
+		_step(world, 1);
+		world.scenery.root_fld.default_area = AreaKind::WATER;
+		auto& plane = world.aircrafts[0];
+		plane.controls.gear = {0, 0};
+		plane.translation = {0, -200, 0};
+		plane.velocity = {0, 60, 60};
+		if (was_shot) {
+			_step(world, 1); // it stood on the ground before
+			aircraft_damage(world, 0, 1000, DamageCause::WEAPON, plane.translation);
+			_step(world, 60);
+			mu_test(_count_glowing(world) > 0);
+		}
+		int glowing = 0;
+		for (int i = 0; i < 20 * 60 && !aircraft_has_crashed(plane); i++) {
+			glowing = was_shot ? 0 : std::max(glowing, _count_glowing(world));
+			_step(world, 1);
+		}
+		mu_test(plane.crash.wreck == Wreck::IN_WATER && glowing == 0);
+		mu_test(effects_count_particles(world) > 10); // the splash
+		mu_test(was_shot || _count_glowing(world) == 0);
+		for (int i = 0; i < 60 * 60; i++) {
+			_step(world, 1);
+			mu_test((was_shot && i < 2 * 60) || _count_glowing(world) == 0); // the last flames live for a moment
+		}
+		mu_test(effects_count_particles(world) == 0);
+	}
+}
+
 TEST_SUITE(test_effects_sparks_end_at_the_ground) {
 	World world {};
 	fixture_world_init(world);

@@ -4,6 +4,7 @@
 
 #include <glm/common.hpp>
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include <mu/utils.h>
@@ -47,9 +48,11 @@ struct LandMap {
 	// what the pictures at sea level have, the last one is on top
 	struct Shape {
 		LandTriangle triangle;
-		bool is_land; // or water
+		bool is_land;   // or water, also a strip whose color changes from one to the other
+		glm::vec3 land; // how much of it is land at a, b and c, what is less than half between them is water
 	};
 	mu::Vec<Shape> shapes;
+	mu::Vec<LandTriangle> paved; // of all other pictures: runways, roads, and grass between them
 
 	// Triangles in the world, the last one is on top: land of the pictures at sea level, and what of the terrains is above the sea.
 	struct Vertex {
@@ -71,6 +74,9 @@ void land_map_free(LandMap& self);
 
 // where in the files is what somebody sees at this place
 glm::vec2 land_map_in_file(const LandMap& self, glm::vec2 at);
+
+// if one sees water at a place in the files. Not all of them say it by an area
+bool land_map_shows_water(const LandMap& self, glm::vec2 in_file);
 
 // LandMap::Cell::allowed at a place in the files, 0 to 1
 float land_map_allowed(const LandMap& self, glm::vec2 in_file);

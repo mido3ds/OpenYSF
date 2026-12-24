@@ -184,6 +184,24 @@ TEST_SUITE(test_replay_shows_a_crash_and_the_next_try) {
 	mu_test(effects_count_particles(world) == 0);
 }
 
+TEST_SUITE(test_replay_shows_a_wreck_stop) {
+	World world {};
+	_flight_init(world);
+	auto& self = world.aircrafts[0];
+	self.translation.y = -30;
+	self.velocity = {0, 40, 100};
+	_fly(world, 5);
+	mu_test(self.damage.destroyed && self.crash.wreck == Wreck::LIES);
+	const auto place = self.translation;
+
+	mu_test(replay_start(world));
+	mu_test(self.crash.wreck == Wreck::FLIES && !self.damage.destroyed);
+	sim_advance(world, 4);
+	mu_test(self.crash.wreck == Wreck::LIES && glm::distance(self.translation, place) < 0.1f);
+	replay_stop(world);
+	mu_test(self.crash.wreck == Wreck::LIES);
+}
+
 TEST_SUITE(test_replay_forgets_the_begin) {
 	World world {};
 	_flight_init(world);

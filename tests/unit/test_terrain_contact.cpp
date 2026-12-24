@@ -95,7 +95,7 @@ TEST_SUITE(test_terrain_landing_on_plateau) {
 }
 
 // 60 degrees up to the east from x=0, as mountains are
-TEST_SUITE(test_terrain_wreck_stays_below_the_summit) {
+TEST_SUITE(test_terrain_wreck_stays_on_the_slope) {
 	World world {};
 	auto& self = _in_hills(world, {-100, -300, 3000}, {200, 0, 0});
 	auto mountain = std::move(world.scenery.root_fld.terr_meshes[0]); // the slope of the file, 100 x 200 m
@@ -109,15 +109,16 @@ TEST_SUITE(test_terrain_wreck_stays_below_the_summit) {
 	const auto slope = scenery_surface_at(world.scenery, 200, 3000);
 	mu_test(std::abs(slope.y + 340) < 20 && slope.normal.y > -0.6f);
 
-	float highest = 0;
+	glm::vec3 hit {};
 	for (int i = 0; i < 60 * 60; i++) {
 		sim_advance(world, SIM_DT);
-		highest = std::min(highest, self.translation.y);
+		hit = aircraft_has_crashed(self) && hit == glm::vec3{} ? self.translation : hit;
 		mu_test(_above_ground(world, self) > -3);
 	}
 	mu_test(self.damage.destroyed && self.damage.cause == DamageCause::GROUND);
-	mu_test(highest > -330);
-	mu_test(self.translation.y > -20 && self.velocity == glm::vec3{}); // slid down to the plain
+	mu_test(hit.y > -330 && hit.y < -100);
+	mu_test(glm::length(glm::vec2(self.translation.x - hit.x, self.translation.z - hit.z)) < 0.01f);
+	mu_test(std::abs(self.translation.y - hit.y) < 15 && self.velocity == glm::vec3{}); // fell over there
 }
 
 // BASEELV: y=0 is that high above the sea

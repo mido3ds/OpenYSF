@@ -370,13 +370,22 @@ void flight_demo_begin(World& world, const mu::Str& aircraft, int num_wingmen) {
 	}
 
 	constexpr float ALTITUDE = 700, SPEED = 110; // m above the ground, m/s if the file doesn't know the cruise
+	constexpr float NEAR = 4000; // m, pilots see mountains in their way, but no ground objects
 	const auto* first = world.scenery.start_infos.empty() ? nullptr : &world.scenery.start_infos[0];
 	StartInfo start { .throttle = 0.7f, .landing_gear_is_out = false };
 	if (first) {
 		start.position = first->position;
 		start.attitude.x = first->attitude.x;
 	}
-	start.position.y = scenery_surface_at(world.scenery, start.position.x, start.position.z).y - ALTITUDE;
+	const glm::vec2 place {start.position.x, start.position.z};
+	float ground = scenery_surface_at(world.scenery, place.x, place.y).y;
+	for (const auto& obj : world.ground_objs) { // above all of them, the first start of ATOLL is in a hall inside of a mountain
+		const auto box = aabb_transform(obj.initial_aabb, local_euler_angles_matrix(obj.angles, obj.translation));
+		if (glm::distance(place, glm::clamp(place, {box.min.x, box.min.z}, {box.max.x, box.max.z})) < NEAR) {
+			ground = std::min(ground, box.min.y);
+		}
+	}
+	start.position.y = ground - ALTITUDE;
 	start.speed = SPEED;
 	const auto dat = datmap_from_dat_file(aircraft_template->dat);
 	datmap_get_floats(dat, "REFVCRUS", {&start.speed});

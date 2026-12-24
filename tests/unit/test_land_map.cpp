@@ -47,6 +47,45 @@ TEST_SUITE(test_land_map_bends_coasts) {
 	}
 }
 
+// Some files draw a sea and have no word about it, or say that it's land: what one sees counts.
+TEST_SUITE(test_land_map_water_is_what_one_sees) {
+	Scenery scenery {};
+	auto& field = scenery.root_fld;
+	field.ground_color = {0, 0, 160 / 255.0f};
+	field.transformation = glm::mat4(1);
+	Picture2D picture { .translation = {}, .rotation = {} };
+	const auto add = [&](float size, glm::vec3 color, bool is_land) {
+		picture.primitives.push_back(Primitive2D {
+			.kind = Primitive2D::Kind::TRIANGLES, .color = color, .is_land = is_land,
+			.vertices = {{-size, -size}, {size, -size}, {size, size}, {-size, -size}, {size, size}, {-size, size}},
+		});
+	};
+	add(3000, {0, 0.5f, 0}, true);             // an island
+	add(1000, {0, 0, 0.6f}, true);             // with a lake
+	picture.primitives.push_back(Primitive2D { // and a road that goes out to the sea
+		.kind = Primitive2D::Kind::TRIANGLES, .color = {0.3f, 0.3f, 0.3f}, .is_land = false,
+		.vertices = {{-10, -9000}, {10, -9000}, {10, 0}, {-10, -9000}, {10, 0}, {-10, 0}},
+	});
+	field.pictures.push_back(picture);
+	const auto area_at = [&](float x, float z) { return scenery_surface_at(scenery, x, z).area; };
+	mu_test(area_at(9000, 9000) == AreaKind::NOAREA); // there is no map yet
+
+	land_map_make(scenery.land_map, {&field}, {}, [&](glm::vec2) { return field.default_area; });
+	mu_defer(land_map_free(scenery.land_map));
+	mu_test(area_at(9000, 9000) == AreaKind::WATER && area_at(-4000, 0) == AreaKind::WATER);
+	mu_test(area_at(300, 300) == AreaKind::WATER);
+	mu_test(area_at(2000, 0) == AreaKind::NOAREA);
+	mu_test(area_at(0, -8000) == AreaKind::NOAREA && area_at(0, -500) == AreaKind::NOAREA);
+
+	field.default_area = AreaKind::LAND;
+	mu_test(area_at(9000, 9000) == AreaKind::WATER && area_at(300, 300) == AreaKind::WATER);
+	mu_test(area_at(2000, 0) == AreaKind::LAND && area_at(0, -8000) == AreaKind::LAND);
+	field.default_area = AreaKind::NOAREA;
+	field.ground_color = {0.5f, 0.5f, 0}; // a desert
+	land_map_make(scenery.land_map, {&field}, {}, [&](glm::vec2) { return field.default_area; });
+	mu_test(area_at(9000, 9000) == AreaKind::NOAREA && area_at(300, 300) == AreaKind::WATER);
+}
+
 // What of the pictures of the files is land or water, and what is a picture on top of that.
 TEST_SUITE(test_land_map_primitives) {
 	World world {};

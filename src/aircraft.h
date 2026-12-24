@@ -280,6 +280,7 @@ struct Aircraft {
 		mu::Vec<glm::vec3> points;     // vertices of collision_model, each of them once
 		float speed_max;               // m/s through the air that breaks it
 		bool was_on_ground;            // at the end of the last step, for a wreck too
+		Wreck wreck;                   // only if it's destroyed
 	} crash;
 
 	// the ship or bridge that the wheels are on, -1 if they are on the ground or in the air, see GroundSurface::deck
@@ -356,6 +357,12 @@ void aircraft_begin_in_the_air(Aircraft& self, float air_density);
 
 // at least one wheel pressed on the ground or a deck in the last simulation step, or the belly if the wheels are up
 inline bool aircraft_on_ground(const Aircraft& self) { return self.forces.ground > 0; }
+
+// parts of a landing gear that is folded more than that don't carry the aircraft
+constexpr float GEAR_CARRIES = 0.5f;
+
+// It's destroyed and has hit land, water, a building or a tree. False as long as a wreck flies on.
+inline bool aircraft_has_crashed(const Aircraft& self) { return self.damage.destroyed && self.crash.wreck != Wreck::FLIES; }
 
 // metres above the ground, ground_y: GroundSurface::y under the aircraft
 inline float aircraft_altitude(const Aircraft& self, float ground_y) { return ground_y - self.translation.y; }
