@@ -11,13 +11,14 @@ THRMILIT  18720lb     # combat thrust, as in all rows of the table [1] page 4 (p
 FUELMILI  1.55kg      # 0.659 lb/(lbf h) [1] page 3 (pdf page 4)
 REFVCRUS  456kt       # mean of a flight, 21,201 lb at its begin [1] page 4 (pdf page 5)
 REFACRUS  36000ft     # where the weight here needs the same lift. The source has 40,400 ft and climbs as it gets lighter [1] page 4 (pdf page 5)
-REFTCRUS  0.849       # Fitted to tests/realism/first.txt
+REFTCRUS  0.848       # Fitted to tests/realism/first.txt
 REFVLAND  163.5kt     # 154 kt at 18,500 lb, for the full tank here [2] page 10-20 (pdf page 362)
 REFAOALD  10deg       # [2] page 11-29 (pdf page 411)
-REFTHRLD  0.393       # Fitted to tests/realism/first.txt
-CRITAOAP  20.4deg     # Fitted to tests/realism/first.txt. The source has 18.5 [2] page 11-18 (pdf page 400)
-CLBYFLAP  0.0667      # Fitted to tests/realism/first.txt [1] page 4 (pdf page 5); [1] page 4 (pdf page 5)
+REFTHRLD  0.422       # Fitted to tests/realism/first.txt
+CRITAOAP  18.5deg     # [2] page 11-18 (pdf page 400)
+MXIPTAOA  21.5deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.0337      # Fitted to tests/realism/first.txt [1] page 4 (pdf page 5); [1] page 4 (pdf page 5)
 MXIPTROL  120deg      # [2] page 2-40 (pdf page 118)
-CRITSPED  275m/s      # Fitted to tests/realism/first.txt
+CRITSPED  272m/s      # Fitted to tests/realism/first.txt
 MAXSPEED  535kt       # at 30,000 ft, 574 at the sea [1] page 4 (pdf page 5)
 REFLNRWY  1420ft      # at 13,919 lb [1] page 4 (pdf page 5)

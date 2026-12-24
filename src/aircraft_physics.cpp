@@ -60,9 +60,12 @@ float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, floa
 	if (airspeed >= c.wave_speed_to && c.wave_speed_to > 0) {
 		zero = c.wave_max;
 		if (self.is_realistic) {
-			// and faster than MAXSPEED it grows again, else the air that rams into the inlets would push some even further
+			// And faster than MAXSPEED it grows again, else the air that rams into the inlets would push some even further. Who doesn't get
+			// faster than sound has the worst of the waves still before him, a B747 would reach Mach 1.03 without that.
+			// shortcut: both are guessed
+			const float growth = c.wave_speed_to < c.wave_speed_end ? 2 : 10;
 			zero = glm::mix(c.wave_max, c.wave_end, _ramp(airspeed, c.wave_speed_to, c.wave_speed_end))
-				* std::pow(std::max(airspeed / c.wave_speed_end, 1.0f), 2.0f);
+				* std::pow(std::max(airspeed / c.wave_speed_end, 1.0f), growth);
 		}
 	} else if (airspeed > c.wave_speed_from && c.wave_speed_to > 0) {
 		// the force grows evenly, so there is one speed for each throttle setting

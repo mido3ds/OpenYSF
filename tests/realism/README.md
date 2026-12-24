@@ -30,9 +30,12 @@ a type needs at least three of these. What no source has is left out.
 | `load` | `g` | most that it holds without getting slower or lower, at that speed |
 | `turn` | `dps` | the same as a rate, in degrees per second |
 | `fuel` | `lb/h`, `kg/h` or `kg/s` | in level flight at that speed |
+| `aoa` | `deg` | angle of attack in level flight at that speed, without what the engine lifts |
+| `roll` | `dps` | how fast it rolls at that speed, with the stick all the way at its side |
 
 - Weights are in `lb`, `kg` or `t`, lengths in `ft` or `m`, speeds in `kt`, `mph`, `km/h` or `m/s`, and `M` is the Mach number at that altitude. All
   speeds are true airspeeds, so convert indicated ones, and say from what.
 - Configurations: `clean`, `takeoff` (flaps down), `landing` (flaps and gear down), `flap=<0 to 1>`, `ab` (with afterburner), `power=<0 to 1>` (part of
-  all the engine can do). Several are joined by a comma.
+  all the engine can do), and for a `run` `nose=<degrees>`, the angle of attack that its pilots take off with if a source has it, else it's 15 at most. Several
+  are joined by a comma.
 - The air is that of the standard atmosphere without wind.

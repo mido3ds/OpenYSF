@@ -80,6 +80,10 @@ The reference values stay what the wings are made of: `_aircraft_fit_coeffs()` s
 corrected type has all of `REFVCRUS`, `REFACRUS`, `REFTCRUS`, `REFVLAND`, `REFAOALD`, `REFTHRLD`, `WINGAREA` and `WEIGHCLN` from the same
 kind of source, or none of them. Half of them real and half not would make a wing that nothing has.
 
+No key has the angle of attack in the cruise. With the switch off it's 0. That is right for the fast and low cruise of the original files, but from a real one,
+slow and high, all that is faster or lower would be flown with the nose far below the flight path, and the gun would point there. So with the switch on it's as much
+less than `REFAOALD` as a wing of that span needs for the difference in lift, by Helmbold's equation, and between 0 and 5 degrees.
+
 The 88 original files are 72 types, without the variants: ten more F-15, and one more each of F-16, F-18C, F-4E, Hawk, U-125 and UH-60. The first ten
 prove the method: F-16C, F-15C, A-10A, MiG-21, AV-8B, P-51, Spitfire, Cessna 172R, B747 and C-130. The others follow in the same pull request.
 
@@ -100,17 +104,19 @@ prove the method: F-16C, F-15C, A-10A, MiG-21, AV-8B, P-51, Spitfire, Cessna 172
   cruise. Both reference points stay what they are. In the cruise at most half of the drag is by lift, because nobody cruises slower than at his best glide.
 - **Drag** near the speed of sound grows by Mach number and not by speed. It's highest at Mach 1.1, and after that it goes evenly to what the engine can
   overcome at `MAXSPEED`. If it grew until `MAXSPEED` an F-16 would fly Mach 1.3 without its afterburner. `CRITSPED` and a subsonic `MAXSPEED` count at the altitude
-  of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for.
+  of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for. Beyond a subsonic `MAXSPEED` it grows by the 10th power of the Mach number,
+  because in the thick air below its cruise the engines of a B747 would push it to Mach 1.03. What breaks an aircraft is the same Mach number at every altitude then,
+  so nobody breaks in level flight.
 - **Fuel** burns by the thrust that the engine makes, `FUELMILI / THRMILIT` for each newton, and not less than at idle, which is 10% of `FUELMILI`. So who flies high
   flies far. Each newton costs more the faster it flies: 1.7 times as much at Mach 0.8 for a high-bypass engine and 1.3 times for the others, as in the
   engine databank of the ICAO. The afterburner burns `FUELABRN` more.
 - **Spool-up**: a jet needs 5 seconds from idle to full power and is slowest near idle, which is what 14 CFR 33.73(b) allows. A piston engine follows at once, a
-  turboprop needs 2. The afterburner lights when the engine is at 80%, and all of it burns after 4 seconds. This replaces `ENGINE_PROPELLERS_RESISTENCE`, but
-  not yet for helicopters.
+  turboprop needs 2. The afterburner lights when the engine is at 80%, and all of it burns after 4 seconds. One sees and hears it from
+  then on. This replaces `ENGINE_PROPELLERS_RESISTENCE`, but not yet for helicopters.
 - **Loads**: the springs and the roll of `_turn()` get weaker by what fuel and weapons add to the inertia. What hangs far out on the wings
   counts more for the roll. `aircraft_turning()` knows that, for the physics and for the pilots.
 - **Roll**: below the speed where the wings reach the allowed g, the rate goes with the airspeed, because a full aileron makes the same spiral
-  through the air at any speed. `MXIPTROL` is what it is at that speed.
+  through the air at any speed. `MXIPTROL` is what it is at that speed, so a rate that is published for a slower one is converted.
 
 ## Stall and spin
 
@@ -128,7 +134,8 @@ holds. The new part begins there.
   trainers and light aircraft.
 - `_trim_follow()` does nothing while the wings are stalled. Else it would pull the stick back for the player and hold him in the spin.
 - **Who can stall**: 80 of the 88 original files let the stick go beyond the stall (`MXIPTAOA` above `CRITAOAP`). Our file of a type with a
-  limiter has `MXIPTAOA` below it. No new key is needed, and an F-16 doesn't spin by the stick alone.
+  limiter has `MXIPTAOA` below it. No new key is needed, and an F-16 doesn't spin by the stick alone. The others have it 3 degrees above as in the original
+  files, because a key is always the whole stick, and who holds it in the take-off run would never get off the ground if he stalled deeper.
 - **Buffet** goes from 0 to 1 between 80% of the critical angle and the stall. The view from the cockpit shakes by it and a rumble gets louder, which
   `audio_buffer_*()` makes as it makes the wind. It's in `ReplayAircraft`, so that a replay shakes too. `Settings::buffet_shake` turns off the
   shaking only, it's the user's own and not the server's. Other views never shake.
@@ -182,6 +189,7 @@ missions that start it in a hover have to cope with that.
 They already ask the flight model what an aircraft can do (`aircraft_stall_speed()`, `aircraft_calc_thrust()`), so much follows by itself. What has to change:
 
 - `pilot_steer()` counts on the springs of `_turn()`. It has to know that they are weaker with loads, and that the roll depends on the speed.
+- Who pulls up from a dive has to begin earlier in a big aircraft, whose nose follows the stick seconds later.
 - It adds the rudder against the pull of the propeller, and keeps the stick below the stall in gusts too.
 - Pilots who wait for thrust have to give throttle earlier, most of all in a landing that goes wrong and in a formation.
 - `Pilot::returns_to_base` and the fuel for that have to fit the real consumption.
@@ -201,8 +209,9 @@ Retuning them is the largest risk of all this. A pilot never gets other physics 
   within two more. With a limiter the stick alone never stalls it.
 - `test_assets_realism.cpp`, with the original files: a table of what each type can do, with its weight, altitude and source. Tested are the stall speed, the top
   speed at its best altitude, the first climb and the run to take off. The sustained turn of fighters and the top speed at the sea are tested where there is a source. Of
-  helicopters it's the top speed, the climb and the highest hover. All within 10%. A number that no public source has is left out with a comment, and
-  a type with fewer than three isn't done. The numbers are in `tests/realism/`, one or more files that the test reads when it runs, see the README there.
+  helicopters it's the top speed, the climb and the highest hover. How fast it rolls and its angle in level flight are tested where a source has
+  them too. All within 10%. A number that no public source has is left out with a comment, and a type with fewer than three isn't done. The numbers are in
+  `tests/realism/`, one or more files that the test reads when it runs, see the README there.
 - **Missions**: `test_assets_winning` has to win what it wins today. If it doesn't, the pilots change and not the missions.
 - **Network**: a client whose own switch is off flies realistically with a server that has it on, and has his own setting again after that.
 - **Speed**: a step of the simulation with 20 aircraft takes at most 1.3 times as long in a Release build.
@@ -227,7 +236,12 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
 
 - Whether public sources have enough for the rarer types, such as T-2, AMX, MU-2 and G4M.
 - How to get the fuel of a cruise right. The three classes of engines are enough for what an aircraft can do, once A-10 and S-3 have a name in the list, but
-  not for that: an F-15 and an A-10 burn within 10% of what is published, an F-16 18% more, an AV-8B 41% and a MiG-21 64% more, a B747 20% and a C-130 31% less.
+  not for that: an F-15 and an A-10 burn within 10% of what is published, an F-16 19% more, an AV-8B 41% and a MiG-21 64% more, a B747 21% and a C-130 31% less.
+  Piston engines have only one consumption too, so a P-51 burns 39% more and a Spitfire 17% less.
+- How to make the thrust without afterburner fall faster with the altitude. The formula is up to a quarter off for an F100, and an F-15 without afterburner is 16%
+  too fast at 30,000 ft. With a drag that is right there it would be too slow near the sea.
+- How to tell ailerons that get heavy from others. A Spitfire rolls best at 200 mph and half as fast at 390, but `MXIPTROL` is for all speeds above the one where
+  the wings reach the allowed g. So it's 30% too slow below that and more than twice too fast in a dive. A P-51 fits.
 - How well the reach of the rotor in the models fits. AH-1 and AH-64 give 6.6 and 6.3 m. In UH-60 and V-107 the blades are children of the
   hub, which nobody has measured yet.
 - How it feels. Tests can't tell, somebody has to fly it.

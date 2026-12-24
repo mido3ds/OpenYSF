@@ -449,11 +449,36 @@ TEST_SUITE_REALISTIC(test_realism_drag) {
 	}
 	mu_test(drag(0) > drag(no_lift));
 
+	// The stick decides by the angle, so the one of the cruise has to be right too: as much less than REFAOALD as a wing with that span needs.
+	const float force = 0.5f * air_density_at(5000) * cruise_speed * cruise_speed * self.wing_area;
+	const auto level_aoa = [&](const Aircraft& other, float force, float engine_carries = 0) {
+		const float at_0 = aircraft_calc_lift_coeff(other, 0);
+		return ((weight - engine_carries) / force - at_0) / (aircraft_calc_lift_coeff(other, 1) - at_0);
+	};
+	World spread_world {}; // 5 m from the middle to the tip above, CLBYFLAP 0.5
+	const auto& spread = _flying_with(spread_world, "aircraft/jet.dat", "VAPORPO1 8m 0m -1m\nCLBYFLAP 0\nREFAOALD 14deg");
+	mu_test(_near(spread.cl_consts.slope, glm::radians(6.2832f * 5.12f / (2 + std::sqrt(5.12f * 5.12f + 4))), 0.01f)); // the engine carries a bit too
+	const float cruise_aoa = level_aoa(spread, force);
+	mu_test(cruise_aoa > 0.5f && cruise_aoa < 5 && level_aoa(spread, 4 * force) > -3); // twice as fast, and the nose isn't far below its way
+
+	// nobody lifts so much with so few degrees, or needs so many
+	for (const auto& [line, aoa] : {std::pair{"REFAOALD 4deg", 0.0f}, {"REFAOALD 40deg", 5.0f}, {"REFAOALD 1e20deg", 5.0f}}) {
+		World other_world {};
+		auto& other = _flying_with(other_world, "aircraft/jet.dat", line);
+		const float thrust = aircraft_calc_thrust(other, 0.8f, false, cruise_speed, air_density_at(5000));
+		mu_test(std::abs(level_aoa(other, force, thrust * std::sin(glm::radians(aoa))) - aoa) < 0.01f);
+		other.controls.throttle = 1;
+		for (int i = 0; i < 300; i++) {
+			sys::_aircrafts_apply_physics(other_world);
+		}
+		mu_test(!other.is_lost && aircraft_airspeed(other) > 100);
+	}
+
 	// nobody cruises slower than at his best glide, where half of the drag is by lift. More than that doesn't fit, whatever the landing needs
 	World draggy_world {};
 	const auto& draggy = _flying_with(draggy_world, "aircraft/jet.dat", "REFTCRUS 0.3\nREFTHRLD 1");
 	const float at_no_lift = aircraft_calc_drag_coeff(draggy, aircraft_no_lift_aoa(draggy), 100, air_density_at(0), 1e6f);
-	mu_test(_near(at_no_lift / aircraft_calc_drag_coeff(draggy, 0, 100, air_density_at(0), 1e6f), 0.5f, 1e-3f));
+	mu_test(_near(at_no_lift / aircraft_calc_drag_coeff(draggy, level_aoa(draggy, force), 100, air_density_at(0), 1e6f), 0.5f, 1e-3f));
 
 	// waves come by Mach number and not by speed
 	const auto at_mach = [&](float mach, float altitude) {
@@ -473,6 +498,24 @@ TEST_SUITE_REALISTIC(test_realism_subsonic_top_speed) {
 	World world {};
 	auto& self = _flying_with(world, "aircraft/jet.dat", "MAXSPEED 1000km/h");
 	mu_test(_near(_top_speed(self, 5000, 1, true), 1000 / 3.6f, 0.01f));
+	// Lower down the air is warm and the engine strong, so it's faster by the same Mach number, and that doesn't break it.
+	const auto breaking = [&](float altitude) { return aircraft_breaking_speed(self, air_density_at(altitude)); };
+	mu_test(_near(breaking(5000), self.crash.speed_max, 1e-3f) && breaking(9000) == self.crash.speed_max);
+	mu_test(_near(breaking(0) / breaking(5000), 340.29f / 320.5f, 1e-3f));
+	for (const float altitude : {0, 1500, 3000}) {
+		mu_test(_top_speed(self, altitude, 1, true) < 0.98f * breaking(altitude));
+	}
+	const auto breaks_at_the_sea = [&](float speed) {
+		self.damage = {};
+		self.translation = {0, -100, 0};
+		self.velocity = {0, 0, speed};
+		sys::aircrafts_handle_crashes(world);
+		return self.damage.destroyed;
+	};
+	world.settings.overstress = world.settings.handle_collision = true;
+	mu_test(!breaks_at_the_sea(1.02f * self.crash.speed_max) && breaks_at_the_sea(1.01f * breaking(0)));
+	self.is_realistic = false;
+	mu_test(breaking(0) == self.crash.speed_max && breaks_at_the_sea(1.02f * self.crash.speed_max));
 }
 
 TEST_SUITE_REALISTIC(test_realism_supersonic) {

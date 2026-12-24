@@ -17,21 +17,22 @@ WEIGFUEL  1614lb      # 269 US gal of 6 lb [2]; [2]; [3]
 WINGAREA  21.68m^2    # 233.4 sq ft [1]
 REALPROP 0 MAXPOWER 1630HP      # [2]
 REALPROP 0 IDLEPOWER 20HP        # the propeller takes it by the cube of its speed, 700 of 3,000 rpm of the engine
-REALPROP 0 AREAPERBLADE 0.399m^2    # Fitted to tests/realism/first.txt
-REALPROP 0 CD 0deg 0.006 15deg 0.293    # Fitted to tests/realism/first.txt
+REALPROP 0 AREAPERBLADE 0.363m^2    # Fitted to tests/realism/first.txt
+REALPROP 0 CD 0deg 0.006 15deg 0.35     # Fitted to tests/realism/first.txt
 REALPROP 0 LIFTCENTER 0.976m      # so that the tip is 5.58 ft from the middle [4]
 REALPROP 0 RPMCTLRANGE 1000 1437   # 3,000 rpm of the engine, 0.479 of it at the propeller [5]; [6]
 FUELMILI  0.160kg     # 211 US gal/h [7]; [3]
 REFVCRUS  582.6km/h   # 362 mph with the highest continuous power [2]
 REFACRUS  10000ft     # [2]
-REFTCRUS  0.657       # Fitted to tests/realism/first.txt
+REFTCRUS  0.644       # Fitted to tests/realism/first.txt
 REFVLAND  189.9km/h   # 115 mph at 9,000 lb, and more with the full tank here, by the root of the weight [5]
-REFAOALD  9.89deg     # Fitted to tests/realism/first.txt
-REFTHRLD  0.382       # Fitted to tests/realism/first.txt
-CRITAOAP  16.8deg     # Fitted to tests/realism/first.txt
-CLBYFLAP  0.276       # Fitted to tests/realism/first.txt [8] figure 24; [3]
+REFAOALD  9.93deg     # Fitted to tests/realism/first.txt
+REFTHRLD  0.421       # Fitted to tests/realism/first.txt
+CRITAOAP  16.7deg     # Fitted to tests/realism/first.txt
+MXIPTAOA  19.7deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.164       # Fitted to tests/realism/first.txt [8] figure 24; [3]
 CDBYFLAP  1.85        # Fitted to tests/realism/first.txt
-MXIPTROL  94deg       # [9]
+MXIPTROL  94deg       # the most it does, at 310 mph [9]
 CRITSPED  740km/h     # Fitted to tests/realism/first.txt
 MAXSPEED  812.7km/h   # 505 mph, the limit in a dive. The engine alone is too weak for it [10]
 REFLNRWY  1200ft      # [5]

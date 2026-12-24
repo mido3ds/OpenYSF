@@ -408,10 +408,17 @@ static void _handle_ground(World& world, int index) {
 	}
 }
 
+float aircraft_breaking_speed(const Aircraft& self, float air_density) {
+	const auto& cd = self.cd_consts;
+	const bool is_mach = self.is_realistic && cd.wave_speed_to > 0;
+	return std::max(self.crash.speed_max, is_mach ? SPEED_BREAKS * cd.wave_speed_end * speed_of_sound_in(air_density) / SPEED_OF_SOUND_AT_SEA : 0);
+}
+
 static void _handle_overstress(World& world, int index) {
 	const auto& self = world.aircrafts[index];
+	const float air_density = air_density_at(world.scenery.root_fld.base_elevation - self.translation.y);
 	const float load = self.forces.airlift / (aircraft_mass_total(self) * GRAVITY); // of the wings, wheels carry the rest
-	if (load > self.crash.load_max || load < self.crash.load_min || aircraft_airspeed(self) > self.crash.speed_max) {
+	if (load > self.crash.load_max || load < self.crash.load_min || aircraft_airspeed(self) > aircraft_breaking_speed(self, air_density)) {
 		_aircraft_destroy(world, index, DamageCause::OVERSTRESS, self.translation);
 	}
 }

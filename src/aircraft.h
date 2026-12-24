@@ -292,7 +292,7 @@ struct Aircraft {
 		float body_depth;              // m, the body may be that much lower than the wheels
 		float load_min, load_max;      // g that break it, LOAD_BREAKS times what the pilot may pull
 		mu::Vec<glm::vec3> points;     // vertices of collision_model, each of them once
-		float speed_max;               // m/s through the air that breaks it
+		float speed_max;               // m/s through the air that breaks it, at least, see aircraft_breaking_speed()
 		bool was_on_ground;            // at the end of the last step, for a wreck too
 	} crash;
 
@@ -325,6 +325,10 @@ inline float aircraft_airspeed(const Aircraft& self) { return glm::length(self.v
 
 // what it takes to crash: collision model and strength. The model, the .dat and the wheels must be there already.
 void aircraft_load_crash(Aircraft& self);
+
+// m/s through the air that breaks it there. In a realistic flight that is a Mach number if waves of shocked air limit its speed, as they
+// do at MAXSPEED: lower down, where the air is warm, the same one is faster.
+float aircraft_breaking_speed(const Aircraft& self, float air_density);
 
 // what it can leave in the air, the .dat must be there already
 void aircraft_load_effects(Aircraft& self);

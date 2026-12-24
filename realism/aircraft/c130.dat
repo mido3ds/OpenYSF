@@ -35,9 +35,9 @@ REFVCRUS  297kt       # at 58,960 kg [4]
 REFACRUS  20000ft     # the same
 REFTCRUS  0.654       # Fitted to tests/realism/first.txt
 REFVLAND  112.8kt     # 117 kt at 130,000 lb, for the weight here [5]
-REFAOALD  7.66deg     # Fitted to tests/realism/first.txt
+REFAOALD  9.3deg      # Fitted to tests/realism/first.txt
 REFTHRLD  0.217       # Fitted to tests/realism/first.txt
-CRITAOAP  14.4deg     # Fitted to tests/realism/first.txt
+CRITAOAP  17deg       # Fitted to tests/realism/first.txt
 CLBYFLAP  0.3         # Fitted to tests/realism/first.txt [6]; [6]
 CRITSPED  345kt       # Fitted to tests/realism/first.txt
 MAXSPEED  348kt       # 331 kt is the limit at 19,500 ft, with the reserve that the crash needs [6]

@@ -40,7 +40,7 @@ TEST_SUITE(test_assets_realism_files) {
 
 ///////////////////////////// what each type can do /////////////////////////////
 
-// A line of tests/realism/*.txt, see its README.md. In m, m/s, kg and radians.
+// A line of tests/realism/*.txt, see its README.md. In m, m/s, kg and radians, but the angle of attack in degrees.
 struct Performance {
 	mu::Str file, line; // for people
 	mu::Str what;
@@ -49,6 +49,7 @@ struct Performance {
 	float speed = -1;   // -1 -> the best one
 	float flap = 0, gear = 0, power = 1;
 	bool afterburner = false;
+	float nose = 15;    // degrees of angle of attack, higher than that nobody takes off, because the tail would touch the ground
 	float value;
 	mu::Str unit;
 };
@@ -75,7 +76,7 @@ static float _unit_scale(mu::StrView unit, float altitude) {
 	const std::pair<mu::StrView, float> UNITS[] {
 		{"lb", 0.45359237f}, {"kg", 1}, {"t", 1000}, {"ft", 0.3048f}, {"m", 1},
 		{"kt", 0.514444f}, {"mph", 0.44704f}, {"km/h", 1 / 3.6f}, {"m/s", 1}, {"M", speed_of_sound_in(air_density_at(altitude))}, {"fpm", 0.00508f},
-		{"dps", RADIANS_MAX / 360}, {"g", 1}, {"lb/h", 0.45359237f / 3600}, {"kg/h", 1 / 3600.0f}, {"kg/s", 1},
+		{"dps", RADIANS_MAX / 360}, {"deg", 1}, {"g", 1}, {"lb/h", 0.45359237f / 3600}, {"kg/h", 1 / 3600.0f}, {"kg/s", 1},
 	};
 	for (const auto& [name, scale] : UNITS) {
 		if (name == unit) {
@@ -127,8 +128,10 @@ static Performance _performance_from_line(const mu::Str& file, const mu::Str& li
 	} else if (what == "run") {
 		self.value = get(value, {"ft", "m"}, &self.unit);
 		self.gear = 1;
-	} else if (what == "turn") {
+	} else if (what == "turn" || what == "roll") {
 		self.value = get(value, {"dps"}, &self.unit);
+	} else if (what == "aoa") {
+		self.value = get(value, {"deg"}, &self.unit);
 	} else if (what == "load") {
 		self.value = get(value, {"g"}, &self.unit);
 	} else if (what == "fuel") {
@@ -136,7 +139,7 @@ static Performance _performance_from_line(const mu::Str& file, const mu::Str& li
 	} else {
 		_wrong_line(file, line, "nobody knows what to measure");
 	}
-	if ((what == "turn" || what == "load" || what == "fuel") && self.speed < 0) {
+	if (what != "stall" && what != "top" && what != "climb" && what != "run" && self.speed < 0) {
 		_wrong_line(file, line, "it needs a speed");
 	}
 
@@ -146,8 +149,9 @@ static Performance _performance_from_line(const mu::Str& file, const mu::Str& li
 		float number = 0;
 		mu::Str rest;
 		const auto name = part.substr(0, equal);
-		if (equal != std::string::npos && (!_number(mu::Str(part.substr(equal + 1)), number, rest) || !rest.empty() || number < 0 || number > 1)) {
-			_wrong_line(file, line, "a part is from 0 to 1");
+		if (equal != std::string::npos && (!_number(mu::Str(part.substr(equal + 1)), number, rest) || !rest.empty() || number < 0
+				|| number > (name == "nose" ? 30 : 1))) {
+			_wrong_line(file, line, "a part is from 0 to 1, and the nose is up by degrees");
 		}
 		if (part == "ab") {
 			self.afterburner = true;
@@ -159,6 +163,8 @@ static Performance _performance_from_line(const mu::Str& file, const mu::Str& li
 			self.flap = number;
 		} else if (name == "power" && equal != std::string::npos) {
 			self.power = number;
+		} else if (name == "nose" && equal != std::string::npos) {
+			self.nose = number;
 		} else if (part != "clean") {
 			_wrong_line(file, line, "nobody knows that configuration");
 		}
@@ -273,6 +279,20 @@ static float _fuel_for_level_flight(Aircraft& self, const Performance& performan
 	return aircraft_fuel_rate(self, performance.speed, air_density_at(performance.altitude));
 }
 
+// degrees, in level flight without what the engine lifts
+static float _level_aoa(const Aircraft& self, const Performance& performance) {
+	const float force = 0.5f * air_density_at(performance.altitude) * performance.speed * performance.speed * self.wing_area;
+	const float at_0 = aircraft_calc_lift_coeff(self, 0);
+	return (performance.weight * GRAVITY / force - at_0) / (aircraft_calc_lift_coeff(self, 1) - at_0);
+}
+
+// radians/s, with the stick at its side
+static float _roll_rate(Aircraft& self, const Performance& performance) {
+	self.forces.dynamic = 0.5f * air_density_at(performance.altitude) * performance.speed * performance.speed * self.wing_area;
+	self.forces.weight = performance.weight * GRAVITY;
+	return aircraft_turning(self).roll_rate;
+}
+
 // From standing with all engines at that power until no wheel touches the ground anymore, m
 static float _run(World& world, Aircraft& self, const Performance& performance) {
 	mu_test(performance.altitude == 0); // the ground is at the sea
@@ -281,10 +301,10 @@ static float _run(World& world, Aircraft& self, const Performance& performance) 
 	self.controls.wheel_brake = false;
 	const auto start = self.translation;
 
-	// Real ones take off at 1.15 times the speed of a stall, and at more than 15 degrees the tail touches the ground
+	// Real ones take off at 1.15 times the speed of a stall, or with the angle that their pilots shall not exceed
 	const float crit = std::min(self.cl_consts.aoa_crit_pos, self.maneuver.pitch_input_max);
 	const float at_0 = aircraft_calc_lift_coeff(self, 0), slope = aircraft_calc_lift_coeff(self, 1) - at_0;
-	const float aoa = std::min(15.0f, (aircraft_calc_lift_coeff(self, crit) / (1.15f * 1.15f) - at_0) / slope);
+	const float aoa = std::min(performance.nose, (aircraft_calc_lift_coeff(self, crit) / (1.15f * 1.15f) - at_0) / slope);
 	const float rotate = 0.95f * std::sqrt(performance.weight * GRAVITY / (0.5f * air_density_at(0) * self.wing_area * (at_0 + slope * aoa)));
 
 	// shortcut: guessed that pilots raise the nose by so much, some hold it longer on the ground
@@ -326,6 +346,12 @@ static float _measure(World& world, Aircraft& self, const Performance& performan
 	}
 	if (performance.what == "fuel") {
 		return _fuel_for_level_flight(self, performance);
+	}
+	if (performance.what == "aoa") {
+		return _level_aoa(self, performance);
+	}
+	if (performance.what == "roll") {
+		return _roll_rate(self, performance);
 	}
 	const float load = _load_most(self, performance);
 	return performance.what == "load" ? load : GRAVITY * std::sqrt(std::max(load * load - 1, 0.0f)) / performance.speed;

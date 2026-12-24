@@ -179,9 +179,15 @@ static bool _stay_above_ground(const World& world, Aircraft& self, const FlightS
 		}
 	}
 	// First it rolls until the wings pull up, and until then they may pull down. Then it's a part of a circle until it flies level.
-	constexpr float REACTION = 0.8f; // seconds
-	const float roll = REACTION + 1.3f * _angle(state.up, {0, -1, 0}) / std::max(aircraft_turning(self).roll_rate, 0.2f);
-	const float turned = std::max(state.up.y, 0.0f) * std::abs(self.forces.airlift) / state.mass / airspeed * roll / 2;
+	const auto turning = aircraft_turning(self);
+	float reaction = 0.8f; // seconds
+	float weight = 0;      // m/s^2, it bends the way down too when they can't carry it, that is beyond 60 degrees of bank with 2 g
+	if (self.is_realistic) {
+		reaction = std::max(reaction, turning.pitch_damper / std::max(turning.pitch_spring, 0.1f)); // the nose of a big one follows the stick later
+		weight = clamp(1 + 2 * state.up.y, 0.0f, 1.0f) * GRAVITY;
+	}
+	const float roll = reaction + 1.3f * _angle(state.up, {0, -1, 0}) / std::max(turning.roll_rate, 0.2f);
+	const float turned = (std::max(state.up.y, 0.0f) * std::abs(self.forces.airlift) / state.mass + weight) / airspeed * roll / 2;
 	const float dive = clamp(std::asin(clamp(-state.climb / airspeed, 0.0f, 1.0f)) + turned, 0.0f, RADIANS_MAX / 4);
 	const float radius = airspeed * airspeed / (GRAVITY * (load - 1));
 	const float needed = radius * (1 - std::cos(dive)) + roll * std::sin(dive) * airspeed + margin;

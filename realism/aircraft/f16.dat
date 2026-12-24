@@ -15,13 +15,14 @@ FUELMILI  1.31kg      # 11,200 lb/h at Mach 0.2 at the sea, divided by what the 
 FUELABRN  5.5kg       # 60,500 lb/h in all at Mach 0.4 at the sea, less the part of FUELMILI, divided by the thrust formula [1] page B8-12 (pdf page 408)
 REFVCRUS  480kt       # at 26,000 lb [1] page B4-43 (pdf page 361)
 REFACRUS  30000ft     # the same
-REFTCRUS  0.506       # Fitted to tests/realism/first.txt
+REFTCRUS  0.51        # Fitted to tests/realism/first.txt
 REFVLAND  158.4kt     # 152 kt at 25,000 lb, and more with the full tank here, by the root of the weight [1] page B7-3 (pdf page 390)
 REFAOALD  13deg       # [1] page B7-3 (pdf page 390)
-REFTHRLD  0.492       # Fitted to tests/realism/first.txt
-CRITAOAP  31deg       # above the limiter, fitted to tests/realism/first.txt
+REFTHRLD  0.458       # Fitted to tests/realism/first.txt
+CLBYFLAP  0.144       # so that it flies level at 30,000 ft with 4.6 degrees [1] page B1-21 (pdf page 274)
+CRITAOAP  30.8deg     # above the limiter, fitted to tests/realism/first.txt
 MXIPTAOA  25.5deg     # the limiter [2] page 1-121 (pdf page 136)
 MXIPTROL  308deg      # [4] pdf page 25
-CRITSPED  296m/s      # Fitted to tests/realism/first.txt
+CRITSPED  292m/s      # Fitted to tests/realism/first.txt
 MAXSPEED  604.9m/s    # Mach 2.05 above 11 km, where sound has 295.07 m/s [2] page 5-10 (pdf page 442)
 REFLNRWY  2890ft      # at 24,000 lb [1] page B7-4 (pdf page 391)

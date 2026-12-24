@@ -93,6 +93,19 @@ static void _aircraft_fit_waves(Aircraft& self, float weight, float cruise_speed
 	}
 }
 
+// Degrees of angle of attack in the cruise, only for a realistic flight. No key has it, and at 0 all that is faster or lower would fly with its
+// nose far below its way. The landing has an angle (REFAOALD), and from there lift gets less by what a wing of that span makes of a degree.
+static float _cruise_aoa(const Aircraft& self, float cruise_cl, float landing_cl, float landing_aoa) {
+	// Helmbold's equation for a straight wing in slow air, as in equation 3.1 of https://arxiv.org/abs/2011.12336 (sAR is half of the aspect ratio).
+	// shortcut: sweep makes it less and fast air makes it more, both are left out because no key has the sweep
+	const float aspect_ratio = 4 * self.half_span * self.half_span / self.wing_area;
+	const float by_degree = glm::radians(RADIANS_MAX * aspect_ratio / (2 + std::sqrt(aspect_ratio * aspect_ratio + 4))) / (1 + self.cl_consts.by_variable_wing);
+	// Some original files have wings that nothing has, their angle would be anything. So it's between 0, as with the switch off, and this.
+	constexpr float AOA_MAX = 5;
+	const float aoa = landing_aoa - (landing_cl - cruise_cl) / by_degree;
+	return aoa > 0 ? std::min({aoa, AOA_MAX, landing_aoa / 2}) : 0; // 0 for NaN too
+}
+
 // "ClZero,CdZero is fixed by Cruising condition" and "ClSlope,CdConst is fixed by Landing condition" say the files.
 // At both, lift is the weight and drag is the thrust. Values that no wing can have for that are ignored.
 // shortcut: a full tank, and swept wings at cruise, and wings, flaps and gear out at landing, change when compared to YSFLIGHT
@@ -137,6 +150,7 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 	// REFAOALD 5deg                 #LANDING AOA
 	// REFTHRLD 0.8                  #LANDING THROTTLE SETTING
 	float landing_speed = 0, landing_aoa = 0, landing_throttle = 0;
+	float cruise_aoa = 0;
 	cl.slope = 0.08f;
 	cd.induced = 0.0004f;
 	if (datmap_get_floats(self.dat, "REFVLAND", {&landing_speed})
@@ -161,16 +175,27 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 		const float landing_cl = weight / dynamic_force / (1 + cl.by_flap + cl.by_variable_wing);
 		const float landing_cd = aircraft_calc_thrust(self, landing_throttle, false, landing_speed, air_density)
 			/ dynamic_force / (1 + cd.by_flap + cd.by_gear + cd.by_variable_wing);
-		cl.slope = std::max((landing_cl - cl.zero) / landing_aoa, 0.0f);
-		// (aoa - drag_from)^2, less the same at no angle of attack
-		const float drag_from = self.is_realistic ? aircraft_no_lift_aoa(self) : 0;
-		cd.induced = std::max((landing_cd - cd.zero) / (landing_aoa * (landing_aoa - 2 * drag_from)), 0.0f);
+		if (self.is_realistic) {
+			landing_aoa = std::min(landing_aoa, 90.0f); // or the squares below overflow
+			cruise_aoa = _cruise_aoa(self, cl.zero, landing_cl, landing_aoa);
+			// the engine pulls where the nose points to, a bit up. Without that who is as fast as in the cruise gets slowly faster.
+			cl.zero -= cd.zero * std::sin(glm::radians(cruise_aoa));
+			cd.zero *= std::cos(glm::radians(cruise_aoa));
+		}
+		cl.slope = std::max((landing_cl - cl.zero) / (landing_aoa - cruise_aoa), 0.0f);
+		float drag_from = 0;
+		if (self.is_realistic) {
+			cl.zero -= cl.slope * cruise_aoa;
+			drag_from = aircraft_no_lift_aoa(self);
+		}
+		// (aoa - drag_from)^2, less the same in the cruise
+		cd.induced = std::max((landing_cd - cd.zero) / ((landing_aoa - cruise_aoa) * (landing_aoa + cruise_aoa - 2 * drag_from)), 0.0f);
 	}
-	if (self.is_realistic && aircraft_no_lift_aoa(self) < 0) {
+	if (self.is_realistic && aircraft_no_lift_aoa(self) < cruise_aoa) {
 		// The same drag in the cruise, but a part of it comes from lift. With half of it that is the speed of the best glide, and nobody
 		// cruises slower than that.
 		constexpr float PART_MAX = 0.5f;
-		const float squared = aircraft_no_lift_aoa(self) * aircraft_no_lift_aoa(self);
+		const float squared = std::pow(cruise_aoa - aircraft_no_lift_aoa(self), 2.0f);
 		cd.induced = std::min(cd.induced, PART_MAX * std::max(cd.zero, 0.0f) / squared);
 		cd.zero -= cd.induced * squared;
 	}
