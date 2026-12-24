@@ -287,12 +287,16 @@ TEST_SUITE_TWICE(test_flight_take_off_by_trim) {
 		mu_test(std::abs(_pitch(self) - glm::degrees(self.landing_gear.rest_pitch)) < 0.5f);
 		int seconds = 0;
 		for (; seconds < 60 && _lowest_wheel(self) > -10; seconds++) {
-			sim_advance(world, 1);
+			for (int i = 0; i < 60; i++) {
+				fixture_hold_pedals(self);
+				sim_advance(world, SIM_DT);
+			}
 		}
 		mu_test(seconds < 60);
 		mu_test(aircraft_airspeed(self) > 0.7f * landing_speed && aircraft_airspeed(self) < 1.8f * landing_speed);
 		mu_test(self.translation.z > 50 && self.translation.z < 1500);
-		mu_test(std::abs(self.translation.x) < 0.1f);
+		// the propeller pulls it to the left when the tail comes up, and these pedals follow one step later
+		mu_test(std::abs(self.translation.x) < (self.is_realistic && dat[0] == 't' ? 10 : 0.1f));
 	}
 }
 

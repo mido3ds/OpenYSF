@@ -316,6 +316,7 @@ static float _run(World& world, Aircraft& self, const Performance& performance) 
 		const float stick = wanted + 2 * std::max(wanted - aircraft_angle_of_attack(self), 0.0f);
 		self.controls.elevator = pulls ? clamp(-stick / self.maneuver.pitch_input_max, -1.0f, 1.0f) : 0;
 		self.mass.fuel = std::max(self.mass.fuel, 1.0f);
+		fixture_hold_pedals(self);
 		sys::_aircrafts_apply_physics(world);
 		if (aircraft_on_ground(self)) {
 			in_air = 0;
@@ -449,4 +450,44 @@ TEST_SUITE_REALISTIC(test_assets_realism_types) {
 		}
 	}
 	mu_test(mistakes == 0);
+}
+
+// metres to the right where it leaves the ground, at full throttle, and the most that the propeller pulled
+static glm::vec2 _swing(World& world, mu::StrView name, bool pedals) {
+	world.aircrafts = {aircraft_new(world.aircraft_templates[mu::Str(name)])};
+	sim_advance(world, SIM_DT);
+	auto& self = world.aircrafts[0];
+	aircraft_unload_weapons(self);
+	self.controls.wheel_brake = false;
+	self.controls.flap = {0.5f, 0.5f};
+	self.controls.throttle = 1;
+	const float x = self.translation.x, rotate = 1.2f * aircraft_stall_speed(self, air_density_at(0));
+	float most = 0;
+	for (int i = 0; i < 90 * 60 && (i < 60 || aircraft_on_ground(self)); i++) {
+		self.controls.elevator = aircraft_airspeed(self) > rotate ? -0.9f : 0;
+		if (pedals) {
+			fixture_hold_pedals(self);
+		}
+		sys::_aircrafts_apply_physics(world);
+		most = std::max(most, std::abs(self.forces.propeller_pull));
+	}
+	mu_test(!aircraft_on_ground(self));
+	return {self.translation.x - x, most};
+}
+
+// Who holds no pedals leaves a runway of 45 m with a fighter of the war, and not with a trainer
+TEST_SUITE_REALISTIC(test_assets_realism_swing) {
+	TEST_NEEDS_ASSETS()
+
+	World world {};
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr;
+	world.aircraft_templates = aircraft_templates_from_dir(assets_path("aircraft"));
+	for (const auto& [name, least, most] : {std::tuple{"P-51_MUSTANG", 23, 1000}, {"SPITFIRE", 23, 1000}, {"CESSNA_172R", 2, 22}, {"C-130_HERCULES", 2, 60}, {"F-16C_FIGHTINGFALCON", 0, 0}}) {
+		const auto none = _swing(world, name, false), held = _swing(world, name, true);
+		fmt::print(stderr, "{:20} pulls {:.2f}, {:+.1f} m beside, with pedals {:+.1f} m\n", name, none.y, none.x, held.x);
+		mu_test(none.x <= -least + 0.1f && none.x >= -most - 0.1f && none.y <= 0.7f);
+		mu_test(std::abs(held.x) < 5);
+		memory_reset_tmp();
+	}
 }

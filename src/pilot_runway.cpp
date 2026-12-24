@@ -171,7 +171,7 @@ static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 			- (QUICKNESS * (wanted - turns) + turning.yaw_damper * (1 - effect) * turns) / (turning.yaw_spring * effect));
 		rudder = -sideslip / maneuver.yaw_input_max;
 	}
-	self.controls.rudder = clamp(rudder, -1.0f, 1.0f);
+	self.controls.rudder = clamp(rudder - self.forces.propeller_pull, -1.0f, 1.0f);
 	self.controls.aileron = 0;
 }
 
@@ -469,7 +469,7 @@ static void _take_off(World& world, int index, const FlightState& state) {
 		pilot_steer(self, state, {0, -2.5f, 0});
 		controls.throttle = flaps;
 		if (aircraft_on_ground(self)) {
-			controls.rudder = 0;
+			controls.rudder = clamp(-self.forces.propeller_pull, -1.0f, 1.0f);
 			// what is enough in the air doesn't lift a nose that points down on its wheels
 			constexpr float NOSE_UP = 10; // degrees, no tail touches the ground there
 			controls.elevator = std::min(controls.elevator, clamp(-NOSE_UP / std::max(self.maneuver.pitch_input_max, NOSE_UP) - controls.trim, -1.0f, 1.0f));

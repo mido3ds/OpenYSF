@@ -575,6 +575,44 @@ static GroundContact _ground_contact(Aircraft& self, const World& world) {
 	return contact;
 }
 
+// What the propeller does to the side, in Aircraft::forces: the torque of the engine, the air that turns behind the blades and hits the fin, and the blade
+// that bites more when the nose is up, in one number. It's strongest at full power and low speed. From 1.2 to 1.5 times the stall speed the trim takes over.
+static void _propeller_pull(Aircraft& self, const GroundContact& contact, float air_density) {
+	// shortcut: all but the most are guessed. A fighter of the war needs half to 0.7 of its pedals in a take-off, a C172 a tenth, big ones little.
+	// Look at them again when a source tells how much rudder somebody needs, or how fast the propeller of an aircraft without REALPROP turns.
+	constexpr float PULL = 40;          // parts of the full rudder, where the torque is the weight times the span
+	constexpr float PULL_MAX = 0.7f;    // with more nobody takes off with keys
+	constexpr float ON_WHEEL = 0.02f;   // that part is left. Tires hold the nose, and the same pedal turns the wheel by 29 degrees and the air by 5
+	constexpr float ROLL = 0.5f;        // of the torque, wings are rigged against the rest. With all of it a P-51 rolls over when a key pulls it off
+	constexpr float BLADES_OMEGA = 150; // radians/s, of who has no REALPROP
+
+	auto& forces = self.forces;
+	const auto& engine = self.engine;
+	forces.propeller_pull = forces.propeller_roll = 0;
+	if (!self.is_realistic || self.rotor.exists || engine.cutoff) {
+		return;
+	}
+	float torque = engine.propeller_power / BLADES_OMEGA * engine.speed_percent; // Nm at the sea, of all engines
+	if (!engine.propellers.empty()) {
+		torque = 0;
+		for (const auto& propeller : engine.propellers) {
+			torque += glm::mix(propeller.power_idle, propeller.power_max, engine.speed_percent) / propeller_omega_max(propeller, 0);
+		}
+	}
+	const float stall_speed = aircraft_stall_speed(self, air_density), span = 2 * (self.half_span > 0 ? self.half_span : std::sqrt(self.wing_area));
+	if (!(torque > 0) || !(stall_speed > 0)) {
+		return; // a jet
+	}
+	torque *= _power_scale(self, air_density) * air_density / air_density_at(0);
+	const float mass = aircraft_mass_total(self), speed = aircraft_airspeed(self) / stall_speed;
+	const float not_trimmed = 1 - _ramp(speed, 1.2f, 1.5f);
+	forces.propeller_pull = -not_trimmed * std::min(PULL * torque / (mass * GRAVITY * span) / std::max(speed * speed, 1.0f), PULL_MAX);
+	if (self.steers_by_wheel) {
+		forces.propeller_pull *= ON_WHEEL;
+	}
+	forces.propeller_roll = contact.normal_accel > 0 ? 0 : not_trimmed * ROLL * torque / (mass * self.landing_gear.roll_inertia);
+}
+
 static glm::vec3 _along_ground(const GroundContact& contact, const glm::vec3& v) {
 	return v - glm::dot(v, contact.normal) * contact.normal;
 }
@@ -707,6 +745,7 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	// the wheels hold the wings level as long as they touch the ground
 	const float aileron = on_ground ? 0 : controls.aileron;
 	const auto turning = aircraft_turning(self);
+	const float rudder = clamp(controls.rudder + self.forces.propeller_pull, -1.0f, 1.0f);
 
 	// the nose has to turn with the path of flight to keep its angles to the air
 	glm::vec3 path_omega {};
@@ -720,7 +759,7 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	const auto aoa_limits = _aoa_limits(self);
 	const float aoa_target = clamp(aircraft_stick_aoa(self, stick_back), aoa_limits[0], aoa_limits[1]);
 	// the wing that goes down has less drag, so a roll to the right pulls the nose to the left
-	const float sideslip_target = (ADVERSE_YAW_COEFF * aileron - controls.rudder) * maneuver.yaw_input_max;
+	const float sideslip_target = (ADVERSE_YAW_COEFF * aileron - rudder) * maneuver.yaw_input_max;
 
 	// shortcut: guessed, by CROLLMAN alone a fighter rolls on for half a turn after the pilot let go of the stick. Only right in the
 	// middle, because pilot_steer() moves the stick as little as it takes, and counts on CROLLMAN for that.
@@ -763,14 +802,14 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 			- turning.pitch_damper * (omega.x - omega_target.x),
 		turning.yaw_spring * glm::radians(effect * (sideslip - sideslip_target) + tail * sideslip_excess)
 			- turning.yaw_damper * (omega.y - omega_target.y),
-		- roll_damper * (omega.z - omega_target.z) + wings * turning.roll_damper * halves.gust,
+		- roll_damper * (omega.z - omega_target.z) + wings * turning.roll_damper * halves.gust - self.forces.propeller_roll,
 	});
 
 	if (self.steers_by_wheel) {
 		// steer, but not more than tyres can hold
 		const float along = glm::dot(self.velocity - contact.velocity, self.orientation * glm::vec3{0, 0, 1});
 		const float max_omega = WHEEL_SIDE_GRIP * GRAVITY / std::max(std::abs(along), 0.1f);
-		omega.y = clamp(along * std::tan(controls.rudder * MAX_WHEEL_STEER_ANGLE) / self.landing_gear.wheelbase, -max_omega, max_omega);
+		omega.y = clamp(along * std::tan(rudder * MAX_WHEEL_STEER_ANGLE) / self.landing_gear.wheelbase, -max_omega, max_omega);
 	}
 
 	const float omega_mag = glm::length(omega);
@@ -835,6 +874,7 @@ namespace sys {
 			_forces_update(aircraft, surface.y, world.scenery.root_fld.base_elevation, halves);
 			aircraft.forces.ground = contact.normal_accel * aircraft_mass_total(aircraft);
 			aircraft.steers_by_wheel = contact.wheels[2] && aircraft.controls.gear.actual > 0.5f;
+			_propeller_pull(aircraft, contact, air_density);
 
 			aircraft.acceleration = aircraft_forces_total(aircraft) / aircraft_mass_total(aircraft)
 				+ contact.normal_accel * contact.normal + carrier_pull(world, aircraft);

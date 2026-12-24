@@ -955,3 +955,80 @@ TEST_SUITE_REALISTIC(test_realism_parked_in_wind) {
 		}
 	}
 }
+
+///////////////////////////// propellers /////////////////////////////
+
+struct Swing {
+	float aside, turned; // where it is when it flies, m to the right and degrees
+	float pull;          // the most of it on the way
+};
+
+static Swing _take_off_with(bool pedals, const char* dat) {
+	World world {};
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr;
+	world.aircrafts[0].aircraft_template.dat = fixture_path(mu::str_format("aircraft/{}", dat));
+	sim_advance(world, SIM_DT);
+	auto& self = world.aircrafts[0];
+	const float x = self.translation.x;
+	self.controls.wheel_brake = false;
+	self.controls.throttle = 1;
+	self.controls.trim = -0.5f;
+	float pull = 0;
+	for (int i = 0; i < 60 * 60 && (aircraft_on_ground(self) || self.wheel_distance < 10); i++) {
+		if (pedals) {
+			fixture_hold_pedals(self);
+		}
+		sim_advance(world, SIM_DT);
+		pull = std::min(pull, self.forces.propeller_pull);
+	}
+	mu_test(!aircraft_on_ground(self));
+	const auto front = aircraft_angles(self).front;
+	return {self.translation.x - x, glm::degrees(std::atan2(front.x, front.z)), pull};
+}
+
+TEST_SUITE_TWICE(test_realism_swing) {
+	const auto none = _take_off_with(false, "tail_wheel.dat"), held = _take_off_with(true, "tail_wheel.dat"), jet = _take_off_with(false, "jet.dat");
+	fmt::print(stderr, "without pedals {:.1f} m aside, turned {:.1f} degrees, pull {:.2f}. With pedals {:.1f} m, {:.1f} degrees. A jet {:.4f} m\n", none.aside, none.turned, none.pull, held.aside, held.turned, jet.aside);
+	mu_test(jet.pull == 0 && std::abs(jet.aside) < 0.1f);
+	if (test_is_realistic) {
+		mu_test(none.turned < -5 && none.aside < -5); // to the left
+		mu_test(none.pull < -0.05f && none.pull >= -0.7f);
+		mu_test(std::abs(held.aside) < 0.5f * std::abs(none.aside) && std::abs(held.turned) < 5);
+	} else {
+		mu_test(none.pull == 0 && std::abs(none.aside) < 0.1f && std::abs(none.turned) < 0.1f);
+	}
+}
+
+// it fades with the square of the speed, and from 1.2 to 1.5 times the stall speed the trim takes it over
+TEST_SUITE_REALISTIC(test_realism_propeller_pull) {
+	World world {};
+	auto& self = _flying_with(world, "aircraft/tail_wheel.dat", "");
+	const float stall = aircraft_stall_speed(self, air_density_at(1000));
+	const auto at = [&](float stall_speeds, float throttle) {
+		self.translation = {0, -1000, 0};
+		self.orientation = {1, 0, 0, 0};
+		self.velocity = {0, 0, stall_speeds * stall};
+		self.angular_velocity = {};
+		self.controls.throttle = self.engine.speed_percent = throttle;
+		sys::_aircrafts_apply_physics(world);
+		return glm::vec2{self.forces.propeller_pull, self.forces.propeller_roll};
+	};
+	const auto slow = at(0.8f, 1), normal = at(1, 1), faster = at(1.15f, 1), half = at(1, 0.5f), nearly_trimmed = at(1.35f, 1);
+	fmt::print(stderr, "pull {:.3f} at 0.8 stall speeds, {:.3f} at 1, {:.3f} at 1.15, {:.3f} at 1.35. With half of the throttle {:.3f}. Rolls {:.3f} radians/s^2\n", slow.x, normal.x, faster.x, nearly_trimmed.x, half.x, normal.y);
+	mu_test(normal.x < 0 && normal.y > 0 && _near(slow.x, normal.x, 0.02f));
+	mu_test(_near(faster.x, normal.x / (1.15f * 1.15f), 0.02f));
+	mu_test(_near(nearly_trimmed.x, normal.x / (1.35f * 1.35f) / 2, 0.02f) && _near(nearly_trimmed.y, normal.y / 2, 0.02f)); // half of the way to 1.5
+	mu_test(at(1.55f, 1) == glm::vec2{});
+	mu_test(_near(half.x, normal.x / 2, 0.05f) && _near(half.y, normal.y / 2, 0.05f));
+
+	// the wing on the left goes down, and the nose to the left
+	at(1, 1);
+	mu_test(self.angular_velocity.z < 0 && self.angular_velocity.y < 0);
+
+	// however strong the engine is, somebody has to hold it
+	self.engine.propellers[0].power_max *= 10;
+	mu_test(at(0.8f, 1).x == -0.7f && at(1, 1).x == -0.7f);
+	self.mass.fuel = 0;
+	mu_test(at(1, 1) == glm::vec2{});
+}

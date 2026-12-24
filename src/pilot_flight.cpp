@@ -44,7 +44,7 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 
 	const float bank_error = std::atan2(glm::dot(glm::cross(state.up, lift), state.air_dir), glm::dot(state.up, lift));
 	const float roll_by_stick = effect * turning.roll_damper * turning.roll_rate; // radians/s^2
-	controls.aileron = roll_by_stick <= 0.01f ? 0 : clamp((quickness * quickness * bank_error
+	controls.aileron = roll_by_stick <= 0.01f ? 0 : clamp((quickness * quickness * bank_error + self.forces.propeller_roll
 		- (2 * quickness - turning.roll_damper) * self.angular_velocity.z) / roll_by_stick, -1.0f, 1.0f);
 	const auto& c = self.cl_consts;
 	const float aoa_now = aircraft_angle_of_attack(self), half_middle = aircraft_wing_half_middle(self);
@@ -57,7 +57,7 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 		const float roll = self.angular_velocity.z;
 		controls.aileron = clamp(clamp(controls.aileron * roll_max, roll - faster, roll + faster) / roll_max, -1.0f, 1.0f);
 	}
-	controls.rudder = ADVERSE_YAW_COEFF * controls.aileron; // no sideslip, see _turn() of the physics
+	controls.rudder = clamp(ADVERSE_YAW_COEFF * controls.aileron - self.forces.propeller_pull, -1.0f, 1.0f); // no sideslip, see _turn() of the physics
 
 	// degrees of angle of attack that give that force, thrust helps when the nose is up
 	const float pull = glm::dot(state.up, lift);

@@ -257,6 +257,10 @@ static void _approach() {
 			const float error = ref.landing_speed - aircraft_airspeed(self);
 			throttle = clamp(throttle + 0.002f * error, 0.0f, 1.0f);
 			self.controls.throttle = self.engine.speed_percent = clamp(throttle + 0.1f * error, 0.0f, 1.0f);
+			fixture_hold_pedals(self);
+			if (self.is_realistic) { // and ailerons against the torque
+				self.controls.aileron = clamp(-3 * ((self.orientation * glm::vec3{1, 0, 0}).y + self.angular_velocity.z), -1.0f, 1.0f);
+			}
 			_fly_level(world, std::min(-2 * error, 0.0f), 0.1f);
 		}
 
@@ -385,6 +389,7 @@ TEST_SUITE_REALISTIC(test_assets_flight_take_off_by_key) {
 		float seconds = 0;
 		for (; seconds < 120 && wheels_height() < 15; seconds += 0.1f) {
 			self.controls.elevator = aircraft_airspeed(self) > 0.6f * ref.landing_speed ? -1 : 0;
+			fixture_hold_pedals(self);
 			_advance(world, 0.1f);
 		}
 		fmt::print(stderr, "key {:24} {:3.0f} m high after {:4.0f} m, {:4.1f} s, landing speed {:+5.1f}%\n", self.aircraft_template.short_name,

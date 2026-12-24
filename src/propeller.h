@@ -15,6 +15,9 @@ struct Propeller {
 	float omega_max;         // radians/s, the blades turn to a higher pitch to not be faster
 };
 
+// radians/s, how fast its blades turn at most at an airspeed in m/s
+float propeller_omega_max(const Propeller& self, float speed);
+
 // empty if the aircraft has none
 mu::Vec<Propeller> propellers_from_dat(const DATMap& dat);
 

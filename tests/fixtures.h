@@ -39,3 +39,8 @@ inline void fixture_world_init(World& world) {
 	world.aircrafts.push_back(aircraft_new(aircraft_template));
 	world.camera.aircraft = &world.aircrafts[0];
 }
+
+// The pedals of a pilot who wants to fly straight on, against the pull of the propeller. Without a realistic flight there is none.
+inline void fixture_hold_pedals(Aircraft& self) {
+	self.controls.rudder = clamp(-self.forces.propeller_pull, -1.0f, 1.0f);
+}

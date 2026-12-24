@@ -42,7 +42,7 @@ mu::Vec<Propeller> propellers_from_dat(const DATMap& dat) {
 		}
 
 		// REALPROP 0 RPMCTLRANGE    1000 3200   # 1 argument.  Range of RPM for prop-lever position.
-		// shortcut: there is no such lever, see _omega_max()
+		// shortcut: there is no such lever, see propeller_omega_max()
 		float rpm_min;
 		get("RPMCTLRANGE", {&rpm_min, &rpm_max});
 		self.omega_max = rpm_max * RADIANS_MAX / 60;
@@ -64,7 +64,7 @@ static float _tip_radius(const Propeller& self) {
 
 // The fastest that makes sense: blades with tips near to the speed of sound make drag instead of thrust, so pilots pull
 // their prop-lever back when they fly fast.
-static float _omega_max(const Propeller& self, float speed) {
+float propeller_omega_max(const Propeller& self, float speed) {
 	constexpr float TIP_SPEED = 0.9f * 340;
 	const float side_speed = std::sqrt(std::max(TIP_SPEED * TIP_SPEED - speed * speed, TIP_SPEED * TIP_SPEED / 10));
 	return std::min(self.omega_max, side_speed / _tip_radius(self));
@@ -105,7 +105,7 @@ static BladesState _blades_at(const Propeller& self, float omega, float pitch, f
 float propeller_calc_thrust(const Propeller& self, float throttle, float speed, float air_density, float power_scale) {
 	const float power = (self.power_idle + throttle * (self.power_max - self.power_idle)) * air_density / air_density_at(0) * power_scale;
 
-	const float omega_max = _omega_max(self, speed);
+	const float omega_max = propeller_omega_max(self, speed);
 
 	// the smallest pitch, and as fast as the engine can turn that
 	if (_blades_at(self, omega_max, self.pitch_min, speed, air_density).power >= power) {
