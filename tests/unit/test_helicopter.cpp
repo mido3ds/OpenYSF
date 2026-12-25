@@ -312,7 +312,7 @@ TEST_SUITE_REALISTIC(test_helicopter_autorotation) {
 	const float straight = _sink_without_engine(0), slow = _sink_without_engine(35), fast = _sink_without_engine(65);
 	mu_test(slow > 7 && slow < 13 && straight > 1.5f * slow && fast > 1.3f * slow);
 
-	// height where the pilot pulls the throttle up, -1: never. All fly 32 m/s
+	// Height where the pilot pulls the throttle up, -1: never. All fly 32 m/s. Returns the damage and the speed of the rotor on the ground.
 	const auto land = [](float pull_up) {
 		World world {};
 		auto& self = _helicopter_at(world, 300, 32);
@@ -324,12 +324,14 @@ TEST_SUITE_REALISTIC(test_helicopter_autorotation) {
 			sim_advance(world, SIM_DT);
 		}
 		fmt::print(stderr, "pulls up at {:3.0f} m: rotor {:.2f}, damage {:.1f}{}\n", pull_up, self.rotor.speed, self.damage.taken, self.damage.destroyed ? ", destroyed" : "");
+		const float rotor = self.rotor.speed;
 		sim_advance(world, 5);
-		return self.damage.taken;
+		return glm::vec2{self.damage.taken, rotor};
 	};
-	mu_test(land(10) == 0);
-	mu_test(land(-1) > 0);
-	mu_test(land(100) > 0); // too early, there is nothing left near the ground
+	const auto softly = land(10);
+	mu_test(softly.x == 0 && softly.y > 0.7f && softly.y < 0.93f); // it has paid for that
+	mu_test(land(-1).x > 0);
+	mu_test(land(100).x > 0); // too early, there is nothing left near the ground
 }
 
 // it hovers over the ship that it took off from, and lands on it again
