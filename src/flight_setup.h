@@ -12,7 +12,7 @@ struct Aircraft;
 
 constexpr int FLIGHT_WINGMEN_MAX = 5, FLIGHT_ENEMIES_MAX = 5;
 
-enum class FlightMode { FREE, COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, RACE, COUNT };
+enum class FlightMode { FREE, COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, RACE, LESSON, COUNT };
 
 enum class FlightFormation { NONE, DIAMOND, DELTA, COUNT };
 
@@ -68,6 +68,9 @@ struct FlightSetup {
 
 // The settings of the user as a flight. Names that nobody has are replaced by the first ones.
 FlightSetup flight_setup_default(const World& world);
+
+// The first flight of a beginner, on a calm day.
+FlightSetup flight_setup_lesson(const World& world);
 
 // what is loaded in an aircraft now
 FlightLoadout flight_loadout_of(const Aircraft& self);

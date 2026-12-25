@@ -49,5 +49,9 @@ mu::Str race_time_text(float seconds);
 // "LAP 1/2  GATE 3/22  1:23.4"
 mu::Str race_status_text(const Race& self);
 
-// a ring around the next gate of the player, and an arrow to there
+// To show the player where to fly: a ring in the world, and an arrow beside the HUD with the distance.
+void way_ring_draw(World& world, const HudPen& pen, const glm::vec3& pos, float radius);
+void way_arrow_draw(World& world, const HudPen& pen, const glm::vec3& pos);
+
+// both for the next gate of the player
 void race_draw(World& world, const Race& self, const HudPen& pen);

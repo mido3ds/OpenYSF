@@ -15,7 +15,7 @@ constexpr int SCORE_PLACE = 100; // for each one that was slower in a race
 constexpr struct { ModeKind kind; mu::StrView name; } NAMES[] {
 	{ModeKind::FREE_FLIGHT, "free-flight"}, {ModeKind::AIR_COMBAT, "air-combat"}, {ModeKind::ENDURANCE, "endurance"},
 	{ModeKind::INTERCEPT, "intercept"}, {ModeKind::CLOSE_AIR_SUPPORT, "close-air-support"},
-	{ModeKind::GROUND_TO_AIR, "ground-to-air"}, {ModeKind::RACE, "race"},
+	{ModeKind::GROUND_TO_AIR, "ground-to-air"}, {ModeKind::RACE, "race"}, {ModeKind::LESSON, "first-flight"},
 };
 
 mu::StrView mode_name(ModeKind kind) {
@@ -190,6 +190,7 @@ void mode_judge_combat(World& world, const mu::Vec<ObjectId>& opponents) {
 }
 
 void mode_end(World& world) {
+	lesson_end(world, world.mode.lesson);
 	world.mode.is_running = world.mode.should_be_placed = false;
 }
 
@@ -546,6 +547,9 @@ static void _place_all(World& world) {
 			self.race.racers.push_back({ .id = id });
 			_pilot_set(world, id, race_order(self.race, self.race.racers.back(), speed), settings.opponent_level);
 		}
+	} else if (settings.kind == ModeKind::LESSON && !lesson_prepare(world, self.lesson, world.aircrafts[player])) {
+		_refuse(world, "This field doesn't begin on a long runway, take another one");
+		return;
 	}
 	mu::log_info("mode '{}' begins, base at {:.0f} {:.0f} with {} facilities", mode_name(settings.kind), self.base.x, self.base.z, self.facilities.size());
 }
@@ -715,7 +719,10 @@ static void _rules_update(World& world) {
 	_opponents_update(world);
 	if (_has_base(kind)) {
 		_base_update(world);
-	} else if (kind == ModeKind::FREE_FLIGHT) {
+	} else if (kind == ModeKind::FREE_FLIGHT || kind == ModeKind::LESSON) {
+		if (kind == ModeKind::LESSON) {
+			lesson_update(world, self.lesson, world.aircrafts[world_find_aircraft(world, self.player)]);
+		}
 		if (has_landed) {
 			_finish(world, FlightOutcome::SUCCESS, "LANDED SAFELY");
 		}
@@ -761,6 +768,7 @@ mu::Str mode_status_text(const World& world) {
 		return seconds > 0 ? mu::str_format("{}  KILLS {}", time, world.flight_result.kills.aircraft)
 			: left > 0 ? mu::str_format("SHOOT DOWN THE LAST {}", left) : mu::Str("NOW LAND");
 	case ModeKind::RACE: return race_status_text(self.race);
+	case ModeKind::LESSON: return lesson_status_text(self.lesson);
 	default: return "";
 	}
 }
@@ -773,6 +781,8 @@ void mode_draw(World& world, const HudPen& pen) {
 	pen_text(pen, text, {0, 0.95f}, 0.04f, PenAlign::CENTER); // above the damage, and beside the weapons
 	if (world.mode.settings.kind == ModeKind::RACE) {
 		race_draw(world, world.mode.race, pen);
+	} else if (world.mode.settings.kind == ModeKind::LESSON) {
+		lesson_draw(world, world.mode.lesson, pen);
 	}
 }
 

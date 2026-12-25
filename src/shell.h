@@ -24,7 +24,7 @@ enum class ShellScreen {
 	COUNT
 };
 
-enum class ShellRequest { NONE, FLY, RETRY, OPEN, REPLAY, HOST, JOIN, RESUME, END_FLIGHT, MAIN_MENU, QUIT };
+enum class ShellRequest { NONE, FLY, LESSON, RETRY, OPEN, REPLAY, HOST, JOIN, RESUME, END_FLIGHT, MAIN_MENU, QUIT };
 
 // the next key, button or axis that moves gets a function
 struct ShellCapture {

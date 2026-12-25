@@ -494,6 +494,10 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 				_put(out, "", std::max(world_find_aircraft(world, opponent.id), world_find_ground_obj(world, opponent.id)));
 			}
 			out += ']';
+			if (mode.settings.kind == ModeKind::LESSON) {
+				_put(out, "step", (int) mode.lesson.step + 1);
+				_put(out, "target", lesson_target(mode.lesson));
+			}
 			if (!mode.race.racers.empty()) {
 				_open(out, "race", '{');
 					_put(out, "gates", (int) mode.race.gates.size());
@@ -1237,7 +1241,7 @@ static const Command COMMANDS[] = {
 	{"pilot", "<index> none|circle|straight|heading|go-to|fly-over|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
 		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target). "
 		"Without x, y and z a formation has a free place next to its leader", _cmd_pilot},
-	{"mode", "none|free-flight|air-combat|endurance|intercept|close-air-support|ground-to-air|race [<key>=<value>...]", 1, 12,
+	{"mode", "none|free-flight|air-combat|endurance|intercept|close-air-support|ground-to-air|race|first-flight [<key>=<value>...]", 1, 12,
 		"begin a game mode, with the next step. Keys: scenery, aircraft, start, vehicle, opponent (names), opponents, wingmen, "
 		"wingman-level, opponent-level, waves, laps, minutes, seed, and 0 or 1 for missiles, stealth, heavy, bombs, escort", _cmd_mode},
 	{"vehicle", "<index>|none", 1, 1, "drive a ground object with the keys in place of an aircraft",

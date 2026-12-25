@@ -68,6 +68,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/config.{h,cpp}` | The directory of the user: `settings.cfg`, and what `flight.cfg` and `option.cfg` say to somebody who has none yet |
 | `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race |
 | `src/race.{h,cpp}` | Course, gates, laps and times of the race sceneries |
+| `src/lesson.{h,cpp}` | The first flight of a beginner, a game mode: its steps, the rings, and what the message says now |
 | `src/vehicle.{h,cpp}` | `World::vehicle`: a ground object that the user drives and aims, its view and HUD |
 | `src/supply.{h,cpp}` | Who gets fuel and weapons where, the menu of HOME asks how much |
 | `src/carrier.{h,cpp}` | Catapults and arrester wires |
@@ -136,7 +137,7 @@ Targets: open-ysf-lib (static, src/ without main.cpp), open-ysf, open-ysf-tests
 New files in src/, tests/ and tests/unit/ are found by a glob, no need to edit CMakeLists.txt.
 
 Build:
-  cmake -S. -Bbuild                        # Debug, others by -DCMAKE_BUILD_TYPE=Release, in a directory of their own
+  cmake -S. -Bbuild                        # Debug with -O2, others by -DCMAKE_BUILD_TYPE=Release, in a directory of their own
   cmake --build build -j
   ./build/bin/Debug/open-ysf [--assets <dir>] [--headless [--size <w>x<h>]] [--control] [--realistic 0|1] [--host | --join <host> | --dedicated]
   ctest --test-dir build -j10              # as many as there are cores
@@ -166,8 +167,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 - **Realistic flight**: `TEST_SUITE` runs with it off, `TEST_SUITE_REALISTIC` with it on, and `TEST_SUITE_TWICE(name)` is two suites, `name` and `name_realistic`. `test_is_realistic` says which, `fixture_world_init()` gives it to the
   world, and who makes a `World` by himself has to do it. The harness of the end-to-end tests starts the game with `--realistic 0`, and the files of `E2E_TWICE` in CMakeLists.txt a second time with 1
   (`OPENYSF_REALISTIC=1`). A new test of flight, pilots or missions should run twice. `fixture_hold_pedals()` is a pilot who flies straight on in spite of his propeller.
-- `test_flight_before` has numbers of the flight before realistic flight was written. Never record them again and never let it run twice: when it fails, something has changed with the switch off.
 - How a fight of computers ends depends on the last bit of a number, so on the compiler too. A test that needs a winner gives them more than one try, see `test_assets_winning.py`.
+- `test_flight_before` has numbers of the flight before realistic flight was written. Never record them again and never let it run twice: when it fails, something has changed with the switch off.
   It has only made up aircraft. After a change of the flight model compare the original ones too, `<before>` is a build of the commit before the change:
   `tools/compare_flight.py record <before> a.json --realistic 0`, the same for the new build to `b.json`, then `compare a.json b.json`. Its files come from the original ones, so they are never committed.
   `tools/compare_flight.py time <open-ysf>` measures a step with 20 aircraft, use Release builds.
@@ -259,7 +260,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `replay start` shows the flight again from the beginning, `replay stop` goes on with it, `help` has the rest. While it's on, `step`
   moves the replay, and `state` is what it shows.
 - `mode <name> [<key>=<value>...]` begins a game mode with the next step, `mode none` ends it. `state` has `mode` (status, wave,
-  opponents, base, race) while it goes on, and `result` (outcome, reason, score, kills) also after that. `damage` and `damage-ground`
+  opponents, base, race, `step` and `target` of `first-flight`) while it goes on, and `result` (outcome, reason, score, kills) also after that. `damage` and `damage-ground`
   take who shot as their last argument: the index of an aircraft, or `vehicle`.
 - `vehicle <index>` drives a ground object with the keys, `state` has `vehicle` then, and no player.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
@@ -316,6 +317,11 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   the mode. `World::mode` is for reading, `mode_start` with `World::mode.settings`
   tries again. Ground-to-air has nobody for escorts to fight with: they cover the bombers, nobody has to stop them
   (`Opponent::only_escorts`), and they leave when the bombers are gone.
+- **First flight** (`ModeKind::LESSON`): `_text()` of `src/lesson.cpp` has one instruction at a time: lean for the direction, then the nose for the height, then the power for the speed. Who dives or is too low hears of the nose first. Each begins when something is
+  off now and in a moment, and ends when it will be right in a moment, because one needs time to let go of a key. `_by()` names the key of the user, or the control of the touch screen, never write one in a text.
+  `test_lesson_is_enough_to_land` and `test_assets_lesson` fly by nothing but these words, and log them. Run both after a change of the flight model or of a text. A new instruction needs a line in `_obey()` there.
+  Slow hands make waves, so `Press` says how: ONCE for the nose, TAP to roll, HOLD where a tap is too weak. In this mode `_trim_follow()` holds the climb in turns too, because taps are too weak for that. Try many kinds of `Hands` after a change,
+  one that lands says nothing about the others. It's made for the CESSNA_172R, which 48 of 48 landed, a jet needs quick hands.
 - **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
   `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
   place of its ground path. `vehicle_place(world, name, near)` adds one on dry, level and free land and gets in.

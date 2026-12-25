@@ -298,6 +298,38 @@ TEST_SUITE(test_shell_begins_game_modes) {
 	}
 }
 
+TEST_SUITE(test_shell_begins_first_flight) {
+	ShellTest test;
+	auto& world = test.world;
+	_add_base(world);
+	world.settings.default_scenery = "TEST_BASE";
+	world.settings.default_aircraft = "TEST_PLANE";
+	shell_begin(world);
+	const auto before = flight_setup_default(world);
+	const auto is_as_before = [&] {
+		const auto& setup = world.shell.setup;
+		return setup.mode == before.mode && setup.scenery == before.scenery && setup.player.aircraft == before.player.aircraft;
+	};
+	const char* LABEL = "First flight, step by step";
+	world.scenery_templates["HAWAII"] = world.scenery_templates["TEST_FIELD"];
+	test.act(LABEL);
+	mu_test(!world.shell.error.empty() && !world.mode.is_running && is_as_before()); // no runway there
+
+	world.scenery_templates["HAWAII"] = world.scenery_templates["TEST_BASE"];
+	world.scenery_templates["HAWAII"].name = "HAWAII";
+	mu_test(test.act(LABEL).empty());
+	mu_test(test.screen() == ShellScreen::NONE && world.shell.error.empty());
+	mu_test(world.mode.is_running && world.mode.settings.kind == ModeKind::LESSON && world.scenery.scenery_template.name == "HAWAII");
+	mu_test(world.camera.mode == CameraMode::Orbit && world.wind == glm::vec3{});
+	test.escape();
+	mu_test(test.act("Begin again").empty());
+	mu_test(world.mode.is_running && world.mode.settings.kind == ModeKind::LESSON);
+	test.escape();
+	test.escape();
+	mu_test(test.act("Main menu").empty());
+	mu_test(!world.mode.is_running && is_as_before()); // "Fly now" has nothing of it
+}
+
 TEST_SUITE(test_shell_air_combat_is_judged) {
 	ShellTest test;
 	auto& world = test.world;

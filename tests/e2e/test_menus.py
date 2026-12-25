@@ -50,6 +50,8 @@ class Menus(unittest.TestCase):
 
         # the arrows go through the buttons, Enter presses one, and Escape goes back
         self.press(game, "Down")
+        self.assertEqual(self.focus(game), "First flight, step by step")
+        self.press(game, "Down")
         self.assertEqual(self.focus(game), "Create new flight")
         self.press(game, "Return")
         self.assertEqual(self.screen(game), "new-flight")
@@ -125,7 +127,7 @@ class Menus(unittest.TestCase):
         game = self.game(size=(1080, 720))
         game.menu("open", "main")
         game.step(2)
-        x, y = 170, 145  # the second button
+        x, y = 170, 180  # the third button
         game.command("mouse", "move", x, y)
         game.step(2)
         game.command("mouse", "down", "left")

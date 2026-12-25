@@ -58,6 +58,12 @@ your YSFLIGHT files with it. Never put the page where others find it, these file
 - Too slow? Add `?fps` to the address to see what the script and the graphics card need for a picture, and try "Resolution" and "Detail" in the options.
 - There is no multiplayer. Escape gives the mouse back and pauses, because the browser wants it that way.
 
+# First flight
+"First flight, step by step" in the main menu is for who has never flown. It begins on a long runway of HAWAII in a CESSNA_172R, without wind. One line at a time says what to do next, and by which of your keys
+or what of the touch screen: full power, lift the nose, once around the runway through three rings, and back to it. It follows what the aircraft does, and who comes in too high or too near flies around once more. It takes 5 to 7 minutes.
+
+Only in this flight the aircraft keeps its height in turns by itself. In all others you have to pull the stick a little when you lean.
+
 # Keys
 The menus work by mouse, by the arrow keys, Enter and Escape, or by a game controller. "Keys and joysticks" there changes all the
 keys below, and saves them for you. Until you do that, `config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and

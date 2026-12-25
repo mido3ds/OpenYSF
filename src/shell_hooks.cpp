@@ -5,7 +5,7 @@
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 	constexpr ModeKind KINDS[] { // in the order of FlightMode
 		ModeKind::FREE_FLIGHT, ModeKind::AIR_COMBAT, ModeKind::ENDURANCE, ModeKind::INTERCEPT, ModeKind::CLOSE_AIR_SUPPORT,
-		ModeKind::GROUND_TO_AIR, ModeKind::RACE,
+		ModeKind::GROUND_TO_AIR, ModeKind::RACE, ModeKind::LESSON,
 	};
 	static_assert(std::size(KINDS) == (int) FlightMode::COUNT);
 	auto error = mode_start(world, ModeSettings {
@@ -14,7 +14,7 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 		.aircraft = setup.player.aircraft,
 		.vehicle = setup.vehicle,
 		.opponents = setup.num_enemies,
-		.wingmen = setup.mode == FlightMode::RACE ? 0 : setup.num_wingmen, // the screen of the race has none
+		.wingmen = setup.mode == FlightMode::RACE || setup.mode == FlightMode::LESSON ? 0 : setup.num_wingmen, // the screen of the race has none
 		.wingman_level = setup.wingman_level,
 		.opponent_level = setup.enemy_level,
 		.missiles = setup.mode != FlightMode::ENDURANCE || setup.missiles, // only there the user has a choice
@@ -25,6 +25,9 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 		flight_clear(world, setup.scenery);
 		flight_conditions_apply(world, setup.conditions);
 		flight_view_begin(world);
+		if (setup.mode == FlightMode::LESSON) {
+			world.camera.mode = CameraMode::Orbit; // a beginner sees how it leans there, and hud_shown() adds the HUD
+		}
 		error = world.mode.error; // it's known now what the field has
 	}
 	return error;

@@ -4,6 +4,7 @@
 #include <mu/utils.h>
 
 #include "damage.h"
+#include "lesson.h"
 #include "race.h"
 
 struct HudPen;
@@ -18,6 +19,7 @@ enum class ModeKind {
 	CLOSE_AIR_SUPPORT, // waves of tanks drive to the base
 	GROUND_TO_AIR,     // as INTERCEPT, in a ground vehicle
 	RACE,              // through the gates of a race scenery
+	LESSON,            // once around the runway, step by step
 };
 
 mu::StrView mode_name(ModeKind kind); // "free-flight"
@@ -76,6 +78,7 @@ struct ModeRun {
 	int facilities_lost;
 
 	Race race;
+	Lesson lesson;
 
 	// What there is to choose from, by the .dat files. Sorted by name.
 	struct Craft { mu::Str name, category; bool has_propeller; float cruise_speed, radar_cross_section; };

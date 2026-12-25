@@ -141,6 +141,20 @@ FlightSetup flight_setup_default(const World& world) {
 	return self;
 }
 
+FlightSetup flight_setup_lesson(const World& world) {
+	auto self = flight_setup_default(world);
+	self.mode = FlightMode::LESSON;
+	self.conditions = {};
+	self.player.start.clear(); // the first one of HAWAII is on a runway of 3.6 km beside the sea
+	if (world.scenery_templates.contains("HAWAII")) {
+		self.scenery = "HAWAII";
+	}
+	if (world.aircraft_templates.contains("CESSNA_172R")) {
+		self.player.aircraft = "CESSNA_172R";
+	}
+	return self;
+}
+
 glm::vec3 flight_formation_place(FlightFormation formation, int index) {
 	constexpr float NEAR = 25; // m
 	const float row = (float) (index / 2 + 1), side = index % 2 == 0 ? -1 : 1;

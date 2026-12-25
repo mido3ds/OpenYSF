@@ -161,22 +161,30 @@ mu::Str race_status_text(const Race& self) {
 		race_time_text(player.time));
 }
 
+void way_ring_draw(World& world, const HudPen& pen, const glm::vec3& pos, float radius) {
+	const auto way = pos - world.camera.position;
+	const auto level = normalize_or_zero(glm::vec3{way.x, 0, way.z});
+	const auto ring = hud_pen_in_world(world, pen.color, way, glm::vec3{level.z, 0, -level.x} * radius, glm::vec3{0, -1, 0} * radius);
+	pen_arc(ring, {0, 0}, 1);
+}
+
+void way_arrow_draw(World& world, const HudPen& pen, const glm::vec3& pos) {
+	const auto way = pos - world.camera.position;
+	// as on a compass, up is ahead
+	constexpr glm::vec2 CENTER {0.6f, 0.7f}; // between the bank scale and the radar
+	constexpr float RADIUS = 0.05f;
+	pen_pointer(pen, CENTER, RADIUS, heading_of(way) - heading_of(world.camera.front));
+	pen_text(pen, mu::str_tmpf("{:.1f} KM", glm::length(way) / 1000), {CENTER.x, CENTER.y - 0.11f}, 0.04f, PenAlign::CENTER);
+}
+
 void race_draw(World& world, const Race& self, const HudPen& pen) {
 	const auto& player = self.racers[0];
 	if (player.finished) {
 		return;
 	}
 	const auto& gate = race_next_gate(self, player);
-	const auto way = gate.pos + glm::vec3{0, -GATE_HEIGHT, 0} - world.camera.position;
-	const auto level = normalize_or_zero(glm::vec3{way.x, 0, way.z});
-
+	const auto pos = gate.pos + glm::vec3{0, -GATE_HEIGHT, 0};
 	constexpr float SIZE = 0.3f; // of the radius, so it's something to aim at
-	const auto ring = hud_pen_in_world(world, pen.color, way, glm::vec3{level.z, 0, -level.x} * gate.radius * SIZE, glm::vec3{0, -1, 0} * gate.radius * SIZE);
-	pen_arc(ring, {0, 0}, 1);
-
-	// as on a compass, up is ahead
-	constexpr glm::vec2 CENTER {0.6f, 0.7f}; // between the bank scale and the radar
-	constexpr float RADIUS = 0.05f;
-	pen_pointer(pen, CENTER, RADIUS, heading_of(way) - heading_of(world.camera.front));
-	pen_text(pen, mu::str_tmpf("{:.1f} KM", glm::length(way) / 1000), {CENTER.x, CENTER.y - 0.11f}, 0.04f, PenAlign::CENTER);
+	way_ring_draw(world, pen, pos, gate.radius * SIZE);
+	way_arrow_draw(world, pen, pos);
 }

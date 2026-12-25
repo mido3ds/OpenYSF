@@ -45,6 +45,7 @@ static void _draw_main(World& world) {
 	_error_draw(self);
 	_button_for(self, "Fly now", ShellRequest::FLY);
 	ui_default_focus();
+	_button_for(self, "First flight, step by step", ShellRequest::LESSON);
 	_button_to(world, "Create new flight", ShellScreen::NEW_FLIGHT);
 	_button_to(world, "Create air combat", ShellScreen::AIR_COMBAT);
 	_button_to(world, "Endurance", ShellScreen::ENDURANCE);
@@ -340,7 +341,7 @@ static void _enable(World& world) {
 
 static void _prepare(World& world, ShellScreen screen) {
 	auto& self = world.shell;
-	const bool was_race = self.setup.mode == FlightMode::RACE;
+	const bool was_race = self.setup.mode == FlightMode::RACE, was_lesson = self.setup.mode == FlightMode::LESSON;
 	switch (screen) {
 	case ShellScreen::MAIN: case ShellScreen::NEW_FLIGHT:
 		self.setup.mode = FlightMode::FREE;
@@ -390,6 +391,9 @@ static void _prepare(World& world, ShellScreen screen) {
 	if (was_race && self.setup.mode != FlightMode::RACE) { // its field has little for the others
 		self.setup.scenery = flight_setup_default(world).scenery;
 		self.setup.player.start = world.settings.default_start;
+	}
+	if (was_lesson && self.setup.mode != FlightMode::LESSON) { // nobody has chosen that aircraft
+		self.setup = flight_setup_default(world);
 	}
 }
 
@@ -514,18 +518,24 @@ static void _request_handle(World& world, ShellRequest request) {
 	self.error.clear();
 	switch (request) {
 	case ShellRequest::NONE: break;
+	case ShellRequest::LESSON:
+		self.setup = flight_setup_lesson(world);
+		[[fallthrough]];
 	case ShellRequest::FLY:
 		self.error = _fly_setup(world);
 		if (self.error.empty()) {
 			self.setup_is_flown = true;
 			self.opened_path.clear();
-			_remember_as_default(world);
+			if (self.setup.mode != FlightMode::LESSON) {
+				_remember_as_default(world);
+			}
 			if (const auto error = config_save(world); !error.empty()) { // nobody ends a page, and the end of the game may be a crash
 				mu::log_error("{}", error);
 			}
 			_flight_began(world);
 		} else {
 			self.demo_is_there = false; // some flights end when their field is there already
+			self.setup = self.setup.mode == FlightMode::LESSON ? flight_setup_default(world) : self.setup;
 		}
 		break;
 	case ShellRequest::RETRY:

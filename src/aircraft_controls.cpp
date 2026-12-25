@@ -136,7 +136,8 @@ static void _apply_stick(const Events& events, Input& input, AircraftControls& c
 
 // With the stick in the middle an aircraft flies straight on, whatever happens to its speed, but not in a stall of a realistic flight. The
 // keys of the trim end that until the next start.
-static void _trim_follow(const Events& events, Aircraft& self, float air_density) {
+// in_turns: it does that when it leans too. Else it loses height then, and the player has to pull.
+static void _trim_follow(const Events& events, Aircraft& self, float air_density, bool in_turns) {
 	const auto& maneuver = self.maneuver;
 	auto& controls = self.controls;
 	auto& held = self.climb_held;
@@ -159,15 +160,16 @@ static void _trim_follow(const Events& events, Aircraft& self, float air_density
 		constexpr float NEAR = 1;       // degrees, the wings still pull after the stick is released
 		constexpr float SECONDS = 6;    // until it climbs as before, airliners need some of them to turn the nose
 		constexpr float LOAD_MAX = 0.5f; // g
-		const float level_aoa = aircraft_level_aoa(self, air_density);
+		const float upright = -(self.orientation * glm::vec3{0, -1, 0}).y;
+		const float turn_load = in_turns ? 1 / std::max(upright, 0.7f) - 1 : 0;
+		const float level_aoa = aircraft_level_aoa(self, air_density, turn_load);
 		const float climb = -self.velocity.y / speed;
 		if (!held && std::abs(aoa - level_aoa) < NEAR) {
 			held = climb;
 		} else if (held && level_aoa > aircraft_trim_aoa_max(self)) {
 			held = std::min(*held, std::max(climb, 0.0f)); // too steep for the engine
 		}
-		const float upright = -(self.orientation * glm::vec3{0, -1, 0}).y;
-		const float load = held ? upright * clamp((*held - climb) * speed / (GRAVITY * SECONDS), -LOAD_MAX, LOAD_MAX) : 0;
+		const float load = turn_load + (held ? upright * clamp((*held - climb) * speed / (GRAVITY * SECONDS), -LOAD_MAX, LOAD_MAX) : 0);
 		trim = aircraft_trim_for_aoa(self, aircraft_level_aoa(self, air_density, load));
 	}
 	constexpr float STEP = 0.5f * SIM_DT; // half of its travel in a second
@@ -300,7 +302,8 @@ namespace sys {
 		auto& aircraft = *world.camera.aircraft;
 		const auto stick_events = world.camera.mode == CameraMode::Observer ? Events{} : events; // it turns the camera then
 		_apply_stick(stick_events, world.input, aircraft.controls);
-		_trim_follow(stick_events, aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
+		_trim_follow(stick_events, aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y),
+			world.mode.is_running && world.mode.settings.kind == ModeKind::LESSON);
 		_apply_engine_controls(events, aircraft);
 		_apply_brakes_and_wings(events, aircraft);
 		_apply_doors_and_lights(events, aircraft.controls);

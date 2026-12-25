@@ -63,7 +63,8 @@ HudShown hud_shown(const World& world) {
 		return HudShown { .hud = camera_shows_hud(camera) && (!panel || aircraft.panel.with_hud), .panel = panel };
 	}
 	// "Always show HUD", "even when you are looking at your airplane from the outside"
-	return HudShown { .hud = settings.always && camera_shows_hud(camera) };
+	const bool is_lesson = world.mode.is_running && world.mode.settings.kind == ModeKind::LESSON; // it speaks of speed, height and power
+	return HudShown { .hud = (settings.always || is_lesson) && camera_shows_hud(camera) };
 }
 
 ///////////////////////////// parts /////////////////////////////
@@ -622,7 +623,8 @@ namespace sys {
 
 			_nav_gauges(on_picture, world, shown, shown.panel && !shown.hud ? -0.05f : -0.84f);
 			radar_draw(on_picture, world, aircraft, weapons.radar_mode, {1.02f, 0.74f}, 0.22f);
-			notes_right = world.mode.is_running && world.mode.settings.kind == ModeKind::RACE ? 0.45f : 0.78f; // or left of the arrow to the gate
+			const auto kind = world.mode.settings.kind;
+			notes_right = world.mode.is_running && (kind == ModeKind::RACE || kind == ModeKind::LESSON) ? 0.45f : 0.78f; // or left of the arrow to the gate
 
 			_warnings(_warning(on_picture), {
 				instruments.stall ? "STALL" : nullptr,
