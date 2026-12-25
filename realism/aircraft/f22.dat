@@ -26,5 +26,6 @@ REFAOALD  12deg       # [7], [6] page 12
 REFTHRLD  0.324       # Fitted to tests/realism/western_fighters.txt
 CRITAOAP  20deg       # that of the original file, nobody has published where it has the greatest lift
 MXIPTAOA  20deg       # that of the greatest lift. The real one has no limit [8], but the key pulls the whole stick, and then the nozzles hold the nose up in a stall until the runway ends
+CRITSPED  272.8m/s    # Mach 0.9, as the original file says, but at the altitude of the cruise. Nobody has published it
 MAXSPEED  663.9m/s    # Mach 2.25 above 11 km, where sound has 295.07 m/s [10]. At 30,000 ft it is Mach 2 [1]
 # No source has how fast it rolls or how long it brakes.

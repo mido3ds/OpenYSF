@@ -214,6 +214,45 @@ TEST_SUITE_REALISTIC(test_assets_flight_top_speed_realistic) {
 	mu_test(reached > 20);
 }
 
+// in level flight at full power
+static bool _gets_faster(const Aircraft& self, float weight, float speed, float air_density, bool afterburner) {
+	const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
+	const float at_0 = aircraft_calc_lift_coeff(self, 0), at_1 = aircraft_calc_lift_coeff(self, 1);
+	const float aoa = (weight / dynamic_force - at_0) / (at_1 - at_0);
+	return aircraft_calc_thrust(self, 1, afterburner, speed, air_density) > dynamic_force * aircraft_calc_drag_coeff(self, aoa, speed, air_density, 1e6);
+}
+
+// The air near the speed of sound stops all without their afterburner near the sea, also who cruises faster than sound high up. Of a CONCORDE it takes less,
+// because its engines are made for Mach 2 and its drag there is small.
+TEST_SUITE_REALISTIC(test_assets_flight_dry_near_the_sea) {
+	TEST_NEEDS_ASSETS();
+	int tried = 0;
+	_for_each_aircraft([&](World&, Aircraft& self, const Reference&) {
+		if (self.engine.thrust_abrn <= 0) {
+			return;
+		}
+		self.controls.gear = self.controls.flap = self.controls.variable_wing = {0, 0};
+		const float weight = (self.mass.clean + 0.5f * self.mass.fuel) * GRAVITY;
+		const auto top = [&](float altitude, bool afterburner) { // Mach number, from 0.9 on
+			const float air_density = air_density_at(altitude), sound = speed_of_sound_in(air_density);
+			float mach = 0.9f;
+			while (mach < 3 && _gets_faster(self, weight, mach * sound, air_density, afterburner)) {
+				mach += 0.005f;
+			}
+			return mach;
+		};
+		const float low = top(300, false), high = top(11'000, false), high_burning = top(11'000, true);
+		fmt::print(stderr, "dry {:24} Mach {:.2f} at 300 m, {:.2f} at 11 km, with afterburner {:.2f}\n", self.aircraft_template.short_name, low, high, high_burning);
+		const std::string_view name(self.aircraft_template.short_name.data(), self.aircraft_template.short_name.size());
+		mu_test(low < (name == "CONCORDE" ? 1.4f : 1.15f));
+		// and that doesn't keep them from their cruise
+		mu_test(high > 1.5f || name != "F-22_RAPTOR");
+		mu_test(high_burning > 1.9f || (name != "F-22_RAPTOR" && name != "CONCORDE"));
+		tried++;
+	});
+	mu_test(tried > 30);
+}
+
 // Engines are stronger in the thick air below the cruise, but not so strong that somebody breaks in level flight at any altitude
 TEST_SUITE_REALISTIC(test_assets_flight_level_flight_breaks_nobody) {
 	TEST_NEEDS_ASSETS();
@@ -225,12 +264,8 @@ TEST_SUITE_REALISTIC(test_assets_flight_level_flight_breaks_nobody) {
 		for (float altitude = 0; altitude <= 14'000; altitude += 1000) {
 			const float air_density = air_density_at(altitude);
 			for (float speed = ref.landing_speed; speed < 2 * self.crash.speed_max; speed += 1) {
-				const float dynamic_force = 0.5f * air_density * speed * speed * self.wing_area;
-				const float at_0 = aircraft_calc_lift_coeff(self, 0), at_1 = aircraft_calc_lift_coeff(self, 1);
-				const float aoa = (weight / dynamic_force - at_0) / (at_1 - at_0);
-				const float drag = dynamic_force * aircraft_calc_drag_coeff(self, aoa, speed, air_density, 1e6);
 				const float part_there = speed / aircraft_breaking_speed(self, air_density);
-				if (part_there > part && aircraft_calc_thrust(self, 1, self.engine.thrust_abrn > 0, speed, air_density) > drag) {
+				if (part_there > part && _gets_faster(self, weight, speed, air_density, self.engine.thrust_abrn > 0)) {
 					highest = speed;
 					highest_at = altitude;
 					part = part_there;

@@ -570,6 +570,45 @@ TEST_SUITE_REALISTIC(test_realism_supersonic) {
 	mu_test(_top_speed(weak, 11'000, 1, true) < 650 && _top_speed(weak, 11'000, 1, false) / sound < 1.1f);
 }
 
+// Who cruises faster than sound has the most drag at Mach 1.1 too, and all that his file says stays true.
+TEST_SUITE_REALISTIC(test_realism_supersonic_cruise) {
+	const float density = air_density_at(11'000), sound = speed_of_sound_in(density);
+	for (const float cruise : {1.5f, 1.7f, 2.0f}) {
+		World world {};
+		const auto& self = _flying_with(world, "aircraft/jet.dat", mu::str_tmpf("REFVCRUS {}m/s\nREFACRUS 11000m\nREFTCRUS 0.8\nCRITSPED {}m/s\nMAXSPEED {}m/s\n"
+			"THRMILIT 14t\nTHRAFTBN 20t\nREFTHRLD 0.2", cruise * sound, 0.93f * sound, 1.2f * cruise * sound));
+		const auto drag = [&](float mach) { return aircraft_calc_drag_coeff(self, 0, mach * sound, density, 1e6f); };
+		mu_test(_near(drag(0.92f), drag(cruise), 1e-3f) && _near(drag(0.92f), drag(0.9f * cruise), 1e-3f));
+		mu_test(drag(1.0f) > 1.1f * drag(0.92f));
+		for (float mach = 0.3f; mach < cruise; mach += 0.01f) {
+			mu_test(drag(mach) <= drag(1.1f));
+		}
+		mu_test(std::abs(_drag_less_thrust(self, 11'000, cruise * sound, 0.8f, false)) < 0.01f * aircraft_calc_thrust(self, 0.8f, false, cruise * sound, density));
+		mu_test(_near(_top_speed(self, 11'000, 1, true) / sound, 1.2f * cruise, 0.035f));
+
+		// with afterburner nothing stops it on the way there, and without it the thrust of the thick air near the sea isn't enough to get far past it
+		for (float mach = 0.8f; mach < cruise; mach += 0.01f) {
+			mu_test(_drag_less_thrust(self, 11'000, mach * sound, 1, true) < 0);
+		}
+		const float dry = _top_speed(self, 0, 1, false) / speed_of_sound_in(air_density_at(0));
+		auto smooth = self;
+		smooth.cd_consts.barrier_speed_end = 0;
+		const float dry_smooth = _top_speed(smooth, 0, 1, false) / speed_of_sound_in(air_density_at(0));
+		fmt::print(stderr, "cruise at Mach {}: {} near the sea without afterburner, {} without the peak, where drag is {} times as much\n", cruise, dry, dry_smooth,
+			drag(1.1f) / drag(0.9f));
+		mu_test(dry > 0.9f && dry < 1.15f && dry < (cruise > 1.6f ? 0.95f : 1.0f) * dry_smooth);
+	}
+
+	// a CRITSPED that is missing or can't be right isn't believed
+	for (const auto line : {"CRITSPED 0m/s", "CRITSPED 5m/s", "CRITSPED 2000m/s"}) {
+		World world {};
+		const auto& self = _flying_with(world, "aircraft/jet.dat",
+			mu::str_tmpf("REFVCRUS 500m/s\nREFACRUS 11000m\nREFTCRUS 0.8\nMAXSPEED 600m/s\nTHRMILIT 14t\nTHRAFTBN 20t\nREFTHRLD 0.2\n{}", line));
+		const auto drag = [&](float mach) { return aircraft_calc_drag_coeff(self, 0, mach * sound, density, 1e6f); };
+		mu_test(drag(0.5f) == drag(0.79f) && drag(1.1f) > 1.3f * drag(0.79f) && drag(1.1f) >= drag(1.0f));
+	}
+}
+
 // WW2FIGHTER and its kind don't lose power until they are high
 TEST_SUITE_REALISTIC(test_realism_supercharger) {
 	World worlds[2] {};

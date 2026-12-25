@@ -96,16 +96,18 @@ static void _aircraft_fit_waves(Aircraft& self, float weight, float cruise_speed
 	const float end = std::max(speed_max / sound, cruise * 1.02f); // F-117A cruises at its maximum, but not at full power
 	const float to = std::min(end, std::max(PEAK, cruise + 0.02f));
 
-	const auto dynamic_force = [&](float mach) { return 0.5f * air_density * squared(mach * sound) * self.wing_area; };
-	const auto can_overcome = [&](float mach) { // as a drag coefficient
-		return aircraft_calc_thrust(self, 1, self.engine.thrust_abrn > 0, mach * sound, air_density) / dynamic_force(mach);
+	// the drag coefficient that a part of all the thrust can overcome beside the drag by lift
+	const auto can_overcome = [&](float mach, float air_density, float part) {
+		const float speed = mach * speed_of_sound_in(air_density), dynamic_force = 0.5f * air_density * squared(speed) * self.wing_area;
+		const float by_lift = self.cl_consts.slope > 0 ? cd.induced * squared(weight / dynamic_force / self.cl_consts.slope) : 0;
+		return part * aircraft_calc_thrust(self, 1, self.engine.thrust_abrn > 0, speed, air_density) / dynamic_force - by_lift;
 	};
-	const auto by_lift = [&](float mach) {
-		return self.cl_consts.slope > 0 ? cd.induced * squared(weight / dynamic_force(mach) / self.cl_consts.slope) : 0;
-	};
-	const float end_cd = std::max(can_overcome(end) - by_lift(end), cd.zero); // or the engine is too weak for MAXSPEED
+	const float end_cd = std::max(can_overcome(end, air_density, 1), cd.zero); // or the engine is too weak for MAXSPEED
 	// and at the peak so much that a weak one gets past it
-	const float max_cd = std::min(end_cd * std::sqrt(end / to), (1 - std::min(end - to, 0.1f)) * can_overcome(to) - by_lift(to));
+	const auto most_at = [&](float mach, float air_density) {
+		return std::min(end_cd * std::sqrt(end / mach), can_overcome(mach, air_density, 1 - std::min(end - mach, 0.1f)));
+	};
+	const float max_cd = most_at(to, air_density);
 
 	const auto reaches = [&](float mach) { return mach < to && cd.zero * squared(mach) < max_cd * squared(to); };
 	const float crit = speed_crit / cruise_sound;
@@ -116,6 +118,16 @@ static void _aircraft_fit_waves(Aircraft& self, float weight, float cruise_speed
 		cd.wave_max = max_cd;
 		cd.wave_speed_end = end * SPEED_OF_SOUND_AT_SEA;
 		cd.wave_end = end_cd;
+	}
+
+	// The drag of CONCORDE and F-22 is that of a cruise faster than sound, so they have the peak before it. It's gone where the engine begins to be
+	// made for the cruise. They get past it at 11 km and not where they cruise: up there a full CONCORDE can't fly as slowly as sound.
+	const float cruise_from = 0.9f * cruise, peak_cd = most_at(PEAK, air_density_at(11'000));
+	if (cruise_from > PEAK && peak_cd > cd.zero) {
+		cd.barrier_speed_from = clamp(crit, 0.8f, 1.0f) * SPEED_OF_SOUND_AT_SEA; // or CRITSPED is missing, or of something else
+		cd.barrier_speed_to = PEAK * SPEED_OF_SOUND_AT_SEA;
+		cd.barrier_speed_end = cruise_from * SPEED_OF_SOUND_AT_SEA;
+		cd.barrier_max = peak_cd;
 	}
 }
 
@@ -231,6 +243,7 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 	// Where the engine at full power would be able to go faster than MAXSPEED, or not reach it, waves of shocked air
 	// make the difference. They start at CRITSPED, or after the cruise if the engine is too weak to get there.
 	cd.wave_speed_from = cd.wave_speed_to = 0;
+	cd.barrier_speed_from = cd.barrier_speed_to = cd.barrier_speed_end = cd.barrier_max = 0;
 	float speed_crit = 0, speed_max = 0;
 	datmap_get_floats(self.dat, "CRITSPED", {&speed_crit});
 	if (has_cruise && datmap_get_floats(self.dat, "MAXSPEED", {&speed_max}) && speed_max > 0) {

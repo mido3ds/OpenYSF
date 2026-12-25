@@ -62,6 +62,12 @@ float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, floa
 		airspeed *= SPEED_OF_SOUND_AT_SEA / speed_of_sound_in(air_density);
 	}
 
+	// the force grows evenly, so there is one speed for each throttle setting
+	const auto growing = [&](float from, float to, float max) {
+		const auto squared = [](float v) { return v * v; };
+		return glm::mix(c.zero * squared(from), max * squared(to), _ramp(airspeed, from, to)) / squared(airspeed);
+	};
+
 	float zero = c.zero;
 	if (airspeed >= c.wave_speed_to && c.wave_speed_to > 0) {
 		zero = c.wave_max;
@@ -74,10 +80,10 @@ float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, floa
 				* std::pow(std::max(airspeed / c.wave_speed_end, 1.0f), growth);
 		}
 	} else if (airspeed > c.wave_speed_from && c.wave_speed_to > 0) {
-		// the force grows evenly, so there is one speed for each throttle setting
-		const auto squared = [](float v) { return v * v; };
-		zero = glm::mix(c.zero * squared(c.wave_speed_from), c.wave_max * squared(c.wave_speed_to),
-			_ramp(airspeed, c.wave_speed_from, c.wave_speed_to)) / squared(airspeed);
+		zero = growing(c.wave_speed_from, c.wave_speed_to, c.wave_max);
+	} else if (airspeed > c.barrier_speed_from && airspeed < c.barrier_speed_end) {
+		zero = airspeed < c.barrier_speed_to ? growing(c.barrier_speed_from, c.barrier_speed_to, c.barrier_max)
+			: glm::mix(c.barrier_max, c.zero, _ramp(airspeed, c.barrier_speed_to, c.barrier_speed_end));
 	}
 
 	// The ground is in the way of the vortices at the wing tips.

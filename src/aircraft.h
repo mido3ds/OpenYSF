@@ -193,6 +193,9 @@ struct Aircraft {
 		float wave_speed_from, wave_speed_to, wave_max;
 		// only in a realistic flight: the second one is Mach 1.1 at most, and from there to MAXSPEED `zero` changes to wave_end
 		float wave_speed_end, wave_end;
+		// Who cruises faster than sound, only in a realistic flight: before the cruise `zero` grows to barrier_max and is as before again after it.
+		// All are 0 for the others.
+		float barrier_speed_from, barrier_speed_to, barrier_speed_end, barrier_max;
 		float by_flap, by_gear, by_spoiler, by_variable_wing;
 	} cd_consts;
 

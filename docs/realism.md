@@ -110,8 +110,9 @@ on, and computers would stay parked. These have their own `INITFUEL`: B747 40%, 
   cruise. Both reference points stay what they are. In the cruise at most half of the drag is by lift, because nobody cruises slower than at his best glide.
 - **Drag** near the speed of sound grows by Mach number and not by speed. It's highest at Mach 1.1, and after that it goes evenly to what the engine can
   overcome at `MAXSPEED`. At the peak it leaves the engine enough for the drag by lift too, or a heavy SU-24 stays at Mach 1.06. If it grew until `MAXSPEED` an F-16 would fly Mach 1.3 without its afterburner. `CRITSPED` and a subsonic `MAXSPEED` count at the altitude
-  of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for. Before the cruise it never grows, so our files only have `CRITSPED` where it does something or where that of the
-  original file would be too late. Beyond a subsonic `MAXSPEED` it grows by the 10th power of the Mach number,
+  of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for. Before a cruise that is slower than sound it never grows, so our files only have `CRITSPED` where it does something or where that of the
+  original file would be too late. A CONCORDE and an F-22 cruise faster than sound, and the drag of their files is that of Mach 2 and 1.6. They have the peak at Mach 1.1 too, from `CRITSPED` on, and it's gone at 0.9 times the speed
+  of the cruise. How high it is follows from what the engine can overcome at 11 km, because a full CONCORDE can't fly as slowly as sound at 50,000 ft. Beyond a subsonic `MAXSPEED` it grows by the 10th power of the Mach number,
   because in the thick air below its cruise the engines of a B747 would push it to Mach 1.03. What breaks an aircraft is the same Mach number at every altitude then,
   so nobody breaks in level flight.
 - **Fuel** burns by the thrust that the engine makes, `FUELMILI / THRMILIT` for each newton, and not less than at idle, which is 10% of `FUELMILI`. So who flies high
@@ -328,8 +329,8 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
 - How fast most types roll. Where nobody has published it, `MXIPTROL` is the one of the original file. All types keep the span of the original file, because no key has it alone.
 - Why some climb better than published where they do the rest right: A300 31%, E-2C 25 to 31% up high, HAWK and CONCORDE 20%, B737 16 to 19% at the sea, A320 15% and B777 12% at 20,000 ft. Others climb worse, a B767 by 15%, a B737 by 21% and a
   B777 by 13% at 30,000 ft. A U-125 is 23% too slow at 35,000 ft. All these are printed and not tested, and so are runs whose source has no weight.
-- What a CONCORDE and an F-22 can do slower than they cruise, which is faster than sound. The drag of their files is that of Mach 2 and 1.6, and `CRITSPED` can't say more. So near the sea they reach Mach 1.5 and 1.25 without
-  afterburner. A peak at Mach 1.1 like that of all others would only make it 1.5 and 1.2, so it's left out.
+- What a CONCORDE and an F-22 can do slower than they cruise. Nobody has published how fast they are near the sea without afterburner. With the peak at Mach 1.1 an F-22 reaches Mach 1.06 near the sea without afterburner and not 1.26 as without the peak. A CONCORDE still reaches 1.33 there and
+  not 1.54, because its drag is small and the engine would overcome no higher peak at 11 km with full tanks. At 30,000 ft it needs its afterburner to get faster than Mach 1.07, as the real one does from Mach 0.93 to 1.7.
 - How to get higher with a B-52 and an S-3. Where their manuals have the last 100 to 560 ft/min they sink 200 to 600 ft/min, because high-bypass engines of the formula lose more of their thrust up there.
   A T-400 climbs 36% better than published, and a CONCORDE needs 10 to 13% less of a runway.
 - How much fuel an A6M5 and a G4M need at full power and an F-22 with afterburner. Nobody has published it, so they have what is typical: the two 0.66 lb/h for each horsepower,
