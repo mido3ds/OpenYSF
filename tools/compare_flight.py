@@ -128,8 +128,10 @@ def measure(exe, *args):
             game.set(f"aircraft.{i}.velocity", 0, 0, 130)
             game.set(f"aircraft.{i}.gear", 0)
             game.set(f"aircraft.{i}.throttle", 0.8)
+        game.step(1)  # until then they still stand on the runway where they were spawned, and would take off from it
+        for i in range(20):
             try:
-                game.command("pilot", i, "circle", f"altitude={altitude}")
+                game.command("pilot", i, "circle", f"altitude={5000 if i % 2 else 2700}")
             except CommandError:
                 pass  # nobody flies helicopters
         game.step(600)
