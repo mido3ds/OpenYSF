@@ -107,6 +107,7 @@ struct Pilot {
 	// of a fight
 	ObjectId enemy;         // Aircraft::id or GroundObj::id
 	double enemy_time;      // World::sim.time of the next look for a better one
+	double fight_begin;     // World::sim.time when it chose this enemy
 	bool is_leaving;        // away from the target, to come back for the next pass
 	int bombs_of_pass;      // that it dropped in this one
 	double ground_look_time; // World::sim.time of the next look for ground_ahead

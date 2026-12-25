@@ -374,10 +374,10 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 	if (distance < 900 && crossing > 0.9f && crossing < 2.2f && glm::length(velocity) > 0.8f * state.airspeed && !can_shoot) {
 		aim = way - 1.0f * enemy.velocity; // behind it, else it flies past
 	}
-	// Two that turn equally well would meet head-on again and again. So who is higher passes beside the other one, and turns in before that.
-	constexpr float HEAD_ON = 2.6f, AHEAD = 0.6f;
-	if (self.is_realistic && _can_fight_aircraft(enemy) && crossing > HEAD_ON && distance < HEAD_ON_DISTANCE
-		&& self.translation.y < enemy.translation.y && _angle(state.air_dir, way) < AHEAD) {
+	// Two that turn equally well meet head-on again and again. After a while who is higher passes beside the other one, and turns in before that.
+	constexpr float HEAD_ON = 2.6f, AHEAD = 0.6f, LONG = 60; // seconds
+	if (self.is_realistic && world.sim.time - pilot.fight_begin > LONG && _can_fight_aircraft(enemy) && crossing > HEAD_ON
+		&& distance < HEAD_ON_DISTANCE && self.translation.y < enemy.translation.y && _angle(state.air_dir, way) < AHEAD) {
 		const float load = _load_limit(self, state);
 		const float radius = state.airspeed * state.airspeed / (GRAVITY * std::sqrt(load * load - 1));
 		const auto right = normalize_or_zero(glm::cross(way, glm::vec3{0, -1, 0}));
@@ -543,6 +543,7 @@ bool pilot_fight(World& world, int index, const FlightState& state) {
 		const auto enemy = at_ground ? _find_ground_obj(world, self) : _find_aircraft(world, self);
 		if (enemy != pilot.enemy) {
 			pilot.enemy = enemy;
+			pilot.fight_begin = world.sim.time;
 			pilot.is_leaving = false;
 			pilot.bombs_of_pass = 0;
 			pilot.trigger_time = world.sim.time;
