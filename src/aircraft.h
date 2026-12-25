@@ -377,6 +377,9 @@ float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburne
 // what one sees and hears of the afterburner. AircraftControls::afterburner is only what the pilot wants, a slow engine needs seconds until it can
 bool aircraft_burner_is_lit(const Aircraft& self);
 
+// 0..1, how fast its propellers or its rotor turn
+float aircraft_propeller_speed(const Aircraft& self);
+
 // kg/s that the engine burns now, at that airspeed in m/s
 float aircraft_fuel_rate(const Aircraft& self, float speed, float air_density);
 

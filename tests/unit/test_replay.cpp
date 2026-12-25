@@ -107,6 +107,40 @@ TEST_SUITE_REALISTIC(test_replay_of_a_buffet) {
 	}
 }
 
+// a rotor that runs out does it in the replay too, and goes on from where it was
+TEST_SUITE_REALISTIC(test_replay_of_a_rotor) {
+	World world {};
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr; // keys would move the throttle back
+	auto& self = world.aircrafts[0];
+	self.aircraft_template.dat = fixture_path("modes/helicopter.dat");
+	sim_load(world);
+	self.controls.throttle = 0.6f; // it stays on its wheels
+	sim_advance(world, 10);
+	mu_test(std::abs(self.rotor.speed - 1) < 0.02f);
+	replay_clear(world);
+	self.controls.throttle = 0;
+	mu::Vec<float> speeds;
+	for (int i = 0; i < 30 * 60; i++) {
+		sim_advance(world, SIM_DT);
+		speeds.push_back(self.rotor.speed);
+	}
+	const float last = speeds.back();
+	mu_test(last < 0.5f);
+
+	mu_test(replay_start(world));
+	mu_test(std::abs(self.rotor.speed - 1) < 0.02f);
+	for (int i = 1; i < (int) speeds.size(); i++) {
+		sim_advance(world, SIM_DT);
+		mu_test(std::abs(self.rotor.speed - speeds[i]) < 0.02f);
+	}
+	sim_advance(world, 1);
+	replay_command(world, ReplayCommand::REWIND);
+	sim_advance(world, 0.5);
+	replay_stop(world);
+	mu_test(self.rotor.speed == last);
+}
+
 TEST_SUITE(test_replay_goes_on_where_the_flight_was) {
 	const auto fly = [](bool replays) {
 		World world {};

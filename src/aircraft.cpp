@@ -709,6 +709,8 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.controls.throttle = start_info.throttle;
 	self.engine.speed_percent = start_info.throttle;
 	self.engine.burner = 0;
+	self.rotor.speed = 1;
+	self.rotor.ring = 0;
 	self.velocity = aircraft_angles(self).front * start_info.speed;
 	self.step_start = {self.translation, self.velocity, self.orientation}; // nobody sees it on the way there
 	self.angular_velocity = {};
@@ -877,6 +879,7 @@ namespace sys {
 				const auto ground = world_surface_at(world, aircraft.translation);
 				if (aircraft_altitude(aircraft, ground.y) < aircraft.landing_gear.rest_height + NEAR) {
 					aircraft_park(aircraft, ground);
+					aircraft.rotor.speed = aircraft.controls.throttle > 0 ? 1 : 0; // helicopter_load() doesn't know where it is
 					aircraft.deck = ground.deck;
 					if (ground.deck != -1) {
 						aircraft.controls.wheel_brake = true; // else the wind blows it off as soon as the ship is fast

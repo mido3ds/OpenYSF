@@ -344,6 +344,19 @@ TEST_SUITE(test_hud_warnings) {
 	mu_test(stall->p.y > 0.7f && stall->p.y == missile->p.y);
 }
 
+// more throttle doesn't help there, so the pilot has to know
+TEST_SUITE(test_hud_vortex_ring) {
+	for (const char* dat : {"modes/helicopter.dat", "aircraft/plane.dat"}) {
+		World world {};
+		auto& self = _plane(world, dat);
+		_draw(world);
+		mu_test(!_shows(world, "VORTEX RING"));
+		self.forces.buffet = 0.5f;
+		_draw(world);
+		mu_test(_shows(world, "VORTEX RING") == self.rotor.exists); // others shake near a stall
+	}
+}
+
 // the horizon and marks are where they are in the world
 TEST_SUITE(test_hud_is_conformal) {
 	World world {};

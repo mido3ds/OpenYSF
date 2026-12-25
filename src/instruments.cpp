@@ -81,7 +81,7 @@ FlightData flight_data(const World& world, const Aircraft& self) {
 		.turn_rate = glm::degrees(glm::dot(self.angular_velocity, to_aircraft * glm::vec3{0, 1, 0})),
 		.slip = clamp(ball / BALL_ANGLE_MAX, -1.0f, 1.0f),
 		.throttle = self.controls.throttle,
-		.rpm = self.engine.speed_percent,
+		.rpm = aircraft_propeller_speed(self),
 		.fuel = fuel_max > 0 ? clamp(self.mass.fuel / fuel_max, 0.0f, 1.0f) : 0,
 		.direction = glm::length(self.velocity) > 1 ? to_aircraft * glm::normalize(self.velocity) : glm::vec3{0, 0, 1},
 	};

@@ -278,12 +278,24 @@ bool aircraft_burner_is_lit(const Aircraft& self) {
 	return self.controls.afterburner && (!self.is_realistic || self.engine.speed_percent >= AFTERBURNER_THROTTLE_THRESHOLD);
 }
 
+float aircraft_propeller_speed(const Aircraft& self) {
+	if (!self.is_realistic || !self.rotor.exists || (self.is_remote && aircraft_on_ground(self))) {
+		return self.engine.speed_percent;
+	}
+	return self.is_remote ? 1 : self.rotor.speed; // shortcut: nobody sends it to other computers, but who is in the air has it
+}
+
 float aircraft_fuel_rate(const Aircraft& self, float speed, float air_density) {
 	const auto& engine = self.engine;
 	if (self.mass.fuel <= 0) {
 		return 0;
 	}
-	if (!self.is_realistic || self.rotor.exists) {
+	if (self.is_realistic && self.rotor.exists) {
+		// 1000 of 1350 lb/h for 67% of the power in a UH-60A, TM 1-1520-237-10 page 7-19, and 1040 of 1420 for 64% in an AH-64A, TM 1-1520-238-10 page 7-21
+		constexpr float IDLE = 0.25f;
+		return engine.fuel_mili * glm::mix(IDLE, 1.0f, self.rotor.power / self.rotor.power_max);
+	}
+	if (!self.is_realistic) {
 		return (engine.fuel_mili + (self.controls.afterburner ? engine.fuel_abrn : 0)) * engine.speed_percent;
 	}
 
@@ -309,13 +321,13 @@ float aircraft_fuel_rate(const Aircraft& self, float speed, float air_density) {
 static float _engine_step(const Aircraft& self) {
 	constexpr float DT = SIM_DT;
 	const auto& engine = self.engine;
-	if (!self.is_realistic || self.rotor.exists) {
+	if (!self.is_realistic) {
 		return DT / ENGINE_PROPELLERS_RESISTENCE;
 	}
-	if (engine.kind == EngineKind::PISTON) {
+	if (engine.kind == EngineKind::PISTON && !self.rotor.exists) {
 		return 1;
 	}
-	if (engine.kind == EngineKind::TURBOPROP) {
+	if (engine.kind == EngineKind::TURBOPROP || self.rotor.exists) {
 		return DT / 2; // shortcut: guessed, the propeller turns as fast as before and only its blades have to follow
 	}
 	// 4.7 seconds from idle to 95%, and most of them near idle. 14 CFR 33.73(b) allows 5 for that, from idle to 95% of the thrust.
@@ -732,7 +744,7 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	constexpr float BUFFET_BEGINS = 0.8f; // of the critical angle
 	constexpr float BUFFET_SPEED = 10;    // m/s
 	const float crit = aoa < 0 ? -c.aoa_crit_neg : c.aoa_crit_pos;
-	self.forces.buffet = self.is_realistic && !self.rotor.exists && !on_ground && speed > BUFFET_SPEED
+	self.forces.buffet = self.rotor.exists ? self.rotor.ring : self.is_realistic && !on_ground && speed > BUFFET_SPEED
 		? wings * _ramp(std::abs(aoa), BUFFET_BEGINS * crit, crit) : 0;
 
 	// 1 -> thrust turns the aircraft, where the air is too slow

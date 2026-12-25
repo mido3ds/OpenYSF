@@ -626,6 +626,7 @@ namespace sys {
 
 			_warnings(_warning(on_picture), {
 				instruments.stall ? "STALL" : nullptr,
+				aircraft.rotor.exists && aircraft.forces.buffet > 0.2f ? "VORTEX RING" : nullptr, // more throttle doesn't help, to fly forward does
 				instruments.pull_up ? "PULL UP" : nullptr,
 				aircraft_missile_incoming(world, aircraft) != -1 ? "MISSILE" : nullptr,
 			});

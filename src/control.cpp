@@ -601,6 +601,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		}
 		out += ']';
 		_put(out, "engine_speed", aircraft.engine.speed_percent);
+		_put(out, "propeller_speed", aircraft_propeller_speed(aircraft));
 		_put(out, "fuel", aircraft.mass.fuel); // kg
 		_put(out, "airspeed", aircraft_airspeed(aircraft));
 		_put(out, "altitude", aircraft_altitude(aircraft, ground_y));

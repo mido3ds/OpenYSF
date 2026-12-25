@@ -35,7 +35,7 @@ struct ReplayAircraft {
 	glm::quat orientation;
 	ObjectId deck; // of the ground object below it, 0 -> none
 	AircraftControls controls;
-	float engine_speed, wheel_distance, load, fuel;
+	float engine_speed, rotor_speed, wheel_distance, load, fuel;
 	decltype(Aircraft::forces) forces;
 	Damage damage;
 	CarrierPull carrier_pull;
