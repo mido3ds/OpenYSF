@@ -12,6 +12,18 @@ static void _init(World& world) {
 	}
 }
 
+// it stands near the south end of the runway and begins to take off
+static Aircraft& _take_off(World& world, const char* name) {
+	const int index = airfield_add_plane(world, 0, {0, 0, -1500}, 0, 0, name);
+	auto& self = world.aircrafts[index];
+	self.controls = {.wheel_brake = true, .gear = {1, 1}};
+	self.engine.speed_percent = 0;
+	self.should_be_parked = true;
+	sim_advance(world, 1);
+	pilot_command(self, {.task = PilotTask::HEADING, .altitude = 1000});
+	return self;
+}
+
 // All kinds: small, big, slow roll, weak brakes, and ones that barely get slower on the way down.
 TEST_SUITE_TWICE(test_assets_pilot_lands) {
 	TEST_NEEDS_ASSETS()
@@ -44,17 +56,37 @@ TEST_SUITE_TWICE(test_assets_pilot_climbs_after_take_off) {
 	for (const auto* name : {"P-51_MUSTANG", "SPITFIRE", "HURRICANE", "FOCKE_WULF_FW190", "ALPHAJET", "AMX"}) {
 		World world {};
 		_init(world);
-		const int index = airfield_add_plane(world, 0, {0, 0, -1500}, 0, 0, name);
-		auto& self = world.aircrafts[index];
-		self.controls = {.wheel_brake = true, .gear = {1, 1}};
-		self.engine.speed_percent = 0;
-		self.should_be_parked = true;
-		sim_advance(world, 1);
-		pilot_command(self, {.task = PilotTask::HEADING, .altitude = 1000});
+		auto& self = _take_off(world, name);
 		sim_advance(world, 75);
 		mu::log_info("'{}' is at {} m", name, -self.translation.y);
 		mu_test(-self.translation.y > 150 && !self.damage.destroyed);
 	}
+}
+
+// Missions and game modes begin on runways like this one of 3 km. Who needs a longer one with the fuel that it begins with stays parked.
+TEST_SUITE_TWICE(test_assets_pilot_all_take_off) {
+	TEST_NEEDS_ASSETS()
+
+	int parked = 0, count = 0;
+	for (const auto& [name, _] : aircraft_templates_from_dir(assets_path("aircraft"))) {
+		World world {};
+		_init(world);
+		auto& self = _take_off(world, name.c_str());
+		if (self.rotor.exists || self.cl_consts.slope == 0) {
+			continue; // no computer flies a helicopter
+		}
+		int seconds = 0;
+		for (; seconds < 240 && -self.translation.y < 100; seconds++) {
+			sim_advance(world, 1);
+		}
+		if (-self.translation.y < 100 || self.damage.destroyed) {
+			fmt::print(stderr, "'{}' is at {:.0f} m after {} s, damage {}\n", name, -self.translation.y, seconds, self.damage.taken);
+			parked++;
+		}
+		count++;
+	}
+	mu_test(parked == 0);
+	mu_test(count == 83);
 }
 
 static void _take_off_in(const glm::vec3& wind, std::initializer_list<const char*> names) {
@@ -62,13 +94,7 @@ static void _take_off_in(const glm::vec3& wind, std::initializer_list<const char
 		World world {};
 		_init(world);
 		world.wind = wind;
-		const int index = airfield_add_plane(world, 0, {0, 0, -1500}, 0, 0, name);
-		auto& self = world.aircrafts[index];
-		self.controls = {.wheel_brake = true, .gear = {1, 1}};
-		self.engine.speed_percent = 0;
-		self.should_be_parked = true;
-		sim_advance(world, 1);
-		pilot_command(self, {.task = PilotTask::HEADING, .altitude = 1000});
+		auto& self = _take_off(world, name);
 		float aside = 0;
 		for (int i = 0; i < 90 * 60; i++) {
 			sim_advance(world, SIM_DT);

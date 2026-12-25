@@ -13,6 +13,7 @@
 IDENTIFY "B747"
 WEIGHCLN  178755kg    # [1]
 WEIGFUEL  163428kg    # [1]
+INITFUEL  40%         # what a runway of 3 km allows, with more it needs a longer one
 WINGAREA  525m^2      # [2]
 THRMILIT  103710kg    # four of 254.26 kN [3]
 FUELMILI  9.69kg      # four of 2.422 kg/s [3]

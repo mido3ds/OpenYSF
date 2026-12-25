@@ -394,8 +394,7 @@ TEST_SUITE_REALISTIC(test_assets_flight_take_off_by_key) {
 		}
 		fmt::print(stderr, "key {:24} {:3.0f} m high after {:4.0f} m, {:4.1f} s, landing speed {:+5.1f}%\n", self.aircraft_template.short_name,
 			wheels_height(), self.translation.z, seconds, _error_percent(aircraft_airspeed(self), ref.landing_speed));
-		// shortcut: it has no numbers of ours yet, and with the original ones its engine can't pull it out of the stall. Test it once it has them.
-		stay += wheels_height() < 15 && self.aircraft_template.short_name != "HURRICANE";
+		stay += wheels_height() < 15;
 	});
 	mu_test(stay == 0);
 }
@@ -441,19 +440,23 @@ static void _stall(float altitude) {
 			max_aoa = std::max(max_aoa, aircraft_angle_of_attack(self));
 			max_sink = std::max(max_sink, self.velocity.y);
 		}
-		// then the pilot lets it go
+		// then the pilot lets it go, and who dives doesn't pull out before the ground
 		self.controls.elevator = 0;
-		_advance(world, 30);
+		float seconds = 0;
+		for (; seconds < 30 && (!self.is_realistic || -self.translation.y > 500); seconds += 1) {
+			_advance(world, 1);
+		}
 
 		const float aoa = aircraft_angle_of_attack(self);
-		fmt::print(stderr, "stall {:24} aoa {:5.1f}, critical {:4.1f}, sinks {:4.1f} m/s, 30 s later aoa {:+4.1f} speed {:5.1f} m/s\n",
-			self.aircraft_template.short_name, max_aoa, crit, max_sink, aoa, aircraft_airspeed(self));
+		fmt::print(stderr, "stall {:24} aoa {:5.1f}, critical {:4.1f}, sinks {:4.1f} m/s, {:.0f} s later aoa {:+4.1f} speed {:5.1f} m/s\n",
+			self.aircraft_template.short_name, max_aoa, crit, max_sink, seconds, aoa, aircraft_airspeed(self));
 		if (self.is_realistic && self.maneuver.pitch_input_max < crit) {
 			mu_test(max_aoa < crit); // the computer of an F-16 doesn't let its pilot stall, and the stick of an A6M5 doesn't go that far
 		} else {
 			mu_test(max_aoa > crit);
 		}
 		mu_test(max_sink > 5);
+		mu_test(seconds > 10);
 		mu_test(std::abs(aoa) < 10);
 		mu_test(aircraft_airspeed(self) > ref.landing_speed);
 	});

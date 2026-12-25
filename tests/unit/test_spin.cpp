@@ -325,12 +325,13 @@ TEST_SUITE_REALISTIC(test_spin_of_pilots_ends) {
 	mu_test(std::abs(_bank(self)) < 30 && std::abs(_around(self)) < 0.3f);
 }
 
-// Those of the first ten types that stall by the stick. B747 and C-130 are too heavy to turn twice in that time, F-16 has a limiter.
+// The first ten types and some of each kind of the others. B747, C-130 and B-52 are too heavy to turn twice in that time, F-16 and MIG-29 have a limiter.
 TEST_SUITE_REALISTIC(test_assets_spin) {
 	TEST_NEEDS_ASSETS();
 	enum Recovery { BY_HAND, LET_GO, LET_GO_OF_MOUSE };
 	for (const auto& [name, turns_least] : {std::pair{"A-10A_THUNDERBOLT2", 2.0f}, {"AV-8B_HARRIER", 2.0f}, {"B747", 0.5f}, {"C-130_HERCULES", 0.5f},
-			{"CESSNA_172R", 2.0f}, {"F-15C_EAGLE", 2.0f}, {"F-16C_FIGHTINGFALCON", 0.0f}, {"MIG-21_FISHBED", 2.0f}, {"P-51_MUSTANG", 2.0f}, {"SPITFIRE", 2.0f}}) {
+			{"CESSNA_172R", 2.0f}, {"F-15C_EAGLE", 2.0f}, {"F-16C_FIGHTINGFALCON", 0.0f}, {"MIG-21_FISHBED", 2.0f}, {"P-51_MUSTANG", 2.0f}, {"SPITFIRE", 2.0f},
+			{"ALPHAJET", 2.0f}, {"B-52_STRATOFORTRESS", 0.5f}, {"F-5_TIGER2", 2.0f}, {"HURRICANE", 2.0f}, {"MIG-29_FULCRUM", 0.0f}, {"T-4_BLUEIMPULSE", 2.0f}}) {
 		for (const auto recovery : {BY_HAND, LET_GO, LET_GO_OF_MOUSE}) {
 			World world {};
 			fixture_world_init(world);
@@ -401,9 +402,9 @@ TEST_SUITE_REALISTIC(test_assets_spin_let_go) {
 		if (seconds > 3) {
 			fmt::print(stderr, "let go {:24} flies again after {:4.1f} s\n", name, seconds);
 		}
-		mu_test(seconds < 8); // an ALPHAJET takes 7
+		mu_test(seconds < 6); // a B777 takes 4
 		memory_reset_tmp();
 		count++;
 	}
-	mu_test(count > 70);
+	mu_test(count > 65); // the others are five helicopters and those with a limiter
 }

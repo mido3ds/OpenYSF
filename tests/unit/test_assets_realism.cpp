@@ -1,5 +1,6 @@
 // The files of realism/aircraft, which correct the original ones. See docs/realism.md.
 #include <algorithm>
+#include <map>
 #include <set>
 #include <sstream>
 
@@ -27,15 +28,28 @@ TEST_SUITE(test_assets_realism_files) {
 	}
 	mu_test(logs.warnings == 0 && logs.errors == 0); // whatever is wrong with one of our files
 
+	std::map<mu::Str, int> files_of;
 	for (const auto& path : dir_files(realism_dir() + "/aircraft", "", ".dat")) {
 		for (auto [key, value] : datmap_from_dat_file(path).lines) {
 			_str_unquote(value);
+			files_of[value] += key == "IDENTIFY";
 			if (!key.starts_with('#') && (!original_keys.contains(_without_engine(key)) || (key == "IDENTIFY" && !templates.contains(value)))) {
 				fmt::print(stderr, "{}: no original file has '{} {}'\n", path, key, key == "IDENTIFY" ? value : "");
 				mu_test(false);
 			}
 		}
 	}
+
+	// Nobody has published enough about these, so they fly by their original numbers. tests/realism/airliners_and_heavies.txt says what is missing.
+	const std::set<mu::Str> WITHOUT {"TU-160_BLACKJACK"};
+	int wrong = 0;
+	for (const auto& [name, _] : templates) {
+		if (files_of[name] != (WITHOUT.contains(name) ? 0 : 1)) {
+			fmt::print(stderr, "{} is in {} files of realism/aircraft\n", name, files_of[name]);
+			wrong++;
+		}
+	}
+	mu_test(wrong == 0);
 }
 
 ///////////////////////////// what each type can do /////////////////////////////
