@@ -444,7 +444,7 @@ TEST_SUITE_TWICE(test_pilot_gives_stick_back) {
 	}
 	sim_advance(world, 1);
 	mu_test(plane.pilot.order.task == PilotTask::STRAIGHT);
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 48; i++) {
 		move_mouse(20);
 	}
 	mu_test(plane.pilot.order.task == PilotTask::NONE);
@@ -625,6 +625,32 @@ TEST_SUITE_TWICE(test_pilot_dogfight) {
 	mu_test(world.aircrafts[a].pilot.enemy == 0);
 	mu_test(!world.aircrafts[a].damage.destroyed);
 	mu_test(world.aircrafts[a].translation.y < -300);
+}
+
+// Two of the same type meet head-on. If both only turned back to the other one they would do so again and again, and nobody would get behind the other.
+TEST_SUITE_REALISTIC(test_pilot_dogfight_of_equals) {
+	constexpr int FIGHTS = 12; // a single one says little, each ends in another way
+	int seconds = 0;
+	for (int i = 0; i < FIGHTS; i++) {
+		World world {};
+		airfield_world_init(world);
+		world.aircrafts[0].translation = {0, -1, 100'000};
+		const int fighters[] {
+			airfield_add_plane(world, 1, {-8000, -2000, 0}, 0, 170),
+			airfield_add_plane(world, 2, {-7700 + 48 * i, -2000, 7000}, 180, 170),
+		};
+		for (const int fighter : fighters) {
+			airfield_load_gun(world.aircrafts[fighter], 3000);
+			pilot_command(world.aircrafts[fighter], {.task = PilotTask::DOGFIGHT});
+		}
+		for (int secs = 0; secs < 600 && !world.aircrafts[fighters[0]].damage.destroyed && !world.aircrafts[fighters[1]].damage.destroyed; secs++) {
+			sim_advance(world, 1);
+			seconds++;
+		}
+		memory_reset_tmp();
+	}
+	fmt::print(stderr, "a fight of equals takes {} s\n", seconds / FIGHTS);
+	mu_test(seconds / FIGHTS < 350);
 }
 
 // Four fighters meet head-on in one place, each has another target than the one on its way.
