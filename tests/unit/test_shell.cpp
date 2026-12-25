@@ -7,6 +7,7 @@
 
 #include "src/config.h"
 #include "src/imgui.h"
+#include "src/realism.h"
 #include <imgui_internal.h>
 #include "src/shell.h"
 
@@ -575,6 +576,30 @@ TEST_SUITE(test_shell_realistic_flight) {
 	test.escape();
 	mu_test(config_read_file(config_path(world, "settings.cfg")).find("realistic_flight true") != mu::Str::npos);
 	world.network.role = NetRole::NONE;
+}
+
+// the page "Loading" takes its numbers from the aircraft beside the menu, so that one flies as the next flight will
+TEST_SUITE(test_shell_menu_follows_realistic_flight) {
+	realism_dir_set(fixture_path("realism"));
+	ShellTest test;
+	auto& world = test.world;
+	shell_begin(world);
+	test.frame();
+	for (const bool wanted : {true, false}) {
+		shell_open(world, ShellScreen::OPTIONS);
+		test.act("Game");
+		mu_test(test.act("Realistic flight", wanted ? "true" : "false").empty());
+		test.escape();
+		mu_test(test.screen() == ShellScreen::MAIN);
+		test.act("Create new flight");
+		test.frame();
+		mu_test(world.is_realistic == wanted && world.camera.aircraft->is_realistic == wanted);
+		mu_test(world.camera.aircraft->mass.clean == (wanted ? 12000 : 10000));
+		const auto id = world.camera.aircraft->id;
+		test.frame();
+		mu_test(world.camera.aircraft->id == id); // once is enough
+		test.escape();
+	}
 }
 
 TEST_SUITE(test_shell_result_opens_by_itself) {

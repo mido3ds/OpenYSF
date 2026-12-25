@@ -589,6 +589,11 @@ static void _demo_update(World& world) {
 	const auto* shown = templates_default(world.aircraft_templates, wanted);
 	const int wingmen = chooses ? 0 : 2;
 	const auto* aircraft = world.camera.aircraft;
+	if (world.settings.realistic_flight != world.is_realistic && !net_is_client(world.network)) {
+		// the next flight has what the user wants, and the page "Loading" shows what this one carries
+		world.scenery.should_be_loaded = true;
+		self.demo_is_there = false;
+	}
 	if (shown && (!aircraft || !self.demo_is_there || self.demo_wingmen != wingmen || aircraft->damage.destroyed
 			|| aircraft->aircraft_template.short_name != shown->short_name)) {
 		flight_demo_begin(world, shown->short_name, wingmen);
