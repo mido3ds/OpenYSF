@@ -1,0 +1,12 @@
+# AH-1S (Prod), later called AH-1F, engine T53-L-703. Numbers in brackets are these sources:
+#  [1] TM 1-1520-236-10, Operator's Manual AH-1F, https://archive.org/details/TM115202361001AH1F
+#  [2] USAAEFA, AH-1S (Prod) with K747 blades, AD-A128532, https://archive.org/details/DTIC_ADA128532
+#
+IDENTIFY "AH-1_COBRA"
+WEIGHCLN  6647lb      # as weighed for a test, with its instruments [2] Appendix C
+WEIGFUEL  1690lb      # 260 gal of JP-4 [1] page 2-43 (pdf page 55)
+PROPELLR  1290HP      # what the transmission holds for 30 minutes [1] page 2-12 (pdf page 24)
+REFACRUS  9900ft      # up to there the engine has more than that on a standard day [1] page 7-8 (pdf page 206)
+PROPEFCY  0.535       # Fitted to tests/realism/helicopters.txt
+FUELMILI  0.104kg     # 826 lb/h: 752 at 88% torque, see aircraft_fuel_rate() [1] page 7-32 (pdf page 230)
+MAXSPEED  138kt       # Fitted to tests/realism/helicopters.txt [1] page 7-32 (pdf page 230)

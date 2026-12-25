@@ -50,6 +50,7 @@ struct Performance {
 	float flap = 0, gear = 0, power = 1;
 	bool afterburner = false;
 	float nose = 15;    // degrees of angle of attack, higher than that nobody takes off, because the tail would touch the ground
+	float wheels = 1e6; // above the ground, for a hover
 	float value;
 	mu::Str unit;
 };
@@ -128,6 +129,8 @@ static Performance _performance_from_line(const mu::Str& file, const mu::Str& li
 	} else if (what == "run") {
 		self.value = get(value, {"ft", "m"}, &self.unit);
 		self.gear = 1;
+	} else if (what == "hover") {
+		self.value = get(value, {"ft", "m"}, &self.unit);
 	} else if (what == "turn" || what == "roll") {
 		self.value = get(value, {"dps"}, &self.unit);
 	} else if (what == "aoa") {
@@ -139,7 +142,7 @@ static Performance _performance_from_line(const mu::Str& file, const mu::Str& li
 	} else {
 		_wrong_line(file, line, "nobody knows what to measure");
 	}
-	if (what != "stall" && what != "top" && what != "climb" && what != "run" && self.speed < 0) {
+	if (what != "stall" && what != "top" && what != "climb" && what != "run" && what != "hover" && self.speed < 0) {
 		_wrong_line(file, line, "it needs a speed");
 	}
 
@@ -149,6 +152,10 @@ static Performance _performance_from_line(const mu::Str& file, const mu::Str& li
 		float number = 0;
 		mu::Str rest;
 		const auto name = part.substr(0, equal);
+		if (name == "wheels" && equal != std::string::npos) {
+			self.wheels = get(part.substr(equal + 1), {"ft", "m"});
+			continue;
+		}
 		if (equal != std::string::npos && (!_number(mu::Str(part.substr(equal + 1)), number, rest) || !rest.empty() || number < 0
 				|| number > (name == "nose" ? 30 : 1))) {
 			_wrong_line(file, line, "a part is from 0 to 1, and the nose is up by degrees");
@@ -214,6 +221,7 @@ static void _configure(Aircraft& self, const Performance& performance) {
 	self.controls.throttle = self.engine.speed_percent = performance.power;
 	self.controls.afterburner = performance.afterburner;
 	self.engine.burner = performance.afterburner;
+	self.rotor.speed = 1;
 	float fuel_max = 0, clean = 0;
 	mu_test(datmap_get_floats(self.dat, "WEIGFUEL", {&fuel_max}) && datmap_get_floats(self.dat, "WEIGHCLN", {&clean}));
 	self.mass.clean = std::min(clean, performance.weight);
@@ -221,8 +229,38 @@ static void _configure(Aircraft& self, const Performance& performance) {
 	self.mass.load = std::max(performance.weight - self.mass.clean - self.mass.fuel, 0.0f);
 }
 
+// The same with a rotor. What it lifts and what it pushes to the front is one thrust, which leans.
+static float _climb_by_rotor(const Aircraft& self, const Performance& performance, float speed) {
+	const float density = air_density_at(performance.altitude), weight = performance.weight * GRAVITY;
+	float low = -30, high = 60;
+	for (int i = 0; i < 30; i++) {
+		const float climb = (low + high) / 2;
+		const glm::vec2 velocity {speed, climb};
+		const auto thrust = 0.5f * density * self.rotor.drag_area * glm::length(velocity) * velocity + glm::vec2{0, weight};
+		const float along = glm::dot(velocity, glm::normalize(thrust)), across = std::sqrt(std::max(glm::dot(velocity, velocity) - along * along, 0.0f));
+		const float needed = helicopter_power_needed(self, glm::length(thrust), across, along, 1e6, density);
+		(needed < performance.power * helicopter_power_max(self, density) ? low : high) = climb;
+	}
+	return low;
+}
+
+// m, where all the power is what a hover takes
+static float _hover_most(const Aircraft& self, const Performance& performance) {
+	const float height = performance.wheels + self.landing_gear.rest_height + self.rotor.height;
+	float low = 0, high = 10'000;
+	for (int i = 0; i < 30; i++) {
+		const float altitude = (low + high) / 2, density = air_density_at(altitude);
+		const float needed = helicopter_power_needed(self, performance.weight * GRAVITY, 0, 0, height, density);
+		(needed < performance.power * helicopter_power_max(self, density) ? low : high) = altitude;
+	}
+	return low;
+}
+
 // How fast it climbs (m/s) at that speed, while its wings carry so many g. -INFINITY if they can't
 static float _climb(const Aircraft& self, const Performance& performance, float speed, float load) {
+	if (self.rotor.exists) {
+		return _climb_by_rotor(self, performance, speed);
+	}
 	constexpr float HIGH = 1e6; // no cushion of air below it
 	const float density = air_density_at(performance.altitude), weight = performance.weight * GRAVITY;
 	const float force = 0.5f * density * speed * speed * self.wing_area;
@@ -276,6 +314,7 @@ static float _fuel_for_level_flight(Aircraft& self, const Performance& performan
 		(_climb(self, now, now.speed, 1) < 0 ? low : high) = now.power;
 	}
 	self.engine.speed_percent = high;
+	self.rotor.power = high * helicopter_power_max(self, air_density_at(performance.altitude));
 	return aircraft_fuel_rate(self, performance.speed, air_density_at(performance.altitude));
 }
 
@@ -342,6 +381,9 @@ static float _measure(World& world, Aircraft& self, const Performance& performan
 	if (performance.what == "climb") {
 		return performance.speed < 0 ? _climb_best(self, performance) : _climb(self, performance, performance.speed, 1);
 	}
+	if (performance.what == "hover") {
+		return _hover_most(self, performance);
+	}
 	if (performance.what == "run") {
 		return _run(world, self, performance);
 	}
@@ -398,16 +440,22 @@ TEST_SUITE_REALISTIC(test_assets_realism_types) {
 		aircraft_unload_weapons(self);
 		mu_test(self.is_realistic);
 
-		self.controls.gear = self.controls.flap = {0, 0};
-		const auto& cl = self.cl_consts;
-		const auto& cd = self.cd_consts;
-		const float lift_max = aircraft_calc_lift_coeff(self, std::min(cl.aoa_crit_pos, self.maneuver.pitch_input_max));
-		const float by_lift = cd.induced / (cl.slope * cl.slope), glide = 0.5f / std::sqrt(cd.zero * by_lift);
-		fmt::print(stderr, "\n{} {}  CLmax {:.2f}, Cd0 {:.4f}, K {:.3f}, glide {:.1f}, {}\n", type.short_name, type.name, lift_max, cd.zero, by_lift, glide,
-			cd.wave_speed_to > 0 ? mu::str_tmpf("waves from Mach {:.2f}, most at {:.2f}", cd.wave_speed_from / SPEED_OF_SOUND_AT_SEA,
-				cd.wave_speed_to / SPEED_OF_SOUND_AT_SEA) : mu::str_tmpf("no waves"));
-		if (cd.zero < 0.012f || cd.zero > 0.07f || by_lift < 0.03f || by_lift > 0.3f) {
-			fmt::print(stderr, "  ? a real wing has Cd0 0.012 to 0.07 and K 0.03 to 0.3\n");
+		if (self.rotor.exists) {
+			const auto& rotor = self.rotor;
+			fmt::print(stderr, "\n{} {}  radius {:.2f} m{}, hover takes {:.0f}% of the power, drag area {:.2f} m2\n", type.short_name, type.name, rotor.radius,
+				rotor.is_tandem ? ", two rotors" : "", 100 * rotor.power_hover / rotor.power_max, rotor.drag_area);
+		} else {
+			self.controls.gear = self.controls.flap = {0, 0};
+			const auto& cl = self.cl_consts;
+			const auto& cd = self.cd_consts;
+			const float lift_max = aircraft_calc_lift_coeff(self, std::min(cl.aoa_crit_pos, self.maneuver.pitch_input_max));
+			const float by_lift = cd.induced / (cl.slope * cl.slope), glide = 0.5f / std::sqrt(cd.zero * by_lift);
+			fmt::print(stderr, "\n{} {}  CLmax {:.2f}, Cd0 {:.4f}, K {:.3f}, glide {:.1f}, {}\n", type.short_name, type.name, lift_max, cd.zero, by_lift, glide,
+				cd.wave_speed_to > 0 ? mu::str_tmpf("waves from Mach {:.2f}, most at {:.2f}", cd.wave_speed_from / SPEED_OF_SOUND_AT_SEA,
+					cd.wave_speed_to / SPEED_OF_SOUND_AT_SEA) : mu::str_tmpf("no waves"));
+			if (cd.zero < 0.012f || cd.zero > 0.07f || by_lift < 0.03f || by_lift > 0.3f) {
+				fmt::print(stderr, "  ? a real wing has Cd0 0.012 to 0.07 and K 0.03 to 0.3\n");
+			}
 		}
 		int count = 0;
 		for (const auto& performance : type.performances) {
@@ -438,9 +486,7 @@ TEST_SUITE_REALISTIC(test_assets_realism_types) {
 			for (auto [key, value] : datmap_from_dat_file(path).lines) {
 				_str_unquote(value);
 				if (key == "IDENTIFY") {
-					// shortcut: helicopters come later, nothing here can measure them yet
-					is_tested |= tested.contains(value) || (world.aircraft_templates.contains(value)
-						&& datmap_get_str(aircraft_dat(world.aircraft_templates[value], true), "AIRCLASS") == "HELICOPTER");
+					is_tested |= tested.contains(value);
 				}
 			}
 			if (!is_tested) {

@@ -1,0 +1,14 @@
+# AH-64A, engines 2 T700-GE-701. Numbers in brackets are these sources:
+#  [1] TM 1-1520-238-10, Operator's Manual AH-64A, 31 August 1994, https://archive.org/details/tm115202381094ah64a
+#  [2] USAAEFA Project 84-10, First Article Preproduction Tests of the AH-64A, AD-A170594, https://archive.org/details/DTIC_ADA170594
+#  [3] https://en.wikipedia.org/wiki/Boeing_AH-64_Apache, after Jane's 2010-2011
+#  [4] Heath and Bossler, Advanced Rotorcraft Transmission (ART) Program - Final Report, NASA CR-191057, https://ntrs.nasa.gov/citations/19930013277
+#
+IDENTIFY "AH-64_APACHE"
+WEIGHCLN  11387lb     # [3], neither the manual nor the test report has it
+WEIGFUEL  2440lb      # 375 gal of JP-4 [2] Appendix B
+PROPELLR  2828HP      # what the transmission holds, 100% torque [4] pdf pages 104 and 115
+REFACRUS  4000ft      # up to there the engines have more than that on a standard day [1] page 7-5 (pdf page 396)
+PROPEFCY  0.63        # Fitted to tests/realism/helicopters.txt
+FUELMILI  0.179kg     # 1420 lb/h at 100% torque [1] page 7-21 (pdf page 412)
+MAXSPEED  164kt       # Fitted to tests/realism/helicopters.txt [1] page 7-21 (pdf page 412)
