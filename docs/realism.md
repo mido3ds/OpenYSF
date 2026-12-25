@@ -210,21 +210,31 @@ what the engine can do for that.
   flight at `MAXSPEED` takes all of it. **Power there is** follows from `PROPELLR` and the density of the air. `PROPELLR` is what the gears hold, and `REFACRUS`
   the altitude up to where the engine has all of it. `PROPEFCY` is the ideal power of a hover divided by the real one, with all fuel and nothing loaded.
 - So a heavy helicopter can't hover high up, and it can when it moves, because the rotor gets fresh air. Near the ground it needs less (Cheeseman and Bennett).
-- Full throttle climbs as fast as the power allows. But who asks for a height holds it at any price, and the rotor pays that with its speed. When that gets less than 95%
-  the stick leans less and less, as a careful pilot does, or an overloaded helicopter would fly into the ground.
+  When a tandem flies fast one of its rotors is in the air that the other has pushed down, so both need nearly twice as much for the lift. How that begins is guessed: it never needs more
+  than in a hover.
+- Full throttle climbs as fast as the power allows, and only the power ends the climb. A V-107 with 19,000 lb still climbs 100 ft/min at about 15,000 ft, which is the service ceiling that
+  Jane's has (1977-78, page 131).
+- But who asks for a height holds it at any price, and the rotor pays that with its speed. When that gets less than 95%
+  the stick leans less and less, as a careful pilot does, or an overloaded helicopter would fly into the ground. He asks for 1.2 times the weight at most then, which is guessed: with more
+  the rotor gets so slow that the stick does nothing anymore, and nobody gets away from there.
 - **Vortex ring**: who sinks fast and nearly straight down falls through his own air, and more throttle doesn't help. To fly forward does. It begins at 0.45 times the speed of the air that
   the rotor pushes down in a hover, ends at twice that, and nobody has it who flies forward at 0.95 times that (NASA/TP-2005-213477, table 4). In it a helicopter falls 1.5 times as fast as that air,
   11 m/s for a V-107 and 22 for an AH-64. The view shakes, one hears it, and the HUD says `VORTEX RING`.
-- Half of the throttle of a hover never gets there: it lands softly from any height. All of the throttle down does that too from 50 m, but from 60 m on for a V-107, 80 to 90 for AH-1 and UH-60 and
-  110 for an AH-64 it ends in a vortex ring and a wreck. That is what is harder than before, all the rest a player does with the same keys.
+- Half of the throttle of a hover never gets there: it lands softly from any height, also in the gusts of 8 m/s of wind and with a turbulence of 1, because the throttle asks for sinking through
+  the air and not over the ground. Only a stronger gust from below can begin one: with a turbulence of 2 a V-107 had some damage in 5 of 40 landings, and was lost in one of them.
+- All of the throttle down lands softly from 50 m too, but from 60 m on for a V-107, 80 to 90 for AH-1 and UH-60 and 110 for an AH-64 it ends in a vortex ring and a wreck. That is what is
+  harder than before, all the rest a player does with the same keys.
 - **Rotor speed** is new state. It drops when more power is asked for than there is, and then the tail rotor can't hold the nose, which turns to
-  the right. A helicopter with two big rotors, like the V-107, only sinks. On the ground it runs out within a minute when the throttle is down, and needs some seconds before it lifts again.
+  the right. Thin air alone never turns it. A helicopter with two big rotors, like the V-107, only sinks. On the ground it runs out within a minute when the throttle is down, and needs some
+  seconds before it lifts again.
+  It isn't sent over the network: others see a rotor that turns as fast as it should in the air, and as the throttle says on the ground.
 - **Autorotation**: without fuel the air that comes from below turns the rotor. It sinks steadily, slowest with some speed forward, and what is
   in the rotor is enough for one soft landing with the throttle pulled up near the ground. The throttle is the lever for the angle of the blades then: down lets the air turn them, up spends what
   is in them. Who loses the engine in a hover and has no speed is lost, as in reality.
 - **Radius of the rotor**: no key has it. It's the reach of the largest part that spins (CLA 3) with its children in the model. A second one that
   is at least half as large makes it a tandem. If that gives nothing between 40% and 100% of `HTRADIUS`, it's 65% of that. The models have 6.58 m for the AH-1 (6.71 m is real), 6.33 m for the
-  AH-64 (7.32), 8.25 m for both UH-60 (8.18) and 7.72 m for the V-107 (7.62), whose blades would be 0.1 m without the children of the hub.
+  AH-64 (7.32), 8.25 m for both UH-60 (8.18) and 7.72 m for the V-107 (7.62), whose blades would be 0.1 m without the children of the hub. The real ones are half of the diameters in
+  AD-A128532 (Appendix B), AD-A170594 (Appendix B, pdf page 64), AD-A180181 (pdf page 20) and Jane's 1977-78 (page 131), whose addresses are at `TIP_SPEED` in `src/helicopter.cpp`.
 - **Missiles**: `AGM65` weighs 300 kg, and no helicopter carries that one. On a helicopter it weighs what an AGM-114 of an AH-64 does, 45 kg. With 8 of 300 kg an AH-64 with real
   numbers never gets higher than 9 m, and the rules don't allow to change what its file loads.
 
@@ -308,6 +318,8 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
   ring is complete (1.1 times the air of a hover) is guessed too, and what a Harrier keeps in reserve (3% of its thrust).
 - Why an AH-64 climbs 9% slower than its manual says and hovers up to 9% higher. One wants more power and the other less. The rotor of its model is 14% too small, which `PROPEFCY` makes up for.
 - What the UH-60J can do. It has the numbers of the UH-60A.
+- How high helicopters get. No blade stalls in thin air, so AH-1, AH-64 and UH-60 with the weights of the tests still climb 100 ft/min at 20,000 to 23,000 ft, and light ones get to 8 km and more. We have a source
+  only for the V-107.
 - How a light aircraft gets through a thunderstorm. None of 36 PIPER_ARCHER, C172 or ECLIPSE that circled 800 m high for three minutes was lost in gusts of 10 m/s, but where
   the air sinks faster than it climbs an ECLIPSE came down to 73 m. ARCHER and ECLIPSE still have `CRITAOAM` of the original files, -5 degrees. So gusts from above stall
   them early, and who holds the stick forward and the rudder against a spin for too long stalls them upside down.
