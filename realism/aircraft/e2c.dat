@@ -1,0 +1,27 @@
+# The first E-2C, two T56-A-8, because only of that one there is a full set of performance. Numbers in brackets are these sources:
+#  [1] Standard Aircraft Characteristics E-2C, NAVAIR 00-110AW2-2, January 1970, https://web.archive.org/web/20091123005717/http://www.alternatewars.com:80/SAC/E-2C_Hawkeye_SAC_-_January_1970.pdf
+#  [2] Jamison, thesis, University of Tennessee, https://trace.tennessee.edu/utk_gradthes/1704
+#  [3] Purdue University, T56 family, column T56-A-14, https://engineering.purdue.edu/~propulsi/propulsion/jets/tprops/t56.html
+#
+IDENTIFY "E-2C_HAWKEYE"
+WEIGHCLN  38520lb     # 50,920 lb at the take-off, with the crew, less the fuel [1] page 4
+WEIGFUEL  12400lb     # [1] page 3
+WINGAREA  65.03m^2    # 700 sq ft [1] page 2
+PROPELLR  8100HP      # two of 4,050 [1] page 3
+PROPEFCY  0.751       # Fitted to tests/realism/airliners_and_heavies.txt
+PROPVMIN  67.2m/s     # Fitted to tests/realism/airliners_and_heavies.txt
+FUELMILI  0.511kg     # 0.54 lb/(shp h) of the T56-A-14 [3], for 3,755 hp of each shaft here [1] page 3
+REFVCRUS  302kt       # its fastest level flight with normal power, at the weight here [1] page 4
+REFACRUS  10000ft     # the same
+REFTCRUS  0.92        # normal power, 3,730 hp of each engine in place of 4,050 [1] page 3
+REFVLAND  109.9kt     # where the weight here needs a lift coefficient of 1.78, as on the approach with flaps 30 [2] pdf page 47
+REFAOALD  6.3deg      # 20 units of the indicator, flaps 30 [2] pdf page 37
+REFTHRLD  0.464       # Fitted to tests/realism/airliners_and_heavies.txt
+CRITAOAP  10.3deg     # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  13.3deg     # 3 degrees above CRITAOAP as in the original file. It warns at 14.6 degrees of the clean wing and has no limiter [2] pdf page 44
+CLBYFLAP  0.61        # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  0.502       # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  350kt       # Fitted to tests/realism/airliners_and_heavies.txt, more than the engines can do
+REFLNRWY  1770ft      # 1,250 ft at 39,756 lb, and more for the weight and speed here, by its square [1] page 4
+MANESPD1  40kt        # below every stall, else the controls do nothing in one. The original file has 80 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

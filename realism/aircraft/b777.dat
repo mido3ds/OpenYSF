@@ -1,0 +1,29 @@
+# 777-200ER, two GE90-90B. Numbers in brackets are these sources:
+#  [1] Jenkinson, Simpkin, Rhodes, Civil Jet Aircraft Design, aircraft data file, table 4, column 777-200IGW, https://booksite.elsevier.com/9780340741528/appendices/data-a/table-4/table.htm
+#  [2] Aircraft Noise and Performance data, Commission Directive (EU) 2015/996, Official Journal L 168, 1 July 2015, http://publications.europa.eu/resource/celex/32015L0996
+#  [3] ICAO engine emissions databank as copied by OpenAP, engines.csv, row GE90-90B, https://raw.githubusercontent.com/junzis/openap/master/openap/data/engine/engines.csv
+#  [4] Continental Airlines 777 Flight Manual, https://archive.org/details/Boeing777FlightManual
+#  [5] ICAO Doc 9157, Aerodrome Design Manual, part 4, 5th edition 2021, table A6-1, https://www.bazl.admin.ch/dam/en/sd-web/xXpEcvJZxI1S/icao_doc_9157_aerodromedesignmanual-part4.pdf
+#
+IDENTIFY "B777"
+WEIGHCLN  138120kg    # [1]
+WEIGFUEL  135846kg    # 169,208 l [1], of 0.803 kg as Boeing counts for the 767
+INITFUEL  50%         # what a runway of 3 km allows, with more it needs a longer one
+WINGAREA  427.8m^2    # [1]
+THRMILIT  180000lb    # two of 90,000 lb [2] page L 168/175
+FUELMILI  6.455kg     # two of 3.38 kg/s at 419.25 kN, for the thrust here [3]
+REFVCRUS  494.6kt     # Mach 0.843, at 500,000 lb in 35,000 ft [4] pdf page 855
+REFACRUS  31000ft     # lower than that, because of the full tanks here
+REFTCRUS  0.778       # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  158.1kt     # 138 kt at 460,000 lb with flaps 30, for the full tanks here by the root of the weight [4] pdf page 863
+REFAOALD  6.3deg      # 3.3 degrees of attitude at most, on a slope of 3 degrees [5] pdf page 254
+REFTHRLD  0.579       # drag of 0.133 of the lift with flaps 30 and gear [2] page L 168/151, 777200, D30
+CRITAOAP  12.9deg     # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  15.9deg     # 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.962       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  2.92        # Fitted to tests/realism/airliners_and_heavies.txt, so that the clean wing has the glide ratio of an airliner
+CRITSPED  253m/s      # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  262.6m/s    # Mach 0.87 at REFACRUS, the limit [1]
+REFLNRWY  1276m       # 0.6 of the field length of 1,620 m for 460,000 lb, which is the way from 50 ft [1], and more by the weight here
+MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

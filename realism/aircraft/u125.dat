@@ -1,0 +1,29 @@
+# U-125 and U-125A, which are the BAe 125-800 with two TFE731-5R. No manual of that one was found, so what comes from [2] is of the Hawker 800XP, which has the same
+# wing and stronger engines. Numbers in brackets are these sources:
+#  [1] https://en.wikipedia.org/wiki/Hawker_800
+#  [2] Hawker 800XP Pro Line 21 Airplane Flight Manual, P/N 140-590032-0005, https://archive.org/details/flight-safety-pilot-training-vol.-i
+#  [3] Gas turbine engine tables of jet-engine.net, civil turbofans, https://web.archive.org/web/2011/http://www.jet-engine.net/civtfspec.html
+#  [4] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, type H25B, page A-49, https://www.eurocontrol.int/archive_download/all/node/10065
+#
+IDENTIFY "U-125"
+IDENTIFY "U-125A"
+WEIGHCLN  15600lb     # [1]
+WEIGFUEL  4556kg      # 1,248 imperial gal [1], of 0.803 kg/l
+WINGAREA  34.75m^2    # 374 sq ft [2] pdf page 66
+THRMILIT  8600lb      # two of 4,300 [1]
+FUELMILI  0.524kg     # 0.484 lb/(lb h) [3]
+REFVCRUS  410kt       # 270 kt indicated, at 7.5 to 9.8 t [4]
+REFACRUS  28000ft     # the same. It cruises higher too, but above this the engines of the game have about 30% less thrust than it needs by its fuel flow
+REFTCRUS  0.969       # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  133.1kt     # 127 kt at 23,350 lb, for the full tanks here by the root of the weight [2] pdf page 273
+REFAOALD  6.42deg     # Fitted to tests/realism/airliners_and_heavies.txt
+REFTHRLD  0.472       # Fitted to tests/realism/airliners_and_heavies.txt
+CRITAOAP  14.1deg     # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  17.1deg     # 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.27        # stalls with 99.5 kt at 20,000 lb without flaps, and with 88.2 with all of them [2] pdf page 274
+CDBYFLAP  1.14        # Fitted to tests/realism/airliners_and_heavies.txt
+CRITSPED  235m/s      # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  456kt       # its fastest level flight, at 29,000 ft [1]
+REFLNRWY  2960ft      # 2,690 ft from a height of 50 ft at 23,350 lb, and more by the weight here [2] pdf page 366. No source has the run alone
+MANESPD1  50kt        # below every stall, else the controls do nothing in one. The original file has 60 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

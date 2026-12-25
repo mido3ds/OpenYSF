@@ -1,0 +1,36 @@
+# YS-11A-200, two Dart 542-10K. Numbers in brackets are these sources:
+#  [1] Piedmont Airlines YS-11 training guide, https://archive.org/details/piedmont-ys-11-training-guide
+#  [2] https://en.wikipedia.org/wiki/NAMC_YS-11
+#  [3] https://all-aero.com/2025/02/23/namc-ys-11
+#  [4] FAA, 1-g Stall Speed as the Basis for Compliance With Part 25, Federal Register vol. 67 no. 228, 26 November 2002, https://www.govinfo.gov/content/pkg/FR-2002-11-26/pdf/02-29667.pdf
+#
+IDENTIFY "YS-11"
+WEIGHCLN  15396kg     # ready to fly [2]
+WEIGFUEL  4047kg      # 5,040 l in the wings [1] pdf page 771, of 0.803 kg/l
+WINGAREA  94.83m^2    # [2]
+REALPROP 0 MAXPOWER 3060HP       # 2,775 hp of the shaft and 740 lb of thrust, for the take-off with water [1] pdf page 7
+REALPROP 0 AREAPERBLADE 0.4m^2   # Fitted to tests/realism/airliners_and_heavies.txt
+REALPROP 0 LIFTCENTER 1.24m      # so that the tip is 7.25 ft from the middle [1] pdf page 7
+REALPROP 0 CD 0deg 0.0122 15deg 0.3  # Fitted to tests/realism/airliners_and_heavies.txt
+REALPROP 0 RPMCTLRANGE 1100 1163 # 15,000 rpm of the engine, 0.0775 of it at the propeller. In the cruise it has 14,200 [1] pdf page 7
+REALPROP 1 MAXPOWER 3060HP       # 2,775 hp of the shaft and 740 lb of thrust, for the take-off with water [1] pdf page 7
+REALPROP 1 AREAPERBLADE 0.4m^2   # Fitted to tests/realism/airliners_and_heavies.txt
+REALPROP 1 LIFTCENTER 1.24m      # so that the tip is 7.25 ft from the middle [1] pdf page 7
+REALPROP 1 CD 0deg 0.0122 15deg 0.3  # Fitted to tests/realism/airliners_and_heavies.txt
+REALPROP 1 RPMCTLRANGE 1100 1163 # 15,000 rpm of the engine, 0.0775 of it at the propeller. In the cruise it has 14,200 [1] pdf page 7
+FUELMILI  0.495kg     # 0.708 lb/(hp h) of the shafts [1] pdf page 7
+REFVCRUS  469km/h     # [2]
+REFACRUS  4575m       # the same
+REFTCRUS  0.68        # 1,880 hp and 525 lb of thrust are the most for the cruise [1] pdf page 7
+REFVLAND  163.8km/h   # 1.3 times the stall as the rules of that time wanted it [4] page 70822. The stall of 140 km/h at 24,000 kg [2], for the weight here by its root
+REFAOALD  5.9deg      # Fitted to tests/realism/airliners_and_heavies.txt
+REFTHRLD  0.269       # Fitted to tests/realism/airliners_and_heavies.txt
+CRITAOAP  12deg       # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  15deg       # 3 degrees above CRITAOAP. In the original file both are the same
+CLBYFLAP  0.772       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  1.59        # Fitted to tests/realism/airliners_and_heavies.txt
+CRITSPED  137m/s      # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  145m/s      # Fitted to tests/realism/airliners_and_heavies.txt
+REFLNRWY  2270ft      # 0.6 of the field length of 3,790 ft of the first YS-11, which is the way from 50 ft [3]. The weight is not given
+MANESPD1  40kt        # below every stall, else the controls do nothing in one. The original file has 60 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

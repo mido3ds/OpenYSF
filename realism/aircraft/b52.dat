@@ -1,0 +1,27 @@
+# B-52H, eight TF33-P-3. Numbers in brackets are these sources:
+#  [1] Standard Aircraft Characteristics B-52H, February 1963, AFG 2 volume 1 addendum 31, https://archive.org/details/B-52HStratofortressSACFebruary1963
+#  [2] Gas turbine engine tables of jet-engine.net, military turbofans, TF33-PW-3, https://web.archive.org/web/20111002090707/http://www.jet-engine.net/miltfspec.html
+#  [3] Takahashi, Development of Improved Empirical Landing Equations for Conceptual Design, Aerospace 2026, 13(4), 390, https://www.mdpi.com/2226-4310/13/4/390
+#
+IDENTIFY "B-52_STRATOFORTRESS"
+WEIGHCLN  169822lb    # [1] page 3
+WEIGFUEL  312195lb    # with the tanks under the wings [1] pages 3 and 5
+INITFUEL  50%         # what a runway of 3 km allows, with more it needs a longer one
+WINGAREA  371.6m^2    # 4,000 sq ft, 450,000 lb with 112.5 lb on each of them [1] page 4
+THRMILIT  136000lb    # eight of 17,000 [1] page 3
+FUELMILI  8.91kg      # 0.52 lb/(lb h) [2]
+REFVCRUS  456kt       # [1] page 4
+REFACRUS  32000ft     # 33,600 ft at 450,000 lb, and lower because of the full tanks here [1] page 4
+REFTCRUS  0.905       # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  182.6kt     # 1.2 times the stall with flaps, as the rules of that time want it [3] section 2. The stall of 147 kt at 450,000 lb [1] page 4, for the full tanks here by the root of the weight
+REFAOALD  4.5deg      # Fitted to tests/realism/airliners_and_heavies.txt
+REFTHRLD  0.538       # Fitted to tests/realism/airliners_and_heavies.txt
+CRITAOAP  9.71deg     # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  12.71deg    # 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.307       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  1.13        # Fitted to tests/realism/airliners_and_heavies.txt
+CRITSPED  235m/s      # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  517kt       # Fitted to tests/realism/airliners_and_heavies.txt
+REFLNRWY  7010ft      # 2,370 ft at 193,819 lb without the parachute, and more by the weight here [1] page 4, and because REFVLAND is the approach and not 1.1 times the stall of the touchdown [3] section 2
+MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

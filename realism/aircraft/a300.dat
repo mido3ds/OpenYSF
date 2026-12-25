@@ -1,0 +1,29 @@
+# A300-600R, two PW4158. The original file only says "A300", and this is the version with the most numbers. Numbers in brackets are these sources:
+#  [1] Airbus A300-600 Aircraft Characteristics, December 2009, https://www.aircraft.airbus.com/sites/default/files/2023-02/Airbus-Commercial-Aircraft-AC-A300-600-Dec-2009.pdf
+#  [2] Jenkinson, Simpkin, Rhodes, Civil Jet Aircraft Design, aircraft data file, table 1, column A300-600R, https://booksite.elsevier.com/9780340741528/appendices/data-a/table-1/table.htm
+#  [3] ICAO engine emissions databank as copied by OpenAP, engines.csv, row PW4158, https://raw.githubusercontent.com/junzis/openap/master/openap/data/engine/engines.csv
+#  [4] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, type A300, page A-3, https://www.eurocontrol.int/archive_download/all/node/10065
+#  [5] ICAO Doc 9157, Aerodrome Design Manual, part 4, 5th edition 2021, table A6-1, https://www.bazl.admin.ch/dam/en/sd-web/xXpEcvJZxI1S/icao_doc_9157_aerodromedesignmanual-part4.pdf
+#  [6] Aircraft Noise and Performance data, Commission Directive (EU) 2015/996, Official Journal L 168, 1 July 2015, http://publications.europa.eu/resource/celex/32015L0996
+#
+IDENTIFY "AIRBUS300"
+WEIGHCLN  88626kg     # [1] pdf page 19
+WEIGFUEL  53505kg     # [1] pdf page 19
+WINGAREA  260m^2      # [2]
+THRMILIT  52617kg     # two of 258 kN [3]
+FUELMILI  4.962kg     # two of 2.481 kg/s [3]
+REFVCRUS  451kt       # Mach 0.78, at 108 to 150 t [4]
+REFACRUS  34000ft     # the same
+REFTCRUS  0.69        # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  136.4kt     # 133.5 kt at 300,000 lb with slats 30 and flaps 40, for the full tanks here by the root of the weight [1] pdf page 59
+REFAOALD  8.4deg      # 5.4 degrees of attitude at most, on a slope of 3 degrees [5] pdf page 252
+REFTHRLD  0.43        # drag of 0.125 of the lift with flaps 40 and gear [6] page L 168/152, A300-622R, FULL_D
+CRITAOAP  15.7deg     # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  18.7deg     # 3 degrees above CRITAOAP as in the original file. It has a stick shaker and no limiter
+CLBYFLAP  0.649       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  1.9         # Fitted to tests/realism/airliners_and_heavies.txt, so that the clean wing has the glide ratio of an airliner
+CRITSPED  243m/s      # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  244.3m/s    # Mach 0.82 at REFACRUS, the limit [2]
+REFLNRWY  3444ft      # 3,053 ft at 277,800 lb, and more by the weight here [6] page L 168/196
+MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.
