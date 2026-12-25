@@ -508,7 +508,6 @@ TEST_SUITE_REALISTIC(test_assets_flight_stall_realistic) {
 	_stall(12000);
 }
 
-// aircraft_load() ignores the ones that nothing can fly with, but these fly, helicopters too
 // Slow and heavy, with flaps and gear out, the stick alone doesn't stall who has a limiter either.
 TEST_SUITE_REALISTIC(test_assets_flight_limiter_holds) {
 	TEST_NEEDS_ASSETS();
@@ -542,6 +541,46 @@ TEST_SUITE_REALISTIC(test_assets_flight_limiter_holds) {
 	}
 }
 
+// Who pulls the whole stick with speed to spare goes up until he has none, and no elevator works then. Whoever falls from there has the air from below,
+// whatever a limiter says: NASA TP-1538, page 25, for an F-16. So it has to lower the nose before. A few still fall with full throttle, and an A320
+// is too heavy for it, but no wing drops and they come back by themselves.
+TEST_SUITE_REALISTIC(test_assets_flight_limiter_in_a_zoom) {
+	TEST_NEEDS_ASSETS();
+	int flown = 0, fell = 0;
+	_for_each_aircraft([&](World& world, Aircraft& self, const Reference&) {
+		const float crit = self.cl_consts.aoa_crit_pos;
+		if (self.maneuver.pitch_input_max >= crit) {
+			return;
+		}
+		for (const float speed : {90, 120}) {
+			for (const float throttle : {0.0f, 0.4f, 1.0f}) {
+				_put_in_air(self, 3000, speed);
+				self.controls.flap = self.controls.gear = {1, 1};
+				self.controls.elevator = -1;
+				self.controls.throttle = self.engine.speed_percent = throttle;
+				float beyond = 0, longest = 0, all = 0, turned = 0, fastest = 0, slowest = INFINITY;
+				for (int i = 0; i < 60 * 60; i++) {
+					_advance(world, SIM_DT);
+					const bool stalled = aircraft_angle_of_attack(self) >= crit;
+					beyond = stalled ? beyond + (float) SIM_DT : 0;
+					longest = std::max(longest, beyond);
+					all += stalled ? (float) SIM_DT : 0;
+					turned += glm::degrees(self.angular_velocity.y) * (float) SIM_DT;
+					slowest = std::min(slowest, aircraft_airspeed(self));
+					fastest = stalled ? std::max(fastest, aircraft_airspeed(self)) : fastest;
+				}
+				flown++;
+				fmt::print(stderr, "zoom {:24} {:3.0f} m/s throttle {:.1f}: beyond the critical angle {:4.1f} s at once, {:4.1f} in all, up to {:4.1f} m/s, slowest {:4.1f} m/s, turned {:4.0f} degrees\n",
+					self.aircraft_template.short_name, speed, throttle, longest, all, fastest, slowest, turned);
+				fell += longest > 0.5f;
+				mu_test(longest < 10 && beyond == 0 && std::abs(turned) < 45);
+			}
+		}
+	});
+	mu_test(flown >= 16 * 6 && fell <= 8);
+}
+
+// aircraft_load() ignores the ones that nothing can fly with, but these fly, helicopters too
 TEST_SUITE_TWICE(test_assets_flight_reference_values_are_used) {
 	TEST_NEEDS_ASSETS();
 	struct Log : LogCounter {

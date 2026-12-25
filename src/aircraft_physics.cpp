@@ -791,7 +791,15 @@ static void _turn(Aircraft& self, const GroundContact& contact, const glm::vec3&
 	// what holds the wings level would turn it forever where only the thrust does
 	const float thrust_back = self.trims_itself && !self.rotor.exists && self.pilot.order.task == PilotTask::NONE ? -controls.elevator : stick_back;
 	const auto aoa_limits = _aoa_limits(self);
-	const float aoa_target = clamp(aircraft_stick_aoa(self, stick_back), aoa_limits[0], aoa_limits[1]);
+	float aoa_target = clamp(aircraft_stick_aoa(self, stick_back), aoa_limits[0], aoa_limits[1]);
+	if (self.is_realistic && !on_ground && aoa_target > 0 && maneuver.pitch_input_max < c.aoa_crit_pos) {
+		// A limiter that knows only the angle lets one climb until no elevator works, and then he falls through it. This one lets go of the wings
+		// while the tail still turns the nose, from the stall speed on down to 80% of it: slower than that nobody flies but on such a way,
+		// or on nozzles, which carry a part.
+		const float lift_max = self.forces.dynamic * aircraft_calc_lift_coeff(self, maneuver.pitch_input_max);
+		const float needed = self.forces.weight - std::max(glm::dot(aircraft_thrust(self), up), 0.0f);
+		aoa_target *= _ramp(lift_max, 0.8f * 0.8f * needed, needed); // shortcut: guessed, no source says what the real ones do there
+	}
 	// the wing that goes down has less drag, so a roll to the right pulls the nose to the left
 	const float sideslip_target = (ADVERSE_YAW_COEFF * aileron - rudder) * maneuver.yaw_input_max;
 
