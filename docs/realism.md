@@ -338,8 +338,8 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
   only for the V-107.
 - How a light aircraft gets through a thunderstorm. None of 36 PIPER_ARCHER, C172 or ECLIPSE that circled 800 m high for three minutes was lost in gusts of 10 m/s, but where
   the air sinks faster than it climbs an ECLIPSE came down to 73 m. That was before ARCHER and ECLIPSE had numbers of ours.
-- How to keep all fighting pilots off a mountain. Of 224 aircraft in 44 fights at SMALL_MAP none flies into it now, but one A-10 did before the last change of the pilots, which came out of a dive right in front of a slope that is steeper
-  than it can climb. With the switch off it's two.
+- How to keep all fighting pilots off a mountain. Of 224 aircraft in 44 fights at SMALL_MAP an A-10 and a MIG-21 flew into it, which came out of a dive right in front of a slope that is steeper
+  than they can climb. With the switch off it's two as well.
 - How to land and take off with a B-29 in 10 m/s from the side. The pedals give 5 degrees of sideslip and the wind alone makes more, so computers are up to 30 m beside the middle of the runway then, which is 45 m wide. A Spitfire
   just stays on it with 22 m. With the switch off types with a tail wheel leave it by 76 to 243 m in half of that wind.
 - How to land softly in rough air. In 10 m/s with a turbulence of 2 one of 208 landings of 13 types brought some damage, a B747 that touched with 5.4 m/s, and 47 do with the switch
