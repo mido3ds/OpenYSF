@@ -45,8 +45,8 @@ struct Recorder {
 					const float now = moments[i][k], before = recorded.moments[i][k];
 					// sin() and such of another computer may differ in the last bit
 					float allowed = 1e-3f * std::max(1.0f, std::abs(before));
-#ifndef DEBUG
-					// They were recorded in a Debug build. In others that bit decides if a computer pilot moves the throttle one step earlier,
+#if !defined(DEBUG) || defined(__OPTIMIZE__)
+					// They were recorded without optimization. With it that bit decides if a computer pilot moves the throttle one step earlier,
 					// which are 5 seconds from idle to full power.
 					constexpr size_t ENGINE = 13;
 					allowed = k == ENGINE ? 1.01f * (float) SIM_DT / 5 : allowed;

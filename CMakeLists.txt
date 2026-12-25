@@ -35,6 +35,11 @@ if(EMSCRIPTEN)
 	set(OPENYSF_LINK_FOR_PAGE -sFORCE_FILESYSTEM -sEXPORTED_RUNTIME_METHODS=ENV,FS,ccall)
 endif()
 
+# Tests are whole flights, without this all of them together take 7 times as long. Take it out to see every variable in a debugger.
+if(NOT MSVC)
+	add_compile_options($<$<CONFIG:Debug>:-O2>) # libraries too
+endif()
+
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
 # the pinned freetype, glm and others declare a minimum that CMake >= 4 refuses
@@ -179,11 +184,6 @@ else()
 endif()
 add_library(open-ysf-lib STATIC ${OPENYSF_SOURCES} ${OPENYSF_SHADERS_DIR}/shaders.gen.h)
 target_include_directories(open-ysf-lib PRIVATE ${OPENYSF_SHADERS_DIR})
-
-# The simulation asks for heights thousands of times in each step.
-if (NOT MSVC)
-	set_source_files_properties(src/terrain.cpp src/land_map.cpp src/nature.cpp PROPERTIES COMPILE_OPTIONS $<$<CONFIG:Debug>:-O2>)
-endif()
 
 # a bad index stops a debug build, and any test, instead of reading what is there (libc++ and libstdc++, MSVC does it by itself)
 target_compile_definitions(open-ysf-lib PUBLIC

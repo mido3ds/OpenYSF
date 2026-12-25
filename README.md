@@ -160,7 +160,7 @@ While it is shown these keys do something else than in a flight:
 # Tests
 ```sh
 cmake --build build -j
-ctest --test-dir build -j4
+ctest --test-dir build -j10 # as many as your computer has cores
 
 # only some of the unit tests
 ./build/bin/Debug/open-ysf-tests parser
