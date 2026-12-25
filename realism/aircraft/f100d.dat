@@ -23,6 +23,6 @@ MXIPTAOA  21.7deg     # 3 degrees above CRITAOAP as in the original file. A key 
 CLBYFLAP  0.0512      # Fitted to tests/realism/older_jets.txt
 CDBYFLAP  1.13        # Fitted to tests/realism/older_jets.txt
 MXIPTROL  189deg      # 3.3 radians/s, the fastest roll of an F-100A in service [4] page 8 (pdf page 10)
-CRITSPED  247m/s      # Fitted to tests/realism/older_jets.txt
+CRITSPED  247m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
 MAXSPEED  775kt       # at 35,000 ft and 30,061 lb [1] performance summary (pdf page 4)
 REFLNRWY  5370ft      # 4,540 ft at 24,408 lb without the parachute, and as much more here as the weight [1] performance summary (pdf page 4)

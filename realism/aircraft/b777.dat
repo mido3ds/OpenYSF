@@ -22,7 +22,6 @@ CRITAOAP  12.9deg     # Fitted to tests/realism/airliners_and_heavies.txt
 MXIPTAOA  15.9deg     # 3 degrees above CRITAOAP as in the original file
 CLBYFLAP  0.962       # Fitted to tests/realism/airliners_and_heavies.txt
 CDBYFLAP  2.92        # Fitted to tests/realism/airliners_and_heavies.txt, so that the clean wing has the glide ratio of an airliner
-CRITSPED  253m/s      # Fitted to tests/realism/airliners_and_heavies.txt
 MAXSPEED  262.6m/s    # Mach 0.87 at REFACRUS, the limit [1]
 REFLNRWY  1276m       # 0.6 of the field length of 1,620 m for 460,000 lb, which is the way from 50 ft [1], and more by the weight here
 MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt

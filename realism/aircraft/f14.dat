@@ -27,7 +27,7 @@ CLVARGEO  0.482       # Fitted to tests/realism/western_fighters.txt
 CDVARGEO  0.0999      # Fitted to tests/realism/western_fighters.txt
 VGWSPED1  226m/s      # the wings begin to sweep. Fitted to tests/realism/western_fighters.txt
 VGWSPED2  250m/s      # where they are swept, as without this line. It has to be below REFVCRUS
-CRITSPED  240m/s      # Fitted to tests/realism/western_fighters.txt
+CRITSPED  240m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
 MAXSPEED  663.9m/s    # Mach 2.25, the most in the chart of [1] page 5 (pdf page 6), above 11 km, where sound has 295.07 m/s. Its chart of turns and [4] have 2.37, but then it is 11% too fast at 20,000 ft
 REFLNRWY  3300ft      # 2,500 ft at 43,341 lb, and more for the weight here [1] page 4 (pdf page 5)
 # No source has how fast it rolls in clean flight.

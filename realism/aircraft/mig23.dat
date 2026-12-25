@@ -25,7 +25,7 @@ MXIPTAOA  24deg       # what the limiter allows [5]
 CLBYFLAP  0.368       # Fitted to tests/realism/european_and_soviet_jets.txt
 CLVARGEO  0.565       # Fitted to tests/realism/european_and_soviet_jets.txt
 CDVARGEO  0.00021     # Fitted to tests/realism/european_and_soviet_jets.txt
-CRITSPED  271m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITSPED  271m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
 MAXSPEED  693.4m/s    # Mach 2.35 above 11 km, where sound has 295.07 m/s [6]
 REFLNRWY  865m        # 750 m, taken for the same weight as the speed above, and more with the full tank here [4]
 MANESPD2  80kt        # that of the original F-16, or it stalls beyond its limiter when it's slow. The original file has 100 kt

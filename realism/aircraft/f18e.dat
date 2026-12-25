@@ -25,6 +25,6 @@ REFTHRLD  0.39        # Fitted to tests/realism/western_fighters.txt
 CRITAOAP  16deg       # Fitted to tests/realism/western_fighters.txt
 MXIPTAOA  19deg       # 3 degrees above CRITAOAP
 CLBYFLAP  0.454       # Fitted to tests/realism/western_fighters.txt
-CRITSPED  241m/s      # Fitted to tests/realism/western_fighters.txt
+CRITSPED  241m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
 MAXSPEED  531.1m/s    # Mach 1.8 above 11 km, where sound has 295.07 m/s [2]
 # No source has how fast it rolls in clean flight, nor its run after a landing.

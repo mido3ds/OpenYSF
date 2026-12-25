@@ -123,10 +123,10 @@ info aoa 111t      0ft      250kt   clean                 6.5deg     # 6 to 7 de
 top    140t      51300ft  -       clean                 2.04M      # the limit, without afterburner. The weight is not given. [19] volume II(a), 01.01.08
 info aoa 140t      30000ft  0.95M   clean                 4.75deg    # 4.5 to 5 degrees when it cruises below the speed of sound. Neither weight nor altitude are given. [20]
 info climb 111t      10000ft  289kt   clean,power=0         -16m/s     # the speed / 9.27, its lift to drag there with 250 kt indicated. The weight is not given. [29]
-info climb 340000lb  0ft      250kt   clean,power=0.944     4603fpm    # by [3] pages L 168/159 and 720
-info climb 400000lb  0ft      250kt   clean,power=0.944     3403fpm    # by [3] pages L 168/159 and 720
-info run 340000lb  0ft      -       takeoff,ab,nose=11    2307m      # it leaves the ground at 197 kt. By [3] pages L 168/159, 701 and 720
-info run 400000lb  0ft      -       takeoff,ab,nose=11    3223m      # at 214 kt. By [3] pages L 168/159, 701 and 720
+info climb 340000lb  0ft      250kt   clean,power=0.944     4603fpm    # why it climbs better here isn't known. By [3] pages L 168/159 and 720
+info climb 400000lb  0ft      250kt   clean,power=0.944     3403fpm    # the same. By [3] pages L 168/159 and 720
+info run 340000lb  0ft      -       takeoff,ab,nose=11    2307m      # it leaves the ground at 197 kt. Why it needs less here isn't known. By [3] pages L 168/159, 701 and 720
+info run 400000lb  0ft      -       takeoff,ab,nose=11    3223m      # at 214 kt, the same. By [3] pages L 168/159, 701 and 720
 info fuel 140t      50000ft  2M      clean                 20000kg/h  # [21]
 
 TYPE ys11 "YS-11"
@@ -168,8 +168,8 @@ climb  289006lb  0ft      -       clean,power=0.97      6990fpm    # military th
 run    450000lb  0ft      -       takeoff               6160ft     # [16] page 4
 run    488000lb  0ft      -       takeoff               7420ft     # [16] page 5
 info top 289006lb  20700ft  -       clean,power=0.97      555kt      # the structure is the limit there. [16] page 4
-info climb 450000lb  39050ft  -       clean,power=0.853     100fpm     # service ceiling. [16] page 4
-info climb 289006lb  47200ft  -       clean,power=0.97      500fpm     # combat ceiling. [16] page 4
+info climb 450000lb  39050ft  -       clean,power=0.853     100fpm     # service ceiling. The engines of the game lose more of their thrust up there, so it sinks. [16] page 4
+info climb 289006lb  47200ft  -       clean,power=0.97      500fpm     # combat ceiling, the same. [16] page 4
 
 TYPE e2c "E-2C_HAWKEYE"
 stall  50920lb   0ft      -       takeoff               91.5kt     # [17] page 4
@@ -198,7 +198,7 @@ climb  40941lb   0ft      -       clean,power=0.88      4450fpm    # the same. [
 climb  43449lb   0ft      -       clean,power=0.88      4150fpm    # the same. [18] page 6
 run    40941lb   0ft      -       flap=0.7              1800ft     # flaps 25, all of the thrust. [18] page 6
 run    43449lb   0ft      -       flap=0.7              2040ft     # the same. [18] page 6
-info climb 40941lb   40900ft  -       clean,power=0.88      100fpm     # service ceiling. [18] page 6
+info climb 40941lb   40900ft  -       clean,power=0.88      100fpm     # service ceiling, the same. [18] page 6
 
 # The TU-160 has no numbers in realism/aircraft, because only its top speed and its run with 275 t can be reached, and three rows are needed. With them it climbs with
 # 111 m/s in place of 65, and takes off with 150 t after 617 m in place of 900. Neither thrust nor weight of these two are published. Its lift to drag of 18.75 has no

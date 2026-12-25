@@ -23,7 +23,7 @@ CRITAOAP  16.7deg     # Fitted to tests/realism/western_fighters.txt
 MXIPTAOA  19.7deg     # 3 degrees above CRITAOAP as in the original file. Nothing keeps the pilot from a stall [1] page 5-6 (pdf page 191)
 CLBYFLAP  0.136       # Fitted to tests/realism/western_fighters.txt
 CDBYFLAP  0.694       # Fitted to tests/realism/western_fighters.txt
-CRITSPED  243m/s      # Fitted to tests/realism/western_fighters.txt
+CRITSPED  243m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
 MAXSPEED  601.9m/s    # Mach 2.04 above 11 km, where sound has 295.07 m/s [1] page A9-84 (pdf page 433)
 REFLNRWY  3990ft      # 3,700 ft at 35,000 lb without the parachute, where it comes down with 147 kt, and more for the speed here, by its square [1] pages A8-3 and A8-4 (pdf pages 348 and 349)
 # No source has how fast it rolls, only limits with weapons.

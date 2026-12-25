@@ -22,7 +22,6 @@ CRITAOAP  20deg       # nobody published where it stalls, so this is the origina
 MXIPTAOA  23deg       # 3 degrees above CRITAOAP as in the original file
 CLBYFLAP  0.448       # Fitted to tests/realism/european_and_soviet_jets.txt
 CDBYFLAP  0.8         # Fitted to tests/realism/european_and_soviet_jets.txt
-CRITSPED  277m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
 MAXSPEED  260.7m/s    # Mach 0.86 at 9,145 m [4]
 REFLNRWY  1525m       # [5]. The 500 m of [3] would need brakes of half a g
 MANESPD1  50kt        # the original 95 kt are above its stall speed with flaps, and it can't get its nose down below

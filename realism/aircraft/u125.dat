@@ -22,7 +22,6 @@ CRITAOAP  14.1deg     # Fitted to tests/realism/airliners_and_heavies.txt
 MXIPTAOA  17.1deg     # 3 degrees above CRITAOAP as in the original file
 CLBYFLAP  0.27        # stalls with 99.5 kt at 20,000 lb without flaps, and with 88.2 with all of them [2] pdf page 274
 CDBYFLAP  1.14        # Fitted to tests/realism/airliners_and_heavies.txt
-CRITSPED  235m/s      # Fitted to tests/realism/airliners_and_heavies.txt
 MAXSPEED  456kt       # its fastest level flight, at 29,000 ft [1]
 REFLNRWY  2960ft      # 2,690 ft from a height of 50 ft at 23,350 lb, and more by the weight here [2] pdf page 366. No source has the run alone
 MANESPD1  50kt        # below every stall, else the controls do nothing in one. The original file has 60 kt

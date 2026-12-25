@@ -23,6 +23,5 @@ CRITAOAP  17deg       # Fitted to tests/realism/european_and_soviet_jets.txt
 MXIPTAOA  20deg       # 3 degrees above CRITAOAP as in the original file
 CLBYFLAP  0.491       # Fitted to tests/realism/european_and_soviet_jets.txt
 CDBYFLAP  1.43        # Fitted to tests/realism/european_and_soviet_jets.txt
-CRITSPED  319m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
 MAXSPEED  262.8m/s    # Mach 0.82 [4], here at REFACRUS
 REFLNRWY  613m        # 550 m at 11,020 kg, and more with the full tank here [4]

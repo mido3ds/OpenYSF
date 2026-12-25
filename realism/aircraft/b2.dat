@@ -20,7 +20,6 @@ CRITAOAP  13.7deg     # Nobody has published where it stalls. This is a little a
 MXIPTAOA  12.2deg     # Its computers don't let it stall, at which angle isn't published. Fitted to tests/realism/airliners_and_heavies.txt
 CLBYFLAP  0.479       # Fitted to tests/realism/airliners_and_heavies.txt
 CDBYFLAP  1.13        # Fitted to tests/realism/airliners_and_heavies.txt
-CRITSPED  233m/s      # Fitted to tests/realism/airliners_and_heavies.txt
 MAXSPEED  461kt       # Mach 0.8 at 40,000 ft [2]
 REFLNRWY  1050m       # the whole 3,450 ft that a source without sources has, https://aerocorner.com/aircraft/northrop-grumman-b-2-spirit/
 MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt

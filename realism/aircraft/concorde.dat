@@ -27,7 +27,6 @@ MXIPTAOA  16.5deg     # the most that is allowed, there the stick shakes [5] vol
 CLBYFLAP  0           # it has no flaps
 CDBYFLAP  0           # the same
 CDBYGEAR  0.3         # Fitted to tests/realism/airliners_and_heavies.txt
-CRITSPED  230m/s      # Fitted to tests/realism/airliners_and_heavies.txt
 MAXSPEED  602m/s      # Mach 2.04, the limit [5] volume II(a), 01.01.08
 REFLNRWY  3510m       # 2,220 m from a height of 35 ft and with 162 kt [6], and more by the square of the speed here. The run alone is a bit less, no source has it
 # No source has its roll rate, so MXIPTROL is that of the original file.

@@ -26,5 +26,4 @@ MXIPTAOA  16.4deg     # 3 degrees above CRITAOAP as in the original file. A key 
 CLBYFLAP  0.264       # Fitted to tests/realism/first.txt [5]
 CDBYFLAP  0.957       # Fitted to tests/realism/first.txt
 MXIPTROL  105deg      # the most it does, at 200 mph. The ailerons get heavy above that, and no key has it [6]
-CRITSPED  680km/h     # Fitted to tests/realism/first.txt
 MAXSPEED  724km/h     # 450 mph, the limit in a dive. The engine alone is too weak for it [7]

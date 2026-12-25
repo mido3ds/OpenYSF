@@ -31,7 +31,6 @@ REFTHRLD  0.419       # Fitted to tests/realism/first.txt
 CRITAOAP  14.9deg     # [7]
 CRITAOAM  -16.6deg    # 0.77 times as far from the angle without lift as CRITAOAP, as a wing of NACA 2412 [10] in the wind tunnel [11]
 CLBYFLAP  0.217       # Fitted to tests/realism/first.txt [1]; [1]
-CRITSPED  150kt       # Fitted to tests/realism/first.txt
 MAXSPEED  160kt       # never exceed. The engine alone is too weak for it [8]
 REFLNRWY  550ft       # [1]
 TIREFRIC  0.035       # 0.009 to 0.035 on concrete [9]

@@ -24,6 +24,6 @@ REFTHRLD  0.429       # Fitted to tests/realism/european_and_soviet_jets.txt
 CRITAOAP  27deg       # nobody published where it stalls. This is 3 degrees above what the limiter allows
 MXIPTAOA  24deg       # what the limiter allows [7]
 CLBYFLAP  0.248       # Fitted to tests/realism/european_and_soviet_jets.txt
-CRITSPED  267m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITSPED  267m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
 MAXSPEED  678.7m/s    # Mach 2.3 above 11 km, where sound has 295.07 m/s [3]
 REFLNRWY  680m        # 600 m, taken for the same weight as the speed above, and more with the full tank here [6]

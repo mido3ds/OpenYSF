@@ -21,7 +21,6 @@ CRITAOAP  13.8deg     # Fitted to tests/realism/european_and_soviet_jets.txt. It
 MXIPTAOA  16.8deg     # nothing keeps the pilot from a stall [3], so 3 degrees above CRITAOAP as in the original file
 CLBYFLAP  0.95        # Fitted to tests/realism/european_and_soviet_jets.txt
 CDBYFLAP  0.1         # Fitted to tests/realism/european_and_soviet_jets.txt
-CRITSPED  320m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
 MAXSPEED  265.6m/s    # 910 km/h at 11 km are Mach 0.857 [3], here at REFACRUS
 REFLNRWY  775m        # 500 m [3], taken for the 103 kt of its landing [1], and more with the speed here
 MANESPD1  50kt        # the original 80 kt are near its stall speed with flaps, and it can't get its nose down below

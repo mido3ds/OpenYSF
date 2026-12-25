@@ -22,6 +22,5 @@ CRITAOAP  17.4deg     # Fitted to tests/realism/older_jets.txt
 MXIPTAOA  20.4deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
 CLBYFLAP  0.478       # Fitted to tests/realism/older_jets.txt
 CDBYFLAP  0.642       # Fitted to tests/realism/older_jets.txt
-CRITSPED  290m/s      # Fitted to tests/realism/older_jets.txt
 MAXSPEED  468kt       # at 27,000 ft [1]
 REFLNRWY  3514ft      # from a height of 50 ft at 15,700 lb, about the weight here [3]. No source has the run alone

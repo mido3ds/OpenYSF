@@ -20,6 +20,5 @@ CRITAOAP  15.6deg     # Fitted to tests/realism/first.txt
 MXIPTAOA  18.6deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
 CLBYFLAP  0.175       # Fitted to tests/realism/first.txt [1] page A1-18 (pdf page 418); [1] page A1-18 (pdf page 418)
 MXIPTROL  130deg      # with speed brakes closed, 200 with open ones [3] pdf page 353
-CRITSPED  219m/s      # Fitted to tests/realism/first.txt
 MAXSPEED  450kt       # a limit, the engines alone are too weak for it [3] pdf page 324
 REFLNRWY  1510ft      # at 35,000 lb [1] pdf page 543

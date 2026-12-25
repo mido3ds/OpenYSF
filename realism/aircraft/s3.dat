@@ -18,7 +18,6 @@ CRITAOAP  15.4deg     # Fitted to tests/realism/airliners_and_heavies.txt
 MXIPTAOA  18.4deg     # 3 degrees above CRITAOAP as in the original file
 CLBYFLAP  0.297       # Fitted to tests/realism/airliners_and_heavies.txt
 CDBYFLAP  2.26        # Fitted to tests/realism/airliners_and_heavies.txt
-CRITSPED  426kt       # Fitted to tests/realism/airliners_and_heavies.txt
 MAXSPEED  463kt       # Fitted to tests/realism/airliners_and_heavies.txt
 REFLNRWY  3210ft      # 1,900 ft at 28,877 lb, and more by the weight here [1] page 6, and because REFVLAND is the approach and not 1.1 times the stall of the touchdown [2] section 2
 MANESPD1  50kt        # below every stall, else the controls do nothing in one. The original file has 80 kt

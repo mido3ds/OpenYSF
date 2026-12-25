@@ -20,7 +20,7 @@ REFTHRLD  0.67        # 36.3 kN at 13,000 kg, more for the weight here, of 63.3 
 CRITAOAP  28deg       # where it pitches up into a superstall or a spin [1] chapter II page 38 (pdf page 41)
 MXIPTAOA  31deg       # nothing keeps the pilot from a stall
 CLBYFLAP  0.244       # Fitted to tests/realism/western_fighters.txt
-CRITSPED  263m/s      # Fitted to tests/realism/western_fighters.txt
+CRITSPED  263m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
 MAXSPEED  575.4m/s    # Mach 1.95 above 11 km, where sound has 295.07 m/s [1] chapter IV page 4 (pdf page 167)
 REFLNRWY  1245m       # 1,065 m at 13,000 kg without the reverser, and more for the speed here, by its square [1] chapter IV page 19 (pdf page 177)
 # No source has how fast it rolls, only a limit with weapons.
