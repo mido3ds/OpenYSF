@@ -296,7 +296,7 @@ Retuning them is the largest risk of all this. A pilot never gets other physics 
   speed at its best altitude, the first climb and the run to take off. The sustained turn of fighters and the top speed at the sea are tested where there is a source. Of
   helicopters it's the top speed, the climb and the highest hover. How fast it rolls and its angle in level flight are tested where a source has
   them too. All within 10%. A number that no public source has is left out with a comment, and a type with fewer than three isn't done. The numbers are in
-  `tests/realism/`, one or more files that the test reads when it runs, see the README there. It has 483 numbers of 71 types that are tested, and 121 more that are only printed, each with the reason.
+  `tests/realism/`, one or more files that the test reads when it runs, see the README there. It has 483 numbers of 71 types that are tested, and 122 more that are only printed, each with the reason.
 - Many numbers of the rarer types are published without a weight. A top speed, a climb or a load then takes the one that the same source calls normal, or else the empty weight, the pilot and half of the
   fuel, and the line says so. A stall or a run without a weight is only printed.
 - **All take off**: computers get every original aircraft into the air from a runway of 3 km, with the switch on and off.
@@ -332,10 +332,11 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
   afterburner. A peak at Mach 1.1 like that of all others would only make it 1.5 and 1.2, so it's left out.
 - How to get higher with a B-52 and an S-3. Where their manuals have the last 100 to 560 ft/min they sink 200 to 600 ft/min, because high-bypass engines of the formula lose more of their thrust up there.
   A T-400 climbs 36% better than published, and a CONCORDE needs 10 to 13% less of a runway.
-- How much fuel an A6M5 and a G4M need at full power and an F-22 with afterburner. Nobody has published it, so they have what is typical: the mean of our others of their kind.
+- How much fuel an A6M5 and a G4M need at full power and an F-22 with afterburner. Nobody has published it, so they have what is typical: the two 0.66 lb/h for each horsepower,
+  which is the mean of FW190, HURRICANE, P-51 and Spitfire, and the F-22 1.80 lb/h for each pound of thrust, that of F-15, F-16, F-18C and F-18E.
 - How to get the fuel of a cruise right. The classes of engines are enough for what an aircraft can do, but not for that. F-15, A-10, F-5, B737, B767 and B777 burn within 10% of what is published.
   An F-16 burns 19% more, an F-4E 20%, a HAWK 24%, a MiG-21 40%, an AV-8B 41% and a CONCORDE at Mach 2 73%. An A320 burns 15% less, a B747 21%, an A300 29%, a C-130 and a T-400 31% and a U-125 45%.
-  Piston engines have only one consumption too, so a P-51 burns 39% more, a HURRICANE 35% more and a Spitfire 17% less.
+  Piston engines have only one consumption too, so an A6M5 burns 49% more, a P-51 39% more, a HURRICANE 35% more and a Spitfire 17% less.
 - How an F-104 can win against a MIG-21, or lose. It flies wide circles at 300 m/s around one that is half as fast, and neither stays behind the other: about two of three duels with guns have no winner after 10 minutes.
 - How equal A-10 and SU-25 are. Slow and near the ground none of them gets behind the other, 39 of 64 duels have no winner. With the switch off it's 14 of 32.
 - How to make the thrust without afterburner fall faster with the altitude. The formula is up to a quarter off for an F100, and an F-15 without afterburner is 16%

@@ -41,6 +41,7 @@ roll      6026lb    10000ft  232.7mph clean                  54dps      # 200 mp
 # Its ailerons get heavy above that, and no key has it. MXIPTROL is what it rolls at best.
 info roll 6026lb    10000ft  186.2mph clean                  56dps      # 160 mph indicated, the same. [5]
 info roll 6026lb    10000ft  349.1mph clean                  42dps      # 300 mph indicated, the same. [5]
+info fuel 5558lb    1500ft   202mph   clean                  199lb/h    # 948 miles with 156 US gal of 6 lb, for half of them here. [1] page 2
 
 TYPE fw190 "FOCKE_WULF_FW190"
 top       4365kg    0m       -      clean                    555km/h    # [6]

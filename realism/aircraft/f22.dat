@@ -17,6 +17,7 @@ WINGAREA  78.04m^2    # 840 sq ft [3]
 THRMILIT  52000lb     # two of 26,000 lbf [4]
 THRAFTBN  70000lb     # two of 35,000 lbf [2]
 FUELMILI  4.00kg      # 0.61 lb/(lbf h) [5]
+FUELABRN  11.9kg      # No source has it, so this is typical: 1.80 lb/(lbf h) for all of the thrust, the mean of F-15, F-16, F-18C and F-18E in their files here, less the part above
 REFVCRUS  942kt       # Mach 1.6 without afterburner at that altitude [1]. Nobody has published a cruise below the speed of sound
 REFACRUS  30000ft     # [1]
 REFTCRUS  0.625       # Fitted to tests/realism/western_fighters.txt
@@ -26,4 +27,4 @@ REFTHRLD  0.324       # Fitted to tests/realism/western_fighters.txt
 CRITAOAP  20deg       # that of the original file, nobody has published where it has the greatest lift
 MXIPTAOA  20deg       # that of the greatest lift. The real one has no limit [8], but the key pulls the whole stick, and then the nozzles hold the nose up in a stall until the runway ends
 MAXSPEED  663.9m/s    # Mach 2.25 above 11 km, where sound has 295.07 m/s [10]. At 30,000 ft it is Mach 2 [1]
-# No source has its fuel with afterburner, how fast it rolls or how long it brakes.
+# No source has how fast it rolls or how long it brakes.

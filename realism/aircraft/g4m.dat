@@ -10,7 +10,7 @@ WINGAREA  78.13m^2    # [1]
 PROPELLR  3060HP      # two of 1,530 [1]. The original file only has one of them
 PROPEFCY  0.632       # Fitted to tests/realism/rotors_and_propellers.txt
 PROPVMIN  80.3m/s     # Fitted to tests/realism/rotors_and_propellers.txt
-# Nobody has published how much fuel it takes at full power.
+FUELMILI  0.254kg     # Nobody has published it, so this is typical: 0.66 lb/h for each horsepower, the mean of FW190, HURRICANE, P-51 and SPITFIRE in their files here
 REFVCRUS  315km/h     # [1]
 REFACRUS  3000m       # the same
 REFTCRUS  0.5         # Fitted to tests/realism/rotors_and_propellers.txt

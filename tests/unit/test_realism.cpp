@@ -291,6 +291,17 @@ TEST_SUITE(test_realism_files_of_the_repository) {
 	LogCounter logs;
 	aircraft_dat(_template("aircraft/plane.dat"), true);
 	mu_test(logs.warnings == 0 && logs.errors == 0);
+
+	// nobody burns what the original file says, which is far from real
+	int wrong = 0;
+	for (const auto& path : dir_files(realism_dir() + "/aircraft", "", ".dat")) {
+		const auto dat = datmap_from_dat_file(path);
+		if (!dat.map.contains("FUELMILI") || dat.map.contains("THRAFTBN") != dat.map.contains("FUELABRN")) {
+			fmt::print(stderr, "{} doesn't say how much fuel it burns\n", path);
+			wrong++;
+		}
+	}
+	mu_test(wrong == 0);
 }
 
 ///////////////////////////// energy and engines /////////////////////////////
