@@ -20,6 +20,7 @@ static int _carrier_world_init(World& world, float z) {
 	self.translation = {-6000, -22, z};
 	self.orientation = {1, 0, 0, 0};
 	self.should_be_parked = true;
+	nature_clear(world.scenery.nature, {-6000, 0}, {-6000, 5000}, 100); // the sea has no trees
 	sim_advance(world, SIM_DT);
 	return ship;
 }
@@ -69,6 +70,32 @@ TEST_SUITE_TWICE(test_carrier_catapult) {
 	fmt::print(stderr, "sank to {} m\n", lowest);
 	mu_test(lowest > 5);
 	mu_test(!self.damage.destroyed && self.carrier_pull.kind == CarrierPull::Kind::NONE);
+}
+
+// Real wings carry the least without flaps, and real engines pull harder. Neither may throw it off much faster than it needs.
+TEST_SUITE_REALISTIC(test_carrier_catapult_speed) {
+	for (const bool flaps : {false, true}) {
+		World world {};
+		const int ship = _carrier_world_init(world, 15);
+		auto& self = world.aircrafts[0];
+		mu_test(self.cl_consts.by_flap > 0);
+		self.controls.flap = {(float) flaps, (float) flaps};
+		self.engine.thrust_mili = 0.7f * GRAVITY * aircraft_mass_total(self);
+		self.carrier_pull = {};
+		world.instruments.messages.clear();
+		self.controls.throttle = 1;
+		sim_advance(world, 5);
+		mu_test(_was_told(world, "FULL THROTTLE") && _was_told(world, "FLAPS DOWN") == !flaps);
+
+		self.controls.wheel_brake = false;
+		float seconds = 0;
+		for (; seconds < 10 && self.deck == ship; seconds += SIM_DT) {
+			sim_advance(world, SIM_DT);
+		}
+		const float speed = aircraft_airspeed(self) / aircraft_stall_speed(self, air_density_at(0));
+		fmt::print(stderr, "launched in {:.1f} s with {:.2f} times the stall speed\n", seconds, speed);
+		mu_test(speed > 1.2f && speed < 1.45f);
+	}
 }
 
 // with engines that are much stronger than the brakes
