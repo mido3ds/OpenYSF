@@ -110,7 +110,8 @@ on, and computers would stay parked. These have their own `INITFUEL`: B747 40%, 
   cruise. Both reference points stay what they are. In the cruise at most half of the drag is by lift, because nobody cruises slower than at his best glide.
 - **Drag** near the speed of sound grows by Mach number and not by speed. It's highest at Mach 1.1, and after that it goes evenly to what the engine can
   overcome at `MAXSPEED`. At the peak it leaves the engine enough for the drag by lift too, or a heavy SU-24 stays at Mach 1.06. If it grew until `MAXSPEED` an F-16 would fly Mach 1.3 without its afterburner. `CRITSPED` and a subsonic `MAXSPEED` count at the altitude
-  of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for. Beyond a subsonic `MAXSPEED` it grows by the 10th power of the Mach number,
+  of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for. Before the cruise it never grows, so our files only have `CRITSPED` where it does something or where that of the
+  original file would be too late. Beyond a subsonic `MAXSPEED` it grows by the 10th power of the Mach number,
   because in the thick air below its cruise the engines of a B747 would push it to Mach 1.03. What breaks an aircraft is the same Mach number at every altitude then,
   so nobody breaks in level flight.
 - **Fuel** burns by the thrust that the engine makes, `FUELMILI / THRMILIT` for each newton, and not less than at idle, which is 10% of `FUELMILI`. So who flies high
@@ -158,7 +159,8 @@ holds. The new part begins there.
   80% of the critical angle at most, or a B747 without thrust stalls when nobody holds the stick. After the spin it goes on with the dive, the player has to pull
   out.
 - **Who can stall**: 80 of the 88 original files let the stick go beyond the stall (`MXIPTAOA` above `CRITAOAP`). Our file of a type with a
-  limiter has `MXIPTAOA` below it. No new key is needed, and an F-16 doesn't spin by the stick alone. The others have it 3 degrees above as in the original
+  limiter has `MXIPTAOA` below it. No new key is needed, and an F-16 doesn't spin by the stick alone. `MANESPD2` is as slow as in the original file of the F-16 then, 80 kt, which is below every
+  stall. With the 90 to 160 kt of the others the elevator got weak before that, and with flaps and gear out the nose went up to 6 degrees beyond the stall. A TORNADO and a B-2 stall at a guessed angle, because none is published. The others have it 3 degrees above as in the original
   files, because a key is always the whole stick, and who holds it in the take-off run would never get off the ground if he stalled deeper.
 - **Buffet** goes from 0 to 1 between 80% of the critical angle and the stall. The view from the cockpit shakes by it and a rumble gets louder, which
   `audio_buffer_*()` makes as it makes the wind. It's in `ReplayAircraft`, so that a replay shakes too. `Settings::buffet_shake` turns off the
@@ -265,6 +267,10 @@ They already ask the flight model what an aircraft can do (`aircraft_stall_speed
 - Pilots who wait for thrust have to give throttle earlier, most of all in a landing that goes wrong and in a formation.
 - `Pilot::returns_to_base` and the fuel for that have to fit the real consumption.
 - Approaches end in the weaker wind near the ground.
+- They look for a runway that is long enough to take off from. With the switch on they know that the flaps come out for that, and that drag takes a part of the thrust, which is most of it in a weak propeller aircraft.
+  A CONCORDE isn't a Harrier for them, though its nose has the key of a nozzle. As long as what they expect all 83 that they fly are in the air before the end, a G4M with 122 m left and all others with more.
+- The way down to a ship is 5 degrees steep and has no flare, which would miss the wires. With real landing speeds they touched with 5.3 to 7 m/s, and more than 5 costs strength. So they come in flatter, sink 3.5 m/s,
+  and aim 15 m further, or they would be too low above the end of the deck. All 83 catch the wires of three carriers without damage, only the slowest three were tried on just one.
 - With a tail wheel they hold the tail down, because the wheel steers better than the fin, but only as far as the wings carry less than 80% of the weight before they fly and 90% after a landing. With more they hop. When
   they let it up at 0.9 times the stall speed after a landing, HURRICANE and FW190 left the runway in 5 m/s from the side. Who has a nose wheel pushes it down. When the wheel is up they ask for the sideslip that
   turns the nose as fast as the wheel would. So all 13 types that were tried stay on the runway in 10 m/s from ahead and 5 from the side, and all but the B-29 in 10 from the side.
@@ -321,6 +327,11 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
 - How fast most types roll. Where nobody has published it, `MXIPTROL` is the one of the original file. All types keep the span of the original file, because no key has it alone.
 - Why some climb better than published where they do the rest right: A300 31%, E-2C 25 to 31% up high, HAWK and CONCORDE 20%, B737 16 to 19% at the sea, A320 15% and B777 12% at 20,000 ft. Others climb worse, a B767 by 15%, a B737 by 21% and a
   B777 by 13% at 30,000 ft. A U-125 is 23% too slow at 35,000 ft. All these are printed and not tested, and so are runs whose source has no weight.
+- What a CONCORDE and an F-22 can do slower than they cruise, which is faster than sound. The drag of their files is that of Mach 2 and 1.6, and `CRITSPED` can't say more. So near the sea they reach Mach 1.5 and 1.25 without
+  afterburner. A peak at Mach 1.1 like that of all others would only make it 1.5 and 1.2, so it's left out.
+- How to get higher with a B-52 and an S-3. Where their manuals have the last 100 to 560 ft/min they sink 200 to 600 ft/min, because high-bypass engines of the formula lose more of their thrust up there.
+  A T-400 climbs 36% better than published, and a CONCORDE needs 10 to 13% less of a runway.
+- How much fuel an A6M5 and a G4M need at full power and an F-22 with afterburner. Nobody has published it, so they have what is typical: the mean of our others of their kind.
 - How to get the fuel of a cruise right. The classes of engines are enough for what an aircraft can do, but not for that. F-15, A-10, F-5, B737, B767 and B777 burn within 10% of what is published.
   An F-16 burns 19% more, an F-4E 20%, a HAWK 24%, a MiG-21 40%, an AV-8B 41% and a CONCORDE at Mach 2 73%. An A320 burns 15% less, a B747 21%, an A300 29%, a C-130 and a T-400 31% and a U-125 45%.
   Piston engines have only one consumption too, so a P-51 burns 39% more, a HURRICANE 35% more and a Spitfire 17% less.
