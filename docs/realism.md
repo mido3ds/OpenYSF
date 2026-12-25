@@ -1,7 +1,7 @@
 # Realistic flight
 
-Status: specification of 2026-12-24. Steps 1 to 5 of the *Order of the work* are written: engines, drag, fuel and loads, the numbers of the first ten types,
-stall, spin and buffet, wind, and propellers.
+Status: specification of 2026-12-24. Steps 1 to 6 of the *Order of the work* are written: engines, drag, fuel and loads, the numbers of the first ten types,
+stall, spin and buffet, wind, propellers, helicopters and the Harrier.
 
 Aircraft shall fly as the real ones do, and still be flown with a keyboard and a mouse. Two things are in the way. Many numbers of
 the original `.dat` files are far from real: an F-15C can fly at full dry power for 4.8 hours. And a lot of what real air does to an
@@ -113,7 +113,7 @@ prove the method: F-16C, F-15C, A-10A, MiG-21, AV-8B, P-51, Spitfire, Cessna 172
   engine databank of the ICAO. The afterburner burns `FUELABRN` more.
 - **Spool-up**: a jet needs 5 seconds from idle to full power and is slowest near idle, which is what 14 CFR 33.73(b) allows. A piston engine follows at once, a
   turboprop needs 2. The afterburner lights when the engine is at 80%, and all of it burns after 4 seconds. One sees and hears it from
-  then on. This replaces `ENGINE_PROPELLERS_RESISTENCE`, but not yet for helicopters.
+  then on. This replaces `ENGINE_PROPELLERS_RESISTENCE`. A helicopter needs 2 seconds as a turboprop, and its rotor has a speed of its own.
 - **Loads**: the springs and the roll of `_turn()` get weaker by what fuel and weapons add to the inertia. What hangs far out on the wings
   counts more for the roll. `aircraft_turning()` knows that, for the physics and for the pilots.
 - **Roll**: below the speed where the wings reach the allowed g, the rate goes with the airspeed, because a full aileron makes the same spiral
@@ -207,18 +207,31 @@ The throttle still asks for a climb and the stick for a lean, a stick in the mid
 what the engine can do for that.
 
 - **Power needed** is that of momentum theory for the lift, plus a part for the blades, plus the drag of the body. The last one is chosen so that level
-  flight at `MAXSPEED` takes all of it. **Power there is** follows from `PROPELLR` and the density of the air.
+  flight at `MAXSPEED` takes all of it. **Power there is** follows from `PROPELLR` and the density of the air. `PROPELLR` is what the gears hold, and `REFACRUS`
+  the altitude up to where the engine has all of it. `PROPEFCY` is the ideal power of a hover divided by the real one, with all fuel and nothing loaded.
 - So a heavy helicopter can't hover high up, and it can when it moves, because the rotor gets fresh air. Near the ground it needs less (Cheeseman and Bennett).
-- **Vortex ring**: who sinks fast and nearly straight down falls through his own air, and more throttle doesn't help. To fly forward does.
+- Full throttle climbs as fast as the power allows. But who asks for a height holds it at any price, and the rotor pays that with its speed. When that gets less than 95%
+  the stick leans less and less, as a careful pilot does, or an overloaded helicopter would fly into the ground.
+- **Vortex ring**: who sinks fast and nearly straight down falls through his own air, and more throttle doesn't help. To fly forward does. It begins at 0.45 times the speed of the air that
+  the rotor pushes down in a hover, ends at twice that, and nobody has it who flies forward at 0.95 times that (NASA/TP-2005-213477, table 4). In it a helicopter falls 1.5 times as fast as that air,
+  11 m/s for a V-107 and 22 for an AH-64. The view shakes, one hears it, and the HUD says `VORTEX RING`.
+- Half of the throttle of a hover never gets there: it lands softly from any height. All of the throttle down does that too from 50 m, but from 60 m on for a V-107, 80 to 90 for AH-1 and UH-60 and
+  110 for an AH-64 it ends in a vortex ring and a wreck. That is what is harder than before, all the rest a player does with the same keys.
 - **Rotor speed** is new state. It drops when more power is asked for than there is, and then the tail rotor can't hold the nose, which turns to
-  the right. A helicopter with two big rotors, like the V-107, only sinks.
+  the right. A helicopter with two big rotors, like the V-107, only sinks. On the ground it runs out within a minute when the throttle is down, and needs some seconds before it lifts again.
 - **Autorotation**: without fuel the air that comes from below turns the rotor. It sinks steadily, slowest with some speed forward, and what is
-  in the rotor is enough for one soft landing with the throttle pulled up near the ground.
+  in the rotor is enough for one soft landing with the throttle pulled up near the ground. The throttle is the lever for the angle of the blades then: down lets the air turn them, up spends what
+  is in them. Who loses the engine in a hover and has no speed is lost, as in reality.
 - **Radius of the rotor**: no key has it. It's the reach of the largest part that spins (CLA 3) with its children in the model. A second one that
-  is at least half as large makes it a tandem. If that gives nothing between 40% and 100% of `HTRADIUS`, it's 65% of that.
+  is at least half as large makes it a tandem. If that gives nothing between 40% and 100% of `HTRADIUS`, it's 65% of that. The models have 6.58 m for the AH-1 (6.71 m is real), 6.33 m for the
+  AH-64 (7.32), 8.25 m for both UH-60 (8.18) and 7.72 m for the V-107 (7.62), whose blades would be 0.1 m without the children of the hub.
+- **Missiles**: `AGM65` weighs 300 kg, and no helicopter carries that one. On a helicopter it weighs what an AGM-114 of an AH-64 does, 45 kg. With 8 of 300 kg an AH-64 with real
+  numbers never gets higher than 9 m, and the rules don't allow to change what its file loads.
 
-The Harrier hovers as before. With its real weight and thrust it can do that only with little fuel and few weapons, and `aircraft_begin_in_the_air()` and
-missions that start it in a hover have to cope with that.
+The Harrier hovers as before. With its real weight and thrust it can do that only with little fuel and few weapons. So one that begins in the air without speed, by a mission or a script, has only
+as much fuel as it can hover with, as if it had burnt the rest: an AV-8B without weapons 2,200 kg, and with those of its own file 950 kg. If that isn't enough for a minute, because it carries too much or is too high up, it begins on its
+wings, 1.3 times as fast as it stalls and with full throttle. Its weapons stay. It takes off vertically with 30% of its fuel and not with all of it, with more it rolls. No scenery or mission of the original
+files begins with one in a hover.
 
 ## Computer pilots
 
@@ -250,7 +263,8 @@ Retuning them is the largest risk of all this. A pilot never gets other physics 
 - **All old tests of flight, pilots, fights, modes and missions run twice**, with the switch off and on. Those that say what isn't true anymore with it on (no
   spin, endless power) get a second version. The other old tests run with it off, tests and harness say so by themselves.
 - `test_realism.cpp`, with the fixtures: files laid over others, the switch and when it counts, thrust and fuel by altitude, a loaded aircraft that
-  rolls slower, wind by height, still air that stays still, a hill, the swing at take-off, the power of a hover, vortex ring, autorotation.
+  rolls slower, wind by height, still air that stays still, a hill, the swing at take-off, a Harrier that begins in a hover. `test_helicopter.cpp` has the power of a hover,
+  what is too heavy for it, vortex ring, autorotation, and landings of the original ones with the throttle down.
 - **Spin**, with a stick that goes beyond the stall: full stick and rudder at the stall make at least two turns within 20 seconds, but not a B747 or a C-130,
   which are too heavy for that. The nose goes around too, and the airspeed stays below 1.7 times the stall speed. Rudder against it and stick forward end it within
   two more turns, and so does letting go, of all types and with full throttle too. Who holds that for some seconds more doesn't stall again. With a limiter the
@@ -290,8 +304,10 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
   too fast at 30,000 ft. With a drag that is right there it would be too slow near the sea.
 - How to tell ailerons that get heavy from others. A Spitfire rolls best at 200 mph and half as fast at 390, but `MXIPTROL` is for all speeds above the one where
   the wings reach the allowed g. So it's 30% too slow below that and more than twice too fast in a dive. A P-51 fits.
-- How well the reach of the rotor in the models fits. AH-1 and AH-64 give 6.6 and 6.3 m. In UH-60 and V-107 the blades are children of the
-  hub, which nobody has measured yet.
+- How much energy is in a rotor (2.5 seconds of a hover), how fast the nose turns when the tail rotor gets too slow, and how much of the power the blades take (0.2, which fits the manuals of all four). When a vortex
+  ring is complete (1.1 times the air of a hover) is guessed too, and what a Harrier keeps in reserve (3% of its thrust).
+- Why an AH-64 climbs 9% slower than its manual says and hovers up to 9% higher. One wants more power and the other less. The rotor of its model is 14% too small, which `PROPEFCY` makes up for.
+- What the UH-60J can do. It has the numbers of the UH-60A.
 - How a light aircraft gets through a thunderstorm. None of 36 PIPER_ARCHER, C172 or ECLIPSE that circled 800 m high for three minutes was lost in gusts of 10 m/s, but where
   the air sinks faster than it climbs an ECLIPSE came down to 73 m. ARCHER and ECLIPSE still have `CRITAOAM` of the original files, -5 degrees. So gusts from above stall
   them early, and who holds the stick forward and the rudder against a spin for too long stalls them upside down.
