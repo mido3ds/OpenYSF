@@ -1,6 +1,6 @@
 # OpenYSF v3 Specification — "Visual Breadth"
 
-Last updated: 2026-07-10
+Last updated: 2026-07-10. Kept as it was written, see [AGENTS.md](../AGENTS.md) for the game as it is.
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # OpenYSF Product Requirements Document
 
-Last updated: 2026-07-10. Kept as it was written: the game isn't one file anymore and draws by SDL_GPU, see [AGENTS.md](../AGENTS.md).
+Last updated: 2026-07-10. Kept as it was written: the game isn't one file anymore and draws by SDL_GPU, see [AGENTS.md](../AGENTS.md), and [realism.md](realism.md) for how it flies.
 
 ## Problem Statement
 

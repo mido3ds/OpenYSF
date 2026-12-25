@@ -1,15 +1,18 @@
 # OpenYSF Agent Knowledge Base
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ## Project Overview
 OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
 - Reads native YS formats: `.fld` (terrain), `.stp` (starts), `.dat` (params), `.dnm` (model), `.srf` (mesh), `.yfs` (missions)
 - Implements full flight model (lift/drag/thrust/weight), CLA/STA animation, scenery hierarchy
+- "Realistic flight" (on by default, `docs/realism.md`): corrected numbers of the aircraft and what no file says, stall, spin, wind, propellers, rotors. Off is the flight by the original numbers, to the last bit
 - Stack: SDL 3 with SDL_GPU (Metal, Vulkan) + ImGui + ImPlot + FreeType + glm + mu (custom util lib)
 - Main contributor: Mahmoud Adas.
 
 ## Golden Rule: Assets Are Read-Only
 The `assets/` directory contains original YS Flight Simulator game files. **We must never modify these files.** All work is reverse-engineering: read the formats, parse the keys/values as they exist, and write code that interprets them correctly. We do NOT invent new DAT keys, FLD tokens, DNM blocks, or any other format terms — only implement support for what the actual files contain. If a key/value isn't in the shipped assets, we don't add it.
+
+`realism/aircraft/*.dat` are our own files with corrected values, laid over the original ones. They have only keys that original files have too, each number has its source beside it, and nothing in them is copied from an original file.
 
 ## Source Files
 
@@ -25,7 +28,9 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/debug_ui.cpp`, `src/imgui.h` | ImGui windows and helpers |
 | `src/aircraft.h`, `src/aircraft.cpp` | `Aircraft`, `AircraftControls`, load from templates, spawn, reload, remove |
 | `src/aircraft_controls.cpp` | User input to `AircraftControls`, travel of slow devices and turrets, what the aircraft doesn't have |
-| `src/aircraft_physics.cpp` | Engine, fuel, forces, torques, ground contact |
+| `src/realism.{h,cpp}` | `aircraft_dat`: the `.dat` of an aircraft, with our numbers laid over it in a realistic flight |
+| `realism/aircraft/` | These numbers, one file for each type. The README there says what may be in one |
+| `src/aircraft_physics.cpp` | Engine, fuel, forces, torques, stall and spin, pull of propellers, ground contact |
 | `src/propeller.{h,cpp}` | Thrust of the `REALPROP` engines |
 | `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
 | `src/audio.{h,cpp}` | Audio device, buffers and the mixer, knows nothing of the world |
@@ -43,7 +48,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/collision_model.{h,cpp}` | Triangles of a collision model, do two of them touch on their way, segment against one |
 | `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
 | `src/effects.{h,cpp}` | Particles and trails: explosions, fire, smoke, vapor, contrails, tracers, landing lights |
-| `src/weather.cpp` | `wind_at` (turbulence) and `cloud_density_at` |
+| `src/weather.cpp` | The wind: by height, gusts, slopes (`wind_at`, `wind_around`, `wind_steady_at`), and `cloud_density_at` |
 | `src/clouds.{h,cpp}`, `src/shaders/clouds*`, `cloud_*` | Pictures of clouds. `clouds.h` says where they are, for the simulation and the picture |
 | `src/camera.{h,cpp}` | All views, projection, cached matrices |
 | `src/sub_window.cpp` | Menu of the second picture in the corner, `render_frame` draws it |
@@ -66,7 +71,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/vehicle.{h,cpp}` | `World::vehicle`: a ground object that the user drives and aims, its view and HUD |
 | `src/supply.{h,cpp}` | Who gets fuel and weapons where, the menu of HOME asks how much |
 | `src/carrier.{h,cpp}` | Catapults and arrester wires |
-| `src/helicopter.{h,cpp}` | Lift and turning of helicopters, and of Harriers that hover |
+| `src/helicopter.{h,cpp}` | Lift and turning of helicopters, and of Harriers that hover. `Rotor`: power, speed, vortex ring |
 | `src/gunners.cpp` | Targets of turrets, those of aircraft and those on the ground |
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
 | `src/mission.{h,cpp}` | `Mission`: read and write `.yfs` files, knows nothing of the world |
@@ -101,6 +106,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/memory.h` | `memory_reset_tmp()` and `arena_reset()`, which free, see Contracts |
 | `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |
 | `tests/unit/`, `tests/e2e/`, `tests/fixtures/` | See Tests |
+| `tests/realism/` | Published numbers of the real aircraft, that `test_assets_realism` measures ours against, see the README there |
+| `tools/compare_flight.py` | Does another build fly as this one, to the last bit, and how long does a step take |
 | `tools/openysf_client.py` | Python client of the control protocol |
 | `tools/mcp/server.py` | MCP server over stdio, uses the client |
 
@@ -118,7 +125,7 @@ Dependencies via CPM.cmake:
   - imgui (v1.93.1), implot (v1.1)
   - glslang and SPIRV-Cross (vulkan-sdk-1.4.370.0), only for tools/shaders
 
-Compile defs: OPENYSF_ASSETS_DIR, OPENYSF_FONT_FILE, OS_WINDOWS/LINUX/MACOS, COMPILER_{CLANG,GNU,MSVC}, DEBUG
+Compile defs: OPENYSF_ASSETS_DIR, OPENYSF_REALISM_DIR, OPENYSF_FONT_FILE, OS_WINDOWS/LINUX/MACOS, COMPILER_{CLANG,GNU,MSVC}, DEBUG
 
 Targets: open-ysf-lib (static, src/ without main.cpp), open-ysf, open-ysf-tests
 New files in src/, tests/ and tests/unit/ are found by a glob, no need to edit CMakeLists.txt.
@@ -126,7 +133,7 @@ New files in src/, tests/ and tests/unit/ are found by a glob, no need to edit C
 Build:
   cmake -S. -Bbuild                        # Debug, others by -DCMAKE_BUILD_TYPE=Release, in a directory of their own
   cmake --build build -j
-  ./build/bin/Debug/open-ysf [--assets <dir>] [--headless [--size <w>x<h>]] [--control] [--host | --join <host> | --dedicated]
+  ./build/bin/Debug/open-ysf [--assets <dir>] [--headless [--size <w>x<h>]] [--control] [--realistic 0|1] [--host | --join <host> | --dedicated]
   ctest --test-dir build -j4
 ```
 
@@ -140,10 +147,22 @@ UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build-san -j4
 
 The YSFLIGHT files are found by `--assets`, then the environment variable `OPENYSF_ASSETS_DIR`, then the
 CMake option of the same name (default `<repo>/assets`). In code use `assets_path("aircraft")`, never a literal path.
+`--realistic` is only for games that don't read the options of the user: `--dedicated`, and `--headless` and `--control` without `OPENYSF_CONFIG_DIR`. All others refuse it.
 
 ## Tests
 - Unit: one suite is one `TEST_SUITE(test_something)` in `tests/unit/*.cpp` with `mu_test(condition)` checks. ctest runs
-  every suite in its own process, and `open-ysf-tests <filter>` runs the ones that match.
+  every suite in its own process, and `open-ysf-tests <filter>` runs the ones that match. If one has exactly that name only this one runs, so
+  `test_spin` isn't all of `test_spin_*`, `ctest -R` knows no such exception. A suite may take 300 seconds, and all tests take about 9 minutes.
+- **Realistic flight**: `TEST_SUITE` runs with it off, `TEST_SUITE_REALISTIC` with it on, and `TEST_SUITE_TWICE(name)` is two suites, `name` and `name_realistic`. `test_is_realistic` says which, `fixture_world_init()` gives it to the
+  world, and who makes a `World` by himself has to do it. The harness of the end-to-end tests starts the game with `--realistic 0`, and the files of `E2E_TWICE` in CMakeLists.txt a second time with 1
+  (`OPENYSF_REALISTIC=1`). A new test of flight, pilots or missions should run twice. `fixture_hold_pedals()` is a pilot who flies straight on in spite of his propeller.
+- `test_flight_before` has numbers of the flight before realistic flight was written. Never record them again and never let it run twice: when it fails, something has changed with the switch off.
+  It has only made up aircraft. After a change of the flight model compare the original ones too, `<before>` is a build of the commit before the change:
+  `tools/compare_flight.py record <before> a.json --realistic 0`, the same for the new build to `b.json`, then `compare a.json b.json`. Its files come from the original ones, so they are never committed.
+  `tools/compare_flight.py time <open-ysf>` measures a step with 20 aircraft, use Release builds.
+- `test_assets_realism_types` measures all types against `tests/realism/*.txt`, and prints how far each number is off. `OPENYSF_REALISM_TYPES=f15,p51` takes only these, and
+  `OPENYSF_REALISM_DIR=<dir>` a copy of `realism/` with other numbers of ours. Never change a published number to make it pass.
+- `test_realism` has the switch, files laid over others, engines, wind and propellers with `tests/fixtures/realism/`, `test_spin` stall and spin, `test_helicopter` rotors, and `test_assets_spin` spins all original aircraft.
 - Debug builds check every index of a `mu::Vec` and end with SIGTRAP at a wrong one, `_LIBCPP_HARDENING_MODE` in CMakeLists.txt.
 - `tests/fixtures.h` makes a `World` from `tests/fixtures/`, it needs no YSFLIGHT files, window or sound.
 - A unit suite that needs the original files starts with `TEST_NEEDS_ASSETS()`, and is reported as skipped without them.
@@ -158,7 +177,7 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   `test_systems.py` copies it over a copy of `tests/fixtures`, so that the others don't see it.
 - `tests/fixtures/pilots/` has an airfield with an ILS, a ridge, a road, a ship and an air route. `tests/airfield.h` makes a world
   of it with aircraft in the air. A flight of minutes takes seconds, run `open-ysf-tests test_pilot` after any change of the flight
-  model, and `test_assets_pilot` flies the original aircraft.
+  model, and `test_assets_pilot` flies the original aircraft. `test_assets_pilot_all_take_off` lets all of them take off from 3 km.
 - `tests/fixtures/` has the layout of a YSFLIGHT installation with a few made up files, `open-ysf --assets tests/fixtures` works.
   The text files are written by hand, `generate.py` writes the images and sounds.
 - `tests/fixtures/instruments/` has radio stations, a scenery with them and an aircraft with a panel, `test_instruments.py` copies
@@ -196,6 +215,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   ignored when the game is headless or controlled.
 - `damage <index> <points>` damages an aircraft, `respawn <index>` begins again with a new one at its last start. `state` has
   `damage` of each aircraft: `taken`, `strength`, `destroyed` and `cause`.
+- `set settings.realistic_flight 0` counts from the next `load-scenery` on, `realistic` of `state` is what this flight has. The first flight has begun before that, `--realistic 0` is for it.
+  `state` has `buffet` (0 to 1, how much the air shakes it) and `propeller_speed` (parts of the full one) of each aircraft. `set settings.buffet_shake 0` keeps the picture still.
+- `set wind` is the wind of the free air, 600 m above the ground and higher. In a realistic flight there is less of it below, with gusts, also when `environment.turbulence` is 0.
 - `set settings.mid_air_collision`, `no_tail_strike`, `can_land_anywhere` and `overstress` are the rules of crashes,
   `set settings.collision 0` turns all of them off.
 - `state` has `instruments`: what the player reads on the HUD and the panel, in kt, ft and nautical miles, the stations, messages and
@@ -236,12 +258,20 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
 
 ## Contracts between domains
+- **Realistic flight**: `Settings::realistic_flight` is what the user wants, `World::is_realistic` what this flight has. Only `sys::scenery_update()` sets it, when a scenery is loaded, and a client takes it from the server. Physics and
+  whoever has an aircraft read `Aircraft::is_realistic`, all else the one of the world. What is new in the flight model or in what pilots do asks for it, because with the switch off no number may change. The `.dat` of an aircraft comes from
+  `aircraft_dat(template, is_realistic)` and never from `datmap_from_dat_file()`. If the value changes, aircraft that outlive the scenery are loaded again and keep their damage.
+  A number of our files needs a source, and one that has none is guessed and gets a `shortcut:` comment. Read `docs/realism.md` before you change anything of it.
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay, doors) and of `Aircraft::turrets`. Physics, animation and
   HUD read `actual`. `aircraft_controls_advance` and `turret_advance` move `actual`.
+- **Engine**: ask `aircraft_burner_is_lit()` for the flame, sound and lamps of the afterburner, not `controls.afterburner`: it lights some seconds later. `aircraft_fuel_rate()` is what the engine burns now, `aircraft_turning()` how fast an aircraft
+  turns with what it carries, and `aircraft_breaking_speed()` what it breaks at. All of them know if the flight is realistic.
 - **Pilots**: `pilot_command(aircraft, order)` lets a computer fly, `pilot_disengage` ends it. Who moves the stick of the player
   ends it too. Pilots only write `controls`, the commands of turrets and `weapons`, never the place or the speed of an aircraft.
   A new task has a case in `sys::pilots_update`, bends the path by `pilot_steer` or `pilot_follow`, and stays away from the ground.
+  They have the same physics as the player. In a realistic flight they ask for 85% of the critical angle at most, hold the pedals against `forces.propeller_pull`, hold the tail wheel down as long as it steers, and
+  come down to ships flatter. When one crashes change what the pilot does, never the physics or a mission.
 - **Missions**: `mission_start(world, mission)` begins one, it brings the scenery and all aircraft with the next `sim_load()`. The
   mission gives its orders by `pilot_command()`, and leaves a pilot alone who got another one. What it allows and loads is on
   the aircraft, so nobody has to ask it. It ends when anything else loads a scenery. `mission_from_world()` and `mission_save()`
@@ -280,7 +310,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Supply**: `supply_offer(world, aircraft)` is the only rule about who can refuel where. `shell_update` takes `Events::supply` and opens the
   menu, which begins with `supply_usual` (`RELDCMND` of a mission) and gives the aircraft its loads by `supply_take`.
 - **Helicopters**: `Aircraft::rotor.exists` is for `AIRCLASS HELICOPTER`. The throttle asks for a climb and the stick for a lean, so
-  stall, lift and drag of wings don't apply to it.
+  stall, lift and drag of wings don't apply to it. In a realistic flight that needs power, `helicopter_power_needed()`. What is missing slows down `Rotor::speed`, and `Rotor::ring` is how much of a vortex ring it's in. Others in a network game don't
+  get the speed of the rotor, ask `aircraft_propeller_speed()`.
 - **Race gates**: `GroundObj::race_gate_radius` isn't 0. One flies through them, so they have no collision model.
 - **Ids**: `Aircraft::id` and `GroundObj::id` name one that may be gone, `world_find_aircraft` and `world_find_ground_obj` find it. Indices
   change when something is removed. A respawned aircraft has a new id, and orders about it follow.
@@ -301,13 +332,15 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `Shell::request`, and `shell_update()` does that between two frames. Screens have no rules, they ask by `shell_hooks.h`.
   `Shell::error` stays on the screen until the next request or another screen.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
-  one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. Nothing is ever written to the assets directory. What
+  one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. One that is about what the user sees, like `buffet_shake`, is his own in a network game too and doesn't
+  belong into `NetEnvironment`. Nothing is ever written to the assets directory. What
   Ctrl changes in a flight is only for that one, `quick_settings_end()` takes it back.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
   and after a key it goes back to the center.
 - **Trim**: when the player lets go of the stick `_trim_follow()` moves `controls.trim` so that the aircraft goes on climbing or
   sinking as it does (`Aircraft::climb_held`), whatever its speed does. The keys and axes of the trim end that until the next start
-  (`Aircraft::trims_itself`), and so does `set aircraft.trim`. Pilots and other aircraft don't have it.
+  (`Aircraft::trims_itself`), and so does `set aircraft.trim`. Pilots and other aircraft don't have it. In a realistic flight it goes to the middle while the wings are stalled, else it would hold the spin, and
+  asks for `aircraft_trim_aoa_max()` at most.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
   the commands to the rest in every step, so pilots don't have to ask.
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
@@ -343,19 +376,21 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Starts**: `aircraft_set_start()` puts it somewhere, and the next `sim_load()` does the rest: on its wheels (`should_be_parked`), or in
   the air trimmed for level flight and not faster than `MAXSPEED` (`should_be_trimmed`), because `INITSPED` is made for jets.
   In the air the attitude is where it flies to, `aircraft_begin_in_the_air()` adds the angle of attack, and the speed is through the
-  air. Helicopters, and Harriers that are too slow for their wings, begin in a hover with that speed over the ground.
+  air. Helicopters, and Harriers that are too slow for their wings, begin in a hover with that speed over the ground. A Harrier in a realistic flight has only as much fuel then as it can hover with, and begins
+  on its wings if that isn't enough for a minute.
 - **Wheels**: the origin of an aircraft isn't at its wheels. `aircraft_park(aircraft, ground)` puts it on them, `sim_load` does it
   for `should_be_parked`. `forces.ground` tells how strong all are pressed, and `aircraft_on_ground(aircraft)` if one is. The flight
-  model survives any landing, `aircrafts_handle_crashes` decides that it was a crash.
-- **Wind**: `World::wind` moves the air, and `wind_at(world, pos)` adds the turbulence. What flies must use that one, aircraft have it
-  in `Aircraft::wind`. Clouds, smoke and gusts go with `World::wind`. `velocity` is over the ground, `aircraft_airspeed()` and
+  model survives any landing, `aircrafts_handle_crashes` decides that it was a crash. Who stands on them in a realistic flight has only the air from the front for his wings and tail, or a wind from the side would lift him.
+- **Wind**: `World::wind` is that of the free air, and `wind_at(world, pos)` what there is at a place, with the turbulence. What flies must use that one, aircraft have it
+  in `Aircraft::wind`, by `wind_around()`, which knows slopes and both halves of a wing too. `wind_steady_at()` has no gusts, for what is predicted (bombs, starts) and for smoke. In a realistic flight the wind is weaker below `WIND_FREE_HEIGHT`
+  and makes gusts by itself, without it `wind_steady_at()` is `World::wind`. Clouds and gusts go with `World::wind`. `velocity` is over the ground, `aircraft_airspeed()` and
   `aircraft_angle_of_attack()` are to the air.
 - **Damage**: only `aircraft_damage` and `ground_obj_damage` change `damage`. Both add to `World::damage_events` (hit, destroyed,
   wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
   `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it, loaded and on its wheels, so a
   frame may come before the next step. `Events::respawn` (Enter) does that to a destroyed player, also in a pause.
 - **g limit**: `crash.load_max` and `load_min` are what the wings break at, `LOAD_BREAKS` times what `CATEGORY` allows. The stick
-  can't ask for more than what is allowed, only a gust or a collision can.
+  can't ask for more than what is allowed, only a gust or a collision can. The speed that breaks it is a Mach number in a realistic flight, so it's another one at each altitude.
 - **Weapons**: `src/weapons.h` is the whole interface. Who controls an aircraft sets `trigger`, `trigger_gun`, `trigger_smoke` and
   `selected` before `weapons_update`, which clears the triggers, or calls `aircraft_fire_weapon`. `aircraft_turret_aim` and
   `ground_obj_turret_aim` turn a turret and pull its trigger once it points there, call them in each step. Change what is loaded only by
@@ -439,12 +474,12 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   them. Reset them by `memory_reset_tmp()` and `arena_reset()`, because `mu::memory::reset_tmp()` and `arena = {}` leak.
 - **Sound**: only `sounds.cpp` plays something, once after each `sim_advance`, and it only reads. To add a sound for something that
   happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
-  anymore, so nobody has to stop it. There may be no audio device or no file in `sound/`, then everything else works.
+  anymore, so nobody has to stop it. The rumble before a stall and in a vortex ring follows from `forces.buffet`. There may be no audio device or no file in `sound/`, then everything else works.
 - **Network**: whoever flies an aircraft simulates it, the server does all the rest and decides what weapons hit. `Aircraft::is_remote`
   is flown by another computer: only `net_aircraft_advance` moves it, and pilots, gunners and crashes leave it alone. `net_may_damage`
   is asked by `aircraft_damage` and `ground_obj_damage`, so callers don't have to. Nobody has to tell the network anything: after each
   `sim_advance` it looks for new or removed aircraft, reads the event lists, and compares weather, rules and loadouts. What others say
-  happens at the start of a step. New rules that all must share go to `NetEnvironment`, and `NET_VERSION` changes with every message.
+  happens at the start of a step. New rules that all must share go to `NetEnvironment`, and `NET_VERSION` changes with every message. Only `World::is_realistic` is in `WELCOME` instead, because it changes with the scenery and never in a flight.
   Whatever arrives is hostile until `net_sync` and the server have checked it, never use a name from there as a path.
   `net_message_show` is `message_show` for all players. Missions and game modes run only at the server, a client sees their aircraft and
   ground objects, messages and the outcome. `World::settings` of a client are the rules of the server, `net_settings_of_user()` are his own,
@@ -473,6 +508,7 @@ struct World {
 
   LoopTimer                                // real delta_time, frame pacing
   sim { time }                             // simulated seconds
+  bool is_realistic                        // of this flight, see Contracts
 
   // Template maps (loaded from *.lst files in assets/)
   mu::Map<Str, AircraftTemplate>           // from air*.lst (dat, dnm, collision, cockpit)
@@ -586,6 +622,7 @@ FieldID: NONE=0, RUNWAY=1, TAXIWAY=2, AIRPORT_AREA=4,
          TOWER=10, FIX=11 (of air routes), VIEW_POINT=20
 
 Aircraft {                                // per-instance
+  bool is_realistic
   AircraftTemplate; Model; cockpit_model; coarse_model; DATMap
   AABB initial_aabb, current_aabb
   vec3 translation; quat orientation; vec3 angular_velocity
@@ -595,8 +632,9 @@ Aircraft {                                // per-instance
   AircraftControls controls                // throttle, stick, trim, brake, slow devices, doors, lights
   has, flap_positions, Turret turrets[]    // what the .dat file says about them
   cl_consts, cd_consts, maneuver           // from the REF*, C*MAN*, C*STAB and MXIPT* keys
-  Engine { speed_percent, thrust_mili, thrust_abrn, propeller_power, propellers, nozzle_dirs, fuel_mili, ... }
-  mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side, ground }
+  Engine { kind, speed_percent, burner, thrust_mili, thrust_abrn, propeller_power, full_power_altitude, propellers, nozzle_dirs, fuel_mili, ... }
+  mass { clean, load, fuel }, forces { thrust, airlift, drag, weight, side, ground, buffet, propeller_pull, propeller_roll }
+  Rotor rotor                              // of a helicopter
   excameras, InstrumentPanel panel, cockpit_pos, cockpit_angles, screen_center
   collision_model, Damage damage, crash, StartInfo start
   step_start                               // pose before the last step, for collisions and aircraft_pose_shown()
@@ -670,6 +708,7 @@ With `--control` the loop is `control_loop()`, and `step` does the same for each
 | **ZL/ZZ/GF** | Face metadata: light sprites (ZL), order of transparent faces (ZZ, not needed, they are sorted), face groups (GF) |
 
 ## Physics Pipeline (per aircraft/step)
+This is the flight with the switch off. What a realistic one does otherwise is below.
 ```
 _user_controls → AircraftControls
 _aircrafts_update_systems: aircraft_controls_limit, turrets
@@ -698,11 +737,24 @@ _aircrafts_apply_physics:
   → AABB
 _animate: _aircraft_mesh_animate has every animation class, and says which STA is for what
 ```
-Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are.
-Only what no file tells is guessed, and has a `shortcut:` comment.
+In a realistic flight (`docs/realism.md` has the reasons and sources):
+- `_engine_advance`: engines of each `EngineKind` spool up in their own time, `engine.burner` follows later, and fuel burns by the thrust (`aircraft_fuel_rate`). Without the switch all need `ENGINE_PROPELLERS_RESISTENCE`.
+- `_forces_update`: thrust of jets by Mach number and altitude (`_jet_share`), propellers lose none up to `full_power_altitude`, drag grows by Mach number with a peak at 1.1, in the cruise the wing already has an angle of attack (`_cruise_aoa`).
+  Helicopters have `helicopter_forces_update()`.
+- `_wing_halves`: each half of the wing has its own angle of attack. Once one is beyond the critical angle their difference in lift and drag rolls and turns the aircraft. That is the spin, no state says so.
+  `forces.buffet` grows from 80% of the critical angle on.
+- `_turn`: springs and roll are weaker with fuel and weapons (`aircraft_turning`), the pull of the propeller is added to the rudder, and fast turns around the flight path lift the nose, which keeps a spin going.
+- `Aircraft::wind` is that of `wind_around()`.
+
+Don't add a factor to make something feel right: the numbers of the `.dat` files give flyable aircraft as they are, and ours those of the real one.
+Take a formula before a table, and a table for a class of aircraft before one for each type. Only what no file or source tells is guessed, and has a `shortcut:` comment.
 
 **DAT Keys → Aircraft Fields** (`src/aircraft.cpp`, the comments in the files describe them):
+- Our files may only have keys about mass, engine, fuel, wings, speeds, turning and landing: `KEYS` in `src/realism.cpp`
 - `CATEGORY`, `RADARCRS`, `PROPELLR` → which opponents a game mode brings
+- `CATEGORY`, `AFTBURNR`, `MAXSPEED`, `PROPELLR` → `EngineKind`, but some types have the one of their real engine (`KINDS` in `src/aircraft.cpp`)
+- of helicopters: `REFTCRUS`, `MAXSPEED`, and in a realistic flight `PROPELLR` (what the gears hold), `PROPEFCY` (ideal power of a hover by the real one), `REFACRUS` (up to there the engine has all of it). The radius of the rotor is that of the model, or a part
+  of `HTRADIUS`
 - `ARRESTER` → hook. Of `.acp` files: line 2 is the area of the wires, line 3 the one of the catapult, `ARRESTINGWIRE` to draw them
 - of ground objects: `SPLYFUEL`, `SPLYAMMO` → supply. `RACECHKP` → a gate, as big as `HTRADIUS`. `USERCTRL` (DRIVE, GUN, SAM),
   `MAXSPDRV`, `MAXACCEL`, `MAXAXLRV`, `MAXBRAKE`, `MANESPD1` to `MANESPD3`, `COCKPITP`, `AAAGUNNR`, `SAMGUNNR` → `World::vehicle`
@@ -843,7 +895,7 @@ Without a player the camera flies by W, A, S, D, and the right mouse button turn
 ```
 F9 chooses `Camera::view_target` of Orbit, FixedAngle, Tower, ILS and Computer. Shift cycles F3, F8 and F9 backward.
 Zoom moves Orbit, Chase and FixedAngle (`Camera::zoom_multiplier`). The others stay where they are and magnify the picture, each mode
-by its own `Camera::zoom_steps`. `_place()` is the only place that keeps cameras above the ground or a deck, for all modes.
+by its own `Camera::zoom_steps`. The view from the cockpit shakes by `forces.buffet`, others never do. `_place()` is the only place that keeps cameras above the ground or a deck, for all modes.
 O opens the menu of the sub window: each number sends the event of a key above to its own camera.
 Where an instrument panel is in view the picture shows as much as it needs for all gauges, see `hud_panel_fovy()`.
 
@@ -879,7 +931,7 @@ AudioDevice { SDL_AudioStream* stream; AudioMixer mixer }
 - Each voice has gain, pitch, and a place or none: inverse distance, pan and Doppler, seen from `AudioListener` (the camera).
 - At most `AUDIO_SAME_MAX` of the same buffer and `AUDIO_VOICES_MAX` played once, the quietest gives way. Same for loops.
 - Gains change gradually over a block of 512 samples, so loops fade in and out. The limiter turns all down when the sum is too loud.
-- `sounds.cpp` lists the files that are played. Wind and the motor of the flaps have no file and are made up by `audio_buffer_*()`.
+- `sounds.cpp` lists the files that are played. Wind, the rumble before a stall and the motor of the flaps have no file and are made up by `audio_buffer_*()`.
 
 ## Asset Pipeline
 ```
@@ -924,7 +976,9 @@ src/gpu.h:
 - The sub window shows coasts by the map around the big picture, so they are less exact far away from there.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
   model decides about crashes.
-- The engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
+- By their original numbers the engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
+- What realistic flight doesn't reach, what of it is guessed and what nobody has tried is at the end of `docs/realism.md`. The most important: nobody has flown it by hand, TU-160 has its original numbers, the fuel of a cruise is off by up to
+  73%, a limiter doesn't hold who stands on his tail, and helicopters get higher than real ones.
 - `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,
   `LOWFUEL`. They are read into fields with a comment that says so.
 - `flight.cfg` and `option.cfg` are only read as long as the user has no `settings.cfg`, and of them what `Settings` has. `ANTIALIAS`, `ZBUFFQUAL`
@@ -934,7 +988,7 @@ src/gpu.h:
 - Regions of friendly tanks, `CANMOVON` and the outside cameras of ground vehicles do nothing. A vehicle drives over all land, and
   its weapon helps to aim.
 - There is no refuelling in the air, no file has anything about it.
-- How helicopters climb, lean and brake is guessed, no `.dat` file describes a rotor.
+- How helicopters lean and brake is guessed, no `.dat` file describes a rotor. So is how they climb with realistic flight off.
 - `LOOKOFST` isn't read, nobody knows what it means. The colors of the HUD, how fast g make the pilot black out and how early the
   stall and pull-up warnings come are guessed.
 - `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and
@@ -942,8 +996,8 @@ src/gpu.h:
 - How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
   mountains.
-- Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. Their B-29, G4M and
-  LANCASTER roll for nearly a minute until they take off, and a full B-29 stays parked where the runway is too short for it.
+- Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. With realistic flight off their B-29, G4M and
+  LANCASTER roll for 48, 48 and 36 seconds until they take off, and a full B-29 stays parked where the runway is too short for it. With it on it's 35, 48 and 18 seconds, and all take off from 3 km.
 - Multiplayer is only tested on one computer and with simulated loss and latency, and the Winsock part of `src/net_socket.cpp` was never compiled.
   What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
