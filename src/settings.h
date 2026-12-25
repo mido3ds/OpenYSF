@@ -100,7 +100,7 @@ constexpr float THROTTLE_SPEED = 1.0f;
 constexpr float TRIM_SPEED = 0.2f; // of its whole travel to one side in a second
 constexpr float TRIM_MAX = 0.8f;   // that the game sets by itself, so that the stick can still pull where it's too slow to fly
 
-constexpr float ENGINE_PROPELLERS_RESISTENCE = 5.0f; // seconds that an engine takes from idle to full power
+constexpr float ENGINE_PROPELLERS_RESISTENCE = 5.0f; // seconds that any engine takes from idle to full power, see _engine_step() for a realistic flight
 
 constexpr float CTRL_SURFACE_SPEED = 1.9f; // stick and pedals by keys, of their whole travel in a second
 constexpr float STICK_SENSITIVITY_STEP = 0.25f; // of the whole travel by a key press

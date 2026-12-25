@@ -1,4 +1,4 @@
-// Wind with turbulence, and clouds. World::wind and World::environment say how much of them there is.
+// Wind with its gusts, by height and over slopes, and clouds. World::wind and World::environment say how much of them there is.
 
 #include "world.h"
 

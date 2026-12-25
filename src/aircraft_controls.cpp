@@ -132,8 +132,8 @@ static void _apply_stick(const Events& events, Input& input, AircraftControls& c
 	controls.trim = clamp(events.trim_lever.value_or(controls.trim), -1.0f, 1.0f);
 }
 
-// With the stick in the middle an aircraft flies straight on, whatever happens to its speed. The keys of the trim end that until the
-// next start.
+// With the stick in the middle an aircraft flies straight on, whatever happens to its speed, but not in a stall of a realistic flight. The
+// keys of the trim end that until the next start.
 static void _trim_follow(const Events& events, Aircraft& self, float air_density) {
 	const auto& maneuver = self.maneuver;
 	auto& controls = self.controls;

@@ -120,7 +120,7 @@ struct Aircraft {
 	bool visible = true;
 
 	glm::vec3 acceleration, velocity; // of the mass center, over the ground
-	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, see wind_at()
+	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, see wind_around()
 
 	float wing_area; // m^2
 	float half_span; // m, 0 if unknown
@@ -225,7 +225,7 @@ struct Aircraft {
 		EngineKind kind;
 		float throttle_ratio;    // the engine is made for air that is as hot in the inlet as in the cruise, see _jet_share()
 		float full_power_altitude; // m, a propeller engine loses power only above it
-		float burner;            // 0..1, how much of the afterburner burns, a moment after AircraftControls::afterburner
+		float burner;            // 0..1, how much of the afterburner burns, some seconds after AircraftControls::afterburner
 
 		// at the sea, propellers if there are any, then propeller_power, then the two others
 		mu::Vec<Propeller> propellers;
@@ -401,7 +401,8 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info);
 // stand on the wheels, with the same heading. ground: what is under the aircraft
 void aircraft_park(Aircraft& self, const GroundSurface& ground);
 
-// Begin to fly: not faster than MAXSPEED, and level with nobody at the stick. Helicopters and Harriers hover if they are too slow.
+// Begin to fly: not faster than MAXSPEED, and level with nobody at the stick. Helicopters and Harriers hover if they are too slow, a Harrier in a
+// realistic flight only if it's light enough for that without most of its fuel.
 // Its velocity is without the wind, the one of wings is through the air from then on.
 void aircraft_begin_in_the_air(Aircraft& self, float air_density);
 

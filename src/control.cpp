@@ -203,7 +203,7 @@ static const Property PROPERTIES[] = {
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
 	{"aircraft.iff",              1,  0, 3, AIRCRAFT_SETTER(self.iff = v[0])}, // team
 
-	{"wind",                      3, -100, 100,  WORLD_SETTER((world.wind = {v[0], v[1], v[2]}))}, // m/s, where the air goes to
+	{"wind",                      3, -100, 100,  WORLD_SETTER((world.wind = {v[0], v[1], v[2]}))}, // m/s, where the free air goes to
 
 	{"camera.zoom",               1,  0.1, 1000, WORLD_SETTER(world.camera.zoom_multiplier = v[0])},
 	{"camera.yaw",                1, -89, 89,    WORLD_SETTER(world.camera.yaw = glm::radians(v[0]))},   // up and down

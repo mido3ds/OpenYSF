@@ -5,7 +5,8 @@
 struct Aircraft;
 struct World;
 
-// What turns above a helicopter, from AIRCLASS, REFTCRUS and MAXSPEED of the .dat file: no key describes the blades.
+// What turns above a helicopter, from AIRCLASS, REFTCRUS and MAXSPEED of the .dat file, and in a realistic flight from PROPELLR, PROPEFCY and
+// REFACRUS too: no key describes the blades.
 // Made to be easy: the throttle asks for a climb and the stick for a lean, and with nobody at the stick it stops and hovers.
 struct Rotor {
 	bool exists;

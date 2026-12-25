@@ -253,7 +253,7 @@ struct Environment {
 	float hour = 12; // 0..24, the sun rises at 6 and sets at 18
 	float visibility = 20000; // metres, 5% of the color of a thing is left there. The default of config/flight.cfg
 	mu::Vec<CloudLayer> clouds;
-	float turbulence; // m/s, the wind changes by about that much from place to place, more in clouds
+	float turbulence; // m/s, the wind changes by about that much from place to place, more in clouds. See wind_at() for the gusts that it makes by itself
 };
 
 // lamps are on
@@ -392,7 +392,8 @@ void aircraft_respawn(World& world, int index);
 // Move a destroyed aircraft by one simulation step: it falls, slides and stays there.
 void aircraft_wreck_advance(World& world, int index);
 
-// m/s, where the air goes to at a point of the world, with gusts. What flies must use it and not World::wind.
+// m/s, where the air goes to at a point of the world, with gusts. What flies must use it and not World::wind. In a realistic flight the wind
+// itself makes some near the ground, Environment::turbulence comes on top of them. Aircraft ask wind_around().
 glm::vec3 wind_at(const World& world, const glm::vec3& pos);
 // the same without gusts, for what will be there for a while
 glm::vec3 wind_steady_at(const World& world, const glm::vec3& pos);
