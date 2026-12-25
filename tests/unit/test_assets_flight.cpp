@@ -559,6 +559,26 @@ TEST_SUITE_REALISTIC(test_assets_flight_vertical_take_off_realistic) {
 	_take_off_vertically(0.3f);
 }
 
+// One that begins in the air without speed has burnt so much fuel that it can hover, and does that with the throttle where it is.
+TEST_SUITE_REALISTIC(test_assets_flight_harrier_begins_in_a_hover) {
+	TEST_NEEDS_ASSETS();
+	int count = 0;
+	_for_each_aircraft([&](World& world, Aircraft& self, const Reference&) {
+		if (!self.has.nozzle || self.engine.nozzle_dirs[1].y > -0.9f) {
+			return;
+		}
+		count++;
+		const float fuel = self.mass.fuel;
+		aircraft_set_start(self, {.position = {0, -100, 0}, .speed = 0, .landing_gear_is_out = false});
+		sim_load(world);
+		mu_test(self.mass.fuel < fuel && self.mass.fuel > 60 * self.engine.fuel_mili);
+		sim_advance(world, 15);
+		fmt::print(stderr, "hovers {:24} {:4.0f} of {:4.0f} kg of fuel, {:4.0f} m high after 15 s\n", self.aircraft_template.short_name, self.mass.fuel, fuel, -self.translation.y);
+		mu_test(self.translation.y < -80 && self.translation.y > -120 && glm::length(self.velocity) < 2);
+	});
+	mu_test(count > 0);
+}
+
 // The starts in the air of the shipped sceneries, and the player doesn't touch the stick
 TEST_SUITE_TWICE(test_assets_flight_hands_off) {
 	TEST_NEEDS_ASSETS();

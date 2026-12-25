@@ -386,9 +386,20 @@ void aircraft_begin_in_the_air(Aircraft& self, float air_density) {
 	self.velocity += self.wind;
 	if (self.has.nozzle && _points_down(self.engine.nozzle_dirs[1]) && !(aircraft_level_aoa(self, air_density) < aoa_max)) {
 		self.velocity = over_ground;
-		controls.nozzle = {1, 1};
-		set_throttle(aircraft_mass_total(self) * GRAVITY / aircraft_calc_thrust(self, 1, false, aircraft_airspeed(self), air_density));
-		return;
+		const float thrust = aircraft_calc_thrust(self, 1, false, aircraft_airspeed(self), air_density);
+		// A real one is too heavy for that with much fuel, so its pilot has burnt or dumped the rest before. shortcut: both are guessed
+		constexpr float SPARE = 0.97f, SECONDS = 60; // of the thrust, how long it can hover at least
+		const float fuel = SPARE * thrust / GRAVITY - (aircraft_mass_total(self) - self.mass.fuel);
+		const bool hovers = !self.is_realistic || fuel >= std::min(self.mass.fuel, SECONDS * self.engine.fuel_mili);
+		if (hovers) {
+			self.mass.fuel = self.is_realistic ? std::min(self.mass.fuel, fuel) : self.mass.fuel;
+			controls.nozzle = {1, 1};
+			set_throttle(aircraft_mass_total(self) * GRAVITY / thrust);
+			return;
+		}
+		// nothing helps with so many weapons or so high up, so it begins on its wings
+		self.velocity = self.wind + aircraft_angles(self).front * (1.3f * aircraft_stall_speed(self, air_density));
+		set_throttle(1);
 	}
 
 	// the starts of a scenery are for jets

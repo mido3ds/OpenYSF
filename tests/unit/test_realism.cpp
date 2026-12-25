@@ -1082,3 +1082,23 @@ TEST_SUITE_REALISTIC(test_realism_propeller_pull) {
 	self.mass.fuel = 0;
 	mu_test(at(1, 1) == glm::vec2{});
 }
+
+// A real Harrier hovers only when it's light. One that begins in a hover has burnt so much fuel that it can, and with too many weapons it flies.
+TEST_SUITE_REALISTIC(test_realism_begins_in_a_hover) {
+	for (const float load : {0, 3000}) {
+		World world {};
+		auto& self = _flying_with(world, "aircraft/jet.dat", "TRSTVCTR TRUE\nTRSTDIR0 0m 0m 1m\nTRSTDIR1 0m 1m 0m\nTHRMILIT 11.5t\nAFTBURNR FALSE");
+		self.mass.fuel = 2000;
+		self.mass.load = load;
+		aircraft_set_start(self, {.position = {0, -300, 0}, .speed = 0, .landing_gear_is_out = false});
+		sim_load(world);
+		const bool hovers = load == 0;
+		fmt::print(stderr, "{:4} kg of weapons: {:.0f} kg of fuel, {:.0f} m/s\n", load, self.mass.fuel, glm::length(self.velocity));
+		mu_test(self.controls.nozzle.actual == (hovers ? 1 : 0));
+		mu_test(hovers ? self.mass.fuel > 500 && self.mass.fuel < 1500 : self.mass.fuel == 2000);
+		mu_test(hovers ? self.velocity == glm::vec3{} : aircraft_airspeed(self) > 1.2f * aircraft_stall_speed(self, air_density_at(300)));
+		sim_advance(world, 15);
+		fmt::print(stderr, "after 15 s {:.0f} m high, {:.1f} m/s\n", -self.translation.y, glm::length(self.velocity));
+		mu_test(!self.damage.destroyed && self.translation.y < -280);
+	}
+}
