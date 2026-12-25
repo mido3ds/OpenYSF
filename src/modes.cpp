@@ -533,10 +533,16 @@ static void _place_all(World& world) {
 			const auto name = settings.opponent.empty() ? settings.aircraft : settings.opponent;
 			const auto side = (i % 2 == 0 ? 1.0f : -1.0f) * 80.0f * (float) (i / 2 + 1) * heading_dir(heading_of(front) + RADIANS_MAX / 4);
 			constexpr float SPEED_MAX = 130; // m/s, gates are too near to each other for the turns of faster ones
-			const float speed = std::min(_speed(self, name), SPEED_MAX) * (0.65f + 0.07f * settings.opponent_level);
+			float speed = std::min(_speed(self, name), SPEED_MAX) * (0.65f + 0.07f * settings.opponent_level);
 			auto pos = start + side;
 			pos.y = -self.race.altitude;
 			const auto id = _aircraft_place(world, name, _in_the_air(pos, heading_of(front), speed), self.iff);
+			if (auto& aircraft = world.aircrafts.back(); aircraft.is_realistic) {
+				// slower the real wings of many jets don't carry the bank that it turns with, see FLY_OVER, and it misses the gates by wide turns
+				constexpr float TURNS = 1.7f; // times the stall speed
+				speed = std::max(speed, TURNS * aircraft_stall_speed(aircraft, air_density_at(world.scenery.root_fld.base_elevation - pos.y)));
+				aircraft.start.speed = speed;
+			}
 			self.race.racers.push_back({ .id = id });
 			_pilot_set(world, id, race_order(self.race, self.race.racers.back(), speed), settings.opponent_level);
 		}
