@@ -1,0 +1,28 @@
+# F-100D, engine J57-P-21A. Numbers in brackets are these sources:
+#  [1] Standard Aircraft Characteristics F-100D(I) Super Sabre, August 1972, http://web.archive.org/web/20111014192905/http://alternatewars.com/SAC/F-100D_(I)_Super_Sabre_SAC_-_August_1972.pdf
+#  [2] Jet-engine.net, Military Turbojet/Turbofan Specifications, http://web.archive.org/web/2018/http://www.jet-engine.net/miltfspec.html
+#  [3] NACA RM A58E05, F-100A with different leading and trailing edges, https://ntrs.nasa.gov/api/citations/19930090149/downloads/19930090149.pdf
+#  [4] NASA MEMO 12-1-58H, Roll utilization of an F-100A airplane during service operational flying, https://ntrs.nasa.gov/api/citations/19980228312/downloads/19980228312.pdf
+#
+IDENTIFY "F-100D_SUPERSABRE"
+WEIGHCLN  21133lb     # basic weight, without fuel, pilot and ammunition [1] description and weights (pdf page 3)
+WEIGFUEL  7723lb      # [1] performance summary (pdf page 4)
+WINGAREA  37.18m^2    # 400.18 sq ft [1] description and weights (pdf page 2)
+THRMILIT  10200lb     # guaranteed, 9,800 in the airframe [1] description and weights (pdf page 3), notes (pdf page 6)
+THRAFTBN  16000lb     # guaranteed. In the airframe the source has 12,450 when it stands, but with that it climbs 12% too slowly here [1] description and weights (pdf page 3), notes (pdf page 6)
+FUELMILI  0.99kg      # 0.77 lb/(lbf h) [2]
+FUELABRN  3.24kg      # 2.10 lb/(lbf h) for all of the thrust, less the part above [2]
+REFVCRUS  510kt       # mean of a flight [1] performance summary (pdf page 4)
+REFACRUS  35000ft     # where the weight here needs the same lift. The source has tanks and climbs from 30,500 to 39,000 ft as it gets lighter [1] performance summary (pdf page 4)
+REFTCRUS  0.943       # Fitted to tests/realism/older_jets.txt
+REFVLAND  163.8kt     # 143 kt of an F-100A at 22,000 lb, and more with the full tank here, by the root of the weight [3] table III, page 20 (pdf page 21)
+REFAOALD  14.2deg     # 11.7 to 14.2 degrees on the curve of its lift at these speeds [3] figure 22, page 46 (pdf page 47)
+REFTHRLD  0.807       # Fitted to tests/realism/older_jets.txt
+CRITAOAP  18.7deg     # Fitted to tests/realism/older_jets.txt. The source has 26 degrees, where its lift has grown less and less for a long time [3] figure 22, page 46 (pdf page 47)
+MXIPTAOA  21.7deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.0512      # Fitted to tests/realism/older_jets.txt
+CDBYFLAP  1.13        # Fitted to tests/realism/older_jets.txt
+MXIPTROL  189deg      # 3.3 radians/s, the fastest roll of an F-100A in service [4] page 8 (pdf page 10)
+CRITSPED  247m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  775kt       # at 35,000 ft and 30,061 lb [1] performance summary (pdf page 4)
+REFLNRWY  5370ft      # 4,540 ft at 24,408 lb without the parachute, and as much more here as the weight [1] performance summary (pdf page 4)

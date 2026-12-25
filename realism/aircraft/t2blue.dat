@@ -1,0 +1,28 @@
+# T-2, two engines TF40-IHI-801A (Adour Mk 801). Numbers in brackets are these sources:
+#  [1] Hidaka, Uehara, Ohmura, Imae: Development of Advanced Supersonic Trainer XT-2 in Japan (in Japanese), Journal of the Japan Society for Aeronautical and Space Sciences 26 (294), 1978, https://www.jstage.jst.go.jp/article/jjsass1969/26/294/26_294_336/_pdf
+#  [2] Wikipedia, Mitsubishi T-2, Specifications (from Jane's 1976-77 and Lake 1994), https://en.wikipedia.org/wiki/Mitsubishi_T-2
+#  [3] GlobalSecurity, F-1 Support Fighter specifications, http://web.archive.org/web/2019/https://www.globalsecurity.org/military/world/japan/f-1-specs.htm
+#  [4] Jet-engine.net, Military Turbojet/Turbofan Specifications, http://web.archive.org/web/2018/http://www.jet-engine.net/miltfspec.html
+#  [5] EUROCONTROL, Aircraft Performance Database, https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=F1
+# No source has the rate of its rolls, so MXIPTROL is that of the original file.
+#
+IDENTIFY "T-2_BLUEIMPULSE"
+WEIGHCLN  6450kg      # 9,450 kg in all, less the fuel [1] table 1, page 336 (pdf page 1)
+WEIGFUEL  3000kg      # 3,823 l [2], with 0.785 kg/l as in the F-1 [3]
+WINGAREA  21.17m^2    # [1] table 1, page 336 (pdf page 1)
+THRMILIT  4320kg      # two of 2,160 kgf [1] page 342 (pdf page 7)
+THRAFTBN  6480kg      # two of 3,240 kgf [1] table 1, page 336 (pdf page 1)
+FUELMILI  0.888kg     # 0.74 lb/(lbf h) [4]
+FUELABRN  1.812kg     # 1.50 lb/(lbf h) of the Adour Mk 102 for all of the thrust, less the part above [4]
+REFVCRUS  487kt       # No source has it. Mach 0.85 up there, about as fast as F-104C and F-2 cruise
+REFACRUS  36000ft     # No source has it. The altitude of its top speed
+REFTCRUS  0.691       # Fitted to tests/realism/older_jets.txt
+REFVLAND  152kt       # over the threshold, of the F-1, which has the same wing. The source has no weight, but it is 1.3 times the stall at this one [5]
+REFAOALD  9.02deg     # Fitted to tests/realism/older_jets.txt, no source has it
+REFTHRLD  0.385       # Fitted to tests/realism/older_jets.txt
+CRITAOAP  18.2deg     # Fitted to tests/realism/older_jets.txt
+MXIPTAOA  21.2deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.416       # Fitted to tests/realism/older_jets.txt
+CRITSPED  272m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  472m/s      # Mach 1.6 above 11 km, where sound has 295.07 m/s [1] table 1, page 336 (pdf page 1)
+REFLNRWY  1800ft      # the source has no weight [1] table 1, page 336 (pdf page 1)

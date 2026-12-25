@@ -1,0 +1,25 @@
+# T-4, two engines F3-IHI-30. Numbers in brackets are these sources:
+#  [1] Takao, Isozaki, Toda: Development of the Intermediate Trainer XT-4 (in Japanese), Journal of the Japan Society for Aeronautical and Space Sciences 38 (434), 1990, https://www.jstage.jst.go.jp/article/jjsass1969/38/434/38_434_111/_pdf
+#  [2] Wikipedia, Kawasaki T-4, Specifications (from Jane's 1988-89), https://en.wikipedia.org/wiki/Kawasaki_T-4
+#  [3] Wikipedia in Japanese, T-4, table of performance (from Jackson 2004), https://ja.wikipedia.org/wiki/T-4_(練習機)
+#  [4] GlobalSecurity, F-1 Support Fighter specifications, http://web.archive.org/web/2019/https://www.globalsecurity.org/military/world/japan/f-1-specs.htm
+# No source has the rate of its rolls, so MXIPTROL is that of the original file.
+#
+IDENTIFY "T-4_BLUEIMPULSE"
+WEIGHCLN  3850kg      # 5,609 kg at the take-off, less the fuel [1] table 1, page 112 (pdf page 2)
+WEIGFUEL  1759kg      # 2,241 l [2], with 0.785 kg/l as in the F-1 [4]
+WINGAREA  21.0m^2     # [1] table 1, page 112 (pdf page 2)
+THRMILIT  3340kg      # two of 1,670 kgf [1] table 3, page 115 (pdf page 5)
+FUELMILI  0.63kg      # 0.679 kg/(kgf h) [1] table 3, page 115 (pdf page 5)
+REFVCRUS  442kt       # Mach 0.75 at the altitude below [3]
+REFACRUS  30000ft     # No source has it
+REFTCRUS  0.707       # Fitted to tests/realism/older_jets.txt
+REFVLAND  117kt       # No source has it. 1.3 times the 90 kt of its stall at this weight [1] table 1, page 112 (pdf page 2)
+REFAOALD  9.51deg     # Fitted to tests/realism/older_jets.txt, no source has it
+REFTHRLD  0.345       # Fitted to tests/realism/older_jets.txt
+CRITAOAP  18deg       # Fitted to tests/realism/older_jets.txt. Pilots pull it to 19 degrees and use the rudder then to begin a spin [1] page 122 (pdf page 12)
+MXIPTAOA  21deg       # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.219       # Fitted to tests/realism/older_jets.txt
+CRITSPED  257m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  275m/s      # Mach 0.907. The source has no altitude, so it is taken for that of the cruise [3]
+REFLNRWY  2310ft      # the source has no weight [3]

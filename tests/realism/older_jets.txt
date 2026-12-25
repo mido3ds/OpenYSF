@@ -1,0 +1,167 @@
+# What the older jets can do. Sources:
+#  [1] Standard Aircraft Characteristics A-4F Skyhawk, NAVAIR 00-110AA4-6, June 1971, http://web.archive.org/web/20110911035519/http://www.alternatewars.com/SAC/A-4F_Skyhawk_SAC_-_June_1971.pdf
+#  [2] Standard Aircraft Characteristics A-6E Intruder, NAVAIR 00-110AA6-5, November 1971, http://web.archive.org/web/20110911041113/http://www.alternatewars.com/SAC/A-6E_Intruder_SAC_-_November_1971.pdf
+#  [3] Standard Aircraft Characteristics EA-6B Prowler, NAVAIR 00-110AA6-3, December 1971, http://web.archive.org/web/20091122103714/http://www.alternatewars.com:80/SAC/EA-6B_Prowler_SAC_-_December_1971.pdf
+#  [4] Standard Aircraft Characteristics F-86F-25 through -40, 1 October 1956, http://web.archive.org/web/20111014224612/http://alternatewars.com/SAC/F-86F-25_thru_-40_Sabre_SAC_-_1_October_1956.pdf
+#  [5] NACA RM A57L11, landing-approach speeds of fighters, https://ntrs.nasa.gov/api/citations/19670022400/downloads/19670022400.pdf
+#  [6] USAF, Characteristics and Performance Handbook, U.S.S.R. Aircraft, FAGOT, March 1956, CIA-RDP81-01043R002000100005-9, https://www.cia.gov/readingroom/document/cia-rdp81-01043r002000100005-9
+#  [7] Standard Aircraft Characteristics F-100D(I) Super Sabre, August 1972, http://web.archive.org/web/20111014192905/http://alternatewars.com/SAC/F-100D_(I)_Super_Sabre_SAC_-_August_1972.pdf
+#  [8] NACA RM A58E05, F-100A with different leading and trailing edges, https://ntrs.nasa.gov/api/citations/19930090149/downloads/19930090149.pdf
+#  [9] Standard Aircraft Characteristics F-104C Starfighter, 8 December 1958, http://web.archive.org/web/20111014231755/http://alternatewars.com/SAC/F-104C_Starfighter_SAC_-_8_December_1958.pdf
+#  [10] Hidaka, Uehara, Ohmura, Imae: Development of Advanced Supersonic Trainer XT-2 in Japan (in Japanese), Journal of the Japan Society for Aeronautical and Space Sciences 26 (294), 1978, https://www.jstage.jst.go.jp/article/jjsass1969/26/294/26_294_336/_pdf
+#  [11] Wikipedia in Japanese, F-1, table of performance (from Taylor 1982 and Akatsuka 2006), https://ja.wikipedia.org/wiki/F-1_(航空機)
+#  [12] Wikipedia in Japanese, T-2, table of performance, https://ja.wikipedia.org/wiki/T-2_(航空機・日本)
+#  [13] Takao, Isozaki, Toda: Development of the Intermediate Trainer XT-4 (in Japanese), Journal of the Japan Society for Aeronautical and Space Sciences 38 (434), 1990, https://www.jstage.jst.go.jp/article/jjsass1969/38/434/38_434_111/_pdf
+#  [14] Wikipedia, Kawasaki T-4, Specifications (from Jane's 1988-89), https://en.wikipedia.org/wiki/Kawasaki_T-4
+#  [15] Wikipedia in Japanese, T-4, table of performance (from Jackson 2004), https://ja.wikipedia.org/wiki/T-4_(練習機)
+#  [16] AOPA Pilot, June 1997, Beechjet, table of specifications (Beechjet 400A), https://www.aopa.org/news-and-media/all-news/1997/june/pilot/beechjet
+#  [17] Wikipedia, Raytheon T-1 Jayhawk, Specifications (from Jane's 1993-94), https://en.wikipedia.org/wiki/Raytheon_T-1_Jayhawk
+#  [18] AOPA Pilot, March 1992, Beechjet 400A, https://www.aopa.org/news-and-media/all-news/1992/march/pilot/beechjet-400a
+#  [19] DCS: MiG-15bis Flight Manual (of a simulation), https://www.digitalcombatsimulator.com/upload/iblock/b27/DCS%20MiG-15bis%20Flight%20Manual%20EN.pdf
+#  [20] This Day in Aviation, 18 June 1981, https://www.thisdayinaviation.com/18-june-1981/
+#  [21] EUROCONTROL, Aircraft Performance Database, https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=F117 and ICAO=F2, for controllers of air traffic: "only indicative", and rounded
+#  [22] Wikipedia, Lockheed F-117 Nighthawk, section Design, https://en.wikipedia.org/wiki/Lockheed_F-117_Nighthawk
+#  [23] Wikipedia, Mitsubishi F-2, Specifications (from Jane's 2010-11 and Wilson), https://en.wikipedia.org/wiki/Mitsubishi_F-2
+#  [24] Aerospaceweb, F-2 Fighter, https://aerospaceweb.org/aircraft/fighter/fsx
+# "takeoff" is all of the flaps, "flap=0.5" half of them. Weapons and tanks count only by their weight here, not by their drag, so rows of who
+# carries some are only about stalls and runs. No source has the drag by lift of a ceiling, where a tenth of 100 ft/min is nothing: ceilings are left out.
+
+TYPE a4 "A-4_SKYHAWK"
+stall  16576lb   0ft      -      flap=0.5               116kt      # half flaps by the chart of the take-off on page 6. [1] page 4 (pdf page 6)
+stall  11942lb   0ft      -      landing                98kt       # [1] page 4 (pdf page 6)
+stall  23572lb   0ft      -      flap=0.5               141kt      # with bombs. [1] page 4 (pdf page 6)
+top    14400lb   3500ft   -      clean                  590kt      # [1] page 4 (pdf page 6)
+top    14400lb   0ft      -      clean                  588kt      # [1] page 4 (pdf page 6)
+top    14400lb   36600ft  -      clean                  530kt      # [1] page 4 (pdf page 6)
+climb  16576lb   0ft      -      clean                  10300fpm   # [1] page 4 (pdf page 6)
+climb  14400lb   0ft      -      clean                  12000fpm   # [1] page 4 (pdf page 6)
+run    16576lb   0ft      -      flap=0.5               1900ft     # [1] page 4 (pdf page 6)
+run    23572lb   0ft      -      flap=0.5               4110ft     # with bombs. [1] page 4 (pdf page 6)
+# No source has its sustained turn or its angles in degrees. The manual has rolls of "above 200 degrees per second" and not how fast at most.
+
+TYPE a6 "A-6_INTRUDER"
+stall  42866lb   0ft      -      takeoff                107kt      # [2] page 4 (pdf page 6)
+stall  28694lb   0ft      -      landing                88kt       # [2] page 4 (pdf page 6)
+stall  58807lb   0ft      -      takeoff                129kt      # with mines and tanks. [2] page 4 (pdf page 6)
+top    36490lb   0ft      -      clean                  567kt      # [2] page 4 (pdf page 6)
+top    36490lb   41200ft  -      clean                  490kt      # [2] page 4 (pdf page 6)
+climb  42866lb   0ft      -      clean                  8600fpm    # [2] page 4 (pdf page 6)
+climb  36490lb   0ft      -      clean                  10150fpm   # [2] page 4 (pdf page 6)
+run    42866lb   0ft      -      takeoff                1800ft     # "maximum effort". [2] page 4 (pdf page 6)
+info run 58807lb 0ft      -      takeoff                5130ft     # with mines and tanks, whose drag is not in the test. It is 2.9 times the run above for 1.4 times the weight. [2] page 4 (pdf page 6)
+# No source has its roll rate or its sustained turn.
+
+TYPE ea6b "EA-6B_PROWLER"
+stall  48425lb   0ft      -      takeoff                112kt      # [3] performance summary (pdf page 4)
+stall  34907lb   0ft      -      landing                95kt       # [3] performance summary (pdf page 4)
+stall  53825lb   0ft      -      takeoff                121kt      # with 5 pods. [3] performance summary (pdf page 4)
+top    42256lb   0ft      -      clean                  530kt      # [3] performance summary (pdf page 4)
+top    42256lb   37200ft  -      clean                  467kt      # [3] performance summary (pdf page 4)
+climb  48425lb   0ft      -      clean                  7730fpm    # [3] performance summary (pdf page 4)
+climb  42256lb   0ft      -      clean                  8990fpm    # [3] performance summary (pdf page 4)
+run    48425lb   0ft      -      takeoff                2450ft     # "maximum effort". [3] performance summary (pdf page 4)
+run    53825lb   0ft      -      takeoff                3230ft     # the same with 5 pods. [3] performance summary (pdf page 4)
+# No source has its roll rate or its sustained turn.
+
+TYPE f86blue "F-86_BLUEIMPULSE"
+stall  15198lb   0ft      -      takeoff                99kt       # [4] performance summary (pdf page 4)
+stall  18152lb   0ft      -      takeoff                108kt      # with tanks. [4] performance summary (pdf page 4)
+stall  12860lb   0ft      -      landing                94kt       # the same with a wing of 302 sq ft, 4% less. [5] pages 22 to 24
+top    14212lb   0ft      -      clean                  597kt      # [4] performance summary (pdf page 4)
+top    14212lb   35000ft  -      clean                  525kt      # [4] performance summary (pdf page 4)
+climb  15198lb   0ft      -      clean                  9130fpm    # [4] performance summary (pdf page 4)
+climb  14212lb   0ft      -      clean                  9800fpm    # [4] performance summary (pdf page 4)
+run    15198lb   0ft      -      takeoff                1710ft     # [4] performance summary (pdf page 4)
+run    18152lb   0ft      -      takeoff                2520ft     # with tanks. [4] performance summary (pdf page 4)
+load   15352lb   20000ft  0.8M   clean                  3.2g       # with pylons. [4] chart of turns (pdf page 7)
+load   15352lb   35000ft  0.8M   clean                  1.85g      # the same. [4] chart of turns (pdf page 7)
+
+TYPE mig15 "MIG-15_FAGOT"
+stall  11000lb   0ft      -      clean                  116kt      # [6] pdf page 8
+stall  12100lb   0ft      -      clean                  122kt      # [6] pdf page 8
+top    9745lb    0ft      -      clean                  583kt      # [6] pdf page 8
+top    9745lb    35000ft  -      clean                  531kt      # [6] pdf page 9, chart
+climb  11000lb   0ft      -      power=0.889            9600fpm    # 5,290 of 5,950 lbf. [6] pdf page 8
+climb  9745lb    0ft      -      clean                  12250fpm   # [6] pdf page 8
+run    11000lb   0ft      -      takeoff                1600ft     # [6] pdf page 8
+load   9745lb    20000ft  0.7M   clean                  4.1g       # from the radius, 4,100 ft. [6] pdf page 9, chart
+load   9745lb    20000ft  0.8M   clean                  4.1g       # from the radius, 5,300 ft. [6] pdf page 9, chart
+load   9745lb    20000ft  0.5M   clean                  3.4g       # from the radius, 2,550 ft. [6] pdf page 9, chart
+load   9745lb    35332ft  0.8M   clean                  2.45g      # from the radius, 8,400 ft. [6] pdf page 9, chart
+info stall 5044kg 0ft     -      landing                190km/h    # by the manual of a simulation and not of the aircraft. [19] pdf page 218
+# No source has its roll rate.
+
+TYPE f100d "F-100D_SUPERSABRE"
+stall  35138lb   0ft      -      takeoff                149kt      # with bombs. [7] performance summary (pdf page 4)
+stall  38048lb   0ft      -      takeoff                155kt      # with tanks. [7] performance summary (pdf page 4)
+stall  22000lb   0ft      -      clean                  117.5kt    # F-100A, from its greatest lift. [8] table III, page 20 (pdf page 21)
+top    30061lb   35000ft  -      clean,ab               775kt      # [7] performance summary (pdf page 4)
+top    24389lb   35000ft  -      clean,ab               805kt      # [7] performance summary (pdf page 4)
+top    30061lb   0ft      -      clean,ab               652kt      # [7] chart of speed and climb (pdf page 5)
+info top 30061lb 0ft      -      clean                  608kt      # 11% too slow here. With less drag it would climb too fast, and turn too well up high. [7] chart of speed and climb (pdf page 5)
+climb  30061lb   0ft      -      clean,ab               18100fpm   # [7] performance summary (pdf page 4)
+climb  24389lb   0ft      -      clean,ab               22400fpm   # [7] performance summary (pdf page 4)
+climb  30061lb   0ft      -      clean                  5700fpm    # [7] chart of speed and climb (pdf page 5)
+run    30000lb   0ft      -      takeoff,ab             2950ft     # [7] chart of take-off (pdf page 5)
+run    35138lb   0ft      -      takeoff,ab             4200ft     # with bombs. [7] performance summary (pdf page 4)
+run    38048lb   0ft      -      takeoff,ab             5100ft     # with tanks. [7] performance summary (pdf page 4)
+load   30061lb   35000ft  0.87M  clean,ab               1.9g       # [7] chart of turns (pdf page 7)
+
+TYPE f104 "F-104_STARFIGHTER"
+stall  19611lb   0ft      -      takeoff                161kt      # [9] performance (pages 4 and 5)
+stall  22140lb   0ft      -      takeoff                170kt      # with tanks. [9] performance (pages 4 and 5)
+top    17024lb   35000ft  -      clean,ab               1150kt     # [9] performance (pages 4 and 5)
+top    19201lb   0ft      -      clean,ab               1.2M       # [9] chart of speed and climb (pdf page 6)
+top    19201lb   0ft      -      clean                  0.98M      # [9] chart of speed and climb (pdf page 6)
+climb  17024lb   0ft      -      clean,ab               57800fpm   # [9] performance (pages 4 and 5)
+climb  19201lb   0ft      -      clean,ab               51200fpm   # [9] performance (pages 4 and 5)
+climb  19611lb   0ft      -      clean                  16600fpm   # [9] performance (pages 4 and 5)
+run    20031lb   0ft      -      takeoff,ab             2550ft     # with 2 missiles. [9] performance (pages 4 and 5)
+run    19611lb   0ft      -      takeoff                4110ft     # [9] performance (pages 4 and 5)
+load   18151lb   35000ft  0.9M   clean,ab               2.0g       # [9] chart of load factors (pdf page 8)
+load   18151lb   35000ft  1.2M   clean,ab               1.95g      # [9] chart of load factors (pdf page 8)
+info load 18151lb 35000ft 2.0M   clean,ab               3.1g       # its engine could push it further, but the inlet gets too hot. Here MAXSPEED is where drag takes all the thrust. [9] chart of load factors (pdf page 8)
+# No source has the greatest rate of a roll.
+
+TYPE t2blue "T-2_BLUEIMPULSE"
+stall  9450kg    0ft      -      landing                117kt      # taken for flaps and gear down, the source doesn't say. [10] table 1, page 336 (pdf page 1)
+top    9450kg    36000ft  -      clean,ab               1.6M       # "about". The altitude is from Wikipedia, Mitsubishi T-2. [10] table 1, page 336 (pdf page 1)
+climb  9450kg    0ft      -      clean,ab               36600fpm   # [10] table 1, page 336 (pdf page 1)
+info run 9450kg  0ft      -      takeoff,ab             2800ft     # with bombs for training, whose weight is not given. [10] table 1, page 336 (pdf page 1)
+
+TYPE f1 "F-1"
+stall  9450kg    0ft      -      landing                117kt      # the source has no weight, but the T-2 has the same speed at this one with the same wing [10]. [11]
+top    9450kg    36000ft  -      clean,ab               1.6M       # The weight is not given, it is that of the T-2 [10]. [11]
+climb  9450kg    0ft      -      clean,ab               35000fpm   # of the T-2, which has the same wing and engines. [12]
+info run 9450kg  0ft      -      takeoff,ab             2800ft     # with bombs for training, whose weight is not given. [11]
+
+TYPE t4blue "T-4_BLUEIMPULSE"
+stall  5609kg    0ft      -      landing                90kt       # taken for flaps and gear down, the source doesn't say. [13] table 1, page 112 (pdf page 2)
+top    5609kg    0ft      -      clean                  1038km/h   # The weight is not given, it is the standard one of [13]. [14]
+climb  5609kg    0ft      -      clean                  10100fpm   # The weight is not given, it is the standard one of [13]. [15]
+info top 5609kg  36000ft  -      clean                  0.907M     # the source has no altitude. [15]
+info run 5609kg  0ft      -      takeoff                2150ft     # longer than such an engine needs, so it is probably the way over an obstacle or a field with reserves. The weight is not given. [15]
+
+TYPE t400 "T-400"
+stall  16100lb   0ft      -      clean                  110kt      # [16]
+stall  16100lb   0ft      -      landing                92kt       # [16]
+top    13325lb   27000ft  -      clean                  468kt      # T-1A. The weight is not given, it is the empty one with a pilot and half of the fuel. [17]
+top    13325lb   45000ft  -      clean                  430kt      # by the power of its fast cruise. The weight is assumed as above. [16]
+info climb 16100lb 0ft    -      clean                  3770fpm    # Beechjet 400A. The source has neither the speed nor the power, and with all of the thrust it climbs better here. [16]
+info fuel 13325lb 45000ft 430kt  clean                  941lb/h    # [16]
+info fuel 13325lb 27000ft 465kt  clean                  1800lb/h   # "almost". [18]
+
+TYPE f117a "F-117A_NIGHTHAWK"
+top    38800lb   35000ft  -      clean                  0.92M      # The weight is not given, it is the empty one with a pilot and half of the fuel. [20]
+climb  38800lb   10000ft  345kt  clean                  10000fpm   # 300 kt indicated, from 5,000 to 15,000 ft. The weight is assumed as above. [21]
+run    23800kg   0ft      -      clean                  1000m      # the greatest weight, which the source has beside it. [21]
+info climb 38800lb 19500ft 397kt clean                  10000fpm   # 300 kt indicated, from 15,000 to 24,000 ft. The source has the same rate at every altitude. [21]
+info climb 38800lb 0ft    -      clean                  2820fpm    # neither the weight nor the altitude is given, and it contradicts the row above. [22]
+
+TYPE f2 "F-2"
+top    13459kg   36000ft  -      clean,ab               2.0M       # The weight is not given, it is the one without load. [23]
+top    13459kg   0ft      -      clean,ab               1.1M       # The same. "At low altitude" [23], "at sea level" [24]
+climb  11539kg   10000ft  345kt  clean,ab               30000fpm   # 300 kt indicated, from 5,000 to 15,000 ft. The source doesn't name the afterburner, without it the engine is too weak for that. The weight is not given, it is the one above with half of the fuel. [21]
+climb  11539kg   19500ft  397kt  clean,ab               25000fpm   # The same from 15,000 to 24,000 ft. [21]
+info run 22100kg 0ft      -      takeoff,ab             1200m      # the greatest weight, which the source has beside it. It is longer than such an engine needs. [21]
+# No source has its stall, its turns or its approach with a weight.

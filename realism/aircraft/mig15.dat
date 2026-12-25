@@ -1,0 +1,23 @@
+# MiG-15bis, engine VK-1. Numbers in brackets are these sources:
+#  [1] USAF, Characteristics and Performance Handbook, U.S.S.R. Aircraft, FAGOT, March 1956, CIA-RDP81-01043R002000100005-9, https://www.cia.gov/readingroom/document/cia-rdp81-01043r002000100005-9
+#  [2] DCS: MiG-15bis Flight Manual (of a simulation, because no Soviet manual was found), https://www.digitalcombatsimulator.com/upload/iblock/b27/DCS%20MiG-15bis%20Flight%20Manual%20EN.pdf
+# No source has the rate of its rolls, so MXIPTROL is that of the original file.
+#
+IDENTIFY "MIG-15_FAGOT"
+WEIGHCLN  8508lb      # 11,000 lb at the take-off, less the fuel [1] pdf page 8
+WEIGFUEL  2492lb      # [1] pdf page 8
+WINGAREA  20.25m^2    # 218 sq ft [1] pdf page 8
+THRMILIT  5950lb      # for the take-off [1] pdf page 8
+FUELMILI  0.825kg     # 1.10 lb/(lbf h) [1] pdf page 8
+REFVCRUS  470kt       # mean of a flight [1] pdf page 8
+REFACRUS  35000ft     # as high as its top speed up high was measured. The source cruises at 49,450 to 52,050 ft, which is its ceiling with full tanks [1] pdf pages 8 and 9
+REFTCRUS  0.661       # Fitted to tests/realism/older_jets.txt
+REFVLAND  260km/h     # middle of 250 to 270 km/h indicated. The source has no weight, so it is taken for the full tank [2] pdf page 221
+REFAOALD  8.86deg     # Fitted to tests/realism/older_jets.txt, no source has it
+REFTHRLD  0.202       # Fitted to tests/realism/older_jets.txt
+CRITAOAP  16deg       # Fitted to tests/realism/older_jets.txt
+MXIPTAOA  19deg       # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.377       # Fitted to tests/realism/older_jets.txt
+CRITSPED  262m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  531kt       # at 35,000 ft, 583 at the sea [1] pdf page 9
+REFLNRWY  670m        # [2] pdf page 221

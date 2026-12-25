@@ -1,0 +1,23 @@
+# A-4F, engine J52-P-8A. Numbers in brackets are these sources:
+#  [1] Standard Aircraft Characteristics A-4F Skyhawk, NAVAIR 00-110AA4-6, June 1971, http://web.archive.org/web/20110911035519/http://www.alternatewars.com/SAC/A-4F_Skyhawk_SAC_-_June_1971.pdf
+#  [2] Standard Aircraft Characteristics A-6E Intruder, NAVAIR 00-110AA6-5, November 1971, http://web.archive.org/web/20110911041113/http://www.alternatewars.com/SAC/A-6E_Intruder_SAC_-_November_1971.pdf
+# The manual has no rate of a roll but "above 200 degrees per second", so MXIPTROL is that of the original file.
+#
+IDENTIFY "A-4_SKYHAWK"
+WEIGHCLN  11136lb     # 16,576 lb at the take-off without load, less the fuel [1] page 4 (pdf page 6)
+WEIGFUEL  5440lb      # [1] page 4 (pdf page 6)
+WINGAREA  24.15m^2    # 260 sq ft [1] page 3 (pdf page 5)
+THRMILIT  9300lb      # [1] page 3 (pdf page 5)
+FUELMILI  1.008kg     # 0.86 lb/(lbf h), of the same engine in the A-6E [2] page 3 (pdf page 5)
+REFVCRUS  418kt       # mean of a flight [1] page 4 (pdf page 6)
+REFACRUS  34800ft     # where that begins with full tanks, it climbs as it gets lighter [1] page 4 (pdf page 6)
+REFTCRUS  0.873       # Fitted to tests/realism/older_jets.txt
+REFVLAND  136.3kt     # 116 kt at 12,000 lb, and more with the full tank here, by the root of the weight [1] page 7 (pdf page 9)
+REFAOALD  8.48deg     # Fitted to tests/realism/older_jets.txt, sources have only units of the indicator
+REFTHRLD  0.546       # Fitted to tests/realism/older_jets.txt
+CRITAOAP  14.7deg     # Fitted to tests/realism/older_jets.txt
+MXIPTAOA  17.7deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.191       # Fitted to tests/realism/older_jets.txt
+CRITSPED  264m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  530kt       # at 36,600 ft, 588 at the sea [1] page 4 (pdf page 6)
+REFLNRWY  4580ft      # 3,300 ft at 11,942 lb, and as much more here as the weight [1] page 4 (pdf page 6)

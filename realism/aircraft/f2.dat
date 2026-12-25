@@ -1,0 +1,31 @@
+# F-2A, engine F110-IHI-129. It is an F-16C with a wing that is 25% larger, so what no source has for it is that of the F-16C, see f16.dat. Numbers in brackets are these sources:
+#  [1] Wikipedia, Mitsubishi F-2, Specifications (from Jane's 2010-11 and Wilson), https://en.wikipedia.org/wiki/Mitsubishi_F-2
+#  [2] Aerospaceweb, F-2 Fighter, https://aerospaceweb.org/aircraft/fighter/fsx
+#  [3] Wikipedia in Japanese, F-2, table of performance (from Aoki 2011), https://ja.wikipedia.org/wiki/F-2_(航空機)
+#  [4] Jet-engine.net, Military Turbojet/Turbofan Specifications, http://web.archive.org/web/2018/http://www.jet-engine.net/miltfspec.html
+#  [5] EUROCONTROL, Aircraft Performance Database, https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=F2
+#  [6] T.O. GR1F-16CJ-1-1, Supplemental Flight Manual (performance) F-16C/D, Appendix B for the F110-GE-129, change 8 of 15 June 2003, https://archive.org/details/haf-f-16-supplement
+#  [7] T.O. GR1F-16CJ-1, Flight Manual F-16C/D Blocks 50 and 52+, change 1 of 15 June 2003, https://archive.org/details/haf-f-16
+#  [8] NASA TP-1538, Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability, 1979, https://ntrs.nasa.gov/citations/19800005879
+#
+IDENTIFY "F-2"
+WEIGHCLN  9619kg      # 13,459 kg without load [1], less the fuel
+WEIGFUEL  3840kg      # [2]
+WINGAREA  34.84m^2    # [1]
+THRMILIT  17000lb     # 75.62 kN [3]
+THRAFTBN  29500lb     # 131.23 kN [3]
+FUELMILI  1.596kg     # 0.745 lb/(lbf h) of the F110-GE-100 [4]
+FUELABRN  5.466kg     # 1.90 lb/(lbf h) for all of the thrust, less the part above [4]
+REFVCRUS  475kt       # [5]
+REFACRUS  36000ft     # the source has Mach 0.84 for that speed, which is right only up high [5]
+REFTCRUS  0.51        # of the F-16C, as in f16.dat. It is right for tests/realism/older_jets.txt too
+REFVLAND  155kt       # over the threshold. The source has no weight, so it is taken for the full tank [5]
+REFAOALD  13deg       # of the F-16C [6] page B7-3 (pdf page 390)
+REFTHRLD  0.458       # of the F-16C, as in f16.dat
+CLBYFLAP  0.144       # of the F-16C, as in f16.dat
+CRITAOAP  30.8deg     # above the limiter, as in f16.dat
+MXIPTAOA  25.5deg     # the limiter of the F-16C. The F-2 has one too, but no source has its value [7] page 1-121 (pdf page 136)
+MXIPTROL  308deg      # of the F-16C [8] pdf page 25
+CRITSPED  292m/s      # of the F-16C, as in f16.dat
+MAXSPEED  590.1m/s    # Mach 2.0 above 11 km, where sound has 295.07 m/s [1]
+REFLNRWY  850m        # [5]

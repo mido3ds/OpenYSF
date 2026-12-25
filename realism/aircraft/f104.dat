@@ -1,0 +1,28 @@
+# F-104C, engine J79-GE-7. Numbers in brackets are these sources:
+#  [1] Standard Aircraft Characteristics F-104C Starfighter, 8 December 1958, http://web.archive.org/web/20111014231755/http://alternatewars.com/SAC/F-104C_Starfighter_SAC_-_8_December_1958.pdf
+#  [2] Jet-engine.net, Military Turbojet/Turbofan Specifications, http://web.archive.org/web/2018/http://www.jet-engine.net/miltfspec.html
+#  [3] Bowman, Vogelsang: Lockheed F-104 Starfighter, chapter of Lt Col Bashow and the one on the automatic pitch control, https://archive.org/details/f-104-starfighter
+#  [4] The Aviationist, Flying the TF-104G/M, https://theaviationist.com/2007/02/15/flying-the-tf-104g-m/
+# No source has its fastest roll by ailerons, so MXIPTROL is that of the original file.
+#
+IDENTIFY "F-104_STARFIGHTER"
+WEIGHCLN  13787lb     # 19,611 lb at the take-off without load, less the fuel [1] performance (pages 4 and 5)
+WEIGFUEL  5824lb      # [1] description and weights (pdf pages 2 and 3)
+WINGAREA  18.22m^2    # 196.1 sq ft [1] description and weights (pdf pages 2 and 3)
+THRMILIT  10000lb     # [1] description and weights (pdf pages 2 and 3)
+THRAFTBN  15800lb     # [1] description and weights (pdf pages 2 and 3)
+FUELMILI  1.062kg     # 0.843 lb/(lbf h) [2]
+FUELABRN  2.86kg      # 1.97 lb/(lbf h) for all of the thrust, less the part above [2]
+REFVCRUS  518kt       # mean of a flight [1] performance (pages 4 and 5)
+REFACRUS  32700ft     # where that begins with full tanks, it climbs as it gets lighter [1] performance (pages 4 and 5)
+REFTCRUS  0.511       # Fitted to tests/realism/older_jets.txt
+REFVLAND  200kt       # 175 kt at about 15,000 lb, and more with the full tank here, by the root of the weight [3]
+REFAOALD  8.07deg     # Fitted to tests/realism/older_jets.txt, no source has it
+REFTHRLD  0.4         # Fitted to tests/realism/older_jets.txt
+CRITAOAP  16deg       # above the limiter, no source has it
+MXIPTAOA  15deg       # beyond it the nose pitches up, and a device pushes the stick forward before that [4], [3]
+CLBYFLAP  0.68        # Fitted to tests/realism/older_jets.txt
+CDBYFLAP  1.58        # Fitted to tests/realism/older_jets.txt
+CRITSPED  279m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  1150kt      # at 35,000 ft [1] performance (pages 4 and 5)
+REFLNRWY  4390ft      # 3,330 ft at 14,888 lb without the parachute, and as much more here as the weight [1] performance (pages 4 and 5)

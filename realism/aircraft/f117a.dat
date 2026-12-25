@@ -1,0 +1,29 @@
+# F-117A, two engines F404-GE-F1D2. Its flight manual isn't public, so there are few numbers and most have no weight. Numbers in brackets are these sources:
+#  [1] Lockheed Martin, F-117 Fast Facts, November 2019, https://www.lockheedmartin.com/content/dam/lockheed-martin/aero/documents/F-117/F117%20Fast%20Facts_FINAL.pdf
+#  [2] F-117A: Production Specifications, f-117a.com, http://web.archive.org/web/2008/http://www.f-117a.com/Specs.html
+#  [3] F-117A Utility Flight Manual, OCIP supplement T.O. 1F-117A-1A, description of the displays, https://archive.org/details/lockheed-f-117-a-nighthawk-utility-flight-manual
+#  [4] EUROCONTROL, Aircraft Performance Database, https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=F117
+#  [5] This Day in Aviation, 18 June 1981, https://www.thisdayinaviation.com/18-june-1981/
+#  [6] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+# No source has the rate of its rolls, so MXIPTROL is that of the original file.
+#
+IDENTIFY "F-117A_NIGHTHAWK"
+WEIGHCLN  29500lb     # empty, without the pilot [1]
+WEIGFUEL  18200lb     # [2]
+WINGAREA  72.46m^2    # 780 sq ft [1]
+THRMILIT  21080lb     # two of 10,540 lbf [2]
+FUELMILI  2.151kg     # 0.81 lb/(lbf h) [2]
+REFVCRUS  455kt       # [4]
+REFACRUS  35000ft     # as high as its top speed was measured, the source of the cruise has no altitude [5]
+REFTCRUS  0.725       # Fitted to tests/realism/older_jets.txt
+REFVLAND  166kt       # 150 kt [2]. The source has no weight, so it is taken for half of the fuel, and more with the full tank here, by the root of the weight
+REFAOALD  9.5deg      # [3]
+REFTHRLD  0.441       # Fitted to tests/realism/older_jets.txt
+CRITAOAP  18deg       # above the limiter, no source has it
+MXIPTAOA  15deg       # there is a limiter, but no source has its value. The scale of the display ends here [3]
+CLBYFLAP  0           # it has no flaps [2]
+CDBYFLAP  0           # the same
+CRITSPED  247m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  530kt       # Mach 0.92 at 35,000 ft [5]
+REFLNRWY  1100m       # [4]
+TIREFRIC  0.02        # 0.009 to 0.035 on concrete [6], fitted to tests/realism/older_jets.txt
