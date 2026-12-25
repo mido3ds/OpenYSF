@@ -12,6 +12,12 @@ Aircraft aircraft_new(AircraftTemplate aircraft_template) {
 	};
 }
 
+static mu::Str _name(const Aircraft& self) {
+	auto name = datmap_get_str(self.dat, "IDENTIFY");
+	_str_unquote(name);
+	return name;
+}
+
 // What is in no file and follows from other keys, for a realistic flight. The .dat must be there already
 static EngineKind _engine_kind(const Aircraft& self) {
 	const auto category = datmap_get_str(self.dat, "CATEGORY");
@@ -29,12 +35,25 @@ static EngineKind _engine_kind(const Aircraft& self) {
 		return category.starts_with("WW2") || power <= PISTONS_MAX ? EngineKind::PISTON : EngineKind::TURBOPROP;
 	}
 
-	// slow attackers with the fans of an airliner, all others have what follows from the keys
-	constexpr mu::StrView HIGH_BYPASS_NAMES[] {"A-10A_THUNDERBOLT2", "S-3_VIKING"};
-	auto name = datmap_get_str(self.dat, "IDENTIFY");
-	_str_unquote(name);
-	if (std::find(std::begin(HIGH_BYPASS_NAMES), std::end(HIGH_BYPASS_NAMES), name) != std::end(HIGH_BYPASS_NAMES)) {
-		return EngineKind::HIGH_BYPASS;
+	// Those whose real engine is of another class than their keys say, and who miss published numbers with the class of the keys. Other turbojets with an
+	// afterburner, such as KFIR and MIG-23, do what is published as they are. BPR is the bypass ratio by
+	// http://web.archive.org/web/2018/http://www.jet-engine.net/miltfspec.html
+	constexpr std::pair<mu::StrView, EngineKind> KINDS[] {
+		{"A-10A_THUNDERBOLT2", EngineKind::HIGH_BYPASS}, {"S-3_VIKING", EngineKind::HIGH_BYPASS}, // the fans of an airliner
+		{"T-400", EngineKind::HIGH_BYPASS}, // JT15D of a business jet, BPR 2 to 3.3
+		{"F-117A_NIGHTHAWK", EngineKind::LOW_BYPASS}, // F404 without its afterburner, BPR 0.34
+		{"B-2_SPIRIT", EngineKind::LOW_BYPASS}, // F118. No BPR, but it makes 66 lbf of each lb/s of air as the F110 with BPR 0.87 does (63), and not 27 as a TF34
+		{"F-100D_SUPERSABRE", EngineKind::TURBOJET}, // J57
+		{"F-104_STARFIGHTER", EngineKind::TURBOJET}, {"F-4E_PHANTOM", EngineKind::TURBOJET}, {"F-4EJ_PHANTOM", EngineKind::TURBOJET}, // J79
+		{"F-5_TIGER2", EngineKind::TURBOJET}, // J85
+		{"MIG-21_FISHBED", EngineKind::TURBOJET}, // R-25
+		{"CONCORDE", EngineKind::TURBOJET}, // Olympus 593, https://en.wikipedia.org/wiki/Rolls-Royce/Snecma_Olympus_593
+	};
+	const auto name = _name(self);
+	for (const auto& [other, kind] : KINDS) {
+		if (other == name) {
+			return kind;
+		}
 	}
 	datmap_get_floats(self.dat, "MAXSPEED", {&speed_max});
 	if (datmap_get_bool(self.dat, "AFTBURNR", false) || speed_max > SPEED_OF_SOUND_AT_SEA) {
@@ -48,6 +67,11 @@ static float _full_power_altitude(const Aircraft& self) {
 	if (self.engine.kind == EngineKind::TURBOPROP) {
 		// The turbine could do more near the ground than its gearbox may take. Without that a C-130 with a real wing is 30 kt too slow.
 		return 3000;
+	}
+	if (_name(self) == "B-29_SUPERFORTRESS") {
+		// 31,400 ft. Its turbochargers give each engine 2,500 HP up to there, says page 1 of its Characteristics Summary of 9 March 1949,
+		// https://archive.org/details/B29SuperfortressCS9March1949
+		return 9570;
 	}
 	// superchargers: a P-51D has 1,630 HP at the sea and 1,410 at 26,000 ft, a Spitfire IX 1,720 HP at 5,750 ft and 1,595 at 16,000 ft
 	return datmap_get_str(self.dat, "CATEGORY").starts_with("WW2") ? 5000 : 0;

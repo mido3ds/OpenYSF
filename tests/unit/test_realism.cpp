@@ -419,7 +419,12 @@ TEST_SUITE_REALISTIC(test_realism_engine_kinds) {
 	for (const char* category : {"CATEGORY NORMAL", "CATEGORY UTILITY", "CATEGORY HEAVYBOMBER"}) {
 		mu_test(slow(category) == EngineKind::HIGH_BYPASS);
 	}
+	// the real engine of these is of another class than their keys say
 	mu_test(slow("CATEGORY ATTACKER\nIDENTIFY \"A-10A_THUNDERBOLT2\"") == EngineKind::HIGH_BYPASS);
+	mu_test(slow("CATEGORY TRAINER\nIDENTIFY \"T-400\"") == EngineKind::HIGH_BYPASS);
+	mu_test(slow("CATEGORY ATTACKER\nIDENTIFY \"F-117A_NIGHTHAWK\"") == EngineKind::LOW_BYPASS);
+	mu_test(slow("CATEGORY HEAVYBOMBER\nIDENTIFY \"B-2_SPIRIT\"") == EngineKind::LOW_BYPASS);
+	mu_test(kind(JET, "IDENTIFY \"F-100D_SUPERSABRE\"") == EngineKind::TURBOJET); // with its afterburner
 
 	mu_test(kind("aircraft/light.dat", "") == EngineKind::PISTON);
 	mu_test(kind("aircraft/light.dat", "PROPELLR 2000HP") == EngineKind::TURBOPROP);
@@ -563,6 +568,11 @@ TEST_SUITE_REALISTIC(test_realism_supercharger) {
 	mu_test(_near(thrust(fighter, 5000), thrust(fighter, 0), 1e-3f) && _near(thrust(fighter, 0), thrust(light, 0), 1e-3f));
 	mu_test(_near(thrust(fighter, 9000) / thrust(fighter, 5000), air_density_at(9000) / air_density_at(5000), 1e-3f));
 	mu_test(_near(thrust(light, 5000) / thrust(light, 0), air_density_at(5000) / air_density_at(0), 1e-3f));
+
+	// turbochargers
+	World bomber_world {};
+	const auto& bomber = _flying_with(bomber_world, "aircraft/light.dat", "CATEGORY WW2BOMBER\nIDENTIFY \"B-29_SUPERFORTRESS\"");
+	mu_test(_near(thrust(bomber, 9500), thrust(bomber, 0), 1e-3f) && thrust(bomber, 10'500) < 0.95f * thrust(bomber, 0));
 
 	// a turbine can do more near the ground than its gearbox may take
 	World turboprop_world {};
