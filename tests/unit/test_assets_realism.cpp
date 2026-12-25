@@ -214,10 +214,18 @@ static mu::Vec<TestedType> _types_from_files() {
 	return types;
 }
 
+// Wings that move by themselves are where they are at that speed, see _aircrafts_apply_physics()
+static void _sweep_wings(Aircraft& self, float speed) {
+	const auto [spread, swept] = std::pair{self.variable_wing_speeds[0], self.variable_wing_speeds[1]};
+	const float position = self.auto_variable_wing ? 1 - clamp((speed - spread) / (swept - spread), 0.0f, 1.0f) : 0;
+	self.controls.variable_wing = {position, position};
+}
+
 static void _configure(Aircraft& self, const Performance& performance) {
 	self.controls.flap = {performance.flap, performance.flap};
 	self.controls.gear = {performance.gear, performance.gear};
-	self.controls.spoiler = self.controls.variable_wing = {0, 0};
+	self.controls.spoiler = {0, 0};
+	_sweep_wings(self, 0);
 	self.controls.throttle = self.engine.speed_percent = performance.power;
 	self.controls.afterburner = performance.afterburner;
 	self.engine.burner = performance.afterburner;
@@ -257,10 +265,11 @@ static float _hover_most(const Aircraft& self, const Performance& performance) {
 }
 
 // How fast it climbs (m/s) at that speed, while its wings carry so many g. -INFINITY if they can't
-static float _climb(const Aircraft& self, const Performance& performance, float speed, float load) {
+static float _climb(Aircraft& self, const Performance& performance, float speed, float load) {
 	if (self.rotor.exists) {
 		return _climb_by_rotor(self, performance, speed);
 	}
+	_sweep_wings(self, speed);
 	constexpr float HIGH = 1e6; // no cushion of air below it
 	const float density = air_density_at(performance.altitude), weight = performance.weight * GRAVITY;
 	const float force = 0.5f * density * speed * speed * self.wing_area;
@@ -278,7 +287,7 @@ static float _climb(const Aircraft& self, const Performance& performance, float 
 	return (thrust * std::cos(glm::radians(aoa)) - drag) * speed / weight;
 }
 
-static float _climb_best(const Aircraft& self, const Performance& performance) {
+static float _climb_best(Aircraft& self, const Performance& performance) {
 	float best = -INFINITY;
 	for (float speed = 20; speed < 1000; speed += 0.5f) {
 		best = std::max(best, _climb(self, performance, speed, 1));
@@ -286,7 +295,7 @@ static float _climb_best(const Aircraft& self, const Performance& performance) {
 	return best;
 }
 
-static float _top_speed(const Aircraft& self, const Performance& performance) {
+static float _top_speed(Aircraft& self, const Performance& performance) {
 	float top = 0;
 	for (float speed = 20; speed < 1000; speed += 0.5f) {
 		top = _climb(self, performance, speed, 1) >= 0 ? speed : top;
@@ -294,7 +303,7 @@ static float _top_speed(const Aircraft& self, const Performance& performance) {
 	return top;
 }
 
-static float _load_most(const Aircraft& self, const Performance& performance) {
+static float _load_most(Aircraft& self, const Performance& performance) {
 	float low = 0, high = self.crash.load_max / LOAD_BREAKS;
 	if (_climb(self, performance, performance.speed, high) >= 0) {
 		return high;
@@ -319,7 +328,8 @@ static float _fuel_for_level_flight(Aircraft& self, const Performance& performan
 }
 
 // degrees, in level flight without what the engine lifts
-static float _level_aoa(const Aircraft& self, const Performance& performance) {
+static float _level_aoa(Aircraft& self, const Performance& performance) {
+	_sweep_wings(self, performance.speed);
 	const float force = 0.5f * air_density_at(performance.altitude) * performance.speed * performance.speed * self.wing_area;
 	const float at_0 = aircraft_calc_lift_coeff(self, 0);
 	return (performance.weight * GRAVITY / force - at_0) / (aircraft_calc_lift_coeff(self, 1) - at_0);
@@ -327,6 +337,7 @@ static float _level_aoa(const Aircraft& self, const Performance& performance) {
 
 // radians/s, with the stick at its side
 static float _roll_rate(Aircraft& self, const Performance& performance) {
+	_sweep_wings(self, performance.speed);
 	self.forces.dynamic = 0.5f * air_density_at(performance.altitude) * performance.speed * performance.speed * self.wing_area;
 	self.forces.weight = performance.weight * GRAVITY;
 	return aircraft_turning(self).roll_rate;
