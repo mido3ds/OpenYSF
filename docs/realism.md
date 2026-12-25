@@ -268,7 +268,8 @@ They already ask the flight model what an aircraft can do (`aircraft_stall_speed
 - `Pilot::returns_to_base` and the fuel for that have to fit the real consumption.
 - Approaches end in the weaker wind near the ground.
 - They look for a runway that is long enough to take off from. With the switch on they know that the flaps come out for that, and that drag takes a part of the thrust, which is most of it in a weak propeller aircraft.
-  A CONCORDE isn't a Harrier for them, though its nose has the key of a nozzle. As long as what they expect all 83 that they fly are in the air before the end, a G4M with 122 m left and all others with more.
+  A CONCORDE isn't a Harrier for them, though its nose has the key of a nozzle. On a runway that is just as long as they want all 83 that they fly are in the air before its end, an ARCHER with 112 m left and all others with more.
+- Who comes on a runway in the wrong direction takes some more of it to line up, more for a longer aircraft. With the 60 m of before an A320 snaked along all of it.
 - The way down to a ship is 5 degrees steep and has no flare, which would miss the wires. With real landing speeds they touched with 5.3 to 7 m/s, and more than 5 costs strength. So they come in flatter, sink 3.5 m/s,
   and aim 15 m further, or they would be too low above the end of the deck. All 83 catch the wires of three carriers without damage, only the slowest three were tried on just one.
 - With a tail wheel they hold the tail down, because the wheel steers better than the fin, but only as far as the wings carry less than 80% of the weight before they fly and 90% after a landing. With more they hop. When

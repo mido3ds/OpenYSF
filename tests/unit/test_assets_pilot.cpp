@@ -89,6 +89,32 @@ TEST_SUITE_TWICE(test_assets_pilot_all_take_off) {
 	mu_test(count == 83);
 }
 
+// A long one that comes on the runway in another direction lines up on the next few hundred metres of it.
+TEST_SUITE_REALISTIC(test_assets_pilot_lines_up) {
+	TEST_NEEDS_ASSETS()
+
+	for (const auto* name : {"AIRBUS320", "B737", "B747", "CONCORDE"}) {
+		for (const float heading : {180.0f, -90.0f}) {
+			World world {};
+			_init(world);
+			const int index = airfield_add_plane(world, 0, {10, 0, -1480}, heading, 0, name);
+			auto& self = world.aircrafts[index];
+			self.controls = {.wheel_brake = true, .gear = {1, 1}};
+			self.mass.fuel *= 0.3f;
+			self.should_be_parked = true;
+			sim_advance(world, 1);
+			pilot_command(self, {.task = PilotTask::HEADING, .altitude = 1000});
+			int seconds = 0;
+			for (; seconds < 300 && self.pilot.phase != PilotPhase::TAKE_OFF; seconds++) {
+				sim_advance(world, 1);
+			}
+			mu::log_info("'{}' from {} degrees begins to take off after {} s at {:.0f} {:.0f}", name, heading, seconds, self.translation.x, self.translation.z);
+			mu_test(self.pilot.phase == PilotPhase::TAKE_OFF && self.translation.z < -600);
+			memory_reset_tmp();
+		}
+	}
+}
+
 static void _take_off_in(const glm::vec3& wind, std::initializer_list<const char*> names) {
 	for (const auto* name : names) {
 		World world {};

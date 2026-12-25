@@ -282,19 +282,24 @@ static float _takeoff_speed(const Pilot& pilot, const FlightState& state) {
 // metres until it flies
 static float _takeoff_run(const Aircraft& self, const FlightState& state, bool afterburner) {
 	float speed = 1.35f * state.stall_speed, drag = 0;
+	float middle = 0.6f, margin = 1.3f, seconds = 5; // engines need some to get strong
 	if (self.is_realistic) {
 		// the flaps are up while it is parked
 		const float others = 1 + self.cl_consts.by_variable_wing * self.controls.variable_wing.actual, by_flap = self.cl_consts.by_flap;
 		speed *= std::sqrt((others + by_flap * self.controls.flap.actual) / (others + by_flap * TAKEOFF_FLAPS));
-		// that of the middle of the run, because it grows by the square of the speed. A weak engine has little more than that
-		drag = 0.25f * state.air_density * speed * speed * self.wing_area * aircraft_calc_drag_coeff(self, 0, speed, state.air_density, 0);
+		// Half of the square of the speed, by which drag grows. A propeller gets weaker until then, and a weak engine has little more than that drag.
+		middle = 0.7f;
+		drag = 0.5f * state.air_density * middle * middle * speed * speed * self.wing_area * aircraft_calc_drag_coeff(self, 0, speed, state.air_density, 0);
+		// all original aircraft are in the air more than 100 m before that is over
+		margin = 1.35f;
+		seconds = 3;
 	}
-	const float thrust = aircraft_calc_thrust(self, 1, afterburner, 0.6f * speed, state.air_density);
+	const float thrust = aircraft_calc_thrust(self, 1, afterburner, middle * speed, state.air_density);
 	const float accel = (thrust - drag) / state.mass - 1.3f * self.friction_coeff * GRAVITY;
 	if (self.has.nozzle && accel > 0.1f && (!self.is_realistic || thrust > state.mass * GRAVITY)) {
 		return 0.8f * speed * speed / (2 * accel); // a Harrier flies off a small deck, it isn't heavier than its thrust
 	}
-	return accel > 0.1f ? 1.3f * speed * speed / (2 * accel) + 5 * speed : INFINITY; // engines need some seconds
+	return accel > 0.1f ? margin * speed * speed / (2 * accel) + seconds * speed : INFINITY;
 }
 
 // Which runway to take off from, and how to get there. False if there is none.
@@ -822,8 +827,9 @@ void pilot_use_runway(World& world, int index, const FlightState& state) {
 		const bool lined_up = left <= 1 && off < 0.06f && std::abs(place.across) < pilot.runway.width / 4;
 		if (_taxi(world, index, state) || lined_up) {
 			if (off > 0.2f) {
-				// it couldn't turn in time, so take some more metres of the runway
-				pilot.taxi_path.push_back(pilot.runway.touchdown + (place.along + 60) * pilot.runway.dir);
+				// it couldn't turn in time, so take some more metres of the runway. With only a few of them a long one snakes to the other end of it
+				const float more = self.is_realistic ? std::max(60.0f, 8 * self.landing_gear.wheelbase / std::tan(MAX_WHEEL_STEER_ANGLE)) : 60;
+				pilot.taxi_path.push_back(pilot.runway.touchdown + (place.along + more) * pilot.runway.dir);
 				break;
 			}
 			if (_clear_to_take_off(world, index)) {
