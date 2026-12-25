@@ -170,6 +170,39 @@ TEST_SUITE_REALISTIC(test_assets_pilot_lands_in_rough_air) {
 	_land_in({0, 0, -10}, 2, 22, {"CESSNA_172R", "P-51_MUSTANG", "SPITFIRE", "G4M_TYPE1BOMBER", "B747"});
 }
 
+// The way down to a ship is steep and ends without a flare. Those that are made for it touch as fast as the real ones, and all of their wheels survive it.
+TEST_SUITE_REALISTIC(test_assets_pilot_lands_on_ship) {
+	TEST_NEEDS_ASSETS()
+
+	World world {};
+	_init(world);
+	world.ground_obj_templates = ground_obj_templates_from_dir(assets_path("ground"));
+	const auto sceneries = scenery_templates_from_dir(assets_path("scenery"));
+	const auto it = sceneries.find("AOMORI");
+	if (it == sceneries.end()) {
+		TEST_SKIP("the scenery is missing")
+	}
+	world.scenery = scenery_new(it->second);
+	sim_advance(world, 2 * SIM_DT);
+	for (const auto* name : {"A-4_SKYHAWK", "A-6_INTRUDER", "EA-6B_PROWLER", "F-14_TOMCAT", "F-18C_HORNET", "F-18E_SUPERHORNET", "F-4E_PHANTOM", "S-3_VIKING",
+			"E-2C_HAWKEYE", "T-2_BLUEIMPULSE", "RAFALE"}) {
+		Runway deck;
+		mu_assert(runway_find(world, "CARRIER_01", deck));
+		const int index = airfield_add_plane(world, 0, deck.touchdown - 6000.0f * deck.dir - glm::vec3{0, 300, 0}, glm::degrees(heading_of(deck.dir)), 90, name);
+		pilot_command(world.aircrafts[index], {.task = PilotTask::LAND, .name = "CARRIER_01"});
+		int seconds = 0;
+		for (; seconds < 400 && world.aircrafts[index].pilot.phase != PilotPhase::ARRIVED; seconds++) {
+			sim_advance(world, 1);
+		}
+		const auto& self = world.aircrafts[index];
+		mu::log_info("'{}' has landed on the ship after {} s, damage {}", name, seconds, self.damage.taken);
+		mu_test(self.pilot.phase == PilotPhase::ARRIVED && self.damage.taken == 0);
+		world.aircrafts[index].should_be_removed = true;
+		sim_advance(world, SIM_DT);
+		memory_reset_tmp();
+	}
+}
+
 TEST_SUITE_TWICE(test_assets_pilot_dogfight) {
 	TEST_NEEDS_ASSETS()
 
@@ -228,37 +261,40 @@ TEST_SUITE_TWICE(test_assets_pilot_dogfight_in_hills) {
 	mu_test(crashed <= 1); // a stall in a narrow valley may end there
 }
 
-// what the scenery sends to fly around lives, and moves
+// what the scenery sends to fly around lives, and moves. In the second one a YS-11 has two runways to take off from, and trees around the way to the other one
 TEST_SUITE_TWICE(test_assets_pilot_traffic) {
 	TEST_NEEDS_ASSETS()
 
-	World world {};
-	_init(world);
-	world.ground_obj_templates = ground_obj_templates_from_dir(assets_path("ground"));
-	const auto sceneries = scenery_templates_from_dir(assets_path("scenery"));
-	const auto it = sceneries.find("AOMORI");
-	if (it == sceneries.end()) {
-		TEST_SKIP("no AOMORI")
-	}
-	world.scenery = scenery_new(it->second);
-	world.settings.traffic = true;
-	sim_advance(world, 2 * SIM_DT);
-	mu_test(world.aircrafts.size() > 2);
+	for (const auto* name : {"AOMORI", "NORTH_KYUSYU"}) {
+		World world {};
+		_init(world);
+		world.ground_obj_templates = ground_obj_templates_from_dir(assets_path("ground"));
+		const auto sceneries = scenery_templates_from_dir(assets_path("scenery"));
+		const auto it = sceneries.find(name);
+		if (it == sceneries.end()) {
+			TEST_SKIP("a scenery is missing")
+		}
+		world.scenery = scenery_new(it->second);
+		world.settings.traffic = true;
+		sim_advance(world, 2 * SIM_DT);
+		mu_test(world.aircrafts.size() > 2);
 
-	int flew = 0;
-	mu::Vec<bool> was_in_air(world.aircrafts.size());
-	for (int i = 0; i < 300; i++) {
-		sim_advance(world, 1);
-		for (int k = 1; k < (int) world.aircrafts.size(); k++) {
-			const auto& traffic = world.aircrafts[k];
-			mu_assert(!traffic.damage.destroyed);
-			if (!was_in_air[k] && !aircraft_on_ground(traffic) && glm::length(traffic.velocity) > 40) {
-				was_in_air[k] = true;
-				flew++;
+		int flew = 0;
+		mu::Vec<bool> was_in_air(world.aircrafts.size());
+		for (int i = 0; i < 300; i++) {
+			sim_advance(world, 1);
+			for (int k = 1; k < (int) world.aircrafts.size(); k++) {
+				const auto& traffic = world.aircrafts[k];
+				mu_assert(!traffic.damage.destroyed);
+				if (!was_in_air[k] && !aircraft_on_ground(traffic) && glm::length(traffic.velocity) > 40) {
+					was_in_air[k] = true;
+					flew++;
+				}
 			}
 		}
+		mu_test(flew >= 2);
+		memory_reset_tmp();
 	}
-	mu_test(flew >= 2);
 }
 
 // Gusts of 5 m/s stall nobody who turns around and around.
