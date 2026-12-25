@@ -5,6 +5,9 @@
 
 #include "config.h"
 #include "parser.h"
+#ifdef __EMSCRIPTEN__
+	#include "web.h"
+#endif
 
 ///////////////////////////// files /////////////////////////////
 
@@ -113,6 +116,7 @@ static const SettingInfo SETTINGS[] = {
 	{"radar_altitude_min",  PLACE(hud.radar_altitude_min), 0, 1e5},
 
 	{"antialiasing",        PLACE(rendering.samples), 0, 16},
+	{"resolution",          PLACE(rendering.resolution), 0.5, 1},
 	{"detail",              PLACE(rendering.detail), 0, 2},
 	{"shadows",             PLACE(rendering.shadows)},
 	{"clouds",              PLACE(rendering.clouds)},
@@ -324,6 +328,11 @@ void config_load(World& world) {
 		const auto path = assets_path(name);
 		settings_from_ysflight_cfg(world.settings, config_read_file(path), path);
 	}
+#ifdef __EMSCRIPTEN__
+	if (const auto pixels = web_phone_pixels(); pixels.x > 0) {
+		settings_for_phone(world.settings, pixels); // settings.cfg has all of these, so it wins
+	}
+#endif
 	const auto path = config_path(world, "settings.cfg");
 	settings_from_str(world.settings, config_read_file(path), path);
 }
@@ -333,7 +342,11 @@ mu::Str config_save(World& world) {
 	if (path.empty()) {
 		return {};
 	}
-	const auto content = settings_to_str(net_settings_of_user(world));
+	auto settings = net_settings_of_user(world);
+#ifdef __EMSCRIPTEN__
+	settings.fullscreen = web_wants_fullscreen(settings.fullscreen);
+#endif
+	const auto content = settings_to_str(settings);
 	return content == config_read_file(path) ? mu::Str() : config_write_file(path, content);
 }
 
@@ -344,4 +357,13 @@ void settings_set_graphics(Settings& self, GraphicsQuality quality) {
 	rendering.shadows = rendering.fog_enabled = true;
 	rendering.clouds = true;
 	rendering.models = quality == GraphicsQuality::HIGH ? 1 : 0;
+}
+
+void settings_for_phone(Settings& self, glm::ivec2 pixels) {
+	constexpr float HEIGHT = 700; // fewer and the numbers of the HUD can't be read
+	settings_set_graphics(self, GraphicsQuality::LOW);
+	self.rendering.samples = 0;
+	self.rendering.resolution = glm::clamp(HEIGHT / std::max(std::min(pixels.x, pixels.y), 1), 0.5f, 1.0f);
+	self.ui_scale = 1.6f; // a finger has to hit the buttons
+	self.fullscreen = true;
 }

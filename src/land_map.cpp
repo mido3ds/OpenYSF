@@ -179,9 +179,14 @@ static void _cells_make(LandMap& self, const mu::Vec<LandTriangle>& stays, const
 	const Grid grid { self.corner, self.spacing, self.size };
 
 	mu::Vec<uint16_t> to_stays, to_clear;
+#ifdef __EMSCRIPTEN__ // has no threads
+	to_stays = _steps_to(grid, stays);
+	to_clear = _steps_to(grid, clear);
+#else
 	std::thread other([&] { to_stays = _steps_to(grid, stays); });
 	to_clear = _steps_to(grid, clear);
 	other.join();
+#endif
 
 	self.cells.assign(to_clear.size(), LandMap::Cell { .allowed = uint8_t(is_fertile_around ? 255 : 0) });
 	for (const auto& [t, is_fertile] : land) {
@@ -216,6 +221,23 @@ static float _cells_at(const LandMap& self, glm::vec2 at, uint8_t LandMap::Cell:
 glm::vec2 land_map_in_file(const LandMap& self, glm::vec2 at) {
 	const float strength = std::abs(at.x) < FAR && std::abs(at.y) < FAR ? _cells_at(self, at, &LandMap::Cell::bend) : 0;
 	return strength == 0 ? at : at + terrain_coast_bend(at) * strength;
+}
+
+bool land_map_shows_water(const LandMap& self, glm::vec2 in_file) {
+	const auto has = [&](const LandTriangle& t) {
+		return in_file.x >= std::min({t.a.x, t.b.x, t.c.x}) && in_file.x <= std::max({t.a.x, t.b.x, t.c.x}) && land_triangle_distance(t, in_file) == 0;
+	};
+	if (self.version == 0 || std::any_of(self.paved.begin(), self.paved.end(), has)) {
+		return false;
+	}
+	const auto top = std::find_if(self.shapes.rbegin(), self.shapes.rend(), [&](const LandMap::Shape& shape) { return has(shape.triangle); });
+	if (top == self.shapes.rend()) {
+		return self.around.color.a == 0;
+	}
+	const auto cross = [](glm::vec2 p, glm::vec2 q) { return p.x * q.y - p.y * q.x; };
+	const auto a = top->triangle.a - in_file, b = top->triangle.b - in_file, c = top->triangle.c - in_file;
+	const glm::vec3 parts {cross(b, c), cross(c, a), cross(a, b)}; // of each corner, all together are the area
+	return glm::dot(parts, top->land) / (parts.x + parts.y + parts.z) < 0.5f;
 }
 
 float land_map_allowed(const LandMap& self, glm::vec2 in_file) {
@@ -381,7 +403,6 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 	mu::Vec<LandMap::Vertex> vertices(mu::memory::tmp()), mountains(mu::memory::tmp());
 	mu::Vec<LandTriangle> stays(mu::memory::tmp()), built(mu::memory::tmp()), clear(mu::memory::tmp()); // see _cells_make()
 	mu::Vec<ColoredTriangle> land(mu::memory::tmp());
-	mu::Vec<LandTriangle> paved(mu::memory::tmp()); // of pictures, that came until now
 
 	// as fine as a buffer can hold it
 	constexpr float TERRAIN_SQUARES_MAX = 1 << 20;
@@ -433,7 +454,7 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 							break;
 						}
 						const auto min = triangle.min(), max = triangle.max();
-						is_built = is_built || std::any_of(paved.begin(), paved.end(), [&](const LandTriangle& other) {
+						is_built = is_built || std::any_of(self.paved.begin(), self.paved.end(), [&](const LandTriangle& other) {
 							const auto other_min = other.min(), other_max = other.max();
 							return other_min.x < max.x && other_max.x > min.x && other_min.y < max.y && other_max.y > min.y && land_triangles_overlap(triangle, other);
 						});
@@ -456,15 +477,16 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 						vertices.push_back(vertex);
 					}
 					const bool is_fertile = terrain_is_fertile(sides[1 - land_side].color.a == 1 ? 0.5f * (colors[0] + colors[1]) : colors[land_side]);
-					for (const auto& triangle : triangles) {
-						self.shapes.push_back({triangle, is_land});
-						land.push_back({triangle, is_fertile});
+					for (size_t i = 0; i < triangles.size(); i++) {
+						const auto share = [&](size_t corner) { return sides[SIDE[(i * 3 + corner) % 6]].color.a; };
+						self.shapes.push_back({triangles[i], is_land, {share(0), share(1), share(2)}});
+						land.push_back({triangles[i], is_fertile});
 					}
 				}
 				if (is_built) {
 					built.insert(built.end(), triangles.begin(), triangles.end());
 					if (!is_points) {
-						paved.insert(paved.end(), triangles.begin(), triangles.end());
+						self.paved.insert(self.paved.end(), triangles.begin(), triangles.end());
 					}
 				}
 			}

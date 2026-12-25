@@ -6,7 +6,7 @@ OpenYSF is a YS Flight Simulator clone in C++: a static library with all the cod
 - Reads native YS formats: `.fld` (terrain), `.stp` (starts), `.dat` (params), `.dnm` (model), `.srf` (mesh), `.yfs` (missions)
 - Implements full flight model (lift/drag/thrust/weight), CLA/STA animation, scenery hierarchy
 - "Realistic flight" (on by default, `docs/realism.md`): corrected numbers of the aircraft and what no file says, stall, spin, wind, propellers, rotors. Off is the flight by the original numbers, to the last bit
-- Stack: SDL 3 with SDL_GPU (Metal, Vulkan) + ImGui + ImPlot + FreeType + glm + mu (custom util lib)
+- Stack: SDL 3 with SDL_GPU (Metal, Vulkan), or WebGL 2 in browsers by Emscripten + ImGui + ImPlot + FreeType + glm + mu (custom util lib)
 - Main contributor: Mahmoud Adas.
 
 ## Golden Rule: Assets Are Read-Only
@@ -102,6 +102,10 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/dat.{h,cpp}`, `src/stp.{h,cpp}`, `src/templates.{h,cpp}` | `.dat`, `.stp`, `.lst` |
 | `src/parser.{h,cpp}` | Generic text parser (str, pos, line): accept/peek/expect/panic |
 | `src/math.{h,cpp}`, `src/gpu.{h,cpp}` | Geometry and flight math, the layer over SDL_GPU |
+| `src/gpu_webgl.cpp` | `gpu.h` by WebGL 2, in place of `gpu.cpp` in a browser build |
+| `src/web.{h,cpp}` | Between the game and the page: begins it when all shaders are ready, and what `page.js` and `touch.js` call |
+| `src/web/` | The page: `page.js` loads the game, saves, full screen, `?control` and `?fps`, `touch.js` the controls on a touch screen and the keyboard of a phone |
+| `tools/web_serve.py` | Serves the page to phones in the same network |
 | `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
 | `src/memory.h` | `memory_reset_tmp()` and `arena_reset()`, which free, see Contracts |
 | `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |
@@ -137,6 +141,9 @@ Build:
   ctest --test-dir build -j4
 ```
 
+For browsers `emcmake cmake -S. -Bbuild-web -DCMAKE_BUILD_TYPE=Release` makes `bin/Release/open-ysf.html` with the files of `OPENYSF_ASSETS_DIR` in it, never commit or publish
+that directory. Later `cmake --build build-web` is enough. Files of `src/web` are copied by the build.
+
 `-DOPENYSF_PEDANTIC_BUILD=ON` shows warnings of our own code, there should be none. Sanitizers, with the check of alignment off because of
 the arena of mu (see Known problems), about 3 times slower:
 ```
@@ -144,6 +151,7 @@ FLAGS="-fsanitize=address,undefined -fno-sanitize=alignment -fno-omit-frame-poin
 cmake -S. -Bbuild-san -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$FLAGS"
 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build-san -j4
 ```
+`e2e_test_start` fails there now and then, because the sanitizer keeps what was freed. `ASAN_OPTIONS=quarantine_size_mb=1` shows if it's only that.
 
 The YSFLIGHT files are found by `--assets`, then the environment variable `OPENYSF_ASSETS_DIR`, then the
 CMake option of the same name (default `<repo>/assets`). In code use `assets_path("aircraft")`, never a literal path.
@@ -198,6 +206,11 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
   `OPENYSF_FUZZ_DIR=<assets>` takes a copy of the original files. Run them with sanitizers after a change of a parser:
   `OPENYSF_FUZZ=50 open-ysf-tests test_fuzz`. A crash leaves the files that made it in a temporary directory.
 - `mu_assert()` does nothing in a Release build, but it does in tests.
+- `ctest --test-dir build-web -j3` runs the suites that a browser build can have: most in node, those with pictures (`tests/web_run.py`) and some e2e files in a hidden Chrome.
+  `OPENYSF_WEB=$PWD/build-web/bin/Release/open-ysf.html python3 tests/e2e/test_rendering.py` runs an e2e file there, by `tests/e2e/web_game.py`. With `OPENYSF_DEPTH=slow` it
+  draws as browsers without `EXT_clip_control`. `test_web.py` has what only a page has: touch, saves, full screen, lost graphics.
+  A page has `realism/` in it (`--embed-file` in CMakeLists.txt), and `?realistic=0` is `--realistic 0` for tests.
+- Hidden Chrome refuses full screen and has no real fingers, so tests of these replace what the browser does. Try both on a phone after a change.
 - Never commit an original file, or a part or a screenshot of one.
 
 ## Control protocol
@@ -222,7 +235,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `set settings.collision 0` turns all of them off.
 - `state` has `instruments`: what the player reads on the HUD and the panel, in kt, ft and nautical miles, the stations, messages and
   the radar. `message <text>` shows a line to the player. `menu` is the title and the rows of the menu that is open.
-- `menu open <screen>`, `menu press <label>` and `menu set <label> <value>` use the menus, `menu` alone shows them: the screen, and kind,
+- `menu open <screen>`, `menu press <label>` and `menu set <label> <value>` use the menus, `menu` alone shows them: the screen, what went wrong (`error`), and kind,
   label, value, `enabled` and `focused` of each widget. A controlled game begins in a flight without them, and Escape opens the pause
   only after a script has opened one. `key` moves the focus as it does for a player, step twice before the next `menu`.
 - Without the environment variable `OPENYSF_CONFIG_DIR` headless and controlled games neither read nor write files of the user. Tests
@@ -260,7 +273,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 ## Contracts between domains
 - **Realistic flight**: `Settings::realistic_flight` is what the user wants, `World::is_realistic` what this flight has. Only `sys::scenery_update()` sets it, when a scenery is loaded, and a client takes it from the server. Physics and
   whoever has an aircraft read `Aircraft::is_realistic`, all else the one of the world. What is new in the flight model or in what pilots do asks for it, because with the switch off no number may change. The `.dat` of an aircraft comes from
-  `aircraft_dat(template, is_realistic)` and never from `datmap_from_dat_file()`. If the value changes, aircraft that outlive the scenery are loaded again and keep their damage. Behind the menus `_demo_update()` loads the scenery again when the user changes the switch, else the page "Loading" would show another aircraft than he gets.
+  `aircraft_dat(template, is_realistic)` and never from `datmap_from_dat_file()`. If the value changes, aircraft that outlive the scenery are loaded again, keep their damage and stay the wrecks that they are. Behind the menus `_demo_update()` loads the scenery again when the user changes the switch, else the page "Loading" would show another aircraft than he gets.
   A number of our files needs a source, and one that has none is guessed and gets a `shortcut:` comment. Read `docs/realism.md` before you change anything of it.
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay, doors) and of `Aircraft::turrets`. Physics, animation and
@@ -343,7 +356,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   (`Aircraft::trims_itself`), and so does `set aircraft.trim`. Pilots and other aircraft don't have it. In a realistic flight it goes to the middle while the wings are stalled, else it would hold the spin, and
   asks for `aircraft_trim_aoa_max()` at most.
 - **Capabilities**: `Aircraft::has` is what the `.dat` file says that the aircraft has. `aircraft_controls_limit` takes back
-  the commands to the rest in every step, so pilots don't have to ask.
+  the commands to the rest in every step, so pilots don't have to ask. It also keeps the gear down that the aircraft stands on.
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
   taxiway or airport). Nothing else may assume a flat ground at y=0. Aircraft use `world_surface_at(world, pos)`, which adds the
   decks of ships, bridges and islands (`CARRIER` in the `.dat`).
@@ -355,7 +368,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   0 isn't there: the picture cuts it off, and `scenery_surface_at` finds the ground at 0. Only a terrain at sea level has such feet.
 - **Coasts** are bent by `coast_bend()` of `src/shaders/terrain.h`, up to some hundred metres, but not within 20 m of anything that somebody has built,
   a start or a mountain, and little up to 700 m (`LandMap::Cell::bend`). What a mission places doesn't count (`Field::gobs_of_scenery`), others may not have it. `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
-  C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file.
+  C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file:
+  what one sees as water is water (`land_map_shows_water()`), also where a file has no `DEFAREA` (NAHA_AIRPORT) or an `AREA LAND` that goes out to the sea (HAWAII).
 - **Trees and villages** are in no file, and as solid as they look: aircraft and `World::vehicle` crash into them (`DamageCause::TREE`, `HOUSE`), weapons,
   gunners and cameras don't see them. They follow only from the scenery and `Nature::clearings`, never from settings, so they are the same for everybody
   in a network game. `nature_chunk()` makes the trees of a square when somebody asks. Whoever puts something on the ground doesn't have to care:
@@ -368,7 +382,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. `Face::is_glass` is guessed
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
-  moon, whatever `GNDSPECULAR` and `SPEC` of the file say.
+  moon, whatever `GNDSPECULAR` and `SPEC` of the file say. It's in the picture before all else and has no depth, so what is below its surface is drawn over
+  it, as faint as `seen_through_water()` of `meshes.frag` says. Whoever draws such a thing gives `canvas_add_mesh()` its `water_y`, only wrecks do.
 - **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
   sand, rock and snow. Pictures of files, and what `Primitive2D::is_land` is false for (roads, runways, paint), stay as they are.
   Its patterns repeat after a power of two of metres up to 16384, else they jump when `Frame::tile_origin` does.
@@ -390,6 +405,11 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
   `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it, loaded and on its wheels, so a
   frame may come before the next step. `Events::respawn` (Enter) does that to a destroyed player, also in a pause.
+- **Wrecks**: `crash.wreck` says how far one is, and only `damage.cpp` moves it on. What is hit in the air `FLIES` on, burning, until it touches something. At the
+  first touch of land, a tree, a house or a ground object it stops, nothing slides or bounces. In the air it then `FALLS` straight down (`aircraft_wreck_stop()`),
+  to the ground beside a building, or to the roof if that is below its middle (`_roof_below()`). There it `LIES`, and falls over in place. In water it is `IN_WATER`
+  and sinks until all of it is `WRECK_DEPTH` below the surface. There is no explosion and no fire in water, `damage_is_in_water()` tells effects and sounds.
+  Every computer moves the wrecks of others by itself.
 - **g limit**: `crash.load_max` and `load_min` are what the wings break at, `LOAD_BREAKS` times what `CATEGORY` allows. The stick
   can't ask for more than what is allowed, only a gust or a collision can. The speed that breaks it is a Mach number in a realistic flight, so it's another one at each altitude.
 - **Weapons**: `src/weapons.h` is the whole interface. Who controls an aircraft sets `trigger`, `trigger_gun`, `trigger_smoke` and
@@ -458,6 +478,15 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   What is drawn once and stays (`_view_begin`) needs a `gpu_frame_split()` after it. Vertices of one frame go by `gpu_stream()`, and nobody waits for the GPU but `gpu_wait()`. Without a device buffers and textures are empty, and
   the simulation runs. A debug build panics at any mistake that SDL finds. Nothing is culled, some shipped models are open. A shader
   always gets a texture, `Canvas::white_texture` if there is none.
+- **WebGL**: `gpu.h` means the same in both files: the first row of a picture is the upper one, depth goes from 0 to 1. `tools/shaders` changes the GLSL for that. Nothing in a frame may ask
+  WebGL for something (`getParameter`, `getError`), the page stands still until the GPU has caught up, and sound cracks. All corners of a triangle have the same `flat` values, and
+  the first corner gives them. Shaders that belong together are in `PROGRAMS` of `web.cpp`, else the first picture with them comes late and a test fails.
+- **Page**: the browser calls the game for each picture, so nothing may wait or loop until something happens. There are no threads, sockets or `--dedicated`. `game_free()` never runs, so what has to be
+  kept is saved before, by `web_hidden()` too. `/config` is what the browser keeps, all other files are only in memory.
+  Two pages may be open at once: `saves_load()` only deletes what this one has seen.
+- **Touch**: buttons of `index.html` have the name of a function of `ctlassign.cfg` (`data-function`), or a key that nobody can change (`data-key`). They call
+  `input_function_press()` and `input_function_axis()`, which work beside the assigned keys. `input_release_all()` lets go of them. A control that gets hidden lets go before that. What they show comes from `web_state()`. `Input::uses_touch` leaves the
+  mouse free, and the mouse that browsers make of fingers is only for the menus. Menus scroll by a dragged finger, but a slider or a field to type in keeps it (`ShellUi::finger`).
 - **Input**: `sys::events_collect` only reads the SDL event queue, never `SDL_GetKeyboardState()`, `SDL_GetMouseState()` and
   friends, otherwise scripts can't control it. It never compares a key to do something in the game: that is a function in
   `BUTTON_FUNCTIONS` or `AXIS_FUNCTIONS`. To implement one that has no event yet, add a member to `Events` and put it there,
@@ -476,6 +505,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Sound**: only `sounds.cpp` plays something, once after each `sim_advance`, and it only reads. To add a sound for something that
   happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
   anymore, so nobody has to stop it. The rumble before a stall and in a vortex ring follows from `forces.buffet`. There may be no audio device or no file in `sound/`, then everything else works.
+  Nothing is heard behind the main menu (`shell_shows_demo()`).
 - **Network**: whoever flies an aircraft simulates it, the server does all the rest and decides what weapons hit. `Aircraft::is_remote`
   is flown by another computer: only `net_aircraft_advance` moves it, and pilots, gunners and crashes leave it alone. `net_may_damage`
   is asked by `aircraft_damage` and `ground_obj_damage`, so callers don't have to. Nobody has to tell the network anything: after each
@@ -488,6 +518,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Views**: `Camera::aircraft` is the player and nothing else, `camera_viewed_aircraft()` is what the picture is about, and
   `camera_shows_hud()` and `camera_eye_in_cockpit()` say what belongs in it. Never compare `Camera::mode` for that. Everything
   that `*_prepare_render` does may happen twice in a frame, the second time with the camera of the sub window in `World::camera`.
+  When the player crashes `_crash_view_update()` changes to `FixedAngle` and turns it, until the user chooses another view. After a respawn the view of before is back.
 - **Files of the user**: a malformed one logs a warning and is skipped, at most the object that needs it is missing. Read them by
   `file_read()`, `parser_from_file()` and `dir_files()` inside `parser_try()`, because `mu::file_content_str()` and
   `mu::dir_list_files_with()` end the program when they can't read something. Numbers may be anything that a float can be: physics stops an
@@ -859,7 +890,7 @@ Canvas {
 ### Canvas Draw Call Types
 | Type | Fields | Purpose |
 |------|--------|---------|
-| `canvas_add_mesh()` | Mesh, matrix around the camera, kind | Opaque faces, transparent faces and lights of a mesh |
+| `canvas_add_mesh()` | Mesh, matrix around the camera, kind, brightness, height of the ground and of the water | Opaque faces, transparent faces and lights of a mesh |
 | `canvas::Mesh` | buf, buf_len, model (around the camera), texture, brightness, colors by height | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
 | `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail |
@@ -883,9 +914,9 @@ CameraMode, keys are the default ones of BUTTON_FUNCTIONS:
   Cockpit       F1  eye of the pilot (COCKPITP), draws cockpit_model of this aircraft in place of its model
   EXCAMERA      F1  cameras of the .dat file, Camera::camera_index
   BombingAim    F1  after them, as long as there are bombs without high drag
-  Chase         F2  behind the player, level
-  FixedPoint    F2  the player flies by
-  VariablePoint F2  same, but the camera goes ahead whenever it has passed
+  Chase         F2  behind the tail of the player, turns with the aircraft a moment later. U, M, H and K turn it, F2 brings it back
+  FixedPoint    Shift+F2  the player flies by
+  VariablePoint Shift+F2  same, but the camera goes ahead whenever it has passed
   Computer      F3  from another aircraft (view_target) to the player
   Weapon        F4  behind what the player fired last, stays where that hit something
   Orbit         F7  around the aircraft and turns with it, U, M, H and K turn it
@@ -894,6 +925,7 @@ CameraMode, keys are the default ones of BUTTON_FUNCTIONS:
   Observer      F10 stands where the last view was, stick, trigger and SELECTWEAPON fly it and not the aircraft
 Without a player the camera flies by W, A, S, D, and the right mouse button turns it.
 ```
+Orbit and FixedAngle begin behind the tail and `CAMERA_ABOVE_TAIL` above it, whenever one comes to them from another view.
 F9 chooses `Camera::view_target` of Orbit, FixedAngle, Tower, ILS and Computer. Shift cycles F3, F8 and F9 backward.
 Zoom moves Orbit, Chase and FixedAngle (`Camera::zoom_multiplier`). The others stay where they are and magnify the picture, each mode
 by its own `Camera::zoom_steps`. The view from the cockpit shakes by `forces.buffet`, others never do. `_place()` is the only place that keeps cameras above the ground or a deck, for all modes.
@@ -966,13 +998,12 @@ src/gpu.h:
 - `mu::memory::Arena` ignores alignment, which is undefined behaviour (UBSan reports it) but works on x86-64 and arm64.
   It needs a fix in mu, until then sanitizers leave out the check of alignment.
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
-- Where the areas (`PST`) and the pictures of a file disagree one can stand on what looks like water, most in HAWAII.
 - How much forest there is, how high trees are, and all of the villages is invented.
 - Lamps and transparent faces throw no shadows. What is glass, how much paint shines and how dirty buildings are is guessed.
 - How big clouds are and how they look is guessed, files only have their altitudes. One sees through them only as a whole: what is behind some of a cloud and
   in front of the rest is hidden by a share that follows from the mean distance.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the
-  ground, and wrecks are the same model, burnt and crushed.
+  ground, and wrecks are the same model, burnt and crushed. How fast and how deep they sink is guessed too, no file knows the depth of water.
 - `GNDSPECULAR` and `SPEC` are read and not used, because all water mirrors the sun. How high waves are, how deep water is and how wide beaches are is guessed.
 - The sub window shows coasts by the map around the big picture, so they are less exact far away from there.
 - Only the wheels of an aircraft, its middle and one point at the end without a wheel push it away from the ground. Its collision
@@ -1012,4 +1043,6 @@ src/gpu.h:
   later.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
+- In a browser: sound is mixed between two pictures and comes 85 to 170 ms late, because a page without https has no other thread for it. The debug windows are of no use on a phone.
+  The first visit compiles the shaders for some seconds.
 - The menus have one language, and no map to choose a start position from.

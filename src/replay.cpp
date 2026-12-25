@@ -43,7 +43,7 @@ static ReplayAircraft _state_of(const World& world, const Aircraft& self) {
 	_turrets_store(self.turrets, out.turrets);
 	out.burning = self.effects.burning;
 	out.gun_rounds = self.weapons.gun_rounds;
-	out.is_in_water = self.effects.is_in_water;
+	out.wreck = self.crash.wreck;
 	out.smoke_on = self.weapons.smoke_on;
 	out.visible = self.visible;
 	return out;
@@ -69,7 +69,7 @@ static void _apply(const World& world, const ReplayAircraft& state, Aircraft& se
 	_turrets_apply(state.turrets, self.turrets);
 	self.effects.burning = state.burning;
 	self.weapons.gun_rounds = state.gun_rounds;
-	self.effects.is_in_water = state.is_in_water;
+	self.crash.wreck = state.wreck;
 	self.weapons.smoke_on = state.smoke_on;
 	self.visible = state.visible;
 	self.current_aabb = aabb_transform(self.initial_aabb, aircraft_transformation(self));

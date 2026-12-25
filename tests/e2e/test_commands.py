@@ -29,15 +29,15 @@ class Commands(unittest.TestCase):
         self.assertAlmostEqual(self.game.step(10, 0.1)["time"] - before["time"], 2)
 
     def test_one_shot_key(self):
-        self.assertEqual(self.plane()["controls"]["gear"], {"command": 1, "actual": 1})
-        self.game.key("press", "G")
+        self.assertEqual(self.plane()["controls"]["flap"], {"command": 0, "actual": 0})
+        self.game.key("press", "F")
         self.game.step(30)
-        gear = self.plane()["controls"]["gear"]
-        self.assertEqual(gear["command"], 0)
-        self.assertTrue(0 < gear["actual"] < 1)
-        self.game.key("press", "g")  # names ignore case
+        flap = self.plane()["controls"]["flap"]
+        self.assertEqual(flap["command"], 1)
+        self.assertTrue(0 < flap["actual"] < 1)
+        self.game.key("press", "f")  # names ignore case
         self.game.step(600)
-        self.assertEqual(self.plane()["controls"]["gear"], {"command": 1, "actual": 1})
+        self.assertEqual(self.plane()["controls"]["flap"], {"command": 0, "actual": 0})
 
     def test_held_key(self):
         def throttle():
@@ -82,7 +82,7 @@ class Commands(unittest.TestCase):
             return self.plane()["controls"][name]["command"]
 
         for key, name, expected in (
-            ("G", "gear", 0), ("G", "gear", 1),
+            ("G", "gear", 1),  # it stands on it, test_systems.py has a plane in the air
             ("F", "flap", 1), ("F", "flap", 0), ("S", "flap", 0.25), ("S", "flap", 0.5), ("W", "flap", 0.25), ("W", "flap", 0), ("W", "flap", 0),
             # its .dat file says nothing about these, test_systems.py has a plane with all of them
             ("1", "bomb_bay", 0), (".", "reverser", 0), ("PageDown", "nozzle", 0),
@@ -154,13 +154,20 @@ class Commands(unittest.TestCase):
         self.assertEqual(camera(), ("orbit", -1))
         for key, expected in (
             ("F1", ("cockpit", -1)), ("F1", ("external", 0)), ("F1", ("cockpit", -1)),  # it has one external camera
-            ("F2", ("chase", -1)), ("F2", ("fixed-point", -1)), ("F2", ("variable-point", -1)), ("F2", ("chase", -1)),
+            ("F2", ("chase", -1)), ("F2", ("chase", -1)),
             ("F7", ("orbit", -1)), ("F7", ("fixed-angle", -1)), ("F7", ("orbit", -1)),
             ("F3", ("orbit", -1)), ("F9", ("orbit", -1)),  # there is no other aircraft
             ("F8", ("tower", 0)), ("F8", ("orbit", -1)), ("F8", ("tower", 0)), ("F10", ("observer", -1)), ("F1", ("cockpit", -1)),
         ):
             self.game.key("press", key)
             self.assertEqual(camera(), expected, key)
+        self.game.key("down", "Left Shift")
+        for expected in ("fixed-point", "variable-point", "fixed-point"):
+            self.game.key("press", "F2")
+            self.assertEqual(camera(), (expected, -1))
+        self.game.key("up", "Left Shift")
+        self.game.key("press", "F2")
+        self.assertEqual(camera(), ("chase", -1))
         for mode, index in (("orbit", -1), ("chase", -1), ("cockpit", -1), ("tower", 0), ("external", 0)):
             self.game.command("camera", mode)
             self.assertEqual(camera(), (mode, index))
@@ -229,9 +236,9 @@ class Commands(unittest.TestCase):
 
         # keys go to the player only
         self.game.command("player", 1)
-        self.game.key("press", "G")
+        self.game.key("press", "F")
         self.game.step()
-        self.assertEqual([a["controls"]["gear"]["command"] for a in self.game.state()["aircraft"]], [1, 0, 1])
+        self.assertEqual([a["controls"]["flap"]["command"] for a in self.game.state()["aircraft"]], [0, 1, 0])
 
         self.game.command("remove", 0)
         state = self.game.state()

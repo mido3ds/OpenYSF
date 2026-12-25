@@ -31,6 +31,8 @@ static bool _system_init() {
 #ifdef OS_WINDOWS
 	static const bool ok = [] { WSADATA data; return WSAStartup(MAKEWORD(2, 2), &data) == 0; }(); // until the program ends
 	return ok;
+#elif defined(__EMSCRIPTEN__)
+	return false; // it only pretends to have sockets, and can't look for names in another thread
 #else
 	return true;
 #endif
@@ -79,7 +81,11 @@ bool net_host_parse(mu::StrView str, mu::Str& host, uint16_t& port) {
 
 mu::Str net_socket_open(NetSocket& self, const NetAddress& address) {
 	if (!_system_init()) {
+#ifdef __EMSCRIPTEN__
+		return "a browser can't play with others";
+#else
 		return "this computer has no network";
+#endif
 	}
 	const auto handle = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 #ifdef OS_WINDOWS

@@ -2,7 +2,11 @@
 
 #include <imgui.h>
 #include <backends/imgui_impl_sdl3.h>
-#include <backends/imgui_impl_sdlgpu3.h>
+#ifdef __EMSCRIPTEN__
+	#include <backends/imgui_impl_opengl3.h>
+#else
+	#include <backends/imgui_impl_sdlgpu3.h>
+#endif
 #include <implot.h>
 
 #include "math.h"

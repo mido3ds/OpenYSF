@@ -290,6 +290,11 @@ GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 		}
 	}
 
+	// naha.fld, newta.fld and yamoto.fld have a sea and no word about it, and in others the land goes on where one sees water
+	if (out.area != AreaKind::WATER && out.region == FieldID::NONE && land_map_shows_water(self.land_map, land_map_in_file(self.land_map, {x, z}))) {
+		out.area = AreaKind::WATER;
+	}
+
 	// the highest one, they may overlap
 	// shortcut: a terrain that has a pitch or a bank is solid as if it was level, intersect its triangles with
 	// the vertical line when a field has one, no original does
@@ -309,7 +314,6 @@ GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 			}
 		}
 	}
-
 	return out;
 }
 

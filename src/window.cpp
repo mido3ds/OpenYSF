@@ -4,6 +4,9 @@
 
 #include "gpu.h"
 #include "world.h"
+#ifdef __EMSCRIPTEN__
+	#include "web.h"
+#endif
 
 constexpr auto WND_TITLE        = "OpenYSF";
 constexpr glm::ivec2 WND_INIT_SIZE {1028, 680}, WND_MIN_SIZE {320, 240};
@@ -11,6 +14,10 @@ constexpr SDL_WindowFlags WND_FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIX
 
 // Not a panic, because a call stack doesn't help: this machine can't run the game.
 [[noreturn]] static void _exit_no_gpu(mu::StrView reason) {
+#ifdef __EMSCRIPTEN__
+	fmt::print(stderr, "OpenYSF can't run in this browser: {}\n", reason);
+	exit(1);
+#endif
 	fmt::print(stderr,
 		"OpenYSF needs a graphics card with Vulkan, or Metal on macOS, but there is none: {}\n"
 		"Without a display try `open-ysf --headless`, on Linux Mesa can draw without a graphics card (mesa-vulkan-drivers)\n",
@@ -20,11 +27,13 @@ constexpr SDL_WindowFlags WND_FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIX
 }
 
 glm::ivec2 window_drawable_size(const World& world) {
-	if (world.headless) {
-		return world.headless_size;
+	auto size = world.headless_size;
+	if (!world.headless) {
+		SDL_GetWindowSizeInPixels(world.sdl_window, &size.x, &size.y);
 	}
-	glm::ivec2 size;
-	SDL_GetWindowSizeInPixels(world.sdl_window, &size.x, &size.y);
+#ifdef __EMSCRIPTEN__
+	size = glm::round(glm::vec2(size) * world.settings.rendering.resolution); // gpu_show() makes it as big as the page
+#endif
 	return size;
 }
 
@@ -53,6 +62,19 @@ void window_remember(World& world) {
 	}
 }
 
+#ifdef __EMSCRIPTEN__
+void window_fullscreen_update(World& world) {
+	web_fullscreen(world.settings.fullscreen); // the page, because SDL would leave out all that is above the picture
+}
+
+bool window_has_fullscreen() {
+	return web_has_fullscreen();
+}
+#else
+bool window_has_fullscreen() {
+	return true;
+}
+
 void window_fullscreen_update(World& world) {
 	const bool is_full = SDL_GetWindowFlags(world.sdl_window) & SDL_WINDOW_FULLSCREEN;
 	if (world.headless || is_full == world.settings.fullscreen) {
@@ -64,6 +86,7 @@ void window_fullscreen_update(World& world) {
 	}
 	signal_fire(world.signals.wnd_configs_changed);
 }
+#endif
 
 static bool _video_init(bool headless) {
 	if (SDL_Init(SDL_INIT_VIDEO)) {
@@ -90,6 +113,13 @@ namespace sys {
 			mu::log_warning("no sound: {}", SDL_GetError());
 		}
 
+#ifdef __EMSCRIPTEN__
+		// as big as the page wants it (src/web/page.css), and it never asks for another size
+		world.sdl_window = SDL_CreateWindow(WND_TITLE, WND_INIT_SIZE.x, WND_INIT_SIZE.y, world.headless ? 0 : WND_FLAGS);
+		if (!world.sdl_window) {
+			_exit_no_gpu(SDL_GetError());
+		}
+#else
 		const auto& settings = world.settings;
 		const bool remembers = settings.remember_window && settings.window_size.x > 0 && settings.window_size.y > 0;
 		const auto size = remembers ? glm::max(settings.window_size, WND_MIN_SIZE) : WND_INIT_SIZE;
@@ -109,6 +139,7 @@ namespace sys {
 
 		SDL_SetWindowBordered(world.sdl_window, true);
 		SDL_SetWindowMinimumSize(world.sdl_window, WND_MIN_SIZE.x, WND_MIN_SIZE.y);
+#endif
 
 		// a headless game draws only to pictures of the size that it was asked for, the window isn't seen
 		if (const auto err = gpu_init(world.headless ? nullptr : world.sdl_window); !err.empty()) {

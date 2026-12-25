@@ -241,21 +241,21 @@ static void _show_damage(World& world, const DamageEvent& event) {
 
 	float radius = 5;
 	if (event.is_aircraft && event.index < (int) world.aircrafts.size()) {
-		auto& aircraft = world.aircrafts[event.index];
-		radius = clamp(aircraft.collision_model.radius * 0.6f, 4.0f, 20.0f);
-		aircraft.effects.is_in_water = altitude < radius && _is_water(ground);
+		radius = clamp(world.aircrafts[event.index].collision_model.radius * 0.6f, 4.0f, 20.0f);
 	} else if (!event.is_aircraft && event.index < (int) world.ground_objs.size()) {
 		radius = clamp(world.ground_objs[event.index].collision_model.radius * 0.6f, 4.0f, 40.0f);
 	}
 
-	if (event.kind == DamageEventKind::DESTROYED) {
-		_add_explosion(world, event.position, event.velocity * 0.6f, radius, ground.y);
-	}
 	if (altitude < radius) {
 		_add_splash(world, {event.position.x, ground.y, event.position.z}, 1.5f * radius, _is_water(ground));
-		if (event.kind == DamageEventKind::WRECK_LANDED && !_is_water(ground)) {
-			_add_explosion(world, event.position, {}, 0.7f * radius, ground.y);
-		}
+	}
+	if (damage_is_in_water(world, event)) {
+		return;
+	}
+	if (event.kind == DamageEventKind::DESTROYED) {
+		_add_explosion(world, event.position, event.velocity * 0.6f, radius, ground.y);
+	} else {
+		_add_explosion(world, event.position, {}, 0.7f * radius, ground.y);
 	}
 }
 
@@ -364,9 +364,9 @@ static void _aircraft_burn(World& world, Aircraft& self, uint32_t phase) {
 	}
 
 	effects.burning += SIM_DT;
-	if (effects.is_in_water || effects.burning > BURNING_SECS) {
+	if (self.crash.wreck == Wreck::IN_WATER || effects.burning > BURNING_SECS) {
 		effects.fire_trail = 0;
-	} else if (self.crash.was_on_ground) {
+	} else if (self.crash.wreck == Wreck::LIES) {
 		effects.fire_trail = 0;
 		_add_fire(world, self.translation, radius, phase);
 	} else {

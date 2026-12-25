@@ -87,7 +87,7 @@ namespace canvas {
 
 		GpuTexture texture {}; // may be none
 		float brightness = 1;  // of its color, less if it's burnt
-		float gloss = 0, ground_y = 1e6f; // see MeshLook in uniforms.h
+		float gloss = 0, ground_y = 1e6f, water_y = 1e6f; // see MeshLook in uniforms.h
 
 		// the color by the height, where bottom and top differ
 		float gradient_bottom_y = 0, gradient_top_y = 0;
@@ -139,6 +139,7 @@ namespace canvas {
 		float brightness = 1;
 		float distance; // to the camera
 		bool is_inside; // of the cockpit
+		float water_y = 1e6f; // see MeshLook in uniforms.h
 	};
 
 	// what the sun doesn't shine through
@@ -404,8 +405,8 @@ enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, COCKPIT, SCENERY };
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
 // where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.
-// ground_y: around the camera, see MeshLook in uniforms.h
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f);
+// ground_y, water_y: around the camera, see MeshLook in uniforms.h
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f, float water_y = 1e6f);
 
 // Where the shadow of the box may be seen: a bit for each of Canvas::shadows.cascades, for canvas::Shadow. It may be far outside
 // of the picture itself.

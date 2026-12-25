@@ -4,6 +4,7 @@ Environment, set by ctest:
     OPENYSF_EXE    the game, build/bin/Debug/open-ysf if not set
     OPENYSF_SHARD  "2/4" runs the third of 4 parts of what shard() is given
     OPENYSF_REALISTIC  "1" flies with realistic flight, "0" as before if not set
+    OPENYSF_WEB    build-web/bin/Release/open-ysf.html, to test the game on that page
 """
 import os
 import struct
@@ -38,7 +39,10 @@ def _game(args=(), env=None, **kwargs):
 
 
 def fixture_game(args=(), **kwargs):
-    """the game with the made up data of tests/fixtures"""
+    """the game with the made up data of tests/fixtures, on a page if OPENYSF_WEB is one"""
+    if os.environ.get("OPENYSF_WEB"):
+        from web_game import WebGame
+        return WebGame(**{"assets": FIXTURES, "size": (320, 240), "args": args, "realistic": REALISTIC, **kwargs})
     return _game(args, **{"assets": FIXTURES, **kwargs})
 
 

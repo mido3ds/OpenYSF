@@ -740,6 +740,7 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.damage.taken = 0;
 	self.damage.destroyed = false;
 	self.damage.cause = DamageCause::NONE;
+	self.crash.wreck = Wreck::FLIES;
 
 	self.translation = start_info.position;
 	self.orientation = glm::quat_cast(transformation_matrix({}, start_info.attitude));
@@ -803,12 +804,14 @@ namespace sys {
 			if (self.should_be_loaded || is_of_other_flight) {
 				const bool goes_on = !self.should_be_loaded; // it only gets other numbers
 				const auto damage = self.damage;
+				const auto wreck = self.crash.wreck;
 				aircraft_unload(self);
 				aircraft_load(self, world.is_realistic);
 				if (goes_on) {
 					self.damage.taken = damage.taken;
 					self.damage.destroyed = damage.destroyed;
 					self.damage.cause = damage.cause;
+					self.crash.wreck = wreck;
 					self.pilot.fuel_capacity = 0; // he reads the numbers again
 				}
 				mu::log_debug("loaded '{}'", self.aircraft_template.short_name);

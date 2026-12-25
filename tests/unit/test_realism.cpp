@@ -73,6 +73,8 @@ TEST_SUITE(test_realism_nobody_is_repaired) {
 	const float cruise_speed = pilot.cruise_speed;
 	aircraft_damage(world, 1, 3, DamageCause::WEAPON, {}, 0);
 	aircraft_damage(world, 2, 1000, DamageCause::TREE, {}, 0);
+	mu_test(world.aircrafts[2].crash.wreck == Wreck::FALLS);
+	const glm::vec3 fell_from = world.aircrafts[2].translation;
 
 	world.settings.realistic_flight = true;
 	world.scenery.should_be_loaded = true;
@@ -82,6 +84,8 @@ TEST_SUITE(test_realism_nobody_is_repaired) {
 	mu_test(hit.taken == 3 && !hit.destroyed && hit.cause == DamageCause::WEAPON);
 	const auto& wreck = world.aircrafts[2].damage;
 	mu_test(wreck.taken == 1000 && wreck.destroyed && wreck.cause == DamageCause::TREE);
+	mu_test(world.aircrafts[2].crash.wreck == Wreck::FALLS); // it doesn't fly on
+	mu_test(world.aircrafts[2].translation.x == fell_from.x && world.aircrafts[2].translation.z == fell_from.z);
 	mu_test(pilot.landing_speed == 65 && pilot.cruise_speed != cruise_speed);
 	mu_test(pilot.order.task == PilotTask::HEADING && pilot.altitude == 2500 && pilot.speed == 160 && pilot.heading == 1);
 }
@@ -221,7 +225,7 @@ TEST_SUITE(test_realism_modes_and_demo) {
 
 TEST_SUITE(test_realism_mistakes) {
 	namespace fs = std::filesystem;
-	const auto dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-realism-{}", SDL_GetPerformanceCounter()).c_str();
+	const auto dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-realism-{}", test_unique_number()).c_str();
 	mu_defer(fs::remove_all(dir));
 	const auto write = [&](const char* name, mu::StrView content) {
 		fs::create_directories(dir / "aircraft");
@@ -310,7 +314,7 @@ TEST_SUITE(test_realism_files_of_the_repository) {
 static Aircraft& _flying_with(World& world, mu::StrView dat, mu::StrView lines) {
 	fixture_world_init(world);
 	world.camera.aircraft = nullptr;
-	const auto path = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-realism-{}.dat", SDL_GetPerformanceCounter()).c_str();
+	const auto path = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-realism-{}.dat", test_unique_number()).c_str();
 	mu_defer(std::filesystem::remove(path));
 	const auto content = mu::file_content_str(fixture_path(dat).c_str(), mu::memory::tmp()) + "\n" + mu::Str(lines) + "\n";
 	FILE* file = fopen(path.string().c_str(), "wb");

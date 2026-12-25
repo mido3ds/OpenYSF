@@ -91,12 +91,12 @@ class Mcp(unittest.TestCase):
             self.call("command", line=line)
         self.assertFalse(json.loads(self.call("state")["text"])["realistic"])
 
-        self.call("press_key", name="G")
+        self.call("press_key", name="F")
         self.call("press_key", name="Q", action="down")
         self.call("step", count=30)
         after = json.loads(self.call("state")["text"])
         self.assertAlmostEqual(after["time"] - state["time"], 0.5)
-        self.assertEqual(after["aircraft"][0]["controls"]["gear"]["command"], 0)
+        self.assertEqual(after["aircraft"][0]["controls"]["flap"]["command"], 1)
         self.assertGreater(after["aircraft"][0]["controls"]["throttle"], 0.3)
 
         self.assertEqual(json.loads(self.call("command", line="list starts")["text"]), {"names": ["PARKED"]})

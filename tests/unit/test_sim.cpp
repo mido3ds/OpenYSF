@@ -71,6 +71,8 @@ TEST_SUITE(test_sim_one_shot_events_handled_once) {
 	fixture_world_init(world);
 	sim_advance(world, SIM_DT);
 	const auto& controls = world.aircrafts[0].controls;
+	world.aircrafts[0].translation.y = -1000; // on the ground the gear stays down
+	sim_advance(world, SIM_DT);
 
 	// a frame shorter than a step doesn't lose the key press
 	world.events.landing_gear_toggle = true;

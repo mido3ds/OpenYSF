@@ -37,6 +37,11 @@ static bool _can_touch(const T& self) {
 	return self.visible && !self.damage.destroyed;
 }
 
+// it stops at the first building, tree or house on its way
+static bool _is_flying_wreck(const Aircraft& self) {
+	return self.visible && self.damage.destroyed && self.crash.wreck == Wreck::FLIES;
+}
+
 // how close the segment comes to the origin
 static float _distance_to_origin(const glm::vec3& from, const glm::vec3& to) {
 	const auto way = to - from;
@@ -92,8 +97,12 @@ static void _handle_collision(World& world, const Collision& collision) {
 	} else {
 		// shortcut: the ground object stays as it is, the manual only says what happens to aircraft
 		const auto& b = world.ground_objs[collision.other];
+		const bool was_wreck = a.damage.destroyed;
 		aircraft_damage(world, collision.aircraft, damage, DamageCause::GROUND_OBJECT, collision.point);
 		_aircraft_bounce(a, b.angles.front * b.speed);
+		if (was_wreck) {
+			aircraft_wreck_stop(a);
+		}
 	}
 }
 
@@ -169,12 +178,17 @@ static void _handle_nature(World& world) {
 	glm::vec3 point;
 	const auto cause_of = [](NatureKind kind) { return kind == NatureKind::TREE ? DamageCause::TREE : DamageCause::HOUSE; };
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
-		const auto& aircraft = world.aircrafts[i];
-		if (!_can_touch(aircraft) || aircraft.is_remote) {
+		auto& aircraft = world.aircrafts[i];
+		const bool is_wreck = _is_flying_wreck(aircraft);
+		if (!is_wreck && (!_can_touch(aircraft) || aircraft.is_remote)) {
 			continue;
 		}
 		const auto body = _body(aircraft);
-		if (const auto kind = nature_touched(world.scenery, *body.model, body.from, body.to, point); kind != NatureKind::NONE) {
+		if (const auto kind = nature_touched(world.scenery, *body.model, body.from, body.to, point); kind == NatureKind::NONE) {
+			continue;
+		} else if (is_wreck) {
+			aircraft_wreck_stop(aircraft);
+		} else {
 			aircraft_damage(world, i, aircraft.damage.strength + 1, cause_of(kind), point);
 		}
 	}
@@ -212,7 +226,8 @@ namespace sys {
 
 		const auto test = [&world](int i, const auto& other, bool other_is_aircraft, int j) {
 			const auto& aircraft = world.aircrafts[i];
-			if (!_can_touch(aircraft) || !_can_touch(other) || !_spheres_touch(aircraft, other)) {
+			const bool can_touch = _can_touch(aircraft) || (!other_is_aircraft && _is_flying_wreck(aircraft));
+			if (!can_touch || !_can_touch(other) || !_spheres_touch(aircraft, other)) {
 				return;
 			}
 			Collision collision { .aircraft = i, .other = j, .other_is_aircraft = other_is_aircraft };

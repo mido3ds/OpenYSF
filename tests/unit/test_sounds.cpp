@@ -287,6 +287,56 @@ TEST_SUITE(test_sounds_weapons) {
 	mu_test(_count_after_frame(world, "warning") == 0);
 }
 
+// nothing at all is heard behind the main menu, and everything in a flight
+TEST_SUITE(test_sounds_silent_behind_the_main_menu) {
+	World world {};
+	auto& plane = _sounds_world(world, 1);
+	plane.engine.speed_percent = 1;
+	plane.controls.afterburner = plane.has_afterburner = true;
+	plane.controls.flap.command = 1;
+	const auto count = [&] {
+		plane.controls.gear.command = 1 - plane.controls.gear.command;
+		message_show(world, "hello");
+		world.damage_events.push_back(DamageEvent { .kind = DamageEventKind::DESTROYED, .cause = DamageCause::WEAPON, .is_aircraft = true, .index = 1 });
+		_frame(world);
+		return _count(world, "engine9") + _count(world, "burner") + _count(world, "motor") + _count(world, "wind")
+			+ _count(world, "extendldg") + _count(world, "retractldg") + _count(world, "notice") + _count(world, "blast");
+	};
+	world.shell.screen = ShellScreen::MAIN;
+	mu_test(shell_shows_demo(world));
+	mu_test(count() == 0 && count() == 0);
+	mu_test(world.audio_device.mixer.voices.empty() && world.audio_device.mixer.volume == 0);
+
+	world.shell.screen = ShellScreen::NONE;
+	world.shell.in_flight = true;
+	mu_test(count() == 6); // the gear was never seen before
+	mu_test(count() == 7);
+	mu_test(world.audio_device.mixer.volume == world.settings.volume && world.settings.volume > 0);
+	world.shell.screen = ShellScreen::PAUSE;
+	_frame(world);
+	mu_test(world.audio_device.mixer.volume > 0);
+
+	// back to the menu
+	world.shell.screen = ShellScreen::MAIN;
+	world.shell.in_flight = false;
+	count();
+	mu_test(std::all_of(world.audio_device.mixer.voices.begin(), world.audio_device.mixer.voices.end(),
+		[](const auto& voice) { return voice.is_ending; }));
+	mu_test(world.audio_device.mixer.volume == 0);
+}
+
+// there is no fire that could explode
+TEST_SUITE(test_sounds_crash_in_water) {
+	World world {};
+	auto& plane = _sounds_world(world);
+	world.scenery.root_fld.default_area = AreaKind::WATER;
+	for (const auto cause : {DamageCause::GROUND, DamageCause::WEAPON}) {
+		world.damage_events.push_back(DamageEvent { .kind = DamageEventKind::DESTROYED, .cause = cause, .is_aircraft = true, .position = plane.translation });
+		_frame(world);
+		mu_test(_count(world, "blast") == (cause == DamageCause::WEAPON) && _count(world, "hit") == (cause == DamageCause::GROUND));
+	}
+}
+
 TEST_SUITE(test_sounds_wind) {
 	World world {};
 	auto& plane = _sounds_world(world);

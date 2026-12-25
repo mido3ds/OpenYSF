@@ -87,6 +87,11 @@ static int _last_weapon(const World& world, const Camera& self) {
 ///////////////////////////// keys /////////////////////////////
 
 static void _mode_set(Camera& self, CameraMode mode, int index = -1) {
+	const auto goes_around = [](CameraMode mode) { return mode == CameraMode::Orbit || mode == CameraMode::FixedAngle; };
+	if (mode != self.mode && !(goes_around(mode) && goes_around(self.mode))) { // F7 changes between these two in place
+		self.pitch = 0; // behind the tail
+		self.yaw = CAMERA_ABOVE_TAIL;
+	}
 	self.mode = mode;
 	self.camera_index = index;
 }
@@ -176,9 +181,12 @@ static void _apply_keys(const World& world, Camera& self, const Events& events) 
 	if (events.cockpit_cycle) {
 		_cockpit_cycle(world, self);
 	}
-	if (events.outside_cycle) {
-		_mode_set(self, self.mode == CameraMode::Chase ? CameraMode::FixedPoint
-			: self.mode == CameraMode::FixedPoint ? CameraMode::VariablePoint : CameraMode::Chase);
+	if (events.outside_cycle && events.cycle_backward) {
+		_mode_set(self, self.mode == CameraMode::FixedPoint ? CameraMode::VariablePoint : CameraMode::FixedPoint);
+	} else if (events.outside_cycle) {
+		_mode_set(self, CameraMode::Chase);
+		self.pitch = 0; // also when the user has turned it
+		self.yaw = CAMERA_ABOVE_TAIL;
 	}
 	if (events.outside_angle_toggle) {
 		_outside_angle_toggle(world, self);
@@ -232,6 +240,32 @@ static void _leave_missing_place(const World& world, Camera& self) {
 	}
 }
 
+// When the player crashes it goes around what is left of the aircraft, and back to the view before when he begins again. Whoever
+// chooses another view meanwhile keeps that one.
+static void _crash_view_update(Camera& self) {
+	constexpr float ABOVE = 25.0f / DEGREES_MAX * RADIANS_MAX; // to look into the water
+	if (self.aircraft == nullptr || aircraft_has_crashed(*self.aircraft) == self.sees_crash) {
+		return;
+	}
+	self.sees_crash = !self.sees_crash;
+	if (self.sees_crash) {
+		self.mode_before_crash = self.mode;
+		self.index_before_crash = self.camera_index;
+		self.view_target = -1;
+		_mode_set(self, CameraMode::FixedAngle);
+		self.yaw = ABOVE;
+	} else if (self.mode == CameraMode::FixedAngle) {
+		// these two would stay at the crash
+		const bool was_there = self.mode_before_crash == CameraMode::Observer || self.mode_before_crash == CameraMode::Weapon;
+		_mode_set(self, was_there ? CameraMode::Orbit : self.mode_before_crash, self.index_before_crash);
+		self.yaw = CAMERA_ABOVE_TAIL;
+	} else {
+		return;
+	}
+	self.pitch = 0;
+	self.fixed_heading = heading_of(aircraft_angles(*self.aircraft).front);
+}
+
 ///////////////////////////// places /////////////////////////////
 
 // Where the pilot looks, {heading, pitch} as in transformation_matrix(). Two directions at once are the one between them.
@@ -272,11 +306,11 @@ static void _place_in_aircraft(const World& world, Camera& self, const Events& e
 	self.velocity = self.aircraft->velocity;
 }
 
-static void _place_around(const World& world, Camera& self, const Events& events, const Aircraft& aircraft) {
+static void _place_around(const World& world, Camera& self, const Events& events, const Aircraft& aircraft, bool is_new) {
 	const float velocity = 0.40f * world.loop_timer.delta_time;
 	self.yaw   += (events.camera_tracking_up - events.camera_tracking_down) * velocity;
 	self.pitch += (events.camera_tracking_right - events.camera_tracking_left) * velocity;
-	if (self.enable_rotating_around) {
+	if (self.enable_rotating_around || (self.sees_crash && self.mode == CameraMode::FixedAngle)) {
 		self.pitch += (7 * world.loop_timer.delta_time) / DEGREES_MAX * RADIANS_MAX;
 	}
 
@@ -287,10 +321,14 @@ static void _place_around(const World& world, Camera& self, const Events& events
 	const float distance = self.zoom_multiplier * (aircraft.initial_aabb.max.y - aircraft.initial_aabb.min.y);
 
 	const auto pose = aircraft_pose_shown(world, aircraft);
-	const auto angles = local_euler_angles_from_quat(pose.orientation);
-	const bool turns_with_aircraft = self.mode == CameraMode::Orbit;
+	// behind the tail it turns a moment later than the aircraft, else a roll would only be seen by the horizon
+	constexpr float DELAY = 0.16f; // seconds
+	self._tail_orientation = is_new || self.mode == CameraMode::Orbit ? pose.orientation
+		: glm::slerp(self._tail_orientation, pose.orientation, 1 - (float) std::exp(-world.loop_timer.delta_time / DELAY));
+	const auto angles = local_euler_angles_from_quat(self._tail_orientation);
+	const bool turns_with_aircraft = self.mode != CameraMode::FixedAngle;
 	auto transformation = turns_with_aircraft ? local_euler_angles_matrix(angles, pose.translation)
-		: transformation_matrix(pose.translation, {self.mode == CameraMode::FixedAngle ? -self.fixed_heading : -heading_of(angles.front), 0, 0});
+		: transformation_matrix(pose.translation, {-self.fixed_heading, 0, 0});
 	transformation = glm::rotate(transformation, self.pitch, glm::vec3{0, -1, 0});
 	transformation = glm::rotate(transformation, self.yaw, glm::vec3{-1, 0, 0});
 	self.position = transformation * glm::vec4{0, 0, -distance, 1};
@@ -472,7 +510,7 @@ static void _place(const World& world, Camera& self, const Events& events, bool 
 	} else if (self.mode == CameraMode::Observer) {
 		_place_observer(world, self, events);
 	} else {
-		_place_around(world, self, events, *aircraft);
+		_place_around(world, self, events, *aircraft, is_new);
 		height = self.target_pos.y;
 	}
 
@@ -521,6 +559,7 @@ namespace sys {
 			menus_close(world);
 			world.sub_window.menu_is_open = !is_open;
 		}
+		_crash_view_update(world.camera);
 		_move(world, world.camera, world.events);
 
 		if (auto& self = world.sub_window; self.is_open) {

@@ -105,7 +105,7 @@ struct Events {
 
 	// happened once: stay set until the camera handles them
 	bool cockpit_cycle; // cockpit, then the external cameras of the aircraft
-	bool outside_cycle; // chase, fixed point, variable point
+	bool outside_cycle; // chase, with Shift fixed point, variable point
 	bool outside_angle_toggle; // orbit, or the same from a fixed angle
 	bool outside_relative;     // orbit
 	bool computer_cycle;       // from another aircraft to the player
@@ -353,6 +353,7 @@ void window_remember(World& world);
 
 // what Settings::fullscreen says
 void window_fullscreen_update(World& world);
+bool window_has_fullscreen(); // iPhones have none
 
 // Load, place and remove all that is marked to be (should_be_loaded, should_be_removed), takes no simulated time.
 // Every simulation step starts with it.
@@ -389,8 +390,14 @@ void ground_obj_damage(World& world, int index, float damage, DamageCause cause,
 // It's loaded and stands there when this returns.
 void aircraft_respawn(World& world, int index);
 
-// Move a destroyed aircraft by one simulation step: it falls, slides and stays there.
+// Move a destroyed aircraft by one simulation step: it flies on until it hits something, and goes no further than that.
 void aircraft_wreck_advance(World& world, int index);
+
+// It ran into something, and falls straight down from where it is.
+void aircraft_wreck_stop(Aircraft& self);
+
+// The aircraft of the event came down in water, where nothing explodes or burns.
+bool damage_is_in_water(const World& world, const DamageEvent& event);
 
 // m/s, where the air goes to at a point of the world, with gusts. What flies must use it and not World::wind. In a realistic flight the wind
 // itself makes some near the ground, Environment::turbulence comes on top of them. Aircraft ask wind_around().
@@ -431,6 +438,10 @@ int player_index(const World& world);
 // Obey the commands that come from stdin and reply on stdout, until `quit` or the end of stdin.
 // See control.cpp for the protocol.
 void control_loop(World& world);
+// before the first command
+void control_begin(World& world);
+// one command, returns its line of JSON
+mu::Str control_run(World& world, mu::StrView line);
 
 // Forward declarations for sys functions defined in separate .cpp files
 namespace sys {

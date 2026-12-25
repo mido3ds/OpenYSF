@@ -30,7 +30,7 @@ struct Fuzz {
 	Fuzz() {
 		const char* other = getenv("OPENYSF_FUZZ_DIR");
 		source = other ? other : OPENYSF_FIXTURES_DIR;
-		dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-fuzz-{}", SDL_GetPerformanceCounter()).c_str();
+		dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-fuzz-{}", test_unique_number()).c_str();
 		for (const auto& entry : fs::recursive_directory_iterator(source)) {
 			const auto file = fs::relative(entry.path(), source);
 			if (entry.is_directory()) {

@@ -347,7 +347,6 @@ TEST_SUITE_TWICE(test_pilot_lands) {
 	mu_test(plane.damage.taken == 0);
 }
 
-// a ship that sails away, and turns
 // CYAWMANE 0 of an add-on: no pedal gives a sideslip that turns it
 TEST_SUITE_TWICE(test_pilot_rolls_out_without_fin) {
 	World world {};
@@ -370,6 +369,7 @@ TEST_SUITE_TWICE(test_pilot_rolls_out_without_fin) {
 	mu_test(plane.pilot.order.task == PilotTask::NONE && std::abs(plane.translation.x) < 10 && plane.damage.taken == 0);
 }
 
+// a ship that sails away, and turns
 TEST_SUITE_TWICE(test_pilot_uses_ship) {
 	World world {};
 	airfield_world_init(world);

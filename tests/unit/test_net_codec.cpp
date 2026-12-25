@@ -276,7 +276,7 @@ TEST_SUITE(test_net_channel_ignores_strangers_and_garbage) {
 	mu_test(bad == 0);
 }
 
-TEST_SUITE(test_net_addresses_and_sockets) {
+TEST_SUITE(test_net_addresses) {
 	uint32_t ip;
 	mu_test(net_ip_parse("127.0.0.1", ip) && ip == NET_IP_LOOPBACK);
 	mu_test(net_ip_parse("0.0.0.0", ip) && ip == NET_IP_ANY);
@@ -290,7 +290,20 @@ TEST_SUITE(test_net_addresses_and_sockets) {
 	for (const auto bad : {"", ":5", "host:", "host:0x5", "host:99999"}) {
 		mu_test(!net_host_parse(bad, host, port));
 	}
+}
 
+#ifdef __EMSCRIPTEN__
+TEST_SUITE(test_net_browser) {
+	NetSocket socket;
+	mu_test(net_socket_open(socket, {NET_IP_LOOPBACK, 0}) == "a browser can't play with others" && socket.handle == -1);
+	bool found = true;
+	uint32_t ip;
+	mu_test(net_lookup_done(*net_lookup_start("example.org"), found, ip) && !found);
+}
+#endif
+
+TEST_SUITE(test_net_sockets) {
+	TEST_NEEDS_SOCKETS();
 	NetSocket a, b, c;
 	mu_test(net_socket_open(a, {NET_IP_LOOPBACK, 0}).empty());
 	mu_test(net_socket_open(b, {NET_IP_LOOPBACK, 0}).empty());

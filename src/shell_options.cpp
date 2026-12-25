@@ -10,16 +10,20 @@
 static void _draw_screen(World& world) {
 	auto& ui = world.shell.ui;
 	auto& settings = world.settings;
-	if (ui_toggle(ui, "Full screen", settings.fullscreen)) {
+	if (window_has_fullscreen() && ui_toggle(ui, "Full screen", settings.fullscreen)) {
 		window_fullscreen_update(world);
 	}
+#ifndef __EMSCRIPTEN__
 	ui_toggle(ui, "Remember the window", settings.remember_window);
+#endif
 	float percent = std::round(100 * settings.ui_scale);
 	if (ui_number(ui, "Size of the menus", percent, 50, 200, "%.0f%%")) {
 		settings.ui_scale = percent / 100;
 	}
+#ifndef __EMSCRIPTEN__ // the page says when there is a new picture
 	ui_toggle(ui, "Limit the frame rate", settings.should_limit_fps);
 	ui_number(ui, "Frames in a second", settings.fps_limit, 10, 240, "%d", settings.should_limit_fps);
+#endif
 	ui_toggle(ui, "Opening demo", settings.opening_demo);
 	ui_heading(ui, "For developers (Shift+F11)");
 	ui_toggle(ui, "Debug windows", settings.debug_ui);
@@ -88,6 +92,12 @@ static void _draw_graphics(World& world) {
 	if (ui_choice(ui, "Anti-aliasing", samples, {"Off", "2x", "4x", "8x"})) {
 		rendering.samples = SAMPLES[samples];
 	}
+#ifdef __EMSCRIPTEN__
+	float percent = std::round(100 * rendering.resolution);
+	if (ui_number(ui, "Resolution", percent, 50, 100, "%.0f%%")) {
+		rendering.resolution = percent / 100;
+	}
+#endif
 	ui_toggle(ui, "Shadows", rendering.shadows);
 	ui_toggle(ui, "Fog", rendering.fog_enabled);
 	ui_toggle(ui, "Clouds", rendering.clouds);

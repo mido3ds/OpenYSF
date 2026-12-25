@@ -72,6 +72,45 @@ TEST_SUITE(test_collision_wall_at_high_speed) {
 	mu_test(world.collisions.empty());
 }
 
+// It falls down beside a wall, and stays on a roof.
+TEST_SUITE(test_collision_buildings_stop_aircraft) {
+	const auto fly = [](World& world, glm::vec3 position, glm::vec3 velocity, bool is_wreck, bool is_roof) {
+		_init_empty(world);
+		_add_plane(world, position, velocity);
+		auto& building = _add_wall(world, {0, -50, 0});
+		if (is_roof) {
+			building = ground_obj_new(building.ground_obj_template, transformation_matrix({0, -30, 0}, {0, glm::radians(90.0f), 0}));
+		}
+		sim_load(world);
+		auto& plane = world.aircrafts[0];
+		plane.controls.gear = {0, 0};
+		if (is_wreck) {
+			aircraft_damage(world, 0, 1000, DamageCause::WEAPON, plane.translation);
+			mu_test(!aircraft_has_crashed(plane));
+			plane.angular_velocity = {};
+		}
+		for (int i = 0; i < 5 * 60 && !aircraft_has_crashed(plane); i++) {
+			sim_advance(world, SIM_DT);
+		}
+		mu_test(aircraft_has_crashed(plane) && plane.translation.y < -20);
+		const auto place = plane.translation;
+		for (int i = 0; i < 10 * 60; i++) {
+			sim_advance(world, SIM_DT);
+			mu_test(glm::length(glm::vec2(plane.translation.x - place.x, plane.translation.z - place.z)) < 0.01f);
+		}
+		mu_test(plane.velocity == glm::vec3(0, 0, 0) && plane.crash.wreck == Wreck::LIES);
+		mu_test(std::abs((plane.orientation * glm::vec3{0, 1, 0}).y) > 0.99f); // flat, not on its nose
+		return plane.translation;
+	};
+	for (const bool is_wreck : {false, true}) {
+		World wall {}, roof {};
+		const auto below = fly(wall, {0, -60, -100}, {0, 0, 200}, is_wreck, false);
+		mu_test(below.z < -5 && below.z > -12 && below.y > -2);
+		const auto above = fly(roof, {0, -80, 0}, {0, 60, 0}, is_wreck, true);
+		mu_test(above.y < -30 && above.y > -37);
+	}
+}
+
 TEST_SUITE(test_collision_only_on_the_way) {
 	const auto fly = [](World& world, glm::vec3 position, glm::vec3 velocity, float wall_heading) {
 		_init_empty(world);

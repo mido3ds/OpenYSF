@@ -12,6 +12,7 @@ static void _game_init_headless(World& world) {
 
 TEST_SUITE(test_game_runs_and_draws) {
 	TEST_NEEDS_ASSETS();
+	TEST_NEEDS_GPU();
 	World world {};
 	_game_init_headless(world);
 	mu_defer(game_free(world));

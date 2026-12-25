@@ -17,7 +17,7 @@ struct ShellTest {
 	std::filesystem::path config_dir;
 
 	ShellTest() {
-		config_dir = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-shell-{}", SDL_GetPerformanceCounter()).c_str();
+		config_dir = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-shell-{}", test_unique_number()).c_str();
 		SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", config_dir.string().c_str(), 1);
 		assets_dir_set(OPENYSF_FIXTURES_DIR);
 		ImGui::CreateContext();
@@ -139,6 +139,12 @@ TEST_SUITE(test_shell_widgets_by_scripts) {
 	mu_test(settings.rendering.samples == 8);
 	mu_test(!test.act("Anti-aliasing", "3x").empty());
 	mu_test(test.act("Clouds", "false").empty());
+#ifdef __EMSCRIPTEN__
+	mu_test(test.act("Resolution", "75").empty());
+	mu_test(settings.rendering.resolution == 0.75f);
+#else
+	mu_test(!test.act("Resolution", "75").empty());
+#endif
 	mu_test(!test.act("Nobody").empty());
 
 	// Escape saves
@@ -211,8 +217,10 @@ TEST_SUITE(test_shell_from_menu_to_flight_and_back) {
 	mu_test(world.camera.mode == CameraMode::Orbit);
 	mu_test(world.shell.setup.wingmen[0].aircraft == "TEST_PLANE"); // the setup is as he left it
 
+#ifndef __EMSCRIPTEN__
 	mu_test(test.act("Exit").empty());
 	mu_test(signal_handle(world.signals.quit));
+#endif
 }
 
 // as the game does it for that long
@@ -482,6 +490,7 @@ static int _free_port() {
 }
 
 TEST_SUITE(test_shell_network) {
+	TEST_NEEDS_SOCKETS();
 	ShellTest test;
 	auto& world = test.world;
 	shell_begin(world);
@@ -836,4 +845,86 @@ TEST_SUITE(test_shell_search) {
 	mu_test(ui_matches("F-15C_EAGLE", "  f-15  "));
 	mu_test(!ui_matches("F-15C_EAGLE", "eagle 16"));
 	mu_test(!ui_matches("", "a"));
+}
+
+// what a finger does to the menus, which has no wheel
+TEST_SUITE(test_shell_scrolls_by_finger) {
+	ShellTest test;
+	test.world.headless_size = {852, 393};
+	test.world.settings.ui_scale = 2; // the menu of a page is shorter, and has to scroll too
+	auto& io = ImGui::GetIO();
+	const auto content = [] {
+		for (auto* window : ImGui::GetCurrentContext()->Windows) {
+			if (window->WasActive && mu::StrView(window->Name).find("/content_") != mu::StrView::npos) {
+				return window;
+			}
+		}
+		return (ImGuiWindow*) nullptr;
+	};
+	const auto drag = [&](ImVec2 from, ImVec2 to) {
+		io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+		io.AddMousePosEvent(from.x, from.y);
+		test.frame();
+		io.AddMouseButtonEvent(0, true);
+		test.frame();
+		for (int i = 1; i <= 10; i++) {
+			io.AddMousePosEvent(from.x + (to.x - from.x) * i / 10, from.y + (to.y - from.y) * i / 10);
+			test.frame();
+		}
+		io.AddMouseButtonEvent(0, false);
+		test.frame();
+		test.frame();
+	};
+
+	shell_open(test.world, ShellScreen::MAIN);
+	test.frame();
+	test.frame();
+	const auto* list = content();
+	mu_test(list != nullptr && list->ScrollMax.y > 100); // not all buttons have room
+	const ImVec2 middle {list->Pos.x + list->Size.x / 3, list->Pos.y + list->Size.y - 20};
+
+	drag(middle, {middle.x, middle.y - 100});
+	mu_test(std::abs(content()->Scroll.y - 100) < 1);
+	mu_test(test.screen() == ShellScreen::MAIN); // what was below the finger isn't pressed
+
+	drag(middle, {middle.x, middle.y + 60});
+	mu_test(std::abs(content()->Scroll.y - 40) < 1);
+	mu_test(test.screen() == ShellScreen::MAIN);
+
+	drag(middle, {middle.x + 2, middle.y - 1}); // nobody holds it quite still
+	mu_test(test.screen() != ShellScreen::MAIN);
+
+	// a slider goes with the finger, and nothing scrolls
+	auto& ui = test.world.shell.ui;
+	float value = 0, scroll = 0;
+	ImVec2 slider;
+	const auto frame = [&] {
+		ImGui::NewFrame();
+		ui_begin(ui);
+		ui_panel_begin(ui, "sliders", "Sliders", {0, 0}, {1, 1}, false);
+		ui_number(ui, "Slider", value, 0, 100, "%.0f");
+		slider = ImGui::GetItemRectMin();
+		for (int i = 0; i < 30; i++) {
+			ui_button(ui, mu::str_tmpf("Button {}", i));
+		}
+		scroll = ImGui::GetScrollY();
+		ui_panel_end(ui, false);
+		ui_end(ui);
+		ImGui::EndFrame();
+	};
+	frame();
+	frame();
+	io.AddMousePosEvent(slider.x + 10, slider.y + 5);
+	frame();
+	io.AddMouseButtonEvent(0, true);
+	frame();
+	io.AddMousePosEvent(slider.x + 60, slider.y - 80);
+	frame();
+	const float first = value;
+	io.AddMousePosEvent(slider.x + 200, slider.y - 80);
+	frame();
+	mu_test(value > first && first > 0);
+	mu_test(scroll == 0);
+	io.AddMouseButtonEvent(0, false);
+	frame();
 }

@@ -237,6 +237,7 @@ static const Property PROPERTIES[] = {
 	{"settings.radar_altitude_min", 1, 0, 1e5, WORLD_SETTER(world.settings.hud.radar_altitude_min = v[0])}, // metres
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
 	{"settings.antialiasing",     1,  0, 16, WORLD_SETTER(world.settings.rendering.samples = v[0])}, // samples of each pixel
+	{"settings.resolution",       1,  0.5, 1, WORLD_SETTER(world.settings.rendering.resolution = v[0])}, // of the page, only in a browser
 	{"settings.detail",           1,  0, 2, WORLD_SETTER(world.settings.rendering.detail = v[0])}, // low, medium, high
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
 	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun at noon, +y is down
@@ -761,6 +762,7 @@ static mu::Str _cmd_menu(World& world, const Args& args, mu::Str& out) {
 
 	_put(out, "screen", shell_screen_name(self.screen));
 	_put(out, "in_flight", self.in_flight);
+	_put(out, "error", self.error);
 	_open(out, "widgets", '[');
 	for (const auto& widget : shell_is_open(self) ? self.ui.widgets : mu::Vec<ShellWidget>()) {
 		_open(out, "", '{');
@@ -1684,7 +1686,7 @@ static mu::Str _run_command(World& world, mu::StrView line, mu::Str& out) {
 	return mu::str_format("unknown command '{}', see `help`", name);
 }
 
-void control_loop(World& world) {
+void control_begin(World& world) {
 	// Only commands change the world, not what the user does to the window.
 	// SDL_PushEvent() still works for ignored events.
 	for (const auto type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_INPUT, SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP, SDL_EVENT_MOUSE_WHEEL}) {
@@ -1693,26 +1695,33 @@ void control_loop(World& world) {
 
 	// pictures of the game and not of its debugger, `set settings.debug_ui 1` brings it back
 	world.settings.debug_ui = false;
+}
+
+mu::Str control_run(World& world, mu::StrView line) {
+	mu::Str reply = "{\"ok\":true";
+	mu::Str error;
+	try {
+		error = _run_command(world, line, reply);
+	} catch (const std::exception& e) {
+		error = e.what();
+	}
+
+	if (!error.empty()) {
+		reply = "{\"ok\":false";
+		_put(reply, "error", error);
+	}
+	reply += '}';
+	return reply;
+}
+
+void control_loop(World& world) {
+	control_begin(world);
 
 	// shortcut: a visible window freezes while it waits for a command, read stdin in a thread if somebody has to
 	// watch it for long
 	std::string line;
 	while (!signal_handle(world.signals.quit) && std::getline(std::cin, line)) {
-		mu::Str reply = "{\"ok\":true";
-		mu::Str error;
-		try {
-			error = _run_command(world, line, reply);
-		} catch (const std::exception& e) {
-			error = e.what();
-		}
-
-		if (!error.empty()) {
-			reply = "{\"ok\":false";
-			_put(reply, "error", error);
-		}
-		reply += '}';
-
-		fmt::print("{}\n", reply);
+		fmt::print("{}\n", control_run(world, line));
 		fflush(stdout);
 	}
 }

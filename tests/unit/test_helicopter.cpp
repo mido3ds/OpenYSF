@@ -281,7 +281,7 @@ TEST_SUITE_REALISTIC(test_helicopter_flies_away_from_a_hover) {
 
 // a file without WEIGFUEL has 5 t of fuel, and it takes off with that as it does in the flight of before
 TEST_SUITE_TWICE(test_helicopter_without_weight_of_fuel) {
-	const auto path = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-helicopter-{}.dat", SDL_GetPerformanceCounter()).c_str();
+	const auto path = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-helicopter-{}.dat", test_unique_number()).c_str();
 	mu_defer(std::filesystem::remove(path));
 	{
 		std::ifstream in(fixture_path("modes/helicopter.dat").c_str());

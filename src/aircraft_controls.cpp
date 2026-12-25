@@ -55,7 +55,9 @@ void aircraft_controls_limit(Aircraft& self) {
 	const auto lock = [](ControlDevice& device) { device.command = device.actual; };
 	auto& controls = self.controls;
 
-	if (!self.has.retractable_gear)                            { controls.gear.command = 1; }
+	// nobody folds the gear that the aircraft stands on
+	const bool stands_on_gear = aircraft_on_ground(self) && controls.gear.actual > GEAR_CARRIES;
+	if (!self.has.retractable_gear || stands_on_gear)          { controls.gear.command = 1; }
 	if (!self.has.spoiler)                                     { lock(controls.spoiler); }
 	if (!self.has.variable_wing && !self.auto_variable_wing)   { lock(controls.variable_wing); }
 	if (!self.has.nozzle)                                      { lock(controls.nozzle); }
