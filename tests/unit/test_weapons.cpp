@@ -483,6 +483,45 @@ TEST_SUITE(test_weapons_bombs_fall) {
 	mu_test(own_damage == 0);
 }
 
+// the bomb sight knows that the wind gets weaker on the way down
+TEST_SUITE_REALISTIC(test_weapons_bomb_sight_in_wind) {
+	const auto drop = [](float altitude, float time) {
+		World world {};
+		weapons_world_init(world);
+		world.sim.time = time;
+		auto& self = weapons_add(world, "fighter.dat", {0, -altitude, 0}, 0, 200);
+		aircraft_unload_weapons(self);
+		mu_test(aircraft_load_weapon(self, weapon_spec(B500HD).name, 1) == 1);
+		aircraft_select_weapon(self, B500HD);
+		self.weapons.hardpoints[4].pos = self.weapons.hardpoints[5].pos = {0, 0, 0};
+		glm::vec3 calm, predicted, hit {};
+		mu_test(aircraft_bomb_impact(world, self, B500HD, calm));
+		mu_test(std::abs(calm.x) < 0.1f);
+		world.wind = {10, 0, 0};
+		mu_test(aircraft_bomb_impact(world, self, B500HD, predicted));
+		mu_test(aircraft_fire_weapon(world, 0, B500HD));
+		weapons_run(world, 60, [&] {
+			for (const auto& event : world.weapon_events) {
+				hit = event.kind == WeaponEventKind::EXPLODED ? event.position : hit;
+			}
+		});
+		return std::pair {hit, predicted};
+	};
+	for (const float altitude : {300, 3000}) {
+		constexpr int COUNT = 20;
+		glm::vec3 error {}; // nobody can predict gusts, but there is one in each direction
+		float aside = 0;
+		for (int i = 0; i < COUNT; i++) {
+			const auto [hit, predicted] = drop(altitude, 1000.7f * i);
+			error += (hit - predicted) / (float) COUNT;
+			aside = predicted.x;
+		}
+		fmt::print(stderr, "from {} m the wind blows it {:.1f} m aside, the sight is {:.2f} {:.2f} m off\n", altitude, aside, error.x, error.z);
+		mu_test(glm::length(error) < 0.5f);
+		mu_test(altitude > 300 || (aside > 40 && aside < 49)); // 51 with the same wind everywhere
+	}
+}
+
 TEST_SUITE(test_weapons_bomb_blast) {
 	World world {};
 	weapons_world_init(world);

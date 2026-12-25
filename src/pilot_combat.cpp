@@ -160,28 +160,43 @@ static float _load_limit(const Aircraft& self, const FlightState& state) {
 	return std::max(1.2f + (0.95f * self.pilot.skill * state.load_max - 1.2f) * energy, 1.1f);
 }
 
-// Pull up if the ground comes too near, whatever else it wants. True if it does.
-static bool _stay_above_ground(const World& world, Aircraft& self, const FlightState& state, float margin) {
+bool pilot_stay_above_ground(const World& world, Aircraft& self, const FlightState& state, float margin) {
 	auto& pilot = self.pilot;
 	const float load = std::max(0.7f * std::min(state.load_max, 6.0f), 1.3f);
 	const float airspeed = std::max(state.airspeed, 1.0f);
 	if (world.sim.time >= pilot.ground_look_time) {
 		pilot.ground_look_time = world.sim.time + 0.25;
 		pilot.ground_ahead = pilot.altitude_min > 0 ? pilot.altitude_min - margin : -INFINITY;
-		for (const float seconds : {0, 2, 4, 7}) {
+		pilot.ground_is_close = false;
+		const float climb_max = pilot_climb_to(state, INFINITY, 1.5f * state.stall_speed); // of the gentle way up below
+		for (float seconds = 0; seconds <= 7; seconds += 0.5f) {
+			if (!self.is_realistic && seconds != 0 && seconds != 2 && seconds != 4 && seconds != 7) {
+				continue; // a ridge fits between two of these
+			}
 			const auto pos = self.translation + seconds * self.velocity;
-			pilot.ground_ahead = std::max(pilot.ground_ahead, -scenery_surface_at(world.scenery, pos.x, pos.z).y);
+			const float ground = -scenery_surface_at(world.scenery, pos.x, pos.z).y;
+			pilot.ground_ahead = std::max(pilot.ground_ahead, ground);
+			// pilot_follow() pulls half a g more than level flight needs, and who climbs steeper than that has to go down to it
+			const float climb = std::min(state.climb + 0.5f * (0.5f * GRAVITY) * seconds, climb_max);
+			pilot.ground_is_close |= self.is_realistic && ground + margin / 2 > state.altitude + climb * seconds;
 		}
-		// not into a valley where it can't turn
+		// Not into a valley where it can't turn. The wings also carry it in the turn, and little is left for that where they are weak.
+		const float across = self.is_realistic ? std::sqrt(load * load - 1) : load; // g
 		for (int i = 0; i < 8; i++) {
-			const auto pos = self.translation + 1.5f * airspeed * airspeed / (GRAVITY * load) * heading_dir(i * RADIANS_MAX / 8);
+			const auto pos = self.translation + 1.5f * airspeed * airspeed / (GRAVITY * across) * heading_dir(i * RADIANS_MAX / 8);
 			pilot.ground_ahead = std::max(pilot.ground_ahead, -scenery_surface_at(world.scenery, pos.x, pos.z).y);
 		}
 	}
 	// First it rolls until the wings pull up, and until then they may pull down. Then it's a part of a circle until it flies level.
-	constexpr float REACTION = 0.8f; // seconds
-	const float roll = REACTION + 1.3f * _angle(state.up, {0, -1, 0}) / std::max(glm::radians(self.maneuver.roll_input_max), 0.2f);
-	const float turned = std::max(state.up.y, 0.0f) * std::abs(self.forces.airlift) / state.mass / airspeed * roll / 2;
+	const auto turning = aircraft_turning(self);
+	float reaction = 0.8f; // seconds
+	float weight = 0;      // m/s^2, it bends the way down too when they can't carry it, that is beyond 60 degrees of bank with 2 g
+	if (self.is_realistic) {
+		reaction = std::max(reaction, turning.pitch_damper / std::max(turning.pitch_spring, 0.1f)); // the nose of a big one follows the stick later
+		weight = clamp(1 + 2 * state.up.y, 0.0f, 1.0f) * GRAVITY;
+	}
+	const float roll = reaction + 1.3f * _angle(state.up, {0, -1, 0}) / std::max(turning.roll_rate, 0.2f);
+	const float turned = (std::max(state.up.y, 0.0f) * std::abs(self.forces.airlift) / state.mass + weight) / airspeed * roll / 2;
 	const float dive = clamp(std::asin(clamp(-state.climb / airspeed, 0.0f, 1.0f)) + turned, 0.0f, RADIANS_MAX / 4);
 	const float radius = airspeed * airspeed / (GRAVITY * (load - 1));
 	const float needed = radius * (1 - std::cos(dive)) + roll * std::sin(dive) * airspeed + margin;
@@ -190,7 +205,7 @@ static bool _stay_above_ground(const World& world, Aircraft& self, const FlightS
 		return false;
 	}
 	constexpr float STEEP = 0.1f;
-	if (dive < STEEP) {
+	if (dive < STEEP && !pilot.ground_is_close) {
 		// it only has to climb, and who pulls hard at that gets too slow for it
 		Course course {
 			.track = state.track, .climb = pilot_climb_to(state, pilot.ground_ahead + margin + 100, 1.5f * state.stall_speed),
@@ -207,6 +222,24 @@ static bool _stay_above_ground(const World& world, Aircraft& self, const FlightS
 	const glm::vec3 up {0, -1, 0};
 	const auto across = up - glm::dot(up, state.air_dir) * state.air_dir;
 	pilot_steer(self, state, (glm::length(across) > 0.05f ? glm::normalize(across) : state.up) * pull * GRAVITY);
+	pilot_hold_speed(self, state, _corner_speed(self, state), true);
+	return true;
+}
+
+// Who climbs steeply comes to the top of it without the speed that wings need, so it bends the path down before that. True if it does.
+static bool _go_over_the_top(Aircraft& self, const FlightState& state) {
+	constexpr float STEEP = 0.5f, PULL = 2; // g across the path, gravity is a part of it
+	const float slope = -state.air_dir.y;
+	if (!self.is_realistic || slope < STEEP) {
+		return false;
+	}
+	// about what is left of the speed then: with so much g it's exp(-(1 - cos(angle)) / PULL)
+	const float at_top = std::exp((std::sqrt(std::max(1 - slope * slope, 0.0f)) - 1) / PULL) * state.airspeed;
+	if (at_top > 1.4f * state.stall_speed) {
+		return false;
+	}
+	const auto down = glm::vec3{0, 1, 0} + slope * state.air_dir;
+	pilot_steer(self, state, PULL * GRAVITY * (glm::length(down) > 0.05f ? glm::normalize(down) : state.up));
 	pilot_hold_speed(self, state, _corner_speed(self, state), true);
 	return true;
 }
@@ -340,6 +373,16 @@ static void _fight_aircraft(World& world, int index, const FlightState& state, i
 	}
 	if (distance < 900 && crossing > 0.9f && crossing < 2.2f && glm::length(velocity) > 0.8f * state.airspeed && !can_shoot) {
 		aim = way - 1.0f * enemy.velocity; // behind it, else it flies past
+	}
+	// Two that turn equally well meet head-on again and again. After a while who is higher passes beside the other one, and turns in before that.
+	constexpr float HEAD_ON = 2.6f, AHEAD = 0.6f, LONG = 60; // seconds
+	if (self.is_realistic && world.sim.time - pilot.fight_begin > LONG && _can_fight_aircraft(enemy) && crossing > HEAD_ON
+		&& distance < HEAD_ON_DISTANCE && self.translation.y < enemy.translation.y && _angle(state.air_dir, way) < AHEAD) {
+		const float load = _load_limit(self, state);
+		const float radius = state.airspeed * state.airspeed / (GRAVITY * std::sqrt(load * load - 1));
+		const auto right = normalize_or_zero(glm::cross(way, glm::vec3{0, -1, 0}));
+		const auto side = glm::dot(self.orientation * glm::vec3{0, 0, 1}, right) < 0 ? -right : right; // where it points to already
+		aim = distance > 2 * radius ? way + 1.5f * radius * side : -distance * side;
 	}
 	// who climbs after a target at the stall falls down
 	if (state.airspeed < 1.4f * state.stall_speed) {
@@ -500,6 +543,7 @@ bool pilot_fight(World& world, int index, const FlightState& state) {
 		const auto enemy = at_ground ? _find_ground_obj(world, self) : _find_aircraft(world, self);
 		if (enemy != pilot.enemy) {
 			pilot.enemy = enemy;
+			pilot.fight_begin = world.sim.time;
 			pilot.is_leaving = false;
 			pilot.bombs_of_pass = 0;
 			pilot.trigger_time = world.sim.time;
@@ -521,10 +565,10 @@ bool pilot_fight(World& world, int index, const FlightState& state) {
 		_drop_bombs(world, index, state, bomb, target, target_velocity);
 		return true;
 	}
-	if (_stay_above_ground(world, self, state, at_ground ? 60 : 150)) {
+	if (pilot_stay_above_ground(world, self, state, at_ground ? 60 : 150)) {
 		return true;
 	}
-	if (_avoid_collision(world, self, state) || _evade_missile(world, self, state)) {
+	if (_avoid_collision(world, self, state) || _go_over_the_top(self, state) || _evade_missile(world, self, state)) {
 		return true;
 	}
 	if (at_ground) {

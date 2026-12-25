@@ -15,22 +15,37 @@ import web_serve
 
 @unittest.skipUnless(os.environ.get("OPENYSF_WEB"), "OPENYSF_WEB isn't set, it's for a build with Emscripten")
 class TestWeb(unittest.TestCase):
-    def fly(self, game):
+    def fly(self, game, name=None):
         with game:
-            index = game.command("spawn", game.names("aircraft")[0])["index"]
+            index = game.command("spawn", name or game.names("aircraft")[0])["index"]
             game.set(f"aircraft.{index}.throttle", 1)
             game.step(60)
             return game.state()
 
-    @unittest.skipUnless(os.path.exists(harness.EXE), "no game of the desktop to compare with")
-    def test_flies_as_on_the_desktop(self):
-        on_page = self.fly(harness.fixture_game())
-        on_desktop = self.fly(harness.Game(assets=harness.FIXTURES, size=(320, 240)))
+    def assert_same(self, on_page, on_desktop):
+        self.assertEqual(on_page["realistic"], on_desktop["realistic"])
         self.assertEqual(len(on_page["aircraft"]), len(on_desktop["aircraft"]))
         for here, there in zip(on_page["aircraft"], on_desktop["aircraft"]):
             self.assertEqual(here["name"], there["name"])
             for a, b in zip(here["position"], there["position"]):
                 self.assertAlmostEqual(a, b, delta=0.01)
+            self.assertAlmostEqual(here["fuel"], there["fuel"], delta=0.1)
+
+    @unittest.skipUnless(os.path.exists(harness.EXE), "no game of the desktop to compare with")
+    def test_flies_as_on_the_desktop(self):
+        for realistic in ("0", "1"):
+            with self.subTest(realistic=realistic):
+                self.assert_same(self.fly(harness.fixture_game(realistic=realistic)),
+                    self.fly(harness.Game(assets=harness.FIXTURES, size=(320, 240), args=["--realistic", realistic])))
+
+    @unittest.skipUnless(os.path.exists(harness.EXE), "no game of the desktop to compare with")
+    def test_has_the_files_of_realistic_flight(self):
+        fuel = []
+        for realistic in ("0", "1"):  # the page has the original files in it
+            on_page = self.fly(harness.fixture_game(assets=None, realistic=realistic), "F-16C_FIGHTINGFALCON")
+            self.assert_same(on_page, self.fly(harness.original_game(args=["--realistic", realistic]), "F-16C_FIGHTINGFALCON"))
+            fuel.append(on_page["aircraft"][-1]["fuel"])
+        self.assertGreater(fuel[1], 1.2 * fuel[0])  # 7162 lb and not 2.5 t
 
     def test_resolution(self):
         with harness.fixture_game(size=(320, 240)) as game, tempfile.TemporaryDirectory() as directory:

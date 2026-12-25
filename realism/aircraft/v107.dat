@@ -1,0 +1,11 @@
+# KV-107/II-2, the Boeing Vertol 107 of Kawasaki, engines 2 CT58-110-1. Numbers in brackets are these sources:
+#  [1] Jane's All the World's Aircraft 1977-78, https://archive.org/details/janes-all-the-worlds-aircraft-1977-78
+#
+IDENTIFY "V-107"
+WEIGHCLN  10732lb     # [1] page 131 (pdf page 209)
+WEIGFUEL  2275lb      # 350 gal of JP-4 [1] page 131 (pdf page 209)
+PROPELLR  2500HP      # take-off power of both engines at the sea [1] page 815 (pdf page 893)
+REFACRUS  0ft         # it's less above that
+PROPEFCY  0.505       # Fitted to tests/realism/helicopters.txt
+FUELMILI  0.192kg     # 0.61 lb/h for each horsepower [1] page 815 (pdf page 893)
+MAXSPEED  139kt       # Fitted to tests/realism/helicopters.txt [1] page 131 (pdf page 209)

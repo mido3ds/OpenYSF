@@ -154,15 +154,20 @@ glm::vec3 carrier_pull(World& world, Aircraft& self) {
 		if (ready && controls.throttle > THROTTLE && !controls.wheel_brake && speed < 2 * STANDS) {
 			// the wind and the ship do a part of it
 			const float air_density = air_density_at(world.scenery.root_fld.base_elevation - self.translation.y);
-			const float needed = CATAPULT_SPEED * aircraft_stall_speed(self, air_density) - glm::dot(self.deck_velocity - self.wind, nose);
-			const float length = std::max(0.9f * _deck_ahead(world, self, nose), 10.0f);
+			// a parked F-14 looks down, so its nose points to where the deck seems to end after two thirds of the way
+			const auto dir = self.is_realistic ? normalize_or_zero(glm::vec3{nose.x, 0, nose.z}) : nose;
+			const float needed = CATAPULT_SPEED * aircraft_stall_speed(self, air_density) - glm::dot(self.deck_velocity - self.wind, dir);
+			const float length = std::max(0.9f * _deck_ahead(world, self, dir), 10.0f);
 			pull = { .kind = Kind::CATAPULT, .ship = ship.id,
 				.accel = clamp(needed * needed / (2 * length), CATAPULT_ACCEL_MIN, CATAPULT_ACCEL_MAX) };
 			_say(world, self, "CATAPULT LAUNCH");
 			break;
 		}
 		if (ready && !pull.was_ready && speed < STANDS) {
-			_say(world, self, controls.wheel_brake ? "ON THE CATAPULT: FULL THROTTLE, THEN RELEASE THE BRAKE" : "ON THE CATAPULT: FULL THROTTLE TO LAUNCH");
+			// real wings fly much slower with them, and it throws nobody faster than he needs
+			const bool lacks_flaps = self.is_realistic && self.cl_consts.by_flap > 0 && controls.flap.command < 0.5f;
+			_say(world, self, mu::str_tmpf("ON THE CATAPULT: {}{}", lacks_flaps ? "FLAPS DOWN, " : "",
+				controls.wheel_brake ? "FULL THROTTLE, THEN RELEASE THE BRAKE" : "FULL THROTTLE TO LAUNCH"));
 		}
 		pull.was_ready = ready;
 		if (ready && controls.wheel_brake && speed < STANDS) {
@@ -200,7 +205,9 @@ glm::vec3 carrier_pull(World& world, Aircraft& self) {
 	}
 
 	if (pull.kind == Kind::CATAPULT) {
-		return pull.accel * nose;
+		// the engines do a part of it. With real thrust they would throw it off the ship at one and a half times the speed that it needs.
+		const float engines = self.is_realistic ? glm::dot(aircraft_forces_total(self), nose) / aircraft_mass_total(self) : 0;
+		return std::max(pull.accel - engines, 0.0f) * nose;
 	}
 	if (pull.kind == Kind::WIRE) {
 		auto back = ground_obj_velocity_at(ship, self.translation) - self.velocity;

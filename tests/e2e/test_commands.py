@@ -189,6 +189,21 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.game.names("ground"), ["TEST_TANK"])
         self.assertEqual(self.game.names("starts"), ["PARKED"])
 
+    def test_realistic_flight(self):
+        self.assertFalse(self.game.state()["realistic"])
+        self.game.set("settings.realistic_flight", 1)
+        self.game.step(10)
+        self.game.command("respawn", 0)
+        self.assertFalse(self.game.state()["realistic"])  # from the next flight on
+        self.game.command("load-scenery", "TEST_FIELD")
+        self.assertTrue(self.game.state()["realistic"])
+        self.game.step(5)
+        self.assertEqual(self.plane()["buffet"], 0)
+        self.game.set("aircraft.0.position", 0, -3000, 0)
+        self.game.set("aircraft.0.velocity", 0, 60, 60)  # the air comes from far below its nose
+        self.game.step(2)
+        self.assertEqual(self.plane()["buffet"], 1)
+
     def test_load_scenery_and_start(self):
         self.game.command("load-scenery", "TEST_FIELD_AIR")
         self.assertEqual(self.game.names("starts"), ["HIGH", "LOW"])  # without a step

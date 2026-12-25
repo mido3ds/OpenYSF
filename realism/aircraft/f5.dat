@@ -1,0 +1,25 @@
+# F-5E, two J85-GE-21. Numbers in brackets are these sources:
+#  [1] T.O. 1F-5E-1, Flight Manual F-5E/F, 1 August 1978, https://archive.org/download/F5EFFlightManual/F-5E-F-Flight-Manual_text.pdf
+#  [2] Aerospaceweb, F-5 Tiger II, https://aerospaceweb.org/aircraft/fighter/f5/
+#
+IDENTIFY "F-5_TIGER2"
+WEIGHCLN  10513lb     # 15,050 lb with pilot, oil and rails at the tips, less the fuel [1] section I (pdf page 16)
+WEIGFUEL  4537lb      # [1] section I, fuel quantity data
+WINGAREA  17.28m^2    # 186 sq ft [2]
+THRMILIT  6400lb      # two of 3,200 lbf [1] section I (pdf page 46)
+THRAFTBN  8900lb      # two of 4,450 lbf [1] section I (pdf page 46)
+FUELMILI  0.90kg      # 119 lb/min [1] page A2-15
+FUELABRN  1.79kg      # 372 lb/min in all at Mach 0.2 at the sea, less the part of FUELMILI, divided by the thrust formula [1] page A8-10
+REFVCRUS  510kt       # at 13,000 lb [1] page A4-15 (pdf pages 342 and 343)
+REFACRUS  31600ft     # where the weight here needs the same lift. The source has 35,000 ft [1] page A4-15 (pdf pages 342 and 343)
+REFTCRUS  0.657       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  154.5kt     # touches down with 138 kt at 12,000 lb, and more with the full tank here, by the root of the weight [1] page A7-5
+REFAOALD  7.5deg      # Fitted to tests/realism/western_fighters.txt, sources have only units of the indicator
+REFTHRLD  0.459       # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  15.6deg     # Fitted to tests/realism/western_fighters.txt
+MXIPTAOA  18.6deg     # 3 degrees above CRITAOAP as in the original file. Nothing keeps the pilot from a stall [1] section VI (pdf pages 245 to 247)
+CLBYFLAP  0.27        # Fitted to tests/realism/western_fighters.txt
+CRITSPED  268m/s      # Fitted to tests/realism/western_fighters.txt
+MAXSPEED  481.0m/s    # Mach 1.63 above 11 km, where sound has 295.07 m/s [1] pages A8-9 and A8-25
+REFLNRWY  4640ft      # 3,700 ft at 12,000 lb without the parachute, and more for the speed here, by its square [1] page A7-7 (pdf page 375)
+# No source has how fast it rolls.

@@ -25,7 +25,7 @@ void turrets_animate(Mesh& mesh, const mu::Vec<Turret>& turrets) {
 static void _aircraft_mesh_animate(Mesh& mesh, const Aircraft& aircraft, double time) {
 	const auto& controls = aircraft.controls;
 	const auto& engine = aircraft.engine;
-	const bool engine_is_fast = engine.speed_percent >= HIGH_THROTTLE;
+	const bool engine_is_fast = aircraft_propeller_speed(aircraft) >= HIGH_THROTTLE;
 
 	// a third STA is there sometimes, always the same as one of the first two, but control surfaces and steering need it
 	switch (mesh.animation_type) {
@@ -70,7 +70,7 @@ static void _aircraft_mesh_animate(Mesh& mesh, const Aircraft& aircraft, double 
 		mesh.animation = glm::rotate(engine.propeller_angle, glm::vec3{0, 0, 1});
 		break;
 
-	case AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT: mesh_animate_switch(mesh, controls.afterburner && !engine.cutoff); break;
+	case AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT: mesh_animate_switch(mesh, aircraft_burner_is_lit(aircraft) && !engine.cutoff); break;
 	case AnimationClass::AIRCRAFT_LOW_THROTTLE:       mesh_animate_switch(mesh, !engine_is_fast || !aircraft.has_high_throttle_mesh); break;
 	case AnimationClass::AIRCRAFT_HIGH_THROTTLE:      mesh_animate_switch(mesh, engine_is_fast || !aircraft.has_low_throttle_mesh);   break;
 
@@ -103,7 +103,7 @@ namespace sys {
 				continue;
 			}
 
-			aircraft.engine.propeller_angle += aircraft.engine.speed_percent * PROPOLLER_MAX_ANGLE_SPEED * SIM_DT;
+			aircraft.engine.propeller_angle += aircraft_propeller_speed(aircraft) * PROPOLLER_MAX_ANGLE_SPEED * SIM_DT;
 			aircraft.engine.propeller_angle = std::fmod(aircraft.engine.propeller_angle, RADIANS_MAX);
 
 			const double lights_time = world.sim.time + i * 0.37; // aircraft don't blink together

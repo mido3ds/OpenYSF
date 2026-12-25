@@ -12,6 +12,7 @@ constexpr float FINAL_HEIGHT = 500; // metres above the runway, where the final 
 constexpr float GO_AROUND_HEIGHT = 60; // who isn't lined up below that tries again
 
 constexpr float FLARE_SECONDS = 2.5f, TOUCHDOWN_SINK = 0.8f; // m/s
+constexpr float TAKEOFF_FLAPS = 0.5f;
 
 // metres on the runway from its touchdown, to where it lands, and to the right
 struct RunwayPlace {
@@ -140,6 +141,22 @@ static bool _clear_to_take_off(const World& world, int index) {
 
 ////////////////////////////// on the ground //////////////////////////////
 
+static float _speed_on_ground(const Aircraft& self) {
+	return glm::dot(self.velocity - self.deck_velocity, aircraft_angles(self).front);
+}
+
+// The stick for who rolls. Wheels steer better than the fin, so with the switch on a nose wheel is pushed down, and a tail wheel is held down as far as
+// the wings don't carry more than that share of the weight then.
+static float _stick_on_ground(const Aircraft& self, const FlightState& state, float share) {
+	float aoa = 0;
+	if (self.is_realistic) {
+		constexpr float NOSE_DOWN = -5; // degrees
+		const auto& wheels = self.landing_gear.wheels;
+		aoa = wheels[2].z > wheels[0].z ? NOSE_DOWN : clamp(aircraft_level_aoa(self, state.air_density, share - 1), 0.0f, self.maneuver.pitch_input_max);
+	}
+	return clamp(-aoa / std::max(self.maneuver.pitch_input_max, 1.0f) - self.controls.trim, -1.0f, 1.0f);
+}
+
 // turn the wheels so that it rolls through the target, by a part of a circle
 static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 	const auto way = target - self.translation;
@@ -147,7 +164,20 @@ static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 	const float distance = std::max(glm::length(glm::vec2(way.x, way.z)), 1.0f);
 	const float angle = std::abs(turn) > RADIANS_MAX / 4 ? std::copysign(MAX_WHEEL_STEER_ANGLE, turn)
 		: std::atan(2 * self.landing_gear.wheelbase * std::sin(turn) / distance);
-	self.controls.rudder = clamp(angle / MAX_WHEEL_STEER_ANGLE, -1.0f, 1.0f);
+	float rudder = angle / MAX_WHEEL_STEER_ANGLE;
+	const auto& maneuver = self.maneuver;
+	const auto turning = aircraft_turning(self);
+	if (self.is_realistic && !self.steers_by_wheel && maneuver.yaw_input_max > 0 && turning.yaw_spring > 0) {
+		// The tail, or the nose after a landing, is up and only the fin turns it, which wants to go into the wind. This is the sideslip that turns it as fast, see _turn() of the physics.
+		constexpr float QUICKNESS = 2; // 1/s
+		const float wanted = 2 * _speed_on_ground(self) * std::sin(turn) / distance, turns = self.angular_velocity.y; // radians/s
+		const float from_front = glm::dot(self.velocity - self.wind, aircraft_angles(self).front);
+		const float effect = clamp((from_front - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.1f, 1.0f);
+		const float sideslip = glm::degrees(aircraft_sideslip(self)
+			- (QUICKNESS * (wanted - turns) + turning.yaw_damper * (1 - effect) * turns) / (turning.yaw_spring * effect));
+		rudder = -sideslip / maneuver.yaw_input_max;
+	}
+	self.controls.rudder = clamp(rudder - self.forces.propeller_pull, -1.0f, 1.0f);
 	self.controls.aileron = 0;
 }
 
@@ -155,10 +185,6 @@ static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 static glm::vec3 _runway_ahead(const Aircraft& self, const Runway& runway, float speed) {
 	const float ahead = std::max(3 * speed, 4 * self.landing_gear.wheelbase);
 	return runway.touchdown + (_place(runway, self.translation).along + ahead) * runway.dir;
-}
-
-static float _speed_on_ground(const Aircraft& self) {
-	return glm::dot(self.velocity - self.deck_velocity, aircraft_angles(self).front);
 }
 
 static void _stand(Aircraft& self) {
@@ -255,13 +281,25 @@ static float _takeoff_speed(const Pilot& pilot, const FlightState& state) {
 
 // metres until it flies
 static float _takeoff_run(const Aircraft& self, const FlightState& state, bool afterburner) {
-	const float speed = 1.35f * state.stall_speed;
-	const float thrust = aircraft_calc_thrust(self, 1, afterburner, 0.6f * speed, state.air_density);
-	const float accel = thrust / state.mass - 1.3f * self.friction_coeff * GRAVITY;
-	if (self.has.nozzle && accel > 0.1f) {
+	float speed = 1.35f * state.stall_speed, drag = 0;
+	float middle = 0.6f, margin = 1.3f, seconds = 5; // engines need some to get strong
+	if (self.is_realistic) {
+		// the flaps are up while it is parked
+		const float others = 1 + self.cl_consts.by_variable_wing * self.controls.variable_wing.actual, by_flap = self.cl_consts.by_flap;
+		speed *= std::sqrt((others + by_flap * self.controls.flap.actual) / (others + by_flap * TAKEOFF_FLAPS));
+		// Half of the square of the speed, by which drag grows. A propeller gets weaker until then, and a weak engine has little more than that drag.
+		middle = 0.7f;
+		drag = 0.5f * state.air_density * middle * middle * speed * speed * self.wing_area * aircraft_calc_drag_coeff(self, 0, speed, state.air_density, 0);
+		// all original aircraft are in the air more than 100 m before that is over
+		margin = 1.35f;
+		seconds = 3;
+	}
+	const float thrust = aircraft_calc_thrust(self, 1, afterburner, middle * speed, state.air_density);
+	const float accel = (thrust - drag) / state.mass - 1.3f * self.friction_coeff * GRAVITY;
+	if (self.has.nozzle && accel > 0.1f && (!self.is_realistic || thrust > state.mass * GRAVITY)) {
 		return 0.8f * speed * speed / (2 * accel); // a Harrier flies off a small deck, it isn't heavier than its thrust
 	}
-	return accel > 0.1f ? 1.3f * speed * speed / (2 * accel) + 5 * speed : INFINITY; // engines need some seconds
+	return accel > 0.1f ? margin * speed * speed / (2 * accel) + seconds * speed : INFINITY;
 }
 
 // Which runway to take off from, and how to get there. False if there is none.
@@ -430,7 +468,7 @@ static void _take_off(World& world, int index, const FlightState& state) {
 	controls.wheel_brake = false;
 	controls.throttle = 1;
 	controls.spoiler.command = controls.reverser.command = 0;
-	controls.flap.command = 0.5f;
+	controls.flap.command = TAKEOFF_FLAPS;
 	controls.gear.command = 1;
 	const float left = runway.after - _place(runway, self.translation).along;
 	const float speed = _speed_on_ground(self);
@@ -449,14 +487,14 @@ static void _take_off(World& world, int index, const FlightState& state) {
 		pilot_steer(self, state, {0, -2.5f, 0});
 		controls.throttle = flaps;
 		if (aircraft_on_ground(self)) {
-			controls.rudder = 0;
+			controls.rudder = clamp(-self.forces.propeller_pull, -1.0f, 1.0f);
 			// what is enough in the air doesn't lift a nose that points down on its wheels
 			constexpr float NOSE_UP = 10; // degrees, no tail touches the ground there
 			controls.elevator = std::min(controls.elevator, clamp(-NOSE_UP / std::max(self.maneuver.pitch_input_max, NOSE_UP) - controls.trim, -1.0f, 1.0f));
 		}
 		return;
 	}
-	controls.elevator = -controls.trim;
+	controls.elevator = _stick_on_ground(self, state, 0.8f);
 	_steer_wheels(self, _runway_ahead(self, runway, speed));
 }
 
@@ -508,11 +546,24 @@ static void _climb_out(World& world, int index, const FlightState& state) {
 
 ////////////////////////////// landing //////////////////////////////
 
+// Down to a ship nobody flares, that would miss the wires, and with a real landing speed 5 degrees are too steep for the wheels then. So it
+// comes in flatter, and aims so much further that it's as high above the end of the deck.
+constexpr float DECK_SINK = 3.5f; // m/s, damage.cpp has what is harmless
+constexpr float DECK_AIM = 15;
+
+static float _glide_slope(const Aircraft& self, const Runway& runway) {
+	const float slope = std::tan(runway.glide);
+	if (!self.is_realistic || runway.carrier_id == 0) {
+		return slope;
+	}
+	return std::min(slope, DECK_SINK / std::max(self.pilot.landing_speed - glm::dot(runway.velocity, runway.dir), 1.0f));
+}
+
 void pilot_begin_approach(World& world, int index, const FlightState& state, float distance) {
 	auto& self = world.aircrafts[index];
 	auto& pilot = self.pilot;
 	const auto& runway = pilot.runway;
-	const float slope = std::tan(runway.glide);
+	const float slope = _glide_slope(self, runway);
 	pilot.final_length = clamp(distance > 0 ? distance : FINAL_HEIGHT / slope, 3000.0f, 28000.0f);
 
 	// shorter way first
@@ -560,7 +611,7 @@ static void _approach(World& world, int index, const FlightState& state) {
 	// as fast as before until it's near, then slow enough for the pattern
 	const float cruise = clamp(pilot.speed, speed, pilot_cruise_speed(pilot, state));
 	course.speed = path_left > 8000 ? cruise : speed;
-	const float height = pilot.final_length * std::tan(runway.glide);
+	const float height = pilot.final_length * _glide_slope(self, runway);
 	const float altitude = height - runway.touchdown.y;
 	const float farther = std::max(path_left - 3000, 0.0f) * 0.06f;
 	course.climb = pilot_climb_to(state, clamp(state.altitude, altitude, altitude + farther), course.speed);
@@ -592,7 +643,7 @@ static void _final(World& world, int index, const FlightState& state) {
 	const auto& runway = pilot.runway;
 	const auto place = _place(runway, self.translation);
 	const float distance = -place.along;
-	const float slope = std::tan(runway.glide);
+	const float slope = _glide_slope(self, runway);
 	const auto ground = world_surface_at(world, self.translation);
 	const float height = aircraft_altitude(self, ground.y) - self.landing_gear.rest_height;
 	const bool on_ship = runway.carrier_id != 0;
@@ -613,7 +664,8 @@ static void _final(World& world, int index, const FlightState& state) {
 	float speed = slow ? std::max(1.3f * state.stall_speed, pilot.landing_speed) : _pattern_speed(pilot, state);
 
 	// down the glide slope, or level until it's there
-	const float altitude = std::max(distance, 0.0f) * slope - runway.touchdown.y + self.landing_gear.rest_height;
+	const float aim = slope < std::tan(runway.glide) ? DECK_AIM : 0;
+	const float altitude = std::max(distance + aim, 0.0f) * slope - runway.touchdown.y + self.landing_gear.rest_height;
 	const float closing = glm::dot(self.velocity - runway.velocity, runway.dir);
 	float climb = clamp(-closing * slope + 0.25f * (altitude - state.altitude), -2 * closing * slope, 0.0f);
 
@@ -640,7 +692,13 @@ static void _final(World& world, int index, const FlightState& state) {
 	}
 	if (!on_ship && height < FLARE_SECONDS * -std::min(state.climb, 0.0f) + 1) {
 		climb = std::max(climb, -std::max(height / FLARE_SECONDS, TOUCHDOWN_SINK));
-		speed = 1.05f * state.stall_speed;
+		// Air that sinks pushes it down faster than the engine can wait for. shortcut: both numbers are guessed
+		const bool falls = self.is_realistic && state.climb < climb - 1.5f;
+		speed = falls ? speed + 10 : 1.05f * state.stall_speed;
+		if (self.is_realistic) {
+			// It has to brake all the way down, but pilot_follow() only gives 0.8 m/s^2 for each m/s that is missing. So ask for that much more.
+			climb += std::max(-state.climb - TOUCHDOWN_SINK, 0.0f) / (0.8f * FLARE_SECONDS);
+		}
 	}
 
 	Course course {
@@ -674,7 +732,7 @@ static void _roll_out(World& world, int index, const FlightState& state) {
 	}
 	controls.throttle = 0;
 	controls.afterburner = false;
-	controls.elevator = -controls.trim;
+	controls.elevator = _stick_on_ground(self, state, 0.9f); // it shall not jump
 	controls.spoiler.command = 1;
 	controls.wheel_brake = true;
 	_steer_wheels(self, _runway_ahead(self, runway, speed));
@@ -769,8 +827,9 @@ void pilot_use_runway(World& world, int index, const FlightState& state) {
 		const bool lined_up = left <= 1 && off < 0.06f && std::abs(place.across) < pilot.runway.width / 4;
 		if (_taxi(world, index, state) || lined_up) {
 			if (off > 0.2f) {
-				// it couldn't turn in time, so take some more metres of the runway
-				pilot.taxi_path.push_back(pilot.runway.touchdown + (place.along + 60) * pilot.runway.dir);
+				// it couldn't turn in time, so take some more metres of the runway. With only a few of them a long one snakes to the other end of it
+				const float more = self.is_realistic ? std::max(60.0f, 8 * self.landing_gear.wheelbase / std::tan(MAX_WHEEL_STEER_ANGLE)) : 60;
+				pilot.taxi_path.push_back(pilot.runway.touchdown + (place.along + more) * pilot.runway.dir);
 				break;
 			}
 			if (_clear_to_take_off(world, index)) {

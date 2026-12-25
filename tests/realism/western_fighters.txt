@@ -1,0 +1,128 @@
+# What the fighters of Western air forces can do. Sources:
+#  [1] T.O. 1F-4E-1, Flight Manual F-4E, 1 February 1979, https://usaf-sig.org/index.php/references/downloads/4-technical-orders/38-type-specific/51-f-4-phantom-ii-mcdonnell-douglas?download=503:t-o-1f-4e-1-flight-manual-f-4e-01-02-1979
+#  [2] T.O. 1F-5E-1, Flight Manual F-5E/F, 1 August 1978, https://archive.org/download/F5EFFlightManual/F-5E-F-Flight-Manual_text.pdf
+#  [3] NAVAIR 00-110AF14-1, Standard Aircraft Characteristics F-14A, April 1977, declassified, https://web.archive.org/web/20111014204532id_/http://alternatewars.com/SAC/F-14A_Tomcat_SAC_-_April_1977.pdf
+#  [4] NAVAIR, Review of the Carrier Approach Criteria for Carrier-Based Aircraft, NAWCADPAX/TR-2002/71, https://www.robertheffley.com/docs/HQs/NAVAIR_2002_71.pdf
+#  [5] Aerospaceweb, F-14 Tomcat, https://aerospaceweb.org/aircraft/fighter/f14/
+#  [6] GAO/NSIAD-96-98, Navy Aviation: F/A-18E/F Will Provide Marginal Operational Improvement at High Cost, June 1996, chapter 2, https://www.govinfo.gov/content/pkg/GAOREPORTS-NSIAD-96-98/html/GAOREPORTS-NSIAD-96-98.htm
+#  [7] Aerospaceweb, F/A-18 Hornet, https://aerospaceweb.org/aircraft/fighter/f18/
+#  [8] Selected Acquisition Report F/A-18E/F, 31 December 2012, https://www.globalsecurity.org/military/library/budget/fy2012/sar/f-a-18e-f_december_2012_sar.pdf
+#  [9] Aerospaceweb, F/A-18E/F Super Hornet, https://aerospaceweb.org/aircraft/fighter/f18ef/
+#  [10] Selected Acquisition Report F-22, 31 December 2010, https://www.globalsecurity.org/military/library/budget/fy2010/sar/f-22_sar_25-dec-2010.pdf
+#  [11] Aerospaceweb, F-22 Raptor, https://aerospaceweb.org/aircraft/fighter/f22/
+#  [12] Arboga Elektronikhistoriska Förening, J35J Draken Notis 2, https://www.aef.se/Flygvapnet/Notiser/J35J_Notis_2.htm
+#  [13] Doppeladler, Saab J-35Oe Draken Mk.II, https://www.doppeladler.com/oebh/luftfahrzeuge/draken.php
+#  [14] SFI FPL AJS 37 del 2, flight manual of the Swedish Air Force, 1 November 1994, declassified 2016, https://drive.google.com/file/d/11ycx1azykeETm90XvRceDmlLTtye1dhg/view
+#  [15] Saab, Gripen C fact sheet, version 1, March 2016, https://www.saab.com/globalassets/products/aeronautics/gripen-c-series/gripen_c_factsheet.pdf
+#  [16] Flight International, In the hot seat (flight test of the JAS 39B by C. Yeo), https://www.flightglobal.com/in-the-hot-seat/30875.article
+#  [17] Aerospaceweb, JAS 39 Gripen, https://aerospaceweb.org/aircraft/fighter/gripen/
+#  [18] Aerospaceweb, Eurofighter Typhoon, https://aerospaceweb.org/aircraft/fighter/typhoon/
+#  [19] Flug Revue, Eurofighter Typhoon, https://www.flugrevue.de/militaer/eurofighter-typhoon-europas-top-fighter-im-portraet/
+#  [20] Doppeladler, Eurofighter EF2000 Typhoon, https://www.doppeladler.com/oebh/luftfahrzeuge/eurofighter.php
+#  [21] Flight International, Rampant Rafale (flight test of the Rafale B301 by P. Collins), November 2009, https://www.flightglobal.com/flight-test-dassault-rafale-rampant-rafale/90047.article
+#  [22] Flight International, Combat ready (flight test of the Rafale B01 by C. Yeo), June 1999, https://www.flightglobal.com/combat-ready/27260.article
+#  [23] U.S. Air Force fact sheets, AIM-120 AMRAAM (335 lb), https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104576/aim-120-amraam/ and AIM-9 Sidewinder (190 lb), https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104557/aim-9-sidewinder/
+#  [24] AeroCorner, Dassault Rafale, a number of the maker, https://aerocorner.com/aircraft/dassault-rafale/
+# Where a source has no weight, "half fuel" is WEIGHCLN of our file and half of WEIGFUEL. Missiles are only in the weight here, not in the drag.
+# "info fuel" is where the formulas miss the fuel of the cruise by more than 10%: one consumption for each kind of engine.
+
+TYPE f4e "F-4E_PHANTOM"
+stall  38000lb   0ft      -      landing                124kt      # 30 units, slats out. [1] figure 6-4, page 6-10 (pdf page 232)
+top    42777lb   36500ft  -      clean,ab               2.04M      # with 4 AIM-7. [1] page A9-84 (pdf page 433)
+top    42777lb   0ft      -      clean,ab               1.11M      # with 4 AIM-7. [1] page A9-84 (pdf page 433)
+climb  40000lb   0ft      0.8M   clean,ab               36450fpm   # calculated from the level acceleration. [1] pages A9-19 to A9-21 (pdf pages 368 to 370)
+run    42000lb   0ft      -      takeoff,ab             1560ft     # [1] page A2-10 (pdf page 280)
+run    47000lb   0ft      -      takeoff,ab             2130ft     # [1] page A2-10 (pdf page 280)
+run    52000lb   0ft      -      takeoff,ab             2700ft     # [1] page A2-10 (pdf page 280)
+load   42777lb   0ft      0.78M  clean,ab               7.1g       # with 4 AIM-7. [1] page A9-96 (pdf page 445)
+load   42777lb   10000ft  0.9M   clean,ab               5.8g       # with 4 AIM-7. [1] page A9-96 (pdf page 445)
+load   42777lb   20000ft  0.88M  clean,ab               4.2g       # with 4 AIM-7. [1] page A9-96 (pdf page 445)
+info fuel 42000lb   35000ft  497kt  clean                  5340lb/h   # [1] pages A4-26 and A4-27 (pdf pages 324 and 325)
+
+TYPE f5 "F-5_TIGER2"
+stall  15000lb   0ft      -      clean                  137kt      # [2] figure 6-1, page 6-4 (pdf page 248)
+stall  13600lb   0ft      -      clean                  130kt      # [2] figure 6-1, page 6-4 (pdf page 248)
+stall  15000lb   0ft      -      landing                130kt      # [2] figure 6-1, page 6-4 (pdf page 248)
+top    13300lb   36000ft  -      clean,ab               1.63M      # [2] pages A8-9 and A8-25
+top    13300lb   0ft      -      clean,ab               1.04M      # [2] page A8-25
+top    13300lb   0ft      -      clean                  0.94M      # [2] page A8-25
+climb  13600lb   5000ft   0.9M   clean,ab               27900fpm   # with 2 AIM-9. [2] appendix I part 8 (pdf page 419)
+climb  13600lb   5000ft   0.6M   clean,ab               19200fpm   # with 2 AIM-9. [2] appendix I part 8 (pdf page 417)
+run    15000lb   0ft      -      takeoff,ab             1740ft     # [2] pages A2-17 and A2-18
+run    14000lb   0ft      -      takeoff,ab             1500ft     # [2] pages A2-17 and A2-18
+turn   13600lb   5000ft   0.72M  clean,ab               13.1dps    # with 2 AIM-9. [2] page A8-31 (pdf page 411)
+turn   13600lb   5000ft   0.9M   clean,ab               11.9dps    # with 2 AIM-9. [2] page A8-31 (pdf page 411)
+turn   13600lb   15000ft  0.73M  clean,ab               9.9dps     # with 2 AIM-9. [2] appendix I part 8 (pdf page 413)
+fuel      13000lb   35000ft  510kt  clean                  2040lb/h   # [2] page A4-15 (pdf pages 342 and 343)
+
+TYPE f14 "F-14_TOMCAT"
+stall  57646lb   0ft      -      takeoff                115kt      # [3] page 4 (pdf page 5)
+stall  43341lb   0ft      -      landing                101kt      # [3] page 4 (pdf page 5)
+stall  51830lb   0ft      -      landing                110kt      # [4] page 197 (pdf page 217)
+aoa    54000lb   500ft    136kt  landing                10.6deg    # [4] table 8, page 82 (pdf page 102)
+top    53166lb   36000ft  -      clean,ab               2.37M      # allowed are 2.04. [5], and "Mh" at 35,000 ft of [3] page 5 (pdf page 6), which has the weight
+top    53166lb   20000ft  -      clean,ab               1.7M       # [3] page 5 (pdf page 6)
+top    51166lb   0ft      -      clean,ab               794kt      # [3] page 4 (pdf page 5)
+top    57646lb   0ft      -      clean                  610kt      # [3] page 4 (pdf page 5)
+climb  57646lb   0ft      -      clean                  10000fpm   # [3] page 4 (pdf page 5)
+climb  51166lb   0ft      -      clean,ab               47400fpm   # [3] page 4 (pdf page 5)
+climb  53166lb   10000ft  -      clean,ab               36200fpm   # [3] page 4 (pdf page 5)
+run    57646lb   0ft      -      takeoff                2290ft     # [3] page 4 (pdf page 5)
+load   53166lb   35000ft  0.8M   clean,ab               2.3g       # [3] page 5 (pdf page 6)
+info load 53166lb 35000ft 1.2M  clean,ab               2.5g       # the formulas have no more drag by lift above the speed of sound than below. [3] page 5 (pdf page 6)
+info load 53166lb 35000ft 1.5M  clean,ab               2.9g       # the same. [3] page 5 (pdf page 6)
+
+TYPE f18 "F-18C_HORNET"
+stall  34000lb   0ft      -      landing                114kt      # [4] page 198 (pdf page 218)
+top    36710lb   40000ft  -      clean,ab               1.8M       # weight not given, that of a fighter at take-off in the same source. [7]
+climb  36710lb   0ft      -      clean,ab               45000fpm   # the same. [7]
+info turn 32370lb 0ft     0.64M  clean,ab               19.2dps    # the source has no speed, this one makes it the 7.5 g that are allowed. No weight either: 60% of the fuel, 2 AIM-9 and 2 AIM-120 of [23]. [6]
+info turn 32370lb 15000ft 0.7M   clean,ab               12.3dps    # the source has no speed, this one is guessed. [6]
+
+TYPE f18e "F-18E_SUPERHORNET"
+stall  44000lb   0ft      -      landing                114kt      # [4] page 198 (pdf page 218)
+info aoa 44000lb 500ft   133kt  landing                8.1deg     # table 9 of the same report has 137.8 kt at this weight, and page 198 has 140 kt, which our file takes. [4] table 8, page 82 (pdf page 102)
+top    38370lb   40000ft  -      clean,ab               1.8M       # weight not given, half fuel. [9]
+top    38370lb   0ft      -      clean,ab               1.1M       # weight not given, half fuel. [9]
+climb  40860lb   10000ft  0.9M   clean,ab               38880fpm   # weight not given: 60% of the fuel, 2 AIM-9 and 2 AIM-120 of [23]. [8] pages 10 and 12
+info turn 40860lb 0ft     0.68M  clean,ab               18dps      # the source has no speed, this one makes it the 7.5 g that are allowed. The weight as before. [6]
+info turn 40860lb 15000ft 0.7M   clean,ab               11.6dps    # the source has no speed, this one is guessed. [6]
+
+TYPE f22 "F-22_RAPTOR"
+top    54930lb   40000ft  -      clean                  1.76M      # weight not given: half fuel, 6 AIM-120 and 2 AIM-9 of [23], all inside. [10] page 8
+load   54930lb   30000ft  0.9M   clean,ab               3.7g       # the same. [10] page 8
+top    60000lb   30000ft  -      clean,ab               2M         # weight not given, the normal one of the same source. [11]
+info top 60000lb 0ft     -      clean,ab               1.2M       # the same. Rather what it may do than what it can: 800 kt. [11]
+
+TYPE draken "DRAKEN"
+info run 10562kg 0m      -      clean,ab               920m       # longer than the thrust needs up to a speed at which it flies, so rather over an obstacle or a rule for airfields. [12]
+info run 12770kg 0m      -      clean,ab               1340m      # the same. [12]
+info run 10562kg 0m      -      clean                  1400m      # the same. [12]
+top    9470kg    11000m   -      clean,ab               2M         # weight not given, half fuel. [13]
+top    9470kg    0m       -      clean,ab               1.1M       # the same. [13]
+climb  9470kg    0m       -      clean,ab               200m/s     # the same. [13]
+
+TYPE viggen "VIGGEN"
+aoa    13000kg   0m       271km/h landing               12deg      # [14] figure 15, chapter IV page 25 (pdf page 181)
+aoa    13000kg   0m       239km/h landing               15.5deg    # [14] figure 15, chapter IV page 25 (pdf page 181)
+run    15000kg   0m       -      takeoff,ab             505m       # nose up at 250 km/h. [14] figure 9, chapter IV page 13 (pdf page 174)
+top    12990kg   11000m   -      clean,ab               1.95M      # weight not given, half fuel. [14] figure 2, chapter IV page 4 (pdf page 167)
+top    12990kg   0m       -      clean,ab               1.1M       # the same. [14] figure 2, chapter IV page 4 (pdf page 167)
+
+TYPE gripen "GRIPEN"
+aoa    8830kg    6560ft   136.8kt landing               17.5deg    # 124 kt indicated. [16]
+top    8090kg    11000m   -      clean,ab               2M         # weight not given, half fuel. [15] page 1
+top    8090kg    0m       -      clean,ab               1400km/h   # the same. [15] page 1
+climb  8500kg    0m       -      clean,ab               50000fpm   # weight not given, the normal one of the same source. [17]
+
+TYPE eurofighter "EUROFIGHTER_TYPHOON"
+top    15550kg   11000m   -      clean,ab               2M         # weight not given, the normal one of the same source. [18]
+top    13340kg   0m       -      clean,ab               1390km/h   # weight not given, half fuel. [19]
+climb  13340kg   0m       -      clean,ab               315m/s     # the same. [20]
+
+TYPE rafale "RAFALE"
+aoa    15000kg   0m       125kt  landing                16deg      # [21]
+aoa    15900kg   0m       120kt  landing                18deg      # with tanks and missiles, "low altitude". [22]
+top    12290kg   11000m   -      clean,ab               1.8M       # weight not given, half fuel. [21]
+top    12290kg   0m       -      clean,ab               750kt      # the same. [21]
+climb  12290kg   0m       -      clean,ab               305m/s     # the same. [24]

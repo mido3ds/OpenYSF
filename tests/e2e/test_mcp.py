@@ -87,6 +87,9 @@ class Mcp(unittest.TestCase):
 
         state = json.loads(self.call("start", assets=str(harness.FIXTURES), width=200, height=100)["text"])
         self.assertEqual(state["aircraft"][0]["name"], "TEST_PLANE")
+        for line in ("set settings.realistic_flight 0", "load-scenery TEST_FIELD"):  # as the harness does for all other games
+            self.call("command", line=line)
+        self.assertFalse(json.loads(self.call("state")["text"])["realistic"])
 
         self.call("press_key", name="F")
         self.call("press_key", name="Q", action="down")

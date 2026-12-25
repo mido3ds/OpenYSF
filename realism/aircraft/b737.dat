@@ -1,0 +1,29 @@
+# 737-700, two CFM56-7B24. The original file only says "BOEING 737", but its model has the 34.3 m of span and the length of this one. Numbers in brackets are these sources:
+#  [1] Boeing 737NG Airplane Characteristics for Airport Planning, revision C, https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737NG_REV_C.pdf
+#  [2] Jenkinson, Simpkin, Rhodes, Civil Jet Aircraft Design, aircraft data file, table 2, column 737-700, https://booksite.elsevier.com/9780340741528/appendices/data-a/table-2/table.htm
+#  [3] ICAO engine emissions databank as copied by OpenAP, engines.csv, row CFM56-7B24, https://raw.githubusercontent.com/junzis/openap/master/openap/data/engine/engines.csv
+#  [4] Continental Airlines 737 Flight Manual, revision of 15 November 2002, https://archive.org/details/737-300-flight-manual-boeing-commercial-airplane-company-continental-airlines-2002
+#  [5] ICAO Doc 9157, Aerodrome Design Manual, part 4, 5th edition 2021, table A6-1, https://www.bazl.admin.ch/dam/en/sd-web/xXpEcvJZxI1S/icao_doc_9157_aerodromedesignmanual-part4.pdf
+#  [6] Aircraft Noise and Performance data, Commission Directive (EU) 2015/996, Official Journal L 168, 1 July 2015, http://publications.europa.eu/resource/celex/32015L0996
+#
+IDENTIFY "B737"
+WEIGHCLN  83000lb     # [1] pdf page 24
+WEIGFUEL  46062lb     # 6,875 US gal [1] pdf page 24, of 6.7 lb as Boeing counts for the 767
+WINGAREA  124.6m^2    # [2]
+THRMILIT  21954kg     # two of 107.65 kN [3]
+FUELMILI  2.206kg     # two of 1.103 kg/s [3]
+REFVCRUS  440kt       # Mach 0.763, at 130,000 lb [4] pdf page 767
+REFACRUS  35000ft     # the same
+REFTCRUS  0.765       # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  133.8kt     # 129 kt at 120,000 lb with flaps 30, for the full tanks here by the root of the weight [4] pdf page 825
+REFAOALD  8deg        # 5 degrees of attitude at most, on a slope of 3 degrees with flaps 30 [5] pdf page 253
+REFTHRLD  0.408       # drag of 0.119 of the lift with flaps 30 and gear [6] page L 168/146, 737700, A_30
+CRITAOAP  12.5deg     # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  15.5deg     # 3 degrees above CRITAOAP as in the original file. It has a stick shaker and no limiter
+CLBYFLAP  0.636       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  1.34        # Fitted to tests/realism/airliners_and_heavies.txt, so that the clean wing has the glide ratio of an airliner
+CRITSPED  235m/s      # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  243.2m/s    # Mach 0.82 at REFACRUS, the limit [4] section 6.15 page 11
+REFLNRWY  3382ft      # 3,047 ft at 116,280 lb, and more by the weight here [6] page L 168/190
+MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 90 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

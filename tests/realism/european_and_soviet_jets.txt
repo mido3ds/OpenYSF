@@ -1,0 +1,155 @@
+# Fighters and jet trainers of Europe, Israel and the Soviet Union, see README.md. Numbers in brackets are these sources:
+#  [1] Milavia, Mirage 2000 Specifications, https://milavia.net/aircraft/mirage2000/mirage2000_specs.htm
+#  [2] Aerospaceweb, Mirage 2000, https://aerospaceweb.org/aircraft/fighter/mirage2000/
+#  [3] Уголок неба, Mirage 2000C, http://www.airwar.ru/enc/fighter/mirag2c.html
+#  [4] Wikipedia, Dassault Mirage 2000, https://en.wikipedia.org/wiki/Dassault_Mirage_2000
+#  [5] EUROCONTROL Aircraft Performance Database, MIR2 (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=MIR2
+#  [6] Federation of American Scientists, Tornado, https://man.fas.org/dod-101/sys/ac/row/tornado.htm
+#  [7] Уголок неба, Tornado GR.1, http://www.airwar.ru/enc/fighter/tornd_gr.html
+#  [8] UK Ministry of Defence, answer FOI 2020/02656, Tornado GR4 circuit procedure, https://assets.publishing.service.gov.uk/media/5ebd4704e90e071e2d2aca2a/Information_regarding_a_copy_of_the_to_the_procedure_used_by_Toronto_GR4_documentation_2020_02656.pdf
+#  [9] all-aero.com, Tornado, https://all-aero.com/2025/03/04/panavia-mrca-tornado/
+#  [10] Milavia, Kfir Specifications, https://milavia.net/aircraft/kfir/kfir_specs.htm
+#  [11] Уголок неба, Kfir C2, http://www.airwar.ru/enc/fighter/kfirc2.html
+#  [12] Israel Aircraft Industries, Kfir F-21A Pocket Checklist, Emergency Procedures, Data and Limitations, October 1984 with change 4, https://archive.org/details/kfir-f-21-pocket-checklist-emergency-procedures
+#  [13] all-aero.com, IAI Kfir, https://all-aero.com/2025/01/24/iai-kfir/
+#  [14] Aerospaceweb, AMX, https://aerospaceweb.org/aircraft/attack/amx/
+#  [15] Уголок неба, AMX, http://www.airwar.ru/enc/attack/amx.html
+#  [16] EUROCONTROL Aircraft Performance Database, AMXM (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=AMXM
+#  [17] Flight manual GAF T.O. 1F-AJET-1 as quoted in "Alpha Jet data sheet", https://forum.warthunder.com/t/alpha-jet-data-sheet/205213
+#  [18] Wikipedia, Dassault/Dornier Alpha Jet, after Jane's All the World's Aircraft 1982-83, https://en.wikipedia.org/wiki/Dassault_Dornier_Alpha_Jet
+#  [19] Уголок неба, Alpha Jet, http://www.airwar.ru/enc/attack/ajet.html
+#  [20] UK Ministry of Defence, AP 101B-4401-15 third edition, Hawk T Mk 1 and 1A Aircrew Manual, https://assets.publishing.service.gov.uk/media/5feda994e90e0776a30620bf/Binder1.pdf
+#  [21] UK Ministry of Defence, AP 101B-4401-14 issue 6, Hawk T1 Flight Reference Cards, https://assets.publishing.service.gov.uk/media/5fedaa18e90e0776aa1412ef/HawkT1_Flight_Reference_Cards_Redacted.pdf
+#  [22] Federation of American Scientists, Hawk, https://man.fas.org/dod-101/sys/ac/row/hawk.htm
+#  [23] EUROCONTROL Aircraft Performance Database, HAWK (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=HAWK
+#  [24] Wikipedia, Mikoyan-Gurevich MiG-23, https://en.wikipedia.org/wiki/Mikoyan-Gurevich_MiG-23
+#  [25] Уголок неба, МиГ-23МЛ, http://www.airwar.ru/enc/fighter/mig23ml.html
+#  [26] «Практическая аэродинамика самолётов МиГ-23МЛ и МиГ-23УБ», https://forum.warthunder.com/t/mig-23m-ml-mld-performance-discussion/8732/4, figure 6.15 at https://forum.warthunder.com/t/mig-23m-ml-mld-performance-discussion/8732/10
+#  [27] EUROCONTROL Aircraft Performance Database, MG23 (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=MG23
+#  [28] Wikipedia, Mikoyan MiG-29, https://en.wikipedia.org/wiki/Mikoyan_MiG-29
+#  [29] Уголок неба, МиГ-29, http://www.airwar.ru/enc/fighter/mig29.html
+#  [30] «Практическая аэродинамика самолёта МиГ-29», page 203, https://forum.warthunder.com/t/28118/87
+#  [31] EUROCONTROL Aircraft Performance Database, MG29 (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=MG29
+#  [32] Sukhoi Company, Su-22M4, aircraft performance, http://web.archive.org/web/20171114083408/http://www.sukhoi.org/eng/planes/military/su22m4/lth/
+#  [33] Wikipedia, Sukhoi Su-17, https://en.wikipedia.org/wiki/Sukhoi_Su-17
+#  [34] EUROCONTROL Aircraft Performance Database, SU17 (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=SU17
+#  [35] Sukhoi Company, Su-24MK, aircraft performance, http://web.archive.org/web/20171114083425/http://www.sukhoi.org/eng/planes/military/su24mk/lth/
+#  [36] Wikipedia, Sukhoi Su-24, https://en.wikipedia.org/wiki/Sukhoi_Su-24
+#  [37] Sukhoi Company, Su-25K, aircraft performance, http://web.archive.org/web/20171229002116/http://www.sukhoi.org:80/eng/planes/military/su25k/lth/
+#  [38] Wikipedia, Sukhoi Su-25, after Jane's All the World's Aircraft 2003-04, https://en.wikipedia.org/wiki/Sukhoi_Su-25
+#  [39] Sukhoi Company, Su-27SK, aircraft performance, http://web.archive.org/web/20180113001624/http://www.sukhoi.org:80/eng/planes/military/su27sk/lth/
+#  [40] Уголок неба, Су-27, http://www.airwar.ru/enc/fighter/su27.html
+#  [41] «Самолёт Су-27СК. Руководство по лётной эксплуатации», page 46, figure 4, https://forum.warthunder.com/t/45646
+#  [42] Airforce Technology, Mirage 2000, https://www.airforce-technology.com/projects/mirage/
+#  [43] «Самолёт Су-27СК. Руководство по лётной эксплуатации», book 1, https://archive.org/details/su-27-sk-flight-operations-manual-book-1
+#
+# Most of these sources give no weight. "Half of the fuel" is then the empty weight, the pilot and half of the internal fuel, from the .dat file of the type, and
+# "its usual weight" is the one that the same source calls normal. Indicated speeds are converted to Mach numbers as calibrated ones.
+
+TYPE mrg2000 "MIRAGE2000"
+top       9166kg   11000m   -       clean,ab            2.2M       # The weight is not given, half of the fuel. [1]
+top       9500kg   0m       -       clean,ab            1470km/h   # The weight is not given, its usual weight. [2]
+climb     9166kg   0m       -       clean,ab            285m/s     # The weight is not given, half of the fuel. [42]
+info climb 10680kg 0m       -       clean,ab            284m/s     # The weight is not given, its usual weight, with full tanks. [3]
+info stall 9166kg  0m       -       clean               190km/h    # The weight is not given, and it is not a stall: a prototype flew so slow at 25 degrees. [4]
+info run  10680kg  0m       -       takeoff,ab          450m       # The weight is not given, its usual weight of [3]. [5]
+
+TYPE tornado "TORNADO"
+top       17865kg  11000m   -       clean,ab            2.2M       # The weight is not given, half of the fuel. [6]
+top       20410kg  0m       -       clean,ab            1480km/h   # The weight is not given, its usual weight. [7]
+aoa       17865kg  0m       175kt   landing             10deg      # The weight is not given, half of the fuel. 170 to 180 kt with 8 to 12 degrees. [8] pages 3 and 4
+info climb 17865kg 4575m    -       clean,ab            76m/s      # "less than 2 minutes" to 9,150 m from the release of the brakes, so it climbs better than that. [6]
+info run  20410kg  0m       -       takeoff,ab          760m       # The weight is not given, the usual one of [7]. [9]
+
+TYPE kfir "KFIR"
+top       8657kg   10975m   -       clean,ab            2.3M       # The weight is not given, half of the fuel. [10]
+top       8657kg   0m       -       clean,ab            1389km/h   # The weight is not given, half of the fuel. It is also the limit of 750 kt. [11]
+climb     8657kg   0m       -       clean,ab            233m/s     # The weight is not given, half of the fuel. [11]
+info stall 8657kg  0m       -       clean               120kt      # The weight is not given, half of the fuel. Its smallest speed, at any power. [12] page D-5 (pdf page 107)
+info run  14600kg  0m       -       takeoff,ab          1450m      # The weight is not given, the largest one of [11]. [13]
+
+TYPE amx "AMX"
+top       8205kg   9145m    -       clean               0.86M      # The weight is not given, half of the fuel. [14]
+top       8205kg   0m       -       clean               1030km/h   # The weight is not given, half of the fuel. [14]
+climb     9600kg   0m       -       clean               52.1m/s    # The weight is not given, its usual weight. [15]
+info run  13000kg  0m       -       takeoff             700m       # The weight is not given, the largest one of the same source. Another has 950 m. [16]
+
+TYPE alphajet "ALPHAJET"
+stall     4000kg   0m       -       landing             94kt       # [17]
+aoa       4000kg   0m       117kt   landing             8deg       # [17]
+aoa       4000kg   0m       148kt   clean               10deg      # [17]
+top       5000kg   0m       -       clean               1000km/h   # The weight is not given, its usual weight. [18]
+top       5000kg   11000m   -       clean               910km/h    # The weight is not given, its usual weight. [19]
+climb     5000kg   0m       -       clean               57m/s      # The weight is not given, its usual weight. [18]
+run       5000kg   0m       -       takeoff             430m       # [19]
+info stall 5000kg  0m       -       clean               117kt      # The weight is not given, its usual weight. [18]
+
+TYPE hawk "HAWK"
+stall     4600kg   0ft      -       clean               124kt      # [20] pdf page 278
+stall     4600kg   0ft      -       flap=0.5            109kt      # [20] pdf page 278
+stall     4600kg   0ft      -       landing             102kt      # [20] pdf page 278
+stall     3500kg   0ft      -       clean               109kt      # [20] pdf page 286
+stall     5000kg   0ft      -       clean               129kt      # [20] pdf page 286
+stall     5000kg   0ft      -       landing             106kt      # [20] pdf page 286
+top       4236kg   15000ft  -       clean               0.84M      # The weight is not given, half of the fuel. [20] pdf page 338
+top       4236kg   0m       -       clean               1000km/h   # The weight is not given, half of the fuel. [22]
+info climb 4757kg  10000ft  405kt   clean               6180fpm    # 20% too good when all else is right: no class of engine makes this and the next line true together. From the 228 s up to 20,000 ft with 350 kt indicated. It gets faster as it climbs, which would be another 3,480 ft. It begins with 1,200 kg of fuel. [21] pdf page 17
+climb     4694kg   25000ft  0.73M   clean               3576fpm    # from the 156 s between 20,000 and 30,000 ft, less the 702 ft that it gets by slowing down. [21] pdf page 17
+climb     4646kg   35000ft  0.73M   clean               1738fpm    # from the 330 s between 30,000 and 40,000 ft, less the 438 ft that it gets by slowing down. [21] pdf page 17
+info fuel 5000kg  35000ft  0.75M   clean               402kg/h    # [21] pdf page 17
+info fuel 5000kg  0ft      420kt   clean               1134kg/h   # [21] pdf page 17
+info run  5100kg   0m       -       takeoff             700m       # of the whole family. [23]
+
+TYPE mig23 "MIG-23_FLOGGER"
+top       14840kg  11000m   -       clean,ab            2.35M      # The weight is not given, its usual weight. Neither is the altitude, no other one allows it. [24]
+top       14770kg  0m       -       clean,ab            1400km/h   # The weight is not given, its usual weight. [25]
+climb     14770kg  0m       -       clean,ab            215m/s     # The weight is not given, its usual weight. [25]
+load      12700kg  1000m    0.7M    clean,ab            5.6g       # [26] figure 6.13
+load      12700kg  1000m    0.8M    clean,ab            6.5g       # [26] figure 6.13
+load      12700kg  1000m    0.9M    clean,ab            7.0g       # [26] figure 6.13
+turn      12750kg  1000m    0.753M  clean,ab            13.3dps    # a circle in 27 s, 875 km/h indicated. [26] figure 6.15
+turn      12750kg  5000m    0.759M  clean,ab            8.8dps     # a circle in 41 s, 700 km/h indicated. [26] figure 6.15
+info run  14770kg  0m       -       takeoff,ab          500m       # The weight is not given, the usual one of [25]. [27]
+
+TYPE mig29 "MIG-29_FULCRUM"
+top       14900kg  11000m   -       clean,ab            2.3M       # The weight is not given, its usual weight. Neither is the altitude, no other one allows it. [28]
+info top  15300kg  0m       -       clean,ab            1500km/h   # MAXSPEED leaves the engine enough for 1,680 km/h. It may be a limit as that of the Su-27, but no source says so. The weight is not given, its usual weight. [29]
+climb     15300kg  0m       -       clean,ab            330m/s     # The weight is not given, its usual weight. [29]
+info load 12500kg  1000m    0.432M  clean,ab            4.0g       # 500 km/h indicated. The drag by lift of a real wing grows faster near its largest lift, and nothing here knows that. [30] figure 6.14
+load      12500kg  1000m    0.604M  clean,ab            6.5g       # 700 km/h indicated. [30] figure 6.14
+load      12500kg  1000m    0.774M  clean,ab            9.0g       # 900 km/h indicated. [30] figure 6.14
+load      12500kg  1000m    0.647M  clean               5.05g      # 750 km/h indicated. [30] figure 6.14
+load      12500kg  5000m    0.655M  clean,ab            4.6g       # 600 km/h indicated. [30] figure 6.15
+load      12500kg  5000m    0.861M  clean,ab            6.45g      # 800 km/h indicated. [30] figure 6.15
+info run  15300kg  0m       -       takeoff,ab          600m       # The weight is not given, the usual one of [29]. [31]
+
+TYPE su22 "SU-22_FITTER"
+top       13545kg  11000m   -       clean,ab            1.7M       # The weight is not given, half of the fuel. [32]
+top       13545kg  0m       -       clean,ab            1400km/h   # The weight is not given, half of the fuel. [32]
+climb     16400kg  0m       -       clean,ab            230m/s     # The weight is not given, its usual weight. [33]
+info run  16400kg  0m       -       takeoff,ab          900m       # The weight is not given, the usual one of [32]. [34]
+
+TYPE su24 "SU-24_FENCER"
+top       28022kg  11000m   -       clean,ab            1.35M      # The weight is not given, half of the fuel. Neither is the altitude. [35]
+top       28022kg  0m       -       clean,ab            1315km/h   # The weight is not given, half of the fuel. [35]
+climb     38040kg  0m       -       clean,ab            150m/s     # The weight is not given, its usual weight. [36]
+info run  38040kg  0m       -       takeoff,ab          1550m      # it needs less, this is more a length of a field. [35]
+
+TYPE su25 "SU-25_FROGFOOT"
+top       10939kg  0m       -       clean               950km/h    # The weight is not given, half of the fuel. [37]
+climb     14600kg  0m       -       clean               58m/s      # The weight is not given, its usual weight. [38]
+run       14440kg  0m       -       takeoff             500m       # with 2 bombs of 500 kg and 2 R-73E, which are not in the drag here. [37]
+run       19300kg  0m       -       takeoff             1050m      # with its largest load, which is not in the drag here. [37]
+info top  10939kg  5000m    -       clean               0.82M      # a limit of its shape, and the source has no altitude. [37]
+
+TYPE su27 "SU-27_FLANKER"
+top       21086kg  11000m   -       clean,ab            2.35M      # The weight is not given, half of the fuel. Neither is the altitude, no other one allows it. [39]
+info top  21086kg  0m       -       clean,ab            1400km/h   # a limit, the flight manual allows no more, pdf page 14 of [43]. The weight is not given, half of the fuel. [39]
+climb     22500kg  0m       -       clean,ab            300m/s     # The weight is not given, its usual weight. [40]
+run       23430kg  0m       -       takeoff,ab          450m       # with 2 R-27R1 and 2 R-73E, which are not in the drag here. [39]
+load      20000kg  1000m    0.260M  clean,ab            2.5g       # 300 km/h indicated. The drawing has missiles, which are not in the drag here. [41]
+load      20000kg  1000m    0.432M  clean,ab            4.7g       # 500 km/h indicated, the same. [41]
+load      20000kg  1000m    0.634M  clean,ab            8.0g       # 735 km/h indicated, the same. [41]
+load      20000kg  5000m    0.901M  clean,ab            7.6g       # 840 km/h indicated, the same. [41]
+load      20000kg  8000m    1.0M    clean,ab            5.35g      # 780 km/h indicated, the same. [41]
+info load 20000kg  11000m   1.341M  clean,ab            3.7g       # 900 km/h indicated, the same. Above the speed of sound lift costs a real wing more, and nothing here knows that. [41]

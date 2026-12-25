@@ -13,6 +13,7 @@ FlightState pilot_flight_state(const World& world, const Aircraft& self) {
 	state.up = normalize_or_zero(up - glm::dot(up, state.air_dir) * state.air_dir);
 	state.altitude = -self.translation.y;
 	state.climb = -self.velocity.y;
+	state.air_climb = self.is_realistic ? -self.wind.y : 0;
 	state.ground_speed = glm::length(glm::vec2(self.velocity.x, self.velocity.z));
 	state.track = heading_of(state.ground_speed > 1 ? self.velocity : aircraft_angles(self).front);
 	state.air_density = air_density_at(world.scenery.root_fld.base_elevation + state.altitude);
@@ -30,6 +31,7 @@ FlightState pilot_flight_state(const World& world, const Aircraft& self) {
 void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& accel, float quickness) {
 	auto& controls = self.controls;
 	const auto& maneuver = self.maneuver;
+	const auto turning = aircraft_turning(self);
 
 	// what the wings have to do: gravity pulls to the other side
 	auto lift = accel - glm::vec3{0, GRAVITY, 0};
@@ -41,10 +43,21 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 	const float effect = clamp((state.airspeed - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.0f, 1.0f);
 
 	const float bank_error = std::atan2(glm::dot(glm::cross(state.up, lift), state.air_dir), glm::dot(state.up, lift));
-	const float roll_by_stick = effect * maneuver.roll_damper * glm::radians(maneuver.roll_input_max); // radians/s^2
-	controls.aileron = roll_by_stick <= 0.01f ? 0 : clamp((quickness * quickness * bank_error
-		- (2 * quickness - maneuver.roll_damper) * self.angular_velocity.z) / roll_by_stick, -1.0f, 1.0f);
-	controls.rudder = ADVERSE_YAW_COEFF * controls.aileron; // no sideslip, see _turn() of the physics
+	const float roll_by_stick = effect * turning.roll_damper * turning.roll_rate; // radians/s^2
+	controls.aileron = roll_by_stick <= 0.01f ? 0 : clamp((quickness * quickness * bank_error + self.forces.propeller_roll
+		- (2 * quickness - turning.roll_damper) * self.angular_velocity.z) / roll_by_stick, -1.0f, 1.0f);
+	const auto& c = self.cl_consts;
+	const float aoa_now = aircraft_angle_of_attack(self), half_middle = aircraft_wing_half_middle(self);
+	const float roll_max = effect * turning.roll_rate;
+	if (self.is_realistic && roll_max * half_middle > 0) {
+		// Not so much that the half whose aileron goes down stalls, or it rolls the other way. The stick makes room for more, see below. If a wing
+		// drops they go with it, which lifts it out of the stall: against that they would hold it in a spin.
+		const float room = std::max(0.95f * (aoa_now < 0 ? -c.aoa_crit_neg : c.aoa_crit_pos) - std::abs(aoa_now), 0.0f);
+		const float faster = glm::radians(room) * state.airspeed / half_middle;
+		const float roll = self.angular_velocity.z;
+		controls.aileron = clamp(clamp(controls.aileron * roll_max, roll - faster, roll + faster) / roll_max, -1.0f, 1.0f);
+	}
+	controls.rudder = clamp(ADVERSE_YAW_COEFF * controls.aileron - self.forces.propeller_pull, -1.0f, 1.0f); // no sideslip, see _turn() of the physics
 
 	// degrees of angle of attack that give that force, thrust helps when the nose is up
 	const float pull = glm::dot(state.up, lift);
@@ -52,20 +65,29 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 	const float lift_at_0 = dynamic * aircraft_calc_lift_coeff(self, 0);
 	const float lift_by_degree = dynamic * aircraft_calc_lift_coeff(self, 1) - lift_at_0 + glm::radians(1.0f) * self.forces.thrust;
 	const float aoa_max = maneuver.pitch_input_max;
-	const float aoa_min = -std::min(aoa_max, -self.cl_consts.aoa_crit_neg);
+	const float aoa_min = aircraft_stick_aoa(self, -1);
 	float stick_back = 0;
 	if (lift_by_degree > 0 && aoa_max > 0) {
 		constexpr float STALL_MARGIN = 0.92f;
 		float aoa = clamp((pull * state.mass - lift_at_0) / lift_by_degree,
-			STALL_MARGIN * aoa_min, STALL_MARGIN * std::min(aoa_max, self.cl_consts.aoa_crit_pos));
+			STALL_MARGIN * aoa_min, STALL_MARGIN * std::min(aoa_max, c.aoa_crit_pos));
 
-		const float spring = effect * maneuver.pitch_spring;
+		const float spring = effect * turning.pitch_spring;
 		if (spring > 0.1f && !aircraft_on_ground(self)) {
-			const float damper = std::max(maneuver.pitch_damper, 2 * std::sqrt(maneuver.pitch_spring));
 			const auto path_omega = glm::inverse(self.orientation) * (glm::cross(state.air_dir, self.acceleration) / std::max(state.airspeed, 1.0f));
 			const float now = aircraft_angle_of_attack(self);
 			const float turns = glm::degrees(self.angular_velocity.x - path_omega.x);
-			aoa = now + (quickness * quickness * (aoa - now) - (2 * quickness - damper) * turns) / spring;
+			aoa = now + (quickness * quickness * (aoa - now) - (2 * quickness - turning.pitch_damper) * turns) / spring;
+			if (self.is_realistic) {
+				// The half of the wing that goes down, or whose aileron does, stalls before the other one. So roll first and pull then.
+				// shortcut: both are guessed, parts of the critical angle
+				constexpr float HALF_MARGIN = 0.85f; // sideslip and gusts take some more
+				constexpr float ROLLING_MIN = 0.5f;  // what is left to pull with in any roll
+				const float roll = std::abs(self.angular_velocity.z - controls.aileron * roll_max) * half_middle;
+				const float by_roll = glm::degrees(roll / std::max(state.airspeed, 1.0f));
+				aoa = clamp(aoa, std::min(HALF_MARGIN * c.aoa_crit_neg + by_roll, ROLLING_MIN * c.aoa_crit_neg),
+					std::max(HALF_MARGIN * c.aoa_crit_pos - by_roll, ROLLING_MIN * c.aoa_crit_pos));
+			}
 			aoa = clamp(aoa, aoa_min, aoa_max);
 		}
 		stick_back = aoa > 0 ? aoa / aoa_max : aoa_min < 0 ? -aoa / aoa_min : 0;
@@ -113,7 +135,7 @@ void pilot_follow(Aircraft& self, const FlightState& state, Course course) {
 	// it doesn't get faster by itself anymore, so it has to go down
 	constexpr float NEAR_STALL = 1.12f;
 	if (state.airspeed < NEAR_STALL * state.stall_speed && course.speed > NEAR_STALL * state.stall_speed) {
-		course.climb = std::min(course.climb, -0.06f * state.airspeed);
+		course.climb = std::min(course.climb, state.air_climb - 0.06f * state.airspeed);
 	}
 
 	constexpr float TURN_GAIN = 0.35f, CLIMB_GAIN = 0.8f; // 1/s, slower than aircraft roll and pitch
@@ -137,7 +159,9 @@ float pilot_climb_to(const FlightState& state, float altitude, float speed) {
 	// It may get slower, but doesn't have to go down as long as it isn't slow.
 	const float slope_min = state.airspeed > speed_min ? 0 : -DESCENT_SLOPE_MAX;
 	const float slope_max = clamp(0.9f * state.excess + 0.5f * (1 - speed_min / std::max(state.airspeed, 1.0f)), slope_min, CLIMB_SLOPE_MAX);
-	return clamp(GAIN * (altitude - state.altitude), -DESCENT_SLOPE_MAX * state.airspeed, slope_max * state.airspeed);
+	// Slopes are through the air. In air that sinks faster than it can climb it has to sink too, or it gets slower until it stalls.
+	const float climb_max = state.air_climb + slope_max * state.airspeed;
+	return clamp(GAIN * (altitude - state.altitude), std::min(-DESCENT_SLOPE_MAX * state.airspeed, climb_max), climb_max);
 }
 
 float pilot_circle_track(const FlightState& state, const glm::vec3& pos, const glm::vec3& center, float radius, bool turns_left, float& turn) {

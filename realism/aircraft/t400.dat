@@ -1,0 +1,26 @@
+# T-400 (Beech 400T), two engines JT15D-5F. What it can do is published for the T-1A and the Beechjet 400A, which have the same wing and nearly the same engines. Numbers in brackets are these sources:
+#  [1] Wikipedia, Raytheon T-1 Jayhawk, Specifications (from Jane's 1993-94), https://en.wikipedia.org/wiki/Raytheon_T-1_Jayhawk
+#  [2] FAA Type Certificate Data Sheet A16SW revision 25, section III, Model 400T (TX), pages 11 to 13, https://web.archive.org/web/20161228005827/http://rgl.faa.gov/Regulatory_and_Guidance_Library/rgMakeModel.nsf/0/3ba326e92f6abe008625732900523228/$FILE/A16SW%20rec%2025.pdf
+#  [3] AOPA Pilot, June 1997, Beechjet, table of specifications, https://www.aopa.org/news-and-media/all-news/1997/june/pilot/beechjet
+#  [4] Jet-engine.net, Military Turbojet/Turbofan Specifications, http://web.archive.org/web/2018/http://www.jet-engine.net/miltfspec.html
+#  [5] AOPA Pilot, March 1992, Beechjet 400A, https://www.aopa.org/news-and-media/all-news/1992/march/pilot/beechjet-400a
+# No source has the rate of its rolls, so MXIPTROL is that of the original file.
+#
+IDENTIFY "T-400"
+WEIGHCLN  10450lb     # T-1A, empty [1]
+WEIGFUEL  5340lb      # 796.8 US gal [2] of 6.7 lb, as 733 gal and 4,911 lb of the Beechjet 400A give [3]
+WINGAREA  22.43m^2    # 241.4 sq ft [1]
+THRMILIT  5800lb      # two of 2,900 lbf [2]
+FUELMILI  0.403kg     # 0.551 lb/(lbf h) of the JT15D-5 [4]
+REFVCRUS  465kt       # fastest cruise [5]
+REFACRUS  27000ft     # the same
+REFTCRUS  0.805       # Fitted to tests/realism/older_jets.txt
+REFVLAND  117kt       # 111 kt at 14,200 lb, and more with the full tank here, by the root of the weight [5]
+REFAOALD  9.91deg     # Fitted to tests/realism/older_jets.txt, no source has it in degrees
+REFTHRLD  0.257       # Fitted to tests/realism/older_jets.txt
+CRITAOAP  17.4deg     # Fitted to tests/realism/older_jets.txt
+MXIPTAOA  20.4deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.478       # Fitted to tests/realism/older_jets.txt
+CDBYFLAP  0.642       # Fitted to tests/realism/older_jets.txt
+MAXSPEED  468kt       # at 27,000 ft [1]
+REFLNRWY  3514ft      # from a height of 50 ft at 15,700 lb, about the weight here [3]. No source has the run alone

@@ -152,15 +152,24 @@ class Menus(unittest.TestCase):
         game.menu("open", "options")
         game.menu("press", "Game")
         game.menu("set", "Land anywhere", "true")
+        game.menu("set", "Realistic flight", "true")
+        self.assertEqual(self.value(game, "Shaking near a stall"), "true")
+        game.menu("set", "Shaking near a stall", "false")
         game.menu("press", "Back")
         self.assertEqual(self.screen(game), "pause")
         self.assertIn("land_anywhere true", (self.config / "settings.cfg").read_text())
+        self.assertIn("realistic_flight true", (self.config / "settings.cfg").read_text())
+        self.assertIn("buffet_shake false", (self.config / "settings.cfg").read_text())
+        self.assertFalse(game.state()["realistic"])  # that flight was before
         self.assertEqual(game.close(), 0)
 
         game = self.game()
         game.menu("open", "options")
         game.menu("press", "Game")
         self.assertEqual(self.value(game, "Land anywhere"), "true")
+        self.assertEqual(self.value(game, "Realistic flight"), "true")
+        self.assertEqual(self.value(game, "Shaking near a stall"), "false")
+        self.assertTrue(game.state()["realistic"])
 
     def test_keys_stay(self):
         def flap(game):

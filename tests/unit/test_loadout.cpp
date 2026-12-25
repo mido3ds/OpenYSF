@@ -40,10 +40,10 @@ TEST_SUITE(test_loadout_of_hardpoints) {
 
 	// it's slower with all of that
 	mu_test(weapons.drag_area > 0);
-	const float loaded = aircraft_calc_drag_coeff(self, 0, 200, 1e6f);
+	const float loaded = aircraft_calc_drag_coeff(self, 0, 200, air_density_at(0), 1e6f);
 	aircraft_unload_weapons(self);
 	mu_test(weapons.drag_area == 0 && self.mass.load == 100);
-	mu_test(aircraft_calc_drag_coeff(self, 0, 200, 1e6f) < loaded);
+	mu_test(aircraft_calc_drag_coeff(self, 0, 200, air_density_at(0), 1e6f) < loaded);
 	mu_test(weapons_count(self, GUN) == 1001); // stays
 	mu_test(weapons_count(self, FLR) == 0);
 }

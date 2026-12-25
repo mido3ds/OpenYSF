@@ -46,12 +46,18 @@ static void _draw_game(World& world) {
 	if (!decides) {
 		ui_note(ui, "The server decides about the rules");
 	}
+	bool of_server = world.is_realistic;
+	ui_toggle(ui, "Realistic flight", decides ? settings.realistic_flight : of_server, decides);
+	if (decides && settings.realistic_flight != world.is_realistic) {
+		ui_note(ui, "Realistic flight changes with the next flight");
+	}
 	ui_toggle(ui, "Crashes", settings.handle_collision, decides);
 	ui_toggle(ui, "Mid-air collisions", settings.mid_air_collision, settings.handle_collision && decides);
 	ui_toggle(ui, "No tail strike", settings.no_tail_strike, settings.handle_collision && decides);
 	ui_toggle(ui, "Land anywhere", settings.can_land_anywhere, settings.handle_collision && decides);
 	ui_toggle(ui, "Break by too many g", settings.overstress, decides);
 	ui_toggle(ui, "Black-out by high g", settings.hud.blackout);
+	ui_toggle(ui, "Shaking near a stall", settings.buffet_shake);
 	ui_toggle(ui, "Traffic of the scenery", settings.traffic, decides);
 	ui_number(ui, "Radar minimum height", settings.hud.radar_altitude_min, 0, 1000, "%.0f m", decides);
 }

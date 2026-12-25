@@ -253,7 +253,7 @@ struct Environment {
 	float hour = 12; // 0..24, the sun rises at 6 and sets at 18
 	float visibility = 20000; // metres, 5% of the color of a thing is left there. The default of config/flight.cfg
 	mu::Vec<CloudLayer> clouds;
-	float turbulence; // m/s, the wind changes by about that much from place to place, more in clouds
+	float turbulence; // m/s, the wind changes by about that much from place to place, more in clouds. See wind_at() for the gusts that it makes by itself
 };
 
 // lamps are on
@@ -268,6 +268,10 @@ struct World {
 	glm::ivec2 headless_size {1028, 680};
 
 	bool controlled; // control_loop() runs, its commands are the only input
+
+	// Aircraft fly as real ones, see docs/realism.md. It's Settings::realistic_flight of when the scenery was loaded, or what the
+	// server has, and stays so in the whole flight. Only sys::scenery_update() and a client who is welcomed set it.
+	bool is_realistic;
 
 	SDL_Window* sdl_window;
 
@@ -298,7 +302,7 @@ struct World {
 	Scenery scenery;
 	Airports airports;
 	PilotMenu pilot_menu;
-	glm::vec3 wind; // m/s, where the air goes to, without turbulence, see wind_at()
+	glm::vec3 wind; // m/s, where the free air goes to, high up and without gusts, see wind_at()
 	Environment environment;
 	Instruments instruments; // of the player
 	MissionRun mission;
@@ -395,8 +399,24 @@ void aircraft_wreck_stop(Aircraft& self);
 // The aircraft of the event came down in water, where nothing explodes or burns.
 bool damage_is_in_water(const World& world, const DamageEvent& event);
 
-// m/s, where the air goes to at a point of the world, with turbulence. What flies must use it and not World::wind.
+// m/s, where the air goes to at a point of the world, with gusts. What flies must use it and not World::wind. In a realistic flight the wind
+// itself makes some near the ground, Environment::turbulence comes on top of them. Aircraft ask wind_around().
 glm::vec3 wind_at(const World& world, const glm::vec3& pos);
+// the same without gusts, for what will be there for a while
+glm::vec3 wind_steady_at(const World& world, const glm::vec3& pos);
+
+// Metres above the ground from which on the wind is World::wind. It's weaker below, but only in a realistic flight.
+constexpr float WIND_FREE_HEIGHT = 600;
+// wind_steady_at() in two steps, for who asks often: looking for the ground is slow
+float wind_height_at(const World& world, const glm::vec3& pos);
+glm::vec3 wind_at_height(const World& world, float height);
+
+// For an aircraft, whose air also follows the slopes. half: from pos to the middle of the right half of the wing, 0 if nobody asks for left and right
+struct WindAround {
+	glm::vec3 middle;
+	glm::vec3 left, right; // how much more than that there is at each half
+};
+WindAround wind_around(const World& world, const glm::vec3& pos, const glm::vec3& half);
 
 // How much of the view the clouds around a point hide, 0..1. Clouds go with the wind.
 float cloud_density_at(const World& world, const glm::vec3& pos);

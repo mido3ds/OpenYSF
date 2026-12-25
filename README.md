@@ -1,7 +1,8 @@
 # OpenYSF
 A [ysflight](https://ysflight.org/) clone, for learning and fun.
 It flies the aircraft, sceneries, ground objects and missions of ysflight, and add-ons in the same formats.
-An arcade game: where nobody knows how ysflight does something, it does what is simple and fun.
+Aircraft fly [as the real ones do](#realistic-flight), as far as that is published and works with a keyboard and a mouse. Who doesn't want that turns it off, and has the simpler flight that
+the files of ysflight describe. All else is a game: where nobody knows how ysflight does something, it does what is simple and fun.
 [What is different](#what-is-different-from-ysflight) is listed below.
 
 ![screenshot](./screenshot.png)
@@ -113,6 +114,24 @@ A game controller works like a joystick: left stick, right trigger for the throt
 Not in YSFLIGHT: Enter after a crash, the camera that circles around the wreck until then, and Shift+F2 for what F2 does there when it's pressed again. F11 toggles full screen, Shift+F11 the debug windows, and the mouse is free for these as long as the key left of 1 is held.
 The last three only if `ctlassign.cfg` gives them no function.
 
+# Realistic flight
+"Realistic flight" in the options, page "Game", is on until you turn it off. It counts from the next flight on, also in missions and game modes. In a flight with others the one of the server counts for all.
+
+What you will notice, and what to do about it:
+
+- **Speed, climb and turns** are near those of the real aircraft, 87 of the 88 original ones have corrected numbers. Jet engines need some seconds to follow the throttle, afterburners
+  empty the tanks in minutes, and a full aircraft with weapons is slow and lazy. High up engines have less thrust and burn less.
+- **Stall and spin**: the cockpit shakes and rumbles when you pull too hard. Let go of the stick then. Who goes on may drop a wing and spin: push the stick forward and the rudder (Z, C) against the turn, or let go of all keys, and
+  pull out when it flies again. Aircraft whose computers prevent that, like F-16 and A320, don't stall by the stick alone unless you pull them up until they stand still. "Shaking near a stall" on the same page turns off the shaking alone.
+- **Propellers** pull to the left at take-off, strong ones a lot. Hold the right rudder pedal (C) as much as it needs until you are fast. In flight that is done for you.
+- **Wind** is weaker near the ground, rough there and behind hills, and rises where it blows up a slope.
+- **Helicopters** need power: a heavy one can't hover high up, but it can fly there. Don't cut the throttle high above the ground, keep half of what a hover needs to come down. When the HUD says `VORTEX RING` fly forward.
+  Without fuel the air turns the rotor: keep the throttle down and some speed, and pull it up near the ground, once.
+- **A Harrier** hovers only with little fuel: about 60% of it without any weapons, and 30% with those that it usually carries. With more it takes off as others do.
+
+Computer pilots have the same physics as you. Many numbers are measured against published ones and are within 10% of them, others are guessed: [docs/realism.md](docs/realism.md) says how all of it works, which these are, and what
+isn't as in reality. The corrected numbers and their sources are in [realism/aircraft](realism/aircraft/README.md), and the files of YSFLIGHT are never changed.
+
 # Your files
 Options, keys and flights that you save are in a directory of your own, never in that of YSFLIGHT:
 - Windows: `%LOCALAPPDATA%\openysf`
@@ -177,6 +196,7 @@ Simulated time only advances by the command `step`, so the same commands always 
 
 - `--headless` hides the window and makes no sound
 - `--size 640x480` is the size of the pictures of a headless game
+- `--realistic 0` turns off [realistic flight](#realistic-flight), which these games begin with. A `--dedicated` server knows it too. All others have it in their options
 
 ```sh
 $ ./build/bin/Debug/open-ysf --headless --control
@@ -226,9 +246,10 @@ Build the game, then add this to the configuration of the client (`.mcp.json`, `
 Both variables are optional: the default is the build of this repo, and the files it was built with.
 
 # What is different from YSFLIGHT
-- YSFLIGHT was never looked into, only its files and its manual. So all that they don't say is a guess: how aircraft handle where the
+- YSFLIGHT was never looked into, only its files and its manual. So all that they don't say is a guess: how aircraft handle with "Realistic flight" turned off where the
   `.dat` files have no number for it, weapons, computer pilots, catapults and wires, the scores, distances and times of the game modes,
   colors of the HUD, effects, how loud sounds are, and what some menus have.
+- With "Realistic flight" aircraft have other weights, engines, wings and speeds than in their `.dat` files, and can stall, spin and swing at take-off. Turn it off to fly by the original numbers.
 - Multiplayer has its own protocol. OpenYSF and YSFLIGHT can't play with each other.
 - A replay is gone when the next flight begins, there is no file for it.
 - No refuelling in the air, no language but English, no pictures in the briefing of a mission, and no map to choose a start from.
@@ -243,13 +264,14 @@ Both variables are optional: the default is the build of this repo, and the file
 what is missing in multiplayer.
 
 ## Never tried
-The tests of this version ran on one Mac, and on Ubuntu 24.04 (arm64) in a virtual machine of it, with a hidden window, no sound and
+The tests of this version ran on one Mac, and those of all but "Realistic flight" on Ubuntu 24.04 (arm64) in a virtual machine of it, with a hidden window, no sound and
 simulated input. What they can't tell about:
 - Windows. There is code for it, but this version was never compiled there
 - Linux on a real computer, on x86-64 or with Wayland
 - a visible window, full screen, and other graphics cards than that of an Apple computer. On Linux Mesa drew without any
 - real joysticks and game controllers
 - how it sounds
+- how "Realistic flight" feels: tests measured what aircraft do, but nobody has flown them by hand, seen the cockpit shake or heard the rumble before a stall. It was never built or tested on Linux either, only on the Mac
 - the page in Firefox and on a real iPhone. It was tried in Chrome and in WebKit, which Safari uses, on a Mac
 - multiplayer between two computers
 - the same flight in YSFLIGHT and here, side by side

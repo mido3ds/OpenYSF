@@ -1,0 +1,33 @@
+# 747-400, four CF6-80C2B1F. Numbers in brackets are these sources:
+#  [1] Boeing D6-58326-1, 747-400 Airplane Characteristics for Airport Planning, revision F, December 2024, page 2-2, https://www.boeing.com/content/dam/boeing/v2/airports/acaps/747-400_Rev_F.pdf
+#  [2] Jenkinson, Simpkin, Rhodes, Civil Jet Aircraft Design, aircraft data file, table 3, column 747-400 (PW4056), https://booksite.elsevier.com/9780340741528/appendices/data%2Da/table-3/table.htm
+#  [3] ICAO engine emissions databank as copied by OpenAP, engines.csv, https://raw.githubusercontent.com/junzis/openap/master/openap/data/engine/engines.csv
+#  [4] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, type B74B (747-400), page A-16 (32 of the PDF), https://www.eurocontrol.int/archive_download/all/node/10065
+#  [5] FAA Aircraft Characteristics Database, row B744, https://www.faa.gov/airports/engineering/aircraft_char_database/aircraft_data
+#  [6] NASA CR-114494 (Boeing D6-30643 volume II), The Simulation of a Jumbo Jet Transport Aircraft, 1970, page 14.1-17 and 14.1-18 (342 and 343 of the PDF), https://ntrs.nasa.gov/api/citations/19730001300/downloads/19730001300.pdf
+#  [7] NASA Ames, Verification of a Motion Cueing Strategy for Stall Recovery Training, 2019, page 3, https://ntrs.nasa.gov/api/citations/20190027096/downloads/20190027096.pdf
+#  [8] TAIC report 03-003, Boeing 747-412 9V-SMT, Auckland, 12 March 2003, page 9, https://www.taic.org.nz/sites/default/files/inquiry/documents/03-003.pdf
+#  [9] NASA CR-114494 (Boeing D6-30643 volume II), The Simulation of a Jumbo Jet Transport Aircraft, 1970, page 14.2-25 (416 of the PDF), https://ntrs.nasa.gov/api/citations/19730001300/downloads/19730001300.pdf
+#  [10] NASA CR-2144, Heffley and Jewell, Aircraft Handling Qualities Data, 1972, table IX-2 on page 217 (223 of the PDF), https://ntrs.nasa.gov/api/citations/19730003312/downloads/19730003312.pdf
+#
+IDENTIFY "B747"
+WEIGHCLN  178755kg    # [1]
+WEIGFUEL  163428kg    # [1]
+INITFUEL  40%         # what a runway of 3 km allows, with more it needs a longer one
+WINGAREA  525m^2      # [2]
+THRMILIT  103710kg    # four of 254.26 kN [3]
+FUELMILI  9.69kg      # four of 2.422 kg/s [3]
+REFVCRUS  487kt       # [4]
+REFACRUS  36000ft     # [4]
+REFTCRUS  0.865       # Fitted to tests/realism/first.txt
+REFVLAND  171.8kt     # 157 kt at 285,763 kg, for the full tank here [5]
+REFAOALD  5.3deg      # [6]
+REFTHRLD  0.421       # Fitted to tests/realism/first.txt
+CRITAOAP  11.5deg     # [7]
+MXIPTAOA  14.5deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.7         # Fitted to tests/realism/first.txt [8] which quotes the flight manual
+CDBYFLAP  1.5         # so that the drag coefficient is 0.102 where that for lift is 1.11, as that of a 747-100 before it lands [10]
+MXIPTROL  25.8deg     # Fitted to tests/realism/first.txt. It is for the speed where the wings carry all g, the source has 15.5 at 142 kt [9]
+CRITSPED  260m/s      # Fitted to tests/realism/first.txt
+MAXSPEED  271.5m/s    # Mach 0.92 above 11 km, the limit [2]
+REFLNRWY  2130m       # [2]

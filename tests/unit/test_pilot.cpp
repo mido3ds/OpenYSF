@@ -20,7 +20,7 @@ static float _level_distance(const glm::vec3& a, const glm::vec3& b) {
 
 ///////////////////////////// airports /////////////////////////////
 
-TEST_SUITE(test_pilot_airports) {
+TEST_SUITE_TWICE(test_pilot_airports) {
 	World world {};
 	airfield_world_init(world);
 
@@ -56,7 +56,7 @@ TEST_SUITE(test_pilot_airports) {
 }
 
 // Hills on the way down to a runway without an ILS make it steeper, and nobody hits them.
-TEST_SUITE(test_pilot_lands_behind_a_hill) {
+TEST_SUITE_TWICE(test_pilot_lands_behind_a_hill) {
 	World world {};
 	airfield_world_init(world);
 	auto text = file_read(fixture_path("pilots/airfield.fld"));
@@ -95,7 +95,7 @@ TEST_SUITE(test_pilot_lands_behind_a_hill) {
 
 ///////////////////////////// ground objects /////////////////////////////
 
-TEST_SUITE(test_ground_obj_road) {
+TEST_SUITE_TWICE(test_ground_obj_road) {
 	World world {};
 	airfield_world_init(world);
 	const int index = _find_ground_obj(world, "TEST_TRUCK");
@@ -119,7 +119,7 @@ TEST_SUITE(test_ground_obj_road) {
 }
 
 // an aircraft that stands on a ship goes with it
-TEST_SUITE(test_ground_obj_ship_carries_aircraft) {
+TEST_SUITE_TWICE(test_ground_obj_ship_carries_aircraft) {
 	World world {};
 	airfield_world_init(world);
 	const int index = _find_ground_obj(world, "TEST_SHIP");
@@ -154,7 +154,7 @@ TEST_SUITE(test_ground_obj_ship_carries_aircraft) {
 
 ///////////////////////////// autopilot /////////////////////////////
 
-TEST_SUITE(test_pilot_straight_and_circle) {
+TEST_SUITE_TWICE(test_pilot_straight_and_circle) {
 	World world {};
 	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
@@ -187,13 +187,13 @@ TEST_SUITE(test_pilot_straight_and_circle) {
 	mu_test(!plane.damage.destroyed);
 }
 
-// who hunts somebody over a ridge that is too steep for him goes around it
-TEST_SUITE(test_pilot_fights_near_ridge) {
+// x: metres, where the hunter begins
+static void _fight_near_ridge(float x) {
 	World world {};
 	airfield_world_init(world);
 	airfield_put_in_air(world.aircrafts[0], {15000, -900, 0}, 0, 60);
 	pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE, .position = {15000, 0, 0}, .altitude = 900, .speed = 60});
-	const int hunter = airfield_add_plane(world, 1, {11000, -300, 0}, 90, 60);
+	const int hunter = airfield_add_plane(world, 1, {x, -300, 0}, 90, 60);
 	world.aircrafts[hunter].engine.thrust_mili *= 0.35f;
 	world.aircrafts[hunter].engine.thrust_abrn = world.aircrafts[hunter].engine.thrust_mili;
 	airfield_load_gun(world.aircrafts[hunter], 3000);
@@ -208,8 +208,100 @@ TEST_SUITE(test_pilot_fights_near_ridge) {
 	mu_test(highest > 50); // it was there
 }
 
+// who hunts somebody over a ridge that is too steep for him goes around it
+TEST_SUITE_TWICE(test_pilot_fights_near_ridge) {
+	_fight_near_ridge(11000);
+}
+
+// And not by luck. Six of these ten flew into the end of the ridge, because their circles were wider than they thought.
+TEST_SUITE_REALISTIC(test_pilot_fights_near_ridge_from_many_places) {
+	for (int i = 0; i < 10; i++) {
+		_fight_near_ridge(10975 + 5 * i);
+	}
+}
+
+// Who comes out of a turn fast and right before the slope has to pull harder than on a route.
+TEST_SUITE_REALISTIC(test_pilot_fights_in_front_of_ridge) {
+	for (const auto& [x, altitude] : {std::pair{13000.0f, 300.0f}, {13500.0f, 300.0f}, {14000.0f, 400.0f}}) {
+		World world {};
+		airfield_world_init(world);
+		airfield_put_in_air(world.aircrafts[0], {22000, -900, 0}, 0, 60);
+		pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE, .position = {22000, 0, 0}, .altitude = 900, .speed = 60});
+		const int hunter = airfield_add_plane(world, 1, {x, -altitude, 0}, 90, 240);
+		airfield_load_gun(world.aircrafts[hunter], 3000);
+		pilot_command(world.aircrafts[hunter], {.task = PilotTask::DOGFIGHT});
+		sim_advance(world, 30);
+		mu_test(!world.aircrafts[hunter].damage.destroyed);
+	}
+}
+
+// A narrow one fits between what it sees 2, 4 and 7 seconds ahead. It mustn't forget it there.
+TEST_SUITE_REALISTIC(test_pilot_fights_over_narrow_ridge) {
+	for (const auto& [x, altitude, speed] : {std::tuple{6000.0f, 200.0f, 160.0f}, {7500.0f, 400.0f, 200.0f}, {9000.0f, 300.0f, 200.0f}, {8000.0f, 500.0f, 240.0f}}) {
+		World world {};
+		airfield_world_init(world);
+		SceneryTemplate scenery_template;
+		scenery_template.name = "TEST_NARROW_RIDGE";
+		scenery_template.fld = fixture_path("pilots/narrow_ridge.fld");
+		scenery_template.stp = fixture_path("scenery/starts.stp");
+		world.scenery = scenery_new(scenery_template);
+		sim_advance(world, SIM_DT);
+		airfield_put_in_air(world.aircrafts[0], {15000, -600, 0}, 0, 60);
+		pilot_command(world.aircrafts[0], {.task = PilotTask::CIRCLE, .position = {15000, 0, 0}, .altitude = 600, .speed = 60});
+		const int hunter = airfield_add_plane(world, 1, {x, -altitude, 0}, 90, speed);
+		airfield_load_gun(world.aircrafts[hunter], 3000);
+		pilot_command(world.aircrafts[hunter], {.task = PilotTask::DOGFIGHT});
+		bool was_there = false;
+		for (int i = 0; i < 60 * 60; i++) {
+			sim_advance(world, SIM_DT);
+			const auto& pos = world.aircrafts[hunter].translation;
+			was_there |= -scenery_surface_at(world.scenery, pos.x, pos.z).y > 100;
+			mu_assert(!world.aircrafts[hunter].damage.destroyed);
+		}
+		mu_test(was_there);
+	}
+}
+
+// Who looks for an enemy behind him in a steep climb pushes over the top of it, before he is too slow for that.
+TEST_SUITE_REALISTIC(test_pilot_fights_over_the_top) {
+	World world {};
+	airfield_world_init(world);
+	airfield_put_in_air(world.aircrafts[0], {-3000, -5000, -20000}, 0, 100);
+	pilot_command(world.aircrafts[0], {.task = PilotTask::STRAIGHT});
+	const int hunter = airfield_add_plane(world, 1, {0, -3000, -20000}, 90, 80);
+	auto& self = world.aircrafts[hunter];
+	airfield_load_gun(self, 3000);
+	self.orientation = orientation_from_attitude({.heading = 90, .pitch = 60});
+	self.velocity = 80.0f * (self.orientation * glm::vec3{0, 0, 1});
+	pilot_command(self, {.task = PilotTask::DOGFIGHT});
+	float slowest = INFINITY; // in parts of the stall speed
+	for (int i = 0; i < 30 * 60; i++) {
+		sim_advance(world, SIM_DT);
+		const auto& now = world.aircrafts[hunter];
+		const float aoa = aircraft_angle_of_attack(now);
+		mu_assert(aoa < now.cl_consts.aoa_crit_pos && aoa > now.cl_consts.aoa_crit_neg);
+		slowest = std::min(slowest, aircraft_airspeed(now) / aircraft_stall_speed(now, air_density_at(-now.translation.y)));
+	}
+	mu_test(slowest > 0.8f);
+}
+
+// In air that sinks faster than it can climb it goes down too, and doesn't get slower and slower.
+TEST_SUITE_REALISTIC(test_pilot_in_sinking_air) {
+	World world {};
+	airfield_world_init(world);
+	auto& plane = world.aircrafts[0];
+	airfield_put_in_air(plane, {0, -4000, -20000}, 0, 90);
+	plane.engine.thrust_mili *= 0.35f;
+	plane.engine.thrust_abrn = plane.engine.thrust_mili;
+	pilot_command(plane, {.task = PilotTask::HEADING, .altitude = 4000, .speed = 90});
+	world.wind = {0, 25, 0};
+	sim_advance(world, 60);
+	mu_test(aircraft_airspeed(plane) > 1.15f * aircraft_stall_speed(plane, air_density_at(-plane.translation.y)));
+	mu_test(plane.translation.y > -4000 + 300); // it can't stay there
+}
+
 // a ridge is in the way that is higher than it flies
-TEST_SUITE(test_pilot_avoids_terrain) {
+TEST_SUITE_TWICE(test_pilot_avoids_terrain) {
 	World world {};
 	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
@@ -227,7 +319,7 @@ TEST_SUITE(test_pilot_avoids_terrain) {
 }
 
 // "Land at a proximity airport."
-TEST_SUITE(test_pilot_lands) {
+TEST_SUITE_TWICE(test_pilot_lands) {
 	World world {};
 	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
@@ -255,8 +347,30 @@ TEST_SUITE(test_pilot_lands) {
 	mu_test(plane.damage.taken == 0);
 }
 
+// CYAWMANE 0 of an add-on: no pedal gives a sideslip that turns it
+TEST_SUITE_TWICE(test_pilot_rolls_out_without_fin) {
+	World world {};
+	airfield_world_init(world);
+	auto& plane = world.aircrafts[0];
+	plane.aircraft_template.dat = fixture_path("aircraft/jet.dat");
+	plane.should_be_loaded = true;
+	sim_load(world);
+	plane.maneuver.yaw_spring = 0;
+	airfield_put_in_air(plane, {0, -400, -9000}, 0, 80);
+	pilot_command(plane, {.task = PilotTask::LAND});
+	int whole_pedal = 0, nose_is_up = 0;
+	for (int i = 0; i < 60 * 300 && plane.pilot.order.task != PilotTask::NONE; i++) {
+		sim_advance(world, SIM_DT);
+		nose_is_up += plane.pilot.phase == PilotPhase::ROLL_OUT && !plane.steers_by_wheel;
+		whole_pedal += !(std::abs(plane.controls.rudder) < 1);
+	}
+	fmt::print(stderr, "without a fin: {} steps with the nose up, {} with the whole pedal\n", nose_is_up, whole_pedal);
+	mu_test(nose_is_up > 0 && whole_pedal == 0);
+	mu_test(plane.pilot.order.task == PilotTask::NONE && std::abs(plane.translation.x) < 10 && plane.damage.taken == 0);
+}
+
 // a ship that sails away, and turns
-TEST_SUITE(test_pilot_uses_ship) {
+TEST_SUITE_TWICE(test_pilot_uses_ship) {
 	World world {};
 	airfield_world_init(world);
 	const int index = _find_ground_obj(world, "TEST_SHIP");
@@ -307,7 +421,7 @@ TEST_SUITE(test_pilot_uses_ship) {
 	mu_test(lander.damage.taken == 0);
 }
 
-TEST_SUITE(test_pilot_why_not) {
+TEST_SUITE_TWICE(test_pilot_why_not) {
 	World world {};
 	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
@@ -321,7 +435,7 @@ TEST_SUITE(test_pilot_why_not) {
 	mu_test(!pilot_why_not(world, plane, PilotTask::CIRCLE).empty());
 }
 
-TEST_SUITE(test_pilot_gives_stick_back) {
+TEST_SUITE_TWICE(test_pilot_gives_stick_back) {
 	World world {};
 	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
@@ -361,7 +475,7 @@ TEST_SUITE(test_pilot_gives_stick_back) {
 ///////////////////////////// other pilots /////////////////////////////
 
 // taxi, take off, fly over the fix, land, taxi back
-TEST_SUITE(test_pilot_flies_route) {
+TEST_SUITE_TWICE(test_pilot_flies_route) {
 	World world {};
 	airfield_world_init(world, true);
 	mu_assert(world.aircrafts.size() == 2);
@@ -397,7 +511,7 @@ TEST_SUITE(test_pilot_flies_route) {
 }
 
 // two that stand side by side, and one behind them, wait for each other and not forever
-TEST_SUITE(test_pilot_takes_off_abreast) {
+TEST_SUITE_TWICE(test_pilot_takes_off_abreast) {
 	World world {};
 	airfield_world_init(world);
 	airfield_put_in_air(world.aircrafts[0], {-8000, -1500, -9000}, 0, 150);
@@ -420,7 +534,7 @@ TEST_SUITE(test_pilot_takes_off_abreast) {
 	mu_test(took_off[1] > 0 && took_off[2] > took_off[1] + 3 && took_off[3] > took_off[2] + 3);
 }
 
-TEST_SUITE(test_pilot_formation) {
+TEST_SUITE_TWICE(test_pilot_formation) {
 	World world {};
 	airfield_world_init(world);
 	airfield_put_in_air(world.aircrafts[0], {-8000, -1500, -9000}, 0, 150);
@@ -457,8 +571,37 @@ TEST_SUITE(test_pilot_formation) {
 	mu_test(!world.aircrafts[wingman].weapons.smoke_on);
 }
 
+// A leader dives and pulls up as hard as he can. Who follows him some hundred metres away has to look at the ground himself.
+TEST_SUITE_REALISTIC(test_pilot_formation_in_a_dive) {
+	constexpr float SPEED = 190, RADIUS = SPEED * SPEED / (5 * GRAVITY), BOTTOM = 300;
+	for (const float right : {-400.0f, 100.0f, 400.0f}) {
+		World world {};
+		airfield_world_init(world);
+		const glm::vec3 place {-15000, -2500, 0};
+		airfield_put_in_air(world.aircrafts[0], place, 0, SPEED);
+		const int wingman = airfield_add_plane(world, 0, place + glm::vec3{right, 0, -100}, 0, SPEED);
+		pilot_command(world.aircrafts[wingman], {.task = PilotTask::FORMATION, .target = world.aircrafts[0].id, .position = pilot_formation_place(0)});
+		float pitch = glm::radians(-60.0f);
+		const auto dive = [&](Aircraft& self) {
+			self.orientation = orientation_from_attitude({.pitch = glm::degrees(pitch)});
+			self.velocity = SPEED * aircraft_angles(self).front;
+			self.angular_velocity = {};
+		};
+		dive(world.aircrafts[wingman]);
+		for (int i = 0; i < 30 * 60; i++) {
+			if (-world.aircrafts[0].translation.y < BOTTOM + RADIUS * (1 - std::cos(pitch))) {
+				pitch = std::min(pitch + SPEED / RADIUS * (float) SIM_DT, 0.0f);
+			}
+			dive(world.aircrafts[0]);
+			sim_advance(world, SIM_DT);
+			mu_assert(-world.aircrafts[wingman].translation.y > 50);
+		}
+		mu_test(!world.aircrafts[wingman].damage.destroyed);
+	}
+}
+
 // no fuel, no fight
-TEST_SUITE(test_pilot_returns_to_base) {
+TEST_SUITE_TWICE(test_pilot_returns_to_base) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -481,7 +624,7 @@ TEST_SUITE(test_pilot_returns_to_base) {
 
 ///////////////////////////// combat /////////////////////////////
 
-TEST_SUITE(test_pilot_dogfight) {
+TEST_SUITE_TWICE(test_pilot_dogfight) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -506,8 +649,34 @@ TEST_SUITE(test_pilot_dogfight) {
 	mu_test(world.aircrafts[a].translation.y < -300);
 }
 
+// Two of the same type meet head-on. If both only turned back to the other one they would do so again and again, and nobody would get behind the other.
+TEST_SUITE_REALISTIC(test_pilot_dogfight_of_equals) {
+	constexpr int FIGHTS = 12; // a single one says little, each ends in another way
+	int seconds = 0;
+	for (int i = 0; i < FIGHTS; i++) {
+		World world {};
+		airfield_world_init(world);
+		world.aircrafts[0].translation = {0, -1, 100'000};
+		const int fighters[] {
+			airfield_add_plane(world, 1, {-8000, -2000, 0}, 0, 170),
+			airfield_add_plane(world, 2, {-7700 + 48 * i, -2000, 7000}, 180, 170),
+		};
+		for (const int fighter : fighters) {
+			airfield_load_gun(world.aircrafts[fighter], 3000);
+			pilot_command(world.aircrafts[fighter], {.task = PilotTask::DOGFIGHT});
+		}
+		for (int secs = 0; secs < 600 && !world.aircrafts[fighters[0]].damage.destroyed && !world.aircrafts[fighters[1]].damage.destroyed; secs++) {
+			sim_advance(world, 1);
+			seconds++;
+		}
+		memory_reset_tmp();
+	}
+	fmt::print(stderr, "a fight of equals takes {} s\n", seconds / FIGHTS);
+	mu_test(seconds / FIGHTS < 350);
+}
+
 // Four fighters meet head-on in one place, each has another target than the one on its way.
-TEST_SUITE(test_pilot_avoids_other_aircraft) {
+TEST_SUITE_TWICE(test_pilot_avoids_other_aircraft) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -534,7 +703,7 @@ TEST_SUITE(test_pilot_avoids_other_aircraft) {
 }
 
 // Two that begin side by side chase the same one, and come nearer and nearer until one of them has to go away.
-TEST_SUITE(test_pilot_avoids_who_chases_the_same) {
+TEST_SUITE_TWICE(test_pilot_avoids_who_chases_the_same) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -558,7 +727,7 @@ TEST_SUITE(test_pilot_avoids_who_chases_the_same) {
 }
 
 // both fight, low over the ground, and neither may hit it or the other one
-TEST_SUITE(test_pilot_dogfight_low) {
+TEST_SUITE_TWICE(test_pilot_dogfight_low) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -583,7 +752,7 @@ TEST_SUITE(test_pilot_dogfight_low) {
 	mu_test(world.aircrafts[a].damage.taken + world.aircrafts[b].damage.taken > 0);
 }
 
-TEST_SUITE(test_pilot_picks_enemies) {
+TEST_SUITE_TWICE(test_pilot_picks_enemies) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].translation = {0, -1, 100'000};
@@ -634,17 +803,17 @@ static void _attack_tank(World& world, PilotTask task) {
 	mu_test(!world.aircrafts[self].damage.destroyed);
 }
 
-TEST_SUITE(test_pilot_ground_attack) {
+TEST_SUITE_TWICE(test_pilot_ground_attack) {
 	World world {};
 	_attack_tank(world, PilotTask::GROUND_ATTACK);
 }
 
-TEST_SUITE(test_pilot_bombing) {
+TEST_SUITE_TWICE(test_pilot_bombing) {
 	World world {};
 	_attack_tank(world, PilotTask::BOMBING);
 }
 
-TEST_SUITE(test_gunners_pick_targets) {
+TEST_SUITE_TWICE(test_gunners_pick_targets) {
 	World world {};
 	airfield_world_init(world);
 	world.aircrafts[0].iff = 1;
@@ -690,7 +859,7 @@ static void _press_digit(World& world, int digit) {
 }
 
 // the pilot of an aircraft that waits on the ground, or lands, may find himself in the air by a start
-TEST_SUITE(test_pilot_begins_again_at_a_start) {
+TEST_SUITE_TWICE(test_pilot_begins_again_at_a_start) {
 	World world {};
 	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
@@ -703,7 +872,7 @@ TEST_SUITE(test_pilot_begins_again_at_a_start) {
 	mu_test(std::abs(-plane.translation.y - 1500) < 50);
 }
 
-TEST_SUITE(test_pilot_menu_autopilot) {
+TEST_SUITE_TWICE(test_pilot_menu_autopilot) {
 	World world {};
 	airfield_world_init(world);
 	auto& plane = world.aircrafts[0];
@@ -746,7 +915,7 @@ TEST_SUITE(test_pilot_menu_autopilot) {
 	mu_test(heads_to(30));
 }
 
-TEST_SUITE(test_pilot_menu_radio) {
+TEST_SUITE_TWICE(test_pilot_menu_radio) {
 	World world {};
 	airfield_world_init(world);
 	airfield_put_in_air(world.aircrafts[0], {-8000, -1500, 0}, 0, 140);

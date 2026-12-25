@@ -283,11 +283,23 @@ static glm::vec3 _pilot_head_rotation(const Events& events) {
 	return rotation;
 }
 
+// what the pilot sees shakes when the air does that to the wings
+static glm::vec3 _buffet_rotation(const World& world, const Aircraft& self) {
+	if (!world.settings.buffet_shake || self.forces.buffet <= 0) {
+		return {};
+	}
+	// shortcut: the angle and how often it swings are guessed
+	constexpr float ANGLE = 0.3f; // degrees
+	const double time = world.sim.time - (1 - sim_step_shown(world)) * SIM_DT;
+	const auto swing = [&](double hertz) { return (float) std::sin(std::fmod(time * hertz, 1.0) * RADIANS_MAX); };
+	return self.forces.buffet * glm::radians(ANGLE) * glm::vec3{0, 0.6f * swing(11) + 0.4f * swing(17), swing(7)};
+}
+
 // pos: in the aircraft
-static void _place_in_aircraft(const World& world, Camera& self, const Events& events, const glm::vec3& pos, const glm::vec3& angles) {
+static void _place_in_aircraft(const World& world, Camera& self, const Events& events, const glm::vec3& pos, const glm::vec3& angles, const glm::vec3& shake = {}) {
 	const auto pose = aircraft_pose_shown(world, *self.aircraft);
 	const auto ang = local_euler_angles_from_mat(glm::mat4_cast(pose.orientation) * transformation_matrix({}, angles)
-		* transformation_matrix({}, _pilot_head_rotation(events)));
+		* transformation_matrix({}, _pilot_head_rotation(events) + shake));
 	self.position = pose.translation + pose.orientation * pos;
 	self.target_pos = self.position + ang.front;
 	self.up = ang.up;
@@ -478,7 +490,7 @@ static void _place(const World& world, Camera& self, const Events& events, bool 
 			_place_flying(world, self, events);
 		}
 	} else if (self.mode == CameraMode::Cockpit) {
-		_place_in_aircraft(world, self, events, self.aircraft->cockpit_pos, self.aircraft->cockpit_angles);
+		_place_in_aircraft(world, self, events, self.aircraft->cockpit_pos, self.aircraft->cockpit_angles, _buffet_rotation(world, *self.aircraft));
 	} else if (self.mode == CameraMode::EXCAMERA) {
 		const auto& excamera = self.aircraft->excameras[self.camera_index];
 		_place_in_aircraft(world, self, events, excamera.pos, excamera.angles);

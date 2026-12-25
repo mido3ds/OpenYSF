@@ -83,6 +83,64 @@ TEST_SUITE(test_replay_shows_the_same_flight) {
 	mu_test(world.replay.speed == 0 && _is_same(_moment_of(world), moments.back())); // waits at the end
 }
 
+// the view shakes in a replay as it did in the flight
+TEST_SUITE_REALISTIC(test_replay_of_a_buffet) {
+	World world {};
+	airfield_world_init(world);
+	world.aircrafts[0].maneuver.pitch_input_max = 1.2f * world.aircrafts[0].cl_consts.aoa_crit_pos;
+	airfield_put_in_air(world.aircrafts[0], {0, -3000, 0}, 0, 80);
+	replay_clear(world);
+	mu::Vec<float> buffets;
+	for (int i = 0; i < 6 * 60; i++) {
+		world.aircrafts[0].controls.elevator = i > 60 && i < 240 ? -1 : 0;
+		sim_advance(world, SIM_DT);
+		buffets.push_back(world.aircrafts[0].forces.buffet);
+	}
+	mu_test(buffets[0] == 0 && *std::max_element(buffets.begin(), buffets.end()) == 1);
+
+	mu_test(replay_start(world));
+	constexpr int RECORDED = 3; // steps
+	for (int i = 1; i + RECORDED < (int) buffets.size(); i++) {
+		sim_advance(world, SIM_DT);
+		const auto [least, most] = std::minmax_element(buffets.begin() + std::max(i - RECORDED, 0), buffets.begin() + i + RECORDED + 1);
+		mu_test(world.aircrafts[0].forces.buffet > *least - 0.01f && world.aircrafts[0].forces.buffet < *most + 0.01f);
+	}
+}
+
+// a rotor that runs out does it in the replay too, and goes on from where it was
+TEST_SUITE_REALISTIC(test_replay_of_a_rotor) {
+	World world {};
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr; // keys would move the throttle back
+	auto& self = world.aircrafts[0];
+	self.aircraft_template.dat = fixture_path("modes/helicopter.dat");
+	sim_load(world);
+	self.controls.throttle = 0.6f; // it stays on its wheels
+	sim_advance(world, 10);
+	mu_test(std::abs(self.rotor.speed - 1) < 0.02f);
+	replay_clear(world);
+	self.controls.throttle = 0;
+	mu::Vec<float> speeds;
+	for (int i = 0; i < 30 * 60; i++) {
+		sim_advance(world, SIM_DT);
+		speeds.push_back(self.rotor.speed);
+	}
+	const float last = speeds.back();
+	mu_test(last < 0.5f);
+
+	mu_test(replay_start(world));
+	mu_test(std::abs(self.rotor.speed - 1) < 0.02f);
+	for (int i = 1; i < (int) speeds.size(); i++) {
+		sim_advance(world, SIM_DT);
+		mu_test(std::abs(self.rotor.speed - speeds[i]) < 0.02f);
+	}
+	sim_advance(world, 1);
+	replay_command(world, ReplayCommand::REWIND);
+	sim_advance(world, 0.5);
+	replay_stop(world);
+	mu_test(self.rotor.speed == last);
+}
+
 TEST_SUITE(test_replay_goes_on_where_the_flight_was) {
 	const auto fly = [](bool replays) {
 		World world {};

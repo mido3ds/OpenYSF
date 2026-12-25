@@ -86,6 +86,9 @@ void turrets_animate(Mesh& mesh, const mu::Vec<Turret>& turrets);
 // from the TURRET* keys, of aircraft and ground objects
 mu::Vec<Turret> turrets_from_dat(const DATMap& dat);
 
+// What the thrust of an engine follows from, and how fast it gets to full power
+enum class EngineKind { PISTON, TURBOPROP, TURBOJET, LOW_BYPASS, HIGH_BYPASS };
+
 struct Pose {
 	glm::vec3 translation;
 	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
@@ -117,7 +120,7 @@ struct Aircraft {
 	bool visible = true;
 
 	glm::vec3 acceleration, velocity; // of the mass center, over the ground
-	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, see wind_at()
+	glm::vec3 wind;                   // m/s, where the air around the aircraft goes to, see wind_around()
 
 	float wing_area; // m^2
 	float half_span; // m, 0 if unknown
@@ -179,6 +182,8 @@ struct Aircraft {
 		float decay_neg, decay_pos;       // and then it's gone after so many more
 		float by_flap, by_variable_wing;
 	} cl_consts;
+	// In a realistic flight drag by lift begins at the angle without lift, `zero` is what is left there, and the speeds of the waves are
+	// Mach numbers: m/s in air at the sea, SPEED_OF_SOUND_AT_SEA is Mach 1.
 	struct {
 		float zero;    // at no angle of attack
 		float induced; // for each squared degree
@@ -186,6 +191,11 @@ struct Aircraft {
 		// Between these speeds (m/s) drag grows from what `zero` makes to what the engine can overcome at most.
 		// wave_max is `zero` at the second one and faster. Both speeds are 0 if there is nothing to add.
 		float wave_speed_from, wave_speed_to, wave_max;
+		// only in a realistic flight: the second one is Mach 1.1 at most, and from there to MAXSPEED `zero` changes to wave_end
+		float wave_speed_end, wave_end;
+		// Who cruises faster than sound, only in a realistic flight: before the cruise `zero` grows to barrier_max and is as before again after it.
+		// All are 0 for the others.
+		float barrier_speed_from, barrier_speed_to, barrier_speed_end, barrier_max;
 		float by_flap, by_gear, by_spoiler, by_variable_wing;
 	} cd_consts;
 
@@ -211,6 +221,12 @@ struct Aircraft {
 		bool cutoff = false;
 		float propeller_angle; // radians
 
+		// only for a realistic flight
+		EngineKind kind;
+		float throttle_ratio;    // the engine is made for air that is as hot in the inlet as in the cruise, see _jet_share()
+		float full_power_altitude; // m, a propeller engine loses power only above it
+		float burner;            // 0..1, how much of the afterburner burns, some seconds after AircraftControls::afterburner
+
 		// at the sea, propellers if there are any, then propeller_power, then the two others
 		mu::Vec<Propeller> propellers;
 		float thrust_mili;          // newtons
@@ -231,6 +247,9 @@ struct Aircraft {
 		float side;   // to the right
 		float ground; // of all wheels, away from the ground
 		float dynamic; // pressure of the air that comes from the front, on all of the wing
+		float buffet;  // 0..1 and not newtons, how much the air shakes it before and in a stall
+		float propeller_pull; // to the side, in parts of the full rudder, -ve -> to the left
+		float propeller_roll; // radians/s^2, to the left
 	} forces;
 
 	// in kg
@@ -239,6 +258,7 @@ struct Aircraft {
 	} mass;
 
 	bool should_be_loaded;
+	bool is_realistic; // it's loaded for a World that is, see World::is_realistic
 	bool should_be_parked; // put it on its wheels if it's near the ground, the next sim_load() does
 	bool should_be_trimmed; // it begins in the air, the next sim_load() makes it fly level
 	bool trims_itself = true; // AircraftControls::trim follows the speed, until the player trims by himself. See _trim_follow()
@@ -278,11 +298,12 @@ struct Aircraft {
 		float body_depth;              // m, the body may be that much lower than the wheels
 		float load_min, load_max;      // g that break it, LOAD_BREAKS times what the pilot may pull
 		mu::Vec<glm::vec3> points;     // vertices of collision_model, each of them once
-		float speed_max;               // m/s through the air that breaks it
+		float speed_max;               // m/s through the air that breaks it, at least, see aircraft_breaking_speed()
 		bool was_on_ground;            // at the end of the last step, for a wreck too
 		Wreck wreck;                   // only if it's destroyed
 	} crash;
 
+	bool steers_by_wheel = false; // the nose or tail wheel touches the ground, else only the fin turns it there
 	// the ship or bridge that the wheels are on, -1 if they are on the ground or in the air, see GroundSurface::deck
 	int deck = -1;
 	glm::vec3 deck_velocity; // m/s where the aircraft is, zero if the wheels are on the ground or in the air
@@ -299,7 +320,8 @@ struct GroundSurface; // scenery.h
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template);
 
-void aircraft_load(Aircraft& self);
+// is_realistic: see World::is_realistic
+void aircraft_load(Aircraft& self, bool is_realistic);
 
 // take back the commands to what the aircraft doesn't have, see Aircraft::has
 void aircraft_controls_limit(Aircraft& self);
@@ -312,6 +334,10 @@ inline float aircraft_airspeed(const Aircraft& self) { return glm::length(self.v
 // what it takes to crash: collision model and strength. The model, the .dat and the wheels must be there already.
 void aircraft_load_crash(Aircraft& self);
 
+// m/s through the air that breaks it there. In a realistic flight that is a Mach number if waves of shocked air limit its speed, as they
+// do at MAXSPEED: lower down, where the air is warm, the same one is faster.
+float aircraft_breaking_speed(const Aircraft& self, float air_density);
+
 // what it can leave in the air, the .dat must be there already
 void aircraft_load_effects(Aircraft& self);
 
@@ -320,12 +346,17 @@ glm::mat4 aircraft_transformation(const Aircraft& self);
 
 // degrees between the nose and where the air comes from, +ve -> air comes from below, 0 if it stands still
 float aircraft_angle_of_attack(const Aircraft& self);
+// radians, +ve -> air comes from the right
+float aircraft_sideslip(const Aircraft& self);
 
 // soon it has no lift anymore, upside down too
 bool aircraft_is_near_stall(const Aircraft& self);
 
 // altitude: m above the ground, wings that are near to it have less drag
-float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float altitude);
+float aircraft_calc_drag_coeff(const Aircraft& self, float angle_of_attack, float airspeed, float air_density, float altitude);
+
+// degrees, below 0 where the wings lift nothing, 0 if they never lift anything
+float aircraft_no_lift_aoa(const Aircraft& self);
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack);
 
@@ -337,12 +368,32 @@ float aircraft_stall_speed(const Aircraft& self, float air_density);
 float aircraft_level_aoa(const Aircraft& self, float air_density, float load = 0);
 
 // degrees, the angle of attack that the stick asks for, 1 -> all the way back. And the trim (AircraftControls::trim) that holds one,
-// as far as TRIM_MAX lets it
+// as far as aircraft_trim_aoa_max() lets it, that is TRIM_MAX of what the stick can do, or of the stall if that comes first
 float aircraft_stick_aoa(const Aircraft& self, float stick_back);
 float aircraft_trim_for_aoa(const Aircraft& self, float aoa);
+float aircraft_trim_aoa_max(const Aircraft& self);
+// metres from the middle to where the air meets one half of the wing
+float aircraft_wing_half_middle(const Aircraft& self);
 
 // newtons, throttle: 0..1 of what the engine can do. Negative if a slow propeller holds the aircraft back
 float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburner, float speed, float air_density);
+
+// what one sees and hears of the afterburner. AircraftControls::afterburner is only what the pilot wants, a slow engine needs seconds until it can
+bool aircraft_burner_is_lit(const Aircraft& self);
+
+// 0..1, how fast its propellers or its rotor turn
+float aircraft_propeller_speed(const Aircraft& self);
+
+// kg/s that the engine burns now, at that airspeed in m/s
+float aircraft_fuel_rate(const Aircraft& self, float speed, float air_density);
+
+// How strong the stick, the wings and the tail turn it with the mass and the speed that it has now, see _turn()
+struct AircraftTurning {
+	float pitch_spring, pitch_damper, yaw_spring, yaw_damper; // 1/s^2, 1/s
+	float roll_damper;
+	float roll_rate; // radians/s, with the stick at its side
+};
+AircraftTurning aircraft_turning(const Aircraft& self);
 
 void aircraft_unload(Aircraft& self);
 
@@ -351,7 +402,8 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info);
 // stand on the wheels, with the same heading. ground: what is under the aircraft
 void aircraft_park(Aircraft& self, const GroundSurface& ground);
 
-// Begin to fly: not faster than MAXSPEED, and level with nobody at the stick. Helicopters and Harriers hover if they are too slow.
+// Begin to fly: not faster than MAXSPEED, and level with nobody at the stick. Helicopters and Harriers hover if they are too slow, a Harrier in a
+// realistic flight only if it's light enough for that without most of its fuel.
 // Its velocity is without the wind, the one of wings is through the air from then on.
 void aircraft_begin_in_the_air(Aircraft& self, float air_density);
 

@@ -1,0 +1,29 @@
+# F-4E with slats, two J79-GE-17. The F-4EJ has none, but nobody has published enough about it. Numbers in brackets are these sources:
+#  [1] T.O. 1F-4E-1, Flight Manual F-4E, 1 February 1979, https://usaf-sig.org/index.php/references/downloads/4-technical-orders/38-type-specific/51-f-4-phantom-ii-mcdonnell-douglas?download=503:t-o-1f-4e-1-flight-manual-f-4e-01-02-1979
+#  [2] Aerospaceweb, F-4 Phantom II, https://aerospaceweb.org/aircraft/fighter/f4/
+#  [3] Mattingly, Elements of Gas Turbine Propulsion, table of engine data, https://ptabdata.blob.core.windows.net/files/2017/IPR2017-00999/v15_GE-1014%20Elements%20of%20Gas%20Turbine%20Propulsion%20%5BExcerpts%5D.pdf
+#  [4] NAVAIR, Review of the Carrier Approach Criteria for Carrier-Based Aircraft, NAWCADPAX/TR-2002/71, https://www.robertheffley.com/docs/HQs/NAVAIR_2002_71.pdf
+#
+IDENTIFY "F-4E_PHANTOM"
+IDENTIFY "F-4EJ_PHANTOM"
+WEIGHCLN  32000lb     # with crew, oil and gun, without fuel [1] page 1-2 (pdf page 12)
+WEIGFUEL  12058lb     # [1] section I, fuel quantity data
+WINGAREA  49.24m^2    # 530 sq ft [2]
+THRMILIT  23740lb     # two of 11,870 lbf [1] page 1-2 (pdf page 12)
+THRAFTBN  35800lb     # two of 17,900 lbf [1] page 1-2 (pdf page 12)
+FUELMILI  2.51kg      # 0.84 lb/(lbf h) [3] page 233 (pdf page 62)
+FUELABRN  6.35kg      # 1.965 lb/(lbf h) for all of the thrust, less the part above [3] page 233 (pdf page 62)
+REFVCRUS  497kt       # at 42,000 lb [1] pages A4-26 and A4-27 (pdf pages 324 and 325)
+REFACRUS  34000ft     # where the weight here needs the same lift. The source has 35,000 ft [1] pages A4-26 and A4-27 (pdf pages 324 and 325)
+REFTCRUS  0.726       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  152.5kt     # where it leaves the ground with this weight, 148 kt at 42,000 lb and 159 at 47,000 [1] page A2-10 (pdf page 280). It comes down with 153 kt at 38,000 lb [1] page A8-3 (pdf page 348)
+REFAOALD  13.3deg     # 19 units, that of the F-4S, which has slats too. Here it is 19.2 [4] table 7, page 80 (pdf page 100), [1] page A8-3 (pdf page 348)
+REFTHRLD  0.619       # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  16.7deg     # Fitted to tests/realism/western_fighters.txt
+MXIPTAOA  19.7deg     # 3 degrees above CRITAOAP as in the original file. Nothing keeps the pilot from a stall [1] page 5-6 (pdf page 191)
+CLBYFLAP  0.136       # Fitted to tests/realism/western_fighters.txt
+CDBYFLAP  0.694       # Fitted to tests/realism/western_fighters.txt
+CRITSPED  243m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
+MAXSPEED  601.9m/s    # Mach 2.04 above 11 km, where sound has 295.07 m/s [1] page A9-84 (pdf page 433)
+REFLNRWY  3990ft      # 3,700 ft at 35,000 lb without the parachute, where it comes down with 147 kt, and more for the speed here, by its square [1] pages A8-3 and A8-4 (pdf pages 348 and 349)
+# No source has how fast it rolls, only limits with weapons.

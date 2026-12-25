@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <random>
 
 #include <mu/utils.h>
 
@@ -9,12 +10,28 @@
 
 // A suite is one function full of mu_test(). A failing mu_test() ends the process,
 // so ctest runs every suite in its own process.
-int test_register(const char* name, void (*fn)());
+int test_register(const char* name, void (*fn)(), bool is_realistic = false);
 
 #define TEST_SUITE(name) \
 	static void name(); \
 	static const int _registered_##name = test_register(#name, name); \
 	static void name()
+
+// for the realistic flight only
+#define TEST_SUITE_REALISTIC(name) \
+	static void name(); \
+	static const int _registered_##name = test_register(#name, name, true); \
+	static void name()
+
+// Two suites, <name> and <name>_realistic: the flight of before has to pass it, and the realistic one too
+#define TEST_SUITE_TWICE(name) \
+	static void name(); \
+	static const int _registered_##name = test_register(#name, name), \
+		_registered_realistic_##name = test_register(#name "_realistic", name, true); \
+	static void name()
+
+// Settings::realistic_flight of the worlds that a suite makes. fixture_world_init() gives it to them, others have to do it.
+extern bool test_is_realistic;
 
 extern const char* test_skip_reason;
 
@@ -37,6 +54,9 @@ extern const char* test_skip_reason;
 #else
 	#define TEST_NEEDS_GPU()
 #endif
+
+// For names of temporary files, suites run at the same time. No clock can do that: the one of node only counts milliseconds.
+inline uint32_t test_unique_number() { return std::random_device {}(); }
 
 // Tests that make random mistakes make the same ones each time, and others with these variables:
 // OPENYSF_FUZZ=<n> makes n times as many, OPENYSF_FUZZ_SEED=<n> others.

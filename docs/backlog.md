@@ -1,6 +1,6 @@
 # OpenYSF Roadmap — Backlog
 
-Last updated: 2026-07-10
+Last updated: 2026-07-10. Kept as it was written: a lot of it is there now, also stall, spin, the pull of propellers and drag near the speed of sound. See [AGENTS.md](../AGENTS.md) for what there is and what isn't, and [realism.md](realism.md) for the flight.
 
 This documents everything deferred beyond the v3 "visual breadth" milestone, organized by domain. Items marked **[v3]** are in-progress for v3. The rest are deferred to v4+.
 

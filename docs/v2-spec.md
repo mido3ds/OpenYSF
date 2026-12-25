@@ -1,6 +1,6 @@
 # OpenYSF v2 Specification — "Cockpit Experience"
 
-Last updated: 2026-07-08
+Last updated: 2026-07-08. Kept as it was written, see [AGENTS.md](../AGENTS.md) for the game as it is.
 
 ## Goal
 

@@ -1,0 +1,13 @@
+# UH-60A, engines 2 T700-GE-700, also for the UH-60J. Numbers in brackets are these sources:
+#  [1] TM 1-1520-237-10, Operator's Manual UH-60A/UH-60L/EH-60A, https://archive.org/details/Operators_Manual_for_UH-60A_Helicopter_TM_1-1520-237-10
+#  [2] USAAEFA Project 83-24, Airworthiness and Flight Characteristics Test of a Sixth Year Production UH-60A, AD-A180181, https://archive.org/details/DTIC_ADA180181
+#
+IDENTIFY "UH-60_BLACKHAWK"
+IDENTIFY "UH-60J_BLACKHAWK"
+WEIGHCLN  10750lb     # [2] pdf page 20
+WEIGFUEL  2330lb      # 359 gal of JP-4 [2] pdf page 20
+PROPELLR  2828HP      # what the transmission holds [2] pdf page 1
+REFACRUS  4500ft      # up to there the engines have more than that on a standard day [1] page 7-8 (pdf page 421)
+PROPEFCY  0.515       # Fitted to tests/realism/helicopters.txt
+FUELMILI  0.170kg     # 1350 lb/h at 100% torque [1] page 7-19 (pdf page 432)
+MAXSPEED  157kt       # Fitted to tests/realism/helicopters.txt [1] page 7-19 (pdf page 432)

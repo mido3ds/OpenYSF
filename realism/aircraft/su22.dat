@@ -1,0 +1,29 @@
+# Su-22M4, that is the Su-17M4 for others, engine AL-21F-3. Numbers in brackets are these sources:
+#  [1] Sukhoi Company, Su-22M4, aircraft performance, http://web.archive.org/web/20171114083408/http://www.sukhoi.org/eng/planes/military/su22m4/lth/
+#  [2] Уголок неба, Су-17М4, http://www.airwar.ru/enc/fighter/su17m4.html
+#  [3] Wikipedia, Lyulka AL-21, https://en.wikipedia.org/wiki/Lyulka_AL-21
+#  [4] EUROCONTROL Aircraft Performance Database, SU17 (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=SU17
+#
+IDENTIFY "SU-22_FITTER"
+WEIGHCLN  11660kg     # 19,430 kg with full tanks and 4,000 kg of bombs, less both [1]
+WEIGFUEL  3770kg      # [1]
+WINGAREA  34.45m^2    # wings swept [2]
+THRMILIT  7800kg      # [2]
+THRAFTBN  11200kg     # [2]
+FUELMILI  1.863kg     # 0.86 kg/(kg h) [3]
+FUELABRN  3.924kg     # 1.86 kg/(kg h) for all of the thrust, less the part above [3]
+REFVCRUS  550kt       # [4]
+REFACRUS  6500m       # where that is the Mach 0.9 of the same source [4]
+REFTCRUS  0.33        # Fitted to tests/realism/european_and_soviet_jets.txt
+REFVLAND  149.4kt     # 140 kt over the threshold [4]. The source has no weight, so it is taken for half of the fuel, and more with the full tank here
+REFAOALD  14.6deg     # Fitted to tests/realism/european_and_soviet_jets.txt
+REFTHRLD  0.27        # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITAOAP  20deg       # nobody published where it stalls, so this is the original one
+MXIPTAOA  23deg       # 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.2         # Fitted to tests/realism/european_and_soviet_jets.txt
+CLVARGEO  0.45        # Fitted to tests/realism/european_and_soviet_jets.txt
+CDVARGEO  0.05        # Fitted to tests/realism/european_and_soviet_jets.txt, the original 1.0 doubles the drag of a spread wing
+CRITSPED  320m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
+MAXSPEED  501.6m/s    # Mach 1.7 above 11 km, where sound has 295.07 m/s [1]
+REFLNRWY  1080m       # 950 m with a parachute, taken for half of the fuel, and more with the full tank here [1]
+MANESPD1  50kt        # with the original 100 kt it can't get its nose down after a stall

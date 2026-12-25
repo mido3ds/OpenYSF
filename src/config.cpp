@@ -98,6 +98,7 @@ static const SettingInfo SETTINGS[] = {
 	{"hour",                PLACE(default_hour), 0, 24},
 	{"visibility",          PLACE(default_visibility), 1, 1e6},
 
+	{"realistic_flight",    PLACE(realistic_flight)},
 	{"crashes",             PLACE(handle_collision)},
 	{"mid_air_collision",   PLACE(mid_air_collision)},
 	{"no_tail_strike",      PLACE(no_tail_strike)},
@@ -110,6 +111,7 @@ static const SettingInfo SETTINGS[] = {
 	{"instrument_panel",    PLACE(hud.panel)},
 	{"indicated_airspeed",  PLACE(hud.indicated_airspeed)},
 	{"blackout",            PLACE(hud.blackout)},
+	{"buffet_shake",        PLACE(buffet_shake)},
 	{"gunsight",            PLACE(hud.gunsight)},
 	{"radar_altitude_min",  PLACE(hud.radar_altitude_min), 0, 1e5},
 

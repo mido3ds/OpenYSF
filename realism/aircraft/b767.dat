@@ -1,0 +1,29 @@
+# 767-200, two CF6-80A. Numbers in brackets are these sources:
+#  [1] Boeing D6-58328, 767 Airplane Characteristics for Airport Planning, revision I, https://aviation.hawaii.gov/wp-content/uploads/2025/06/767.pdf
+#  [2] Jenkinson, Simpkin, Rhodes, Civil Jet Aircraft Design, aircraft data file, table 3, column 767-200, https://booksite.elsevier.com/9780340741528/appendices/data-a/table-3/table.htm
+#  [3] ICAO engine emissions databank as copied by OpenAP, engines.csv, row CF6-80A, https://raw.githubusercontent.com/junzis/openap/master/openap/data/engine/engines.csv
+#  [4] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, type B767, page A-18, https://www.eurocontrol.int/archive_download/all/node/10065
+#  [5] ICAO Doc 9157, Aerodrome Design Manual, part 4, 5th edition 2021, table A6-1, https://www.bazl.admin.ch/dam/en/sd-web/xXpEcvJZxI1S/icao_doc_9157_aerodromedesignmanual-part4.pdf
+#  [6] Aircraft Noise and Performance data, Commission Directive (EU) 2015/996, Official Journal L 168, 1 July 2015, http://publications.europa.eu/resource/celex/32015L0996
+#
+IDENTIFY "B767"
+WEIGHCLN  177000lb    # [1] pdf page 21
+WEIGFUEL  111890lb    # [1] pdf page 21
+INITFUEL  60%         # what a runway of 3 km allows, with more it needs a longer one
+WINGAREA  283.3m^2    # [2]
+THRMILIT  42583kg     # two of 208.8 kN [3]
+FUELMILI  4.29kg      # two of 2.145 kg/s [3]
+REFVCRUS  463kt       # Mach 0.80, at 108 to 181 t [4]
+REFACRUS  34000ft     # the same
+REFTCRUS  0.811       # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  140.7kt     # 136 kt at 122,470 kg, for the full tanks here by the root of the weight [2]
+REFAOALD  7.75deg     # 4.75 degrees of attitude at most, on a slope of 3 degrees [5] pdf page 254
+REFTHRLD  0.474       # drag of 0.123 of the lift with flaps 30 and gear [6] page L 168/150, 767CF6, D-30
+CRITAOAP  11.7deg      # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  14.7deg     # 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.772       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  2.25        # Fitted to tests/realism/airliners_and_heavies.txt, so that the clean wing has the glide ratio of an airliner
+MAXSPEED  256.2m/s    # Mach 0.86 at REFACRUS, the limit [2]
+REFLNRWY  3895ft      # 3,276 ft at 243,000 lb, and more by the weight here [6] page L 168/195
+MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

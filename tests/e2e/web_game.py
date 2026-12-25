@@ -21,9 +21,10 @@ from web_run import Browser, Server  # noqa: E402
 
 
 class WebGame(Game):
-    def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None, args=(), cut=None, silent=None, inject=None):
+    def __init__(self, exe=None, assets=None, headless=True, size=(640, 480), timeout=60, env=None, args=(), realistic="", cut=None, silent=None, inject=None):
         """like those of Game, but without assets it takes the ones that the page was built with. cut: name of a file whose download ends in the middle.
         silent: name of one that stops there, and nobody says that it ended.
+        realistic: "1" or "0", only where no OPENYSF_CONFIG_DIR of `env` has the option.
         inject: a script that runs before that of the page. OPENYSF_CONFIG_DIR of `env` is a directory of the page, only /config stays when it's loaded again.
         Not headless: it draws to the page, and plays sound that nobody hears"""
         if args:
@@ -42,6 +43,7 @@ class WebGame(Game):
         query = {
             "control": 1, **({"size": f"{size[0]}x{size[1]}"} if headless else {"window": 1}),
             "depth": env.get("OPENYSF_DEPTH", ""), "config": env.get("OPENYSF_CONFIG_DIR", ""),
+            "realistic": "" if env.get("OPENYSF_CONFIG_DIR") else realistic,
         }
         self._browser = Browser(f"http://127.0.0.1:{self._server.server_port}/{self._page.name}?{urllib.parse.urlencode(query)}", size)
         try:

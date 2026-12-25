@@ -131,6 +131,14 @@ TEST_SUITE(test_hud_values) {
 	world.instruments.stall = world.instruments.pull_up = true;
 	_draw(world);
 	mu_test(_shows(world, "GEAR MOVE") && _shows(world, "BRK ON") && _shows(world, "AB"));
+	plane.is_realistic = true; // then a slow engine can't light it yet
+	plane.engine.speed_percent = 0.5f;
+	_draw(world);
+	mu_test(!_shows(world, "AB") && _shows(world, "42%"));
+	plane.engine.speed_percent = AFTERBURNER_THROTTLE_THRESHOLD;
+	_draw(world);
+	mu_test(_shows(world, "AB"));
+	plane.is_realistic = false;
 	mu_test(_shows(world, "STALL") && _shows(world, "PULL UP"));
 	mu_test(_shows(world, "5 MILES") && _shows(world, "AIR"));
 	plane.weapons.selected = WeaponKind::B500;
@@ -334,6 +342,19 @@ TEST_SUITE(test_hud_warnings) {
 	mu_test(pull_up->p.x + 7 * pull_up->right.x * STROKE_FONT_ADVANCE < missile->p.x);
 	mu_test(stall->p.x > 0 && missile->p.x + 7 * missile->right.x * STROKE_FONT_ADVANCE < 1);
 	mu_test(stall->p.y > 0.7f && stall->p.y == missile->p.y);
+}
+
+// more throttle doesn't help there, so the pilot has to know
+TEST_SUITE(test_hud_vortex_ring) {
+	for (const char* dat : {"modes/helicopter.dat", "aircraft/plane.dat"}) {
+		World world {};
+		auto& self = _plane(world, dat);
+		_draw(world);
+		mu_test(!_shows(world, "VORTEX RING"));
+		self.forces.buffet = 0.5f;
+		_draw(world);
+		mu_test(_shows(world, "VORTEX RING") == self.rotor.exists); // others shake near a stall
+	}
 }
 
 // the horizon and marks are where they are in the world

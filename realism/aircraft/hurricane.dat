@@ -1,0 +1,35 @@
+# Hawker Hurricane Mk IIB, engine Merlin XX. Numbers in brackets are these sources:
+#  [1] A&AEE report, Hurricane IIB Z.3564, October 1941, https://www.wwiiaircraftperformance.org/hurricane/z3564.html
+#  [2] NACA Memorandum Report, April 1942, Measurements of the Flying Qualities of a Hawker Hurricane Airplane, https://ntrs.nasa.gov/api/citations/19930092603/downloads/19930092603.pdf
+#  [3] Pilot's Notes Hurricane II and IV, A.P. 1564B, September 1943, paragraph 22, copied at https://airpages.ru/eng/uk/hur_09.shtml
+#  [4] US Army Air Corps, Hurricane Z-2974, September 1941, page 2, https://www.wwiiaircraftperformance.org/hurricane/Hurricane_II_Z-2974_Level.pdf
+#  [5] Pilot's Notes Hurricane II and IV, A.P. 1564B, September 1943, copied at https://airpages.ru/eng/uk/hur_08.shtml
+#  [6] Pilot's Notes Hurricane II and IV, A.P. 1564B, September 1943, copied at https://airpages.ru/eng/uk/hur_04.shtml
+#  [7] Aircraft data sheet, Hurricane IIC, 6 August 1941, https://www.wwiiaircraftperformance.org/hurricane/Hurricane-IIC-ADS.jpg
+#  [8] D. Lednicer, The Incomplete Guide to Airfoil Usage, https://m-selig.ae.illinois.edu/ads/aircraft.html
+#  [9] NACA Technical Note 412, The Aerodynamic Characteristics of Airfoils at Negative Angles of Attack, 1932, figure 16, https://ntrs.nasa.gov/citations/19930081187
+#  [10] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#
+IDENTIFY "HURRICANE"
+WEIGHCLN  6698lb      # 7,397 lb as tested, less the fuel [1]
+WEIGFUEL  699lb       # 97 imp gal [1]
+WINGAREA  23.93m^2    # 257.6 sq ft [2] page 2
+PROPELLR  1300HP      # [2] page 1
+PROPEFCY  0.639       # Fitted to tests/realism/rotors_and_propellers.txt
+PROPVMIN  47.3m/s     # Fitted to tests/realism/rotors_and_propellers.txt
+FUELMILI  0.104kg     # 115 imp gal/h of 7.2 lb [3]; [1]
+REFVCRUS  464.3km/h   # 288.5 mph [4]
+REFACRUS  15000ft     # the same
+REFTCRUS  0.762       # Fitted to tests/realism/rotors_and_propellers.txt
+REFVLAND  152.9km/h   # 95 mph [5]
+REFAOALD  9.03deg     # Fitted to tests/realism/rotors_and_propellers.txt
+REFTHRLD  0.367       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAP  15.3deg     # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAM  -14.3deg    # 0.77 times as far from the angle without lift as CRITAOAP, as other wings with a camber like its Clark YH [8] in the wind tunnel [9]
+MXIPTAOA  18.3deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.506       # Fitted to tests/realism/rotors_and_propellers.txt
+CDBYFLAP  1.5         # Fitted to tests/realism/rotors_and_propellers.txt
+MXIPTROL  84.2deg     # so that it does 63 degrees in a second at 190 mph and 7,014 lb [2] page 10
+MAXSPEED  627.6km/h   # 390 mph, the limit in a dive. The engine alone is too weak for it [6]
+REFLNRWY  622m        # 605 yd at 6,580 lb, and as much more here as the weight. That is from a height of 50 ft, nobody has published only the run [7]
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [10]

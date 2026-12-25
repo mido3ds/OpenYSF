@@ -1,0 +1,32 @@
+# A320-211, two CFM56-5A1. Numbers in brackets are these sources:
+#  [1] Jenkinson, Simpkin, Rhodes, Civil Jet Aircraft Design, aircraft data file, table 1, column A320-200, https://booksite.elsevier.com/9780340741528/appendices/data-a/table-1/table.htm
+#  [2] Airbus A320 Aircraft Characteristics, https://mediaassets.airbus.com/pm_38_916_916266-iujedqawwy.pdf?fileName=aca32001-jul-2026-2.pdf
+#  [3] ICAO engine emissions databank as copied by OpenAP, engines.csv, row CFM56-5-A1, https://raw.githubusercontent.com/junzis/openap/master/openap/data/engine/engines.csv
+#  [4] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, type A320, page A-5, https://www.eurocontrol.int/archive_download/all/node/10065
+#  [5] ICAO Doc 9157, Aerodrome Design Manual, part 4, 5th edition 2021, table A6-1, https://www.bazl.admin.ch/dam/en/sd-web/xXpEcvJZxI1S/icao_doc_9157_aerodromedesignmanual-part4.pdf
+#  [6] Aircraft Noise and Performance data, Commission Directive (EU) 2015/996, Official Journal L 168, 1 July 2015, http://publications.europa.eu/resource/celex/32015L0996
+#  [7] NTSB AAR-10/03, US Airways flight 1549, A320-214, https://www.ntsb.gov/investigations/AccidentReports/Reports/AAR1003.pdf
+#  [8] Airbus A318/A319/A320/A321 flight crew operating manual, 2 May 2023, https://archive.org/details/a-319-a-320-a-321-fcom-02-may-23
+#
+IDENTIFY "AIRBUS320"
+WEIGHCLN  41310kg     # [1]
+WEIGFUEL  19004kg     # 24,209 l of 0.785 kg [2] pdf page 41
+WINGAREA  122.4m^2    # [1]
+THRMILIT  22679kg     # two of 111.2 kN [3]
+FUELMILI  2.102kg     # two of 1.051 kg/s [3]
+REFVCRUS  447kt       # Mach 0.78, at 50 to 73.5 t [4]
+REFACRUS  36000ft     # the same
+REFTCRUS  0.82        # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  130kt       # 136 kt at 66 t, for the full tanks here by the root of the weight [2] pdf page 188
+REFAOALD  8deg        # 5 degrees of attitude at most, on a slope of 3 degrees [5] pdf page 252
+REFTHRLD  0.39        # drag of 0.116 of the lift with full flaps and gear [6] page L 168/153, A320-211, FULL_D
+CRITAOAP  16deg       # above the limiter, fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  14.4deg     # The limiter holds 17.5 degrees with slats and flaps 2 and 11 with less [7] pdf page 64. This is between them, for the published stall
+CLBYFLAP  0.573       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  1.54        # Fitted to tests/realism/airliners_and_heavies.txt, so that the clean wing has the glide ratio of an airliner
+MXIPTROL  15deg       # what the computers give for a full side stick [8] DSC-27-20-10-30
+CRITSPED  241m/s      # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  242.1m/s    # Mach 0.82 at REFACRUS, the limit [1]
+REFLNRWY  3153ft      # 3,035 ft at 128,000 lb, and more by the weight here [6] page L 168/198
+MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt
+MANESPD2  80kt        # below every stall too, else its computers can't hold their limit there. The original file has 150 kt

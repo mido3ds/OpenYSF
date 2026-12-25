@@ -7,6 +7,7 @@
 
 #include "src/config.h"
 #include "src/imgui.h"
+#include "src/realism.h"
 #include <imgui_internal.h>
 #include "src/shell.h"
 
@@ -16,7 +17,7 @@ struct ShellTest {
 	std::filesystem::path config_dir;
 
 	ShellTest() {
-		config_dir = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-shell-{}", SDL_GetPerformanceCounter()).c_str();
+		config_dir = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-shell-{}", test_unique_number()).c_str();
 		SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", config_dir.string().c_str(), 1);
 		assets_dir_set(OPENYSF_FIXTURES_DIR);
 		ImGui::CreateContext();
@@ -557,6 +558,57 @@ TEST_SUITE(test_rules_of_a_server_are_not_saved) {
 	mu_test(saved.find("radar_altitude_min 100") != mu::Str::npos && saved.find("volume 0.25") != mu::Str::npos);
 	mu_test(settings.can_land_anywhere && !settings.traffic);
 	network.role = NetRole::NONE;
+}
+
+TEST_SUITE(test_shell_realistic_flight) {
+	ShellTest test;
+	auto& world = test.world;
+	const auto shows_note = [&] {
+		const auto* note = test.widget("note");
+		return note && note->value.find("next flight") != mu::Str::npos;
+	};
+	shell_open(world, ShellScreen::OPTIONS);
+	test.act("Game");
+	test.frame();
+	mu_test(test.widget("Realistic flight")->enabled && test.widget("Realistic flight")->value == "false" && !shows_note());
+	mu_test(test.act("Realistic flight", "true").empty());
+	mu_test(world.settings.realistic_flight && !world.is_realistic); // not in this flight
+	test.frame();
+	mu_test(test.widget("Realistic flight")->value == "true" && shows_note());
+
+	// a client sees what the server has, and keeps what he wants himself
+	world.network.client.environment = net_environment_of(world);
+	world.network.role = NetRole::CLIENT;
+	test.frame();
+	mu_test(!test.widget("Realistic flight")->enabled && test.widget("Realistic flight")->value == "false" && !shows_note());
+	mu_test(!test.act("Realistic flight", "true").empty() && world.settings.realistic_flight && !world.is_realistic);
+	test.escape();
+	mu_test(config_read_file(config_path(world, "settings.cfg")).find("realistic_flight true") != mu::Str::npos);
+	world.network.role = NetRole::NONE;
+}
+
+// the page "Loading" takes its numbers from the aircraft beside the menu, so that one flies as the next flight will
+TEST_SUITE(test_shell_menu_follows_realistic_flight) {
+	realism_dir_set(fixture_path("realism"));
+	ShellTest test;
+	auto& world = test.world;
+	shell_begin(world);
+	test.frame();
+	for (const bool wanted : {true, false}) {
+		shell_open(world, ShellScreen::OPTIONS);
+		test.act("Game");
+		mu_test(test.act("Realistic flight", wanted ? "true" : "false").empty());
+		test.escape();
+		mu_test(test.screen() == ShellScreen::MAIN);
+		test.act("Create new flight");
+		test.frame();
+		mu_test(world.is_realistic == wanted && world.camera.aircraft->is_realistic == wanted);
+		mu_test(world.camera.aircraft->mass.clean == (wanted ? 12000 : 10000));
+		const auto id = world.camera.aircraft->id;
+		test.frame();
+		mu_test(world.camera.aircraft->id == id); // once is enough
+		test.escape();
+	}
 }
 
 TEST_SUITE(test_shell_result_opens_by_itself) {

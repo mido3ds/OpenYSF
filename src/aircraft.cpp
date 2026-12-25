@@ -1,5 +1,6 @@
 #include <algorithm>
 
+#include "realism.h"
 #include "world.h"
 
 Aircraft aircraft_new(AircraftTemplate aircraft_template) {
@@ -9,6 +10,138 @@ Aircraft aircraft_new(AircraftTemplate aircraft_template) {
 		.should_be_loaded = true,
 		.should_be_parked = true,
 	};
+}
+
+static mu::Str _name(const Aircraft& self) {
+	auto name = datmap_get_str(self.dat, "IDENTIFY");
+	_str_unquote(name);
+	return name;
+}
+
+// What is in no file and follows from other keys, for a realistic flight. The .dat must be there already
+static EngineKind _engine_kind(const Aircraft& self) {
+	const auto category = datmap_get_str(self.dat, "CATEGORY");
+	float power = 0, speed_max = 0;
+	datmap_get_floats(self.dat, "PROPELLR", {&power});
+	if (!self.engine.propellers.empty()) {
+		power = 0;
+		for (const auto& propeller : self.engine.propellers) {
+			power += propeller.power_max;
+		}
+	}
+	if (power > 0) {
+		// shortcut: guessed. The one that is no light aircraft and from no war has turbines
+		constexpr float PISTONS_MAX = 500 * 745.7f; // watts
+		return category.starts_with("WW2") || power <= PISTONS_MAX ? EngineKind::PISTON : EngineKind::TURBOPROP;
+	}
+
+	// Those whose real engine is of another class than their keys say, and who miss published numbers with the class of the keys. Other turbojets with an
+	// afterburner, such as KFIR and MIG-23, do what is published as they are. BPR is the bypass ratio by
+	// http://web.archive.org/web/2018/http://www.jet-engine.net/miltfspec.html
+	constexpr std::pair<mu::StrView, EngineKind> KINDS[] {
+		{"A-10A_THUNDERBOLT2", EngineKind::HIGH_BYPASS}, {"S-3_VIKING", EngineKind::HIGH_BYPASS}, // the fans of an airliner
+		{"T-400", EngineKind::HIGH_BYPASS}, // JT15D of a business jet, BPR 2 to 3.3
+		{"F-117A_NIGHTHAWK", EngineKind::LOW_BYPASS}, // F404 without its afterburner, BPR 0.34
+		{"B-2_SPIRIT", EngineKind::LOW_BYPASS}, // F118. No BPR, but it makes 66 lbf of each lb/s of air as the F110 with BPR 0.87 does (63), and not 27 as a TF34
+		{"F-100D_SUPERSABRE", EngineKind::TURBOJET}, // J57
+		{"F-104_STARFIGHTER", EngineKind::TURBOJET}, {"F-4E_PHANTOM", EngineKind::TURBOJET}, {"F-4EJ_PHANTOM", EngineKind::TURBOJET}, // J79
+		{"F-5_TIGER2", EngineKind::TURBOJET}, // J85
+		{"MIG-21_FISHBED", EngineKind::TURBOJET}, // R-25
+		{"CONCORDE", EngineKind::TURBOJET}, // Olympus 593, https://en.wikipedia.org/wiki/Rolls-Royce/Snecma_Olympus_593
+	};
+	const auto name = _name(self);
+	for (const auto& [other, kind] : KINDS) {
+		if (other == name) {
+			return kind;
+		}
+	}
+	datmap_get_floats(self.dat, "MAXSPEED", {&speed_max});
+	if (datmap_get_bool(self.dat, "AFTBURNR", false) || speed_max > SPEED_OF_SOUND_AT_SEA) {
+		return EngineKind::LOW_BYPASS;
+	}
+	return category == "NORMAL" || category == "UTILITY" || category == "HEAVYBOMBER" ? EngineKind::HIGH_BYPASS : EngineKind::TURBOJET;
+}
+
+// shortcut: one number for all of a kind, because no file has one
+static float _full_power_altitude(const Aircraft& self) {
+	if (self.engine.kind == EngineKind::TURBOPROP) {
+		// The turbine could do more near the ground than its gearbox may take. Without that a C-130 with a real wing is 30 kt too slow.
+		return 3000;
+	}
+	if (_name(self) == "B-29_SUPERFORTRESS") {
+		// 31,400 ft. Its turbochargers give each engine 2,500 HP up to there, says page 1 of its Characteristics Summary of 9 March 1949,
+		// https://archive.org/details/B29SuperfortressCS9March1949
+		return 9570;
+	}
+	// superchargers: a P-51D has 1,630 HP at the sea and 1,410 at 26,000 ft, a Spitfire IX 1,720 HP at 5,750 ft and 1,595 at 16,000 ft
+	return datmap_get_str(self.dat, "CATEGORY").starts_with("WW2") ? 5000 : 0;
+}
+
+// Drag near the speed of sound in a realistic flight, see Aircraft::cd_consts. Like _aircraft_fit_coeffs() without it, but by Mach number.
+static void _aircraft_fit_waves(Aircraft& self, float weight, float cruise_speed, float cruise_altitude, float speed_crit, float speed_max) {
+	// The Mach number where the air makes the most drag.
+	// shortcut: guessed and the same for all, and so is that the coefficient falls by the root of the Mach number after it. If it grew until
+	// MAXSPEED an F-16 would fly Mach 1.3 without its afterburner.
+	constexpr float PEAK = 1.1f;
+
+	auto& cd = self.cd_consts;
+	const auto squared = [](float v) { return v * v; };
+	const float cruise_sound = speed_of_sound_in(air_density_at(cruise_altitude));
+	const float cruise = cruise_speed / cruise_sound;
+
+	// "Mach 2" is published for 36,000 ft, wherever it cruises
+	const float high = std::max(cruise_altitude, 11000.0f);
+	const float altitude = speed_max > PEAK * speed_of_sound_in(air_density_at(high)) ? high : cruise_altitude;
+	const float air_density = air_density_at(altitude), sound = speed_of_sound_in(air_density);
+	const float end = std::max(speed_max / sound, cruise * 1.02f); // F-117A cruises at its maximum, but not at full power
+	const float to = std::min(end, std::max(PEAK, cruise + 0.02f));
+
+	// the drag coefficient that a part of all the thrust can overcome beside the drag by lift
+	const auto can_overcome = [&](float mach, float air_density, float part) {
+		const float speed = mach * speed_of_sound_in(air_density), dynamic_force = 0.5f * air_density * squared(speed) * self.wing_area;
+		const float by_lift = self.cl_consts.slope > 0 ? cd.induced * squared(weight / dynamic_force / self.cl_consts.slope) : 0;
+		return part * aircraft_calc_thrust(self, 1, self.engine.thrust_abrn > 0, speed, air_density) / dynamic_force - by_lift;
+	};
+	const float end_cd = std::max(can_overcome(end, air_density, 1), cd.zero); // or the engine is too weak for MAXSPEED
+	// and at the peak so much that a weak one gets past it
+	const auto most_at = [&](float mach, float air_density) {
+		return std::min(end_cd * std::sqrt(end / mach), can_overcome(mach, air_density, 1 - std::min(end - mach, 0.1f)));
+	};
+	const float max_cd = most_at(to, air_density);
+
+	const auto reaches = [&](float mach) { return mach < to && cd.zero * squared(mach) < max_cd * squared(to); };
+	const float crit = speed_crit / cruise_sound;
+	const float from = crit > cruise && reaches(crit) ? crit : cruise;
+	if (reaches(from) && max_cd > cd.zero) {
+		cd.wave_speed_from = from * SPEED_OF_SOUND_AT_SEA;
+		cd.wave_speed_to = to * SPEED_OF_SOUND_AT_SEA;
+		cd.wave_max = max_cd;
+		cd.wave_speed_end = end * SPEED_OF_SOUND_AT_SEA;
+		cd.wave_end = end_cd;
+	}
+
+	// The drag of CONCORDE and F-22 is that of a cruise faster than sound, so they have the peak before it. It's gone where the engine begins to be
+	// made for the cruise. They get past it at 11 km and not where they cruise: up there a full CONCORDE can't fly as slowly as sound.
+	const float cruise_from = 0.9f * cruise, peak_cd = most_at(PEAK, air_density_at(11'000));
+	if (cruise_from > PEAK && peak_cd > cd.zero) {
+		cd.barrier_speed_from = clamp(crit, 0.8f, 1.0f) * SPEED_OF_SOUND_AT_SEA; // or CRITSPED is missing, or of something else
+		cd.barrier_speed_to = PEAK * SPEED_OF_SOUND_AT_SEA;
+		cd.barrier_speed_end = cruise_from * SPEED_OF_SOUND_AT_SEA;
+		cd.barrier_max = peak_cd;
+	}
+}
+
+// Degrees of angle of attack in the cruise, only for a realistic flight. No key has it, and at 0 all that is faster or lower would fly with its
+// nose far below its way. The landing has an angle (REFAOALD), and from there lift gets less by what a wing of that span makes of a degree.
+static float _cruise_aoa(const Aircraft& self, float cruise_cl, float landing_cl, float landing_aoa) {
+	// Helmbold's equation for a straight wing in slow air, as in equation 3.1 of https://arxiv.org/abs/2011.12336 (sAR is half of the aspect ratio).
+	// shortcut: sweep makes it less and fast air makes it more, both are left out because no key has the sweep
+	const float aspect_ratio = 4 * self.half_span * self.half_span / self.wing_area;
+	const float by_degree = glm::radians(RADIANS_MAX * aspect_ratio / (2 + std::sqrt(aspect_ratio * aspect_ratio + 4))) / (1 + self.cl_consts.by_variable_wing);
+	// Some original files have wings that nothing has, their angle would be anything. So it's between 0, as with the switch off, and this.
+	constexpr float AOA_MAX = 5;
+	const float aoa = landing_aoa - (landing_cl - cruise_cl) / by_degree;
+	return aoa > 0 ? std::min({aoa, AOA_MAX, landing_aoa / 2}) : 0; // 0 for NaN too
 }
 
 // "ClZero,CdZero is fixed by Cruising condition" and "ClSlope,CdConst is fixed by Landing condition" say the files.
@@ -41,7 +174,12 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 	const float air_density = air_density_at(cruise_altitude);
 	const float dynamic_force = 0.5f * air_density * cruise_speed * cruise_speed * self.wing_area;
 	has_cruise = has_cruise && can_carry(dynamic_force);
+	self.engine.throttle_ratio = 0;
 	if (has_cruise) {
+		// The engine is made for that cruise. It begins to lose thrust a bit below it, because in front of a fast inlet the air gets denser quicker
+		// than the drag grows: until there who is too slow for CONCORDE's cruise gets even slower.
+		const float mach = 0.9f * cruise_speed / speed_of_sound_in(air_density);
+		self.engine.throttle_ratio = air_temperature_ratio(air_density) * (1 + 0.2f * mach * mach);
 		cl.zero = weight / dynamic_force;
 		cd.zero = aircraft_calc_thrust(self, cruise_throttle, false, cruise_speed, air_density) / dynamic_force;
 	}
@@ -50,6 +188,7 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 	// REFAOALD 5deg                 #LANDING AOA
 	// REFTHRLD 0.8                  #LANDING THROTTLE SETTING
 	float landing_speed = 0, landing_aoa = 0, landing_throttle = 0;
+	float cruise_aoa = 0;
 	cl.slope = 0.08f;
 	cd.induced = 0.0004f;
 	if (datmap_get_floats(self.dat, "REFVLAND", {&landing_speed})
@@ -74,8 +213,29 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 		const float landing_cl = weight / dynamic_force / (1 + cl.by_flap + cl.by_variable_wing);
 		const float landing_cd = aircraft_calc_thrust(self, landing_throttle, false, landing_speed, air_density)
 			/ dynamic_force / (1 + cd.by_flap + cd.by_gear + cd.by_variable_wing);
-		cl.slope = std::max((landing_cl - cl.zero) / landing_aoa, 0.0f);
-		cd.induced = std::max((landing_cd - cd.zero) / (landing_aoa * landing_aoa), 0.0f);
+		if (self.is_realistic) {
+			landing_aoa = std::min(landing_aoa, 90.0f); // or the squares below overflow
+			cruise_aoa = _cruise_aoa(self, cl.zero, landing_cl, landing_aoa);
+			// the engine pulls where the nose points to, a bit up. Without that who is as fast as in the cruise gets slowly faster.
+			cl.zero -= cd.zero * std::sin(glm::radians(cruise_aoa));
+			cd.zero *= std::cos(glm::radians(cruise_aoa));
+		}
+		cl.slope = std::max((landing_cl - cl.zero) / (landing_aoa - cruise_aoa), 0.0f);
+		float drag_from = 0;
+		if (self.is_realistic) {
+			cl.zero -= cl.slope * cruise_aoa;
+			drag_from = aircraft_no_lift_aoa(self);
+		}
+		// (aoa - drag_from)^2, less the same in the cruise
+		cd.induced = std::max((landing_cd - cd.zero) / ((landing_aoa - cruise_aoa) * (landing_aoa + cruise_aoa - 2 * drag_from)), 0.0f);
+	}
+	if (self.is_realistic && aircraft_no_lift_aoa(self) < cruise_aoa) {
+		// The same drag in the cruise, but a part of it comes from lift. With half of it that is the speed of the best glide, and nobody
+		// cruises slower than that.
+		constexpr float PART_MAX = 0.5f;
+		const float squared = std::pow(cruise_aoa - aircraft_no_lift_aoa(self), 2.0f);
+		cd.induced = std::min(cd.induced, PART_MAX * std::max(cd.zero, 0.0f) / squared);
+		cd.zero -= cd.induced * squared;
 	}
 
 	// CRITSPED 400km/h              #CRITICAL SPEED
@@ -83,9 +243,14 @@ static void _aircraft_fit_coeffs(Aircraft& self, float mass) {
 	// Where the engine at full power would be able to go faster than MAXSPEED, or not reach it, waves of shocked air
 	// make the difference. They start at CRITSPED, or after the cruise if the engine is too weak to get there.
 	cd.wave_speed_from = cd.wave_speed_to = 0;
+	cd.barrier_speed_from = cd.barrier_speed_to = cd.barrier_speed_end = cd.barrier_max = 0;
 	float speed_crit = 0, speed_max = 0;
 	datmap_get_floats(self.dat, "CRITSPED", {&speed_crit});
 	if (has_cruise && datmap_get_floats(self.dat, "MAXSPEED", {&speed_max}) && speed_max > 0) {
+		if (self.is_realistic) {
+			_aircraft_fit_waves(self, weight, cruise_speed, cruise_altitude, speed_crit, speed_max);
+			return;
+		}
 		const float to = std::max(speed_max, cruise_speed * 1.02f); // F-117A cruises at its maximum, but not at full power
 		const float dynamic_force = 0.5f * air_density_at(cruise_altitude) * to * to * self.wing_area;
 		const float max_cd = aircraft_calc_thrust(self, 1, self.engine.thrust_abrn > 0, to, air_density_at(cruise_altitude))
@@ -319,7 +484,8 @@ static void _aircraft_load_controls(Aircraft& self) {
 	self.turrets = turrets_from_dat(dat);
 }
 
-void aircraft_load(Aircraft& self) {
+void aircraft_load(Aircraft& self, bool is_realistic) {
+	self.is_realistic = is_realistic;
 	self.model = model_from_dnm_file(self.aircraft_template.dnm);
 
 	for (auto& mesh : self.model.meshes) {
@@ -370,7 +536,7 @@ void aircraft_load(Aircraft& self) {
 	}
 	self.current_aabb = self.initial_aabb;
 
-	self.dat = datmap_from_dat_file(self.aircraft_template.dat);
+	self.dat = aircraft_dat(self.aircraft_template, is_realistic);
 
 	const auto get = [&self](const char* key, float fallback) {
 		datmap_get_floats(self.dat, key, {&fallback});
@@ -399,6 +565,8 @@ void aircraft_load(Aircraft& self) {
 	self.engine.propeller_min_speed = std::max(get("PROPVMIN", 60), 1.0f);
 	self.engine.propeller_landing_speed = get("REFVLAND", 0);
 	self.engine.propellers = propellers_from_dat(self.dat);
+	self.engine.kind = _engine_kind(self);
+	self.engine.full_power_altitude = is_realistic ? _full_power_altitude(self) : 0;
 	// THRSTREV 0.2                  #EFFICIENCY OF THRUST REVERSER
 	self.engine.reverser_efficiency = get("THRSTREV", 0);
 	// TRSTDIR0 0.0m 0.0m 1.0m       #Thrust vector 0
@@ -580,6 +748,9 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.controls.gear.command = self.controls.gear.actual = gear_is_out ? 1.0f : 0.0f;
 	self.controls.throttle = start_info.throttle;
 	self.engine.speed_percent = start_info.throttle;
+	self.engine.burner = 0;
+	self.rotor.speed = 1;
+	self.rotor.ring = 0;
 	self.velocity = aircraft_angles(self).front * start_info.speed;
 	self.step_start = {self.translation, self.velocity, self.orientation}; // nobody sees it on the way there
 	self.angular_velocity = {};
@@ -628,10 +799,22 @@ namespace sys {
 		DEF_SYSTEM
 
 		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
-			if (world.aircrafts[i].should_be_loaded) {
-				aircraft_unload(world.aircrafts[i]);
-				aircraft_load(world.aircrafts[i]);
-				mu::log_debug("loaded '{}'", world.aircrafts[i].aircraft_template.short_name);
+			auto& self = world.aircrafts[i];
+			const bool is_of_other_flight = self.is_realistic != world.is_realistic && !self.should_be_removed;
+			if (self.should_be_loaded || is_of_other_flight) {
+				const bool goes_on = !self.should_be_loaded; // it only gets other numbers
+				const auto damage = self.damage;
+				const auto wreck = self.crash.wreck;
+				aircraft_unload(self);
+				aircraft_load(self, world.is_realistic);
+				if (goes_on) {
+					self.damage.taken = damage.taken;
+					self.damage.destroyed = damage.destroyed;
+					self.damage.cause = damage.cause;
+					self.crash.wreck = wreck;
+					self.pilot.fuel_capacity = 0; // he reads the numbers again
+				}
+				mu::log_debug("loaded '{}'", self.aircraft_template.short_name);
 			}
 		}
 	}
@@ -738,6 +921,7 @@ namespace sys {
 				const auto ground = world_surface_at(world, aircraft.translation);
 				if (aircraft_altitude(aircraft, ground.y) < aircraft.landing_gear.rest_height + NEAR) {
 					aircraft_park(aircraft, ground);
+					aircraft.rotor.speed = aircraft.controls.throttle > 0 ? 1 : 0; // helicopter_load() doesn't know where it is
 					aircraft.deck = ground.deck;
 					if (ground.deck != -1) {
 						aircraft.controls.wheel_brake = true; // else the wind blows it off as soon as the ship is fast
@@ -755,7 +939,7 @@ namespace sys {
 			}
 			if (aircraft.should_be_trimmed) {
 				aircraft.should_be_trimmed = false;
-				aircraft.wind = world.wind; // without the gusts, they are over soon
+				aircraft.wind = wind_steady_at(world, aircraft.translation); // without the gusts, they are over soon
 				aircraft_begin_in_the_air(aircraft, air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 			}
 		}

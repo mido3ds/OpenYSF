@@ -1,0 +1,31 @@
+# F-22A, two F119-PW-100. Numbers in brackets are these sources:
+#  [1] Aerospaceweb, F-22 Raptor, https://aerospaceweb.org/aircraft/fighter/f22/
+#  [2] US Air Force fact sheet F-22 Raptor, https://www.af.mil/About-Us/Fact-Sheets/Display/Article/104506/f-22-raptor/
+#  [3] Milavia, F-22 specifications, https://www.milavia.net/aircraft/f-22/f-22_specs.htm
+#  [4] Wikipedia, Pratt & Whitney F119, https://en.wikipedia.org/wiki/Pratt_%26_Whitney_F119
+#  [5] Wikipedia, Thrust-specific fuel consumption, https://en.wikipedia.org/wiki/Thrust-specific_fuel_consumption
+#  [6] US Air Force Accident Investigation Board, F-22A 07-4146 at NAS Fallon on 13 April 2018, https://www.kunsan.af.mil/Portals/6/180413-PACAF-JB%20Elmendorf-Richardson-Alaska-AIB%20NARRATIVE%20REPORT.pdf
+#  [7] F-22 Raptor EMD paper of its test pilots, https://man.fas.org/dod-101/sys/ac/docs/f-22-emd-paper.htm
+#  [8] The War Zone, F-22 Test Pilot Details The Raptor's Incredible Speed, https://www.twz.com/f-22-test-pilot-details-the-raptors-incredible-speed
+#  [9] SFI FPL AJS 37 del 2, flight manual of the Swedish Air Force, https://drive.google.com/file/d/11ycx1azykeETm90XvRceDmlLTtye1dhg/view
+#  [10] Wikipedia, Lockheed Martin F-22 Raptor, https://en.wikipedia.org/wiki/Lockheed_Martin_F-22_Raptor
+#
+IDENTIFY "F-22_RAPTOR"
+WEIGHCLN  43540lb     # 43,340 lb empty [1], and 90 kg of a pilot, which is what the weights of a Viggen leave for him [9] chapter IV page 34 (pdf page 190)
+WEIGFUEL  18000lb     # [2]
+WINGAREA  78.04m^2    # 840 sq ft [3]
+THRMILIT  52000lb     # two of 26,000 lbf [4]
+THRAFTBN  70000lb     # two of 35,000 lbf [2]
+FUELMILI  4.00kg      # 0.61 lb/(lbf h) [5]
+FUELABRN  11.9kg      # No source has it, so this is typical: 1.80 lb/(lbf h) for all of the thrust, the mean of F-15, F-16, F-18C and F-18E in their files here, less the part above
+REFVCRUS  942kt       # Mach 1.6 without afterburner at that altitude [1]. Nobody has published a cruise below the speed of sound
+REFACRUS  30000ft     # [1]
+REFTCRUS  0.625       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  164kt       # where it takes off with full tanks and its nose 10 to 12 degrees up [6] page 12. Nobody has published how fast it lands
+REFAOALD  12deg       # [7], [6] page 12
+REFTHRLD  0.324       # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  20deg       # that of the original file, nobody has published where it has the greatest lift
+MXIPTAOA  20deg       # that of the greatest lift. The real one has no limit [8], but the key pulls the whole stick, and then the nozzles hold the nose up in a stall until the runway ends
+CRITSPED  272.8m/s    # Mach 0.9, as the original file says, but at the altitude of the cruise. Nobody has published it
+MAXSPEED  663.9m/s    # Mach 2.25 above 11 km, where sound has 295.07 m/s [10]. At 30,000 ft it is Mach 2 [1]
+# No source has how fast it rolls or how long it brakes.

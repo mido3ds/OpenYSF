@@ -1,6 +1,7 @@
 #include <random>
 
 #include "src/memory.h"
+#include "src/realism.h"
 #include "tests/airfield.h"
 #include "tests/test.h"
 
@@ -289,7 +290,9 @@ TEST_SUITE(test_network_rules_and_weather_of_the_server) {
 	party.server.environment.visibility = 3000;
 	party.server.wind = {5, 0, -3};
 	party.server.settings.mid_air_collision = false;
+	party.a.settings.buffet_shake = false; // that is his own
 	party.run(0.5);
+	mu_test(!party.a.settings.buffet_shake && !net_settings_of_user(party.a).buffet_shake && net_settings_of_user(party.a).mid_air_collision);
 	mu_test(party.a.environment.hour == 20.5f && party.a.environment.visibility == 3000 && party.a.wind == glm::vec3(5, 0, -3));
 	mu_test(!party.a.settings.mid_air_collision);
 
@@ -439,6 +442,44 @@ TEST_SUITE(test_network_other_scenery) {
 	party.wait([&] { return party.a.network.role == NetRole::NONE; });
 	mu_test(party.a.network.error == "you don't have its scenery 'OTHER'");
 	mu_test(net_is_client(party.b.network));
+}
+
+// All fly with the numbers that the server has, whatever they like themselves.
+TEST_SUITE(test_network_realistic_flight) {
+	TEST_NEEDS_SOCKETS();
+	realism_dir_set(fixture_path("realism"));
+	const auto all_fly = [](const World& world, bool is_realistic) {
+		return world.is_realistic == is_realistic && std::all_of(world.aircrafts.begin(), world.aircrafts.end(), [&](const auto& aircraft) {
+			return aircraft.is_realistic == is_realistic && aircraft.mass.clean == (is_realistic ? 12000 : 10000);
+		});
+	};
+	Party party(1);
+	auto& [server, anna, bob, all] = party;
+	mu_test(all_fly(server, false) && all_fly(anna, false));
+
+	anna.settings.realistic_flight = false;
+	bob.settings.realistic_flight = true;
+	for (const bool is_realistic : {true, false, true}) {
+		server.settings.realistic_flight = is_realistic;
+		party.run(0.5);
+		mu_test(all_fly(server, !is_realistic) && all_fly(anna, !is_realistic)); // not before the next flight
+		server.scenery.should_be_loaded = true;
+		party.wait([&] { return anna.is_realistic == is_realistic && anna.aircrafts.size() == all.size() && server.aircrafts.size() == all.size(); });
+		if (all.size() == 2) { // and who comes later
+			Party::init_world(bob);
+			bob.settings.realistic_flight = !is_realistic;
+			party.join(bob, "Bob");
+		}
+		party.wait([&] { return server.aircrafts.size() == 3 && anna.aircrafts.size() == 3 && bob.aircrafts.size() == 3; });
+		mu_test(all_fly(server, is_realistic) && all_fly(anna, is_realistic) && all_fly(bob, is_realistic));
+	}
+	mu_test(!anna.settings.realistic_flight && !bob.settings.realistic_flight);
+
+	net_leave(anna);
+	mu_test(all_fly(anna, true)); // the flight goes on as it is
+	anna.scenery.should_be_loaded = true;
+	sim_load(anna);
+	mu_test(all_fly(anna, false));
 }
 
 // Whoever joins in the step after another scenery came must not get what was in the old one.

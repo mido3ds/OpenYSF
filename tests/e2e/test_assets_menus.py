@@ -27,6 +27,26 @@ class OriginalMenus(unittest.TestCase):
                 game.menu("set", "Fuel", 40)
                 self.assertEqual(self.numbers()["Fuel"], 40)
 
+    def test_loading_shows_the_next_flight(self):
+        """a B747 begins with less fuel in a realistic flight, or it needs more than 3 km of a runway"""
+        game = self.game
+        for realistic, fuel, mass in (("true", 40, 65371), ("false", 75, 97500)):
+            with self.subTest(realistic=realistic):
+                game.menu("open", "options")
+                game.menu("press", "Game")
+                game.menu("set", "Realistic flight", realistic)
+                game.menu("open", "new-flight")
+                game.menu("press", "Aircraft")
+                game.menu("set", "Aircraft type", "B747")
+                game.menu("press", "Loading")
+                self.assertEqual(self.numbers()["Fuel"], fuel)
+                game.menu("press", "Fly")
+                game.step(2)
+                state = game.state()
+                player = state["aircraft"][state["player"]]
+                self.assertEqual(state["realistic"], realistic == "true")
+                self.assertAlmostEqual(player["fuel"], mass, delta=100)
+
     def test_air_combat(self):
         game = self.game
         aircraft, scenery = game.names("aircraft"), game.names("scenery")

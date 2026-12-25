@@ -20,6 +20,7 @@ static int _carrier_world_init(World& world, float z) {
 	self.translation = {-6000, -22, z};
 	self.orientation = {1, 0, 0, 0};
 	self.should_be_parked = true;
+	nature_clear(world.scenery.nature, {-6000, 0}, {-6000, 5000}, 100); // the sea has no trees
 	sim_advance(world, SIM_DT);
 	return ship;
 }
@@ -33,7 +34,7 @@ static bool _was_told(const World& world, mu::StrView text) {
 	return false;
 }
 
-TEST_SUITE(test_carrier_catapult) {
+TEST_SUITE_TWICE(test_carrier_catapult) {
 	World world {};
 	const int ship = _carrier_world_init(world, 15);
 	auto& self = world.aircrafts[0];
@@ -71,8 +72,34 @@ TEST_SUITE(test_carrier_catapult) {
 	mu_test(!self.damage.destroyed && self.carrier_pull.kind == CarrierPull::Kind::NONE);
 }
 
+// Real wings carry the least without flaps, and real engines pull harder. Neither may throw it off much faster than it needs.
+TEST_SUITE_REALISTIC(test_carrier_catapult_speed) {
+	for (const bool flaps : {false, true}) {
+		World world {};
+		const int ship = _carrier_world_init(world, 15);
+		auto& self = world.aircrafts[0];
+		mu_test(self.cl_consts.by_flap > 0);
+		self.controls.flap = {(float) flaps, (float) flaps};
+		self.engine.thrust_mili = 0.7f * GRAVITY * aircraft_mass_total(self);
+		self.carrier_pull = {};
+		world.instruments.messages.clear();
+		self.controls.throttle = 1;
+		sim_advance(world, 5);
+		mu_test(_was_told(world, "FULL THROTTLE") && _was_told(world, "FLAPS DOWN") == !flaps);
+
+		self.controls.wheel_brake = false;
+		float seconds = 0;
+		for (; seconds < 10 && self.deck == ship; seconds += SIM_DT) {
+			sim_advance(world, SIM_DT);
+		}
+		const float speed = aircraft_airspeed(self) / aircraft_stall_speed(self, air_density_at(0));
+		fmt::print(stderr, "launched in {:.1f} s with {:.2f} times the stall speed\n", seconds, speed);
+		mu_test(speed > 1.2f && speed < 1.45f);
+	}
+}
+
 // with engines that are much stronger than the brakes
-TEST_SUITE(test_carrier_catapult_holds) {
+TEST_SUITE_TWICE(test_carrier_catapult_holds) {
 	World world {};
 	const int ship = _carrier_world_init(world, 15);
 	auto& self = world.aircrafts[0];
@@ -89,7 +116,7 @@ TEST_SUITE(test_carrier_catapult_holds) {
 }
 
 // a computer takes off from it, and comes back to the wires
-TEST_SUITE(test_carrier_pilot) {
+TEST_SUITE_TWICE(test_carrier_pilot) {
 	World world {};
 	const int ship = _carrier_world_init(world, 15);
 	world.camera.aircraft = nullptr;
@@ -113,7 +140,7 @@ TEST_SUITE(test_carrier_pilot) {
 }
 
 // who isn't on it, looks elsewhere or has less throttle rolls by himself
-TEST_SUITE(test_carrier_catapult_needs) {
+TEST_SUITE_TWICE(test_carrier_catapult_needs) {
 	for (const int wrong : {0, 1, 2, 3}) {
 		World world {};
 		_carrier_world_init(world, wrong == 0 ? -60 : 15);
@@ -130,7 +157,7 @@ TEST_SUITE(test_carrier_catapult_needs) {
 	}
 }
 
-TEST_SUITE(test_carrier_wire) {
+TEST_SUITE_TWICE(test_carrier_wire) {
 	for (const bool hook : {true, false}) {
 		World world {};
 		const int ship = _carrier_world_init(world, 15);
@@ -161,7 +188,7 @@ TEST_SUITE(test_carrier_wire) {
 }
 
 // a ship without any of it, and a carrier that is gone while it pulls
-TEST_SUITE(test_carrier_missing) {
+TEST_SUITE_TWICE(test_carrier_missing) {
 	World world {};
 	const int ship = _carrier_world_init(world, 15);
 	for (const auto& ground_obj : world.ground_objs) {
@@ -180,7 +207,7 @@ TEST_SUITE(test_carrier_missing) {
 
 // An island has a runway and no catapult: who stands beside it is brought to its end, stays low until he is out of the cave, and
 // comes back.
-TEST_SUITE(test_carrier_island) {
+TEST_SUITE_TWICE(test_carrier_island) {
 	World world {};
 	airfield_world_init(world);
 	auto& ground_obj_template = world.ground_obj_templates["TEST_ISLAND"];
@@ -220,7 +247,7 @@ TEST_SUITE(test_carrier_island) {
 }
 
 // Who is parked stays where he is on a ship that sails for a quarter of an hour. Rounding errors of each step made her longer.
-TEST_SUITE(test_carrier_long_way) {
+TEST_SUITE_TWICE(test_carrier_long_way) {
 	World world {};
 	const int index = _carrier_world_init(world, 15);
 	auto ship = world.ground_objs[index]; // without the rest of the world, it's faster
@@ -238,7 +265,7 @@ TEST_SUITE(test_carrier_long_way) {
 }
 
 // Who asks the autopilot to take off reads why it doesn't, but only if it never will.
-TEST_SUITE(test_carrier_autopilot_says_why) {
+TEST_SUITE_TWICE(test_carrier_autopilot_says_why) {
 	constexpr mu::StrView TOO_SHORT = "NO RUNWAY HERE IS LONG ENOUGH";
 	World world {};
 	const int ship = _carrier_world_init(world, 15);
@@ -277,7 +304,7 @@ TEST_SUITE(test_carrier_autopilot_says_why) {
 }
 
 // a deck without a catapult is long enough for a Harrier, others wait
-TEST_SUITE(test_carrier_harrier) {
+TEST_SUITE_TWICE(test_carrier_harrier) {
 	for (const bool has_nozzle : {false, true}) {
 		World world {};
 		const int ship = _carrier_world_init(world, 15);

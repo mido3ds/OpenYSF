@@ -109,7 +109,7 @@ static MissionRun::Crew _place(World& world, const Mission& mission, int index) 
 	aircraft_set_start(aircraft, _start_of(world, data, index));
 	aircraft.iff = data.iff; // not of the start
 	aircraft.tag = data.tag;
-	aircraft_load(aircraft);
+	aircraft_load(aircraft, world.is_realistic);
 	_load(mission, data.loadout, aircraft);
 	aircraft.pilot.ignores_radio = data.ignores_radio;
 	aircraft.pilot.home = data.home;

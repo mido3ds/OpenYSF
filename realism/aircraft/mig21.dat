@@ -1,0 +1,25 @@
+# MiG-21bis, engine R-25-300. Numbers in brackets are these sources:
+#  [1] Aircraft MiG-21bis, Pilot's Flight Operating Instructions (English export edition), https://archive.org/details/mig-21bis-pilots-flight-operating-instructions
+#  [2] Aerospaceweb, MiG-21, https://aerospaceweb.org/aircraft/fighter/mig21/
+#  [3] LeteckeMotory.cz, R-25, https://www.leteckemotory.cz/motory/r-25/
+#
+IDENTIFY "MIG-21_FISHBED"
+WEIGHCLN  6230kg      # without fuel [1] page 21 (pdf page 23)
+WEIGFUEL  2131kg      # [1] page 9 (pdf page 11)
+WINGAREA  23.0m^2     # [2]
+THRMILIT  4100kg      # [1] page 3 (pdf page 5)
+THRAFTBN  7100kg      # second reheat, which counts below 4,000 m [1] page 3 (pdf page 5)
+FUELMILI  1.094kg     # 97.9 kg/(kN h) [3]
+FUELABRN  3.34kg      # 229.4 kg/(kN h) for all of the thrust, less the part above [3]
+REFVCRUS  893km/h     # 530 km/h indicated [1] page 10 (pdf page 12)
+REFACRUS  10000m      # the same
+REFTCRUS  1           # Fitted to tests/realism/first.txt
+REFVLAND  371km/h     # 335 km/h indicated. The source has no weight, so it is taken for the 6,800 kg of its landings, and more with the full tank here [1] page 94 (pdf page 96)
+REFAOALD  9.5deg      # [1] page 53 (pdf page 55)
+REFTHRLD  0.656       # Fitted to tests/realism/first.txt
+CRITAOAP  29.4deg     # Fitted to tests/realism/first.txt. The indicator says 33 and has another zero [1] page 53 (pdf page 55)
+MXIPTAOA  33deg       # nothing keeps the pilot from a stall
+CLBYFLAP  0.105       # Fitted to tests/realism/first.txt
+CRITSPED  290m/s      # Fitted to tests/realism/first.txt
+MAXSPEED  604.9m/s    # Mach 2.05 above 11 km, where sound has 295.07 m/s [1] page 19 (pdf page 21)
+REFLNRWY  1100m       # at 6,800 kg, no parachute [1] page 32 (pdf page 34)

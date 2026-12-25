@@ -44,6 +44,9 @@ TEST_SUITE(test_settings_file) {
 	mu_test(mixed.rendering.samples == defaults.rendering.samples);
 	mu_test(mixed.rendering.shadows == defaults.rendering.shadows);
 
+	mu_test(_parsed("volume 0.5").realistic_flight); // also for who has the file of an older version
+	mu_test(!_parsed("realistic_flight false").realistic_flight);
+	mu_test(_parsed("volume 0.5").buffet_shake && !_parsed("buffet_shake false").buffet_shake);
 	mu_test(_parsed("night true").default_hour == 0 && _parsed("night false").default_hour == 12); // of an older version
 
 	mu_test(settings_to_str(_parsed(mu::Str(100000, 'x'))) == settings_to_str(defaults));
@@ -98,7 +101,7 @@ TEST_SUITE(test_config_dir) {
 	mu_test(world.settings.volume == 0.5f);
 
 	namespace fs = std::filesystem;
-	const auto dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-config-{}", SDL_GetPerformanceCounter()).c_str();
+	const auto dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-config-{}", test_unique_number()).c_str();
 	mu_defer(fs::remove_all(dir));
 	SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", (dir / "new").string().c_str(), 1);
 

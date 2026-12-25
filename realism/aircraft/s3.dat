@@ -1,0 +1,24 @@
+# S-3A, two TF34-GE-2. Numbers in brackets are these sources:
+#  [1] Standard Aircraft Characteristics S-3A, NAVAIR 00-110AS3-1, January 1973, https://web.archive.org/web/20111014222824/http://alternatewars.com/SAC/S-3A_Viking_SAC_-_January_1973.pdf
+#  [2] Takahashi, Development of Improved Empirical Landing Equations for Conceptual Design, Aerospace 2026, 13(4), 390, https://www.mdpi.com/2226-4310/13/4/390
+#
+IDENTIFY "S-3_VIKING"
+WEIGHCLN  27799lb     # 40,941 lb at the take-off without weapons, with the crew, less the fuel [1] page 6
+WEIGFUEL  13142lb     # [1] page 5
+WINGAREA  55.56m^2    # 598 sq ft [1] page 5
+THRMILIT  18550lb     # two of 9,275 [1] page 5
+FUELMILI  0.848kg     # 0.363 lb/(lb h) [1] page 5
+REFVCRUS  435kt       # on the way to a search, with 44,947 lb at the take-off [1] page 6
+REFACRUS  20000ft     # the same
+REFTCRUS  0.86        # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  111.4kt     # 1.2 times the stall with landing flaps, as the rules of that time want it [2] section 2. The stall of 78 kt at 28,877 lb [1] page 6, for the full tanks here by the root of the weight
+REFAOALD  9.75deg     # Fitted to tests/realism/airliners_and_heavies.txt
+REFTHRLD  0.597       # Fitted to tests/realism/airliners_and_heavies.txt
+CRITAOAP  15.4deg     # Fitted to tests/realism/airliners_and_heavies.txt
+MXIPTAOA  18.4deg     # 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.297       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  2.26        # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  463kt       # Fitted to tests/realism/airliners_and_heavies.txt
+REFLNRWY  3210ft      # 1,900 ft at 28,877 lb, and more by the weight here [1] page 6, and because REFVLAND is the approach and not 1.1 times the stall of the touchdown [2] section 2
+MANESPD1  50kt        # below every stall, else the controls do nothing in one. The original file has 80 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

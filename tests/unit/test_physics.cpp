@@ -32,10 +32,10 @@ static Aircraft& _cruising(World& world) {
 
 // slower than sound and far from the ground
 static float _drag_coeff(const Aircraft& plane, float angle_of_attack) {
-	return aircraft_calc_drag_coeff(plane, angle_of_attack, 0, 1000);
+	return aircraft_calc_drag_coeff(plane, angle_of_attack, 0, air_density_at(0), 1000);
 }
 
-TEST_SUITE(test_physics_parked) {
+TEST_SUITE_TWICE(test_physics_parked) {
 	World world {};
 	auto& plane = _parked(world);
 
@@ -56,7 +56,7 @@ TEST_SUITE(test_physics_parked) {
 	mu_test(plane.velocity == glm::vec3(0, 0, 0));
 }
 
-TEST_SUITE(test_physics_brakes_hold_full_throttle) {
+TEST_SUITE_TWICE(test_physics_brakes_hold_full_throttle) {
 	World world {};
 	auto& plane = _parked(world);
 	plane.controls.throttle = 1;
@@ -72,7 +72,7 @@ TEST_SUITE(test_physics_brakes_hold_full_throttle) {
 	mu_test(plane.velocity.z < expected);
 }
 
-TEST_SUITE(test_physics_landing_roll_without_fuel) {
+TEST_SUITE_TWICE(test_physics_landing_roll_without_fuel) {
 	World world {};
 	auto& plane = _parked(world);
 	plane.mass.fuel = 0;
@@ -85,7 +85,7 @@ TEST_SUITE(test_physics_landing_roll_without_fuel) {
 }
 
 // takes off when the stick is pulled, not before
-TEST_SUITE(test_physics_take_off) {
+TEST_SUITE_TWICE(test_physics_take_off) {
 	World world {};
 	auto& plane = _parked(world);
 	plane.controls.wheel_brake = false;
@@ -106,7 +106,7 @@ TEST_SUITE(test_physics_take_off) {
 	mu_test(aircraft_angle_of_attack(plane) > 8 && aircraft_angle_of_attack(plane) < 13);
 }
 
-TEST_SUITE(test_physics_level_flight) {
+TEST_SUITE_TWICE(test_physics_level_flight) {
 	World world {};
 	auto& plane = _cruising(world);
 
@@ -119,7 +119,7 @@ TEST_SUITE(test_physics_level_flight) {
 	mu_test(std::abs(glm::length(plane.velocity) - 700 / 3.6f) < 5);
 }
 
-TEST_SUITE(test_physics_angle_of_attack) {
+TEST_SUITE_TWICE(test_physics_angle_of_attack) {
 	Aircraft plane {};
 	const auto aoa = [&](glm::vec3 degrees, glm::vec3 velocity) {
 		plane.orientation = glm::quat_cast(transformation_matrix({}, glm::radians(degrees)));
@@ -141,7 +141,7 @@ TEST_SUITE(test_physics_angle_of_attack) {
 	}
 }
 
-TEST_SUITE(test_physics_air_density) {
+TEST_SUITE_TWICE(test_physics_air_density) {
 	mu_test(almost_equal(air_density_at(0), 1.225f));
 	mu_test(almost_equal(air_density_at(5000), 0.7361f));
 	mu_test(almost_equal(air_density_at(11000), 0.3639f));
@@ -156,7 +156,7 @@ TEST_SUITE(test_physics_air_density) {
 }
 
 // climbs where air is thin, falls back
-TEST_SUITE(test_physics_very_high) {
+TEST_SUITE_TWICE(test_physics_very_high) {
 	World world {};
 	auto& plane = _cruising(world);
 	plane.translation.y = -30'000;
@@ -166,7 +166,7 @@ TEST_SUITE(test_physics_very_high) {
 	mu_test(plane.velocity.y < GRAVITY * 10);
 }
 
-TEST_SUITE(test_physics_coefficients) {
+TEST_SUITE_TWICE(test_physics_coefficients) {
 	World world {};
 	auto& plane = _cruising(world);
 
@@ -200,7 +200,7 @@ TEST_SUITE(test_physics_coefficients) {
 }
 
 // it flies by the default coefficients then
-TEST_SUITE(test_physics_absurd_reference_values) {
+TEST_SUITE_TWICE(test_physics_absurd_reference_values) {
 	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_physics_{}", (long) time_now_millis());
 	std::filesystem::create_directories(dir);
 	mu_defer(std::filesystem::remove_all(dir));
@@ -234,7 +234,7 @@ TEST_SUITE(test_physics_absurd_reference_values) {
 	}
 }
 
-TEST_SUITE(test_physics_thrust) {
+TEST_SUITE_TWICE(test_physics_thrust) {
 	World world {};
 	auto& plane = _parked(world);
 	const float sea = air_density_at(0);
@@ -277,7 +277,7 @@ TEST_SUITE(test_physics_thrust) {
 	mu_test(std::abs(aircraft_thrust(plane).z) < 1);
 }
 
-TEST_SUITE(test_physics_controls_turn_the_right_way) {
+TEST_SUITE_TWICE(test_physics_controls_turn_the_right_way) {
 	const auto fly = [](World& world, auto set_controls) -> Aircraft& {
 		auto& plane = _cruising(world);
 		set_controls(plane.controls);
@@ -297,7 +297,7 @@ TEST_SUITE(test_physics_controls_turn_the_right_way) {
 }
 
 // holds the angle of attack that the stick asks for, and doesn't turn at all where air is too slow
-TEST_SUITE(test_physics_stick_asks_for_angle_of_attack) {
+TEST_SUITE_TWICE(test_physics_stick_asks_for_angle_of_attack) {
 	World world {};
 	auto& plane = _cruising(world);
 	plane.controls.elevator = -0.25f;

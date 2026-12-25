@@ -37,7 +37,7 @@ struct TmpFile {
 
 ///////////////////////////// files /////////////////////////////
 
-TEST_SUITE(test_mission_reads_every_token) {
+TEST_SUITE_TWICE(test_mission_reads_every_token) {
 	LogCounter logs;
 	Mission mission;
 	mu_test(mission_from_yfs_file(fixture_path("missions/all_tokens.yfs"), mission));
@@ -122,7 +122,7 @@ TEST_SUITE(test_mission_reads_every_token) {
 	mu_test(_near(*truck.speed_max, 5) && _near(*truck.turn_rate_max, glm::radians(30.0f)));
 }
 
-TEST_SUITE(test_mission_written_and_read_again_is_the_same) {
+TEST_SUITE_TWICE(test_mission_written_and_read_again_is_the_same) {
 	const TmpFile first("first.yfs"), second("second.yfs");
 	LogCounter logs;
 	Mission mission, again;
@@ -143,7 +143,7 @@ TEST_SUITE(test_mission_written_and_read_again_is_the_same) {
 	mu_test(logs.errors == 1);
 }
 
-TEST_SUITE(test_mission_file_with_nonsense) {
+TEST_SUITE_TWICE(test_mission_file_with_nonsense) {
 	const TmpFile file("nonsense.yfs");
 	const auto read = [&file](const std::string& text, Mission& out) {
 		std::ofstream(file.path) << text;
@@ -249,7 +249,7 @@ static void _destroy_aircraft(World& world, int index) {
 	aircraft_damage(world, index, 1e6f, DamageCause::WEAPON, {});
 }
 
-TEST_SUITE(test_mission_start_brings_everything) {
+TEST_SUITE_TWICE(test_mission_start_brings_everything) {
 	World world {};
 	_world_init(world);
 	Mission mission;
@@ -295,7 +295,7 @@ TEST_SUITE(test_mission_start_brings_everything) {
 	mu_test(world.mission.is_running && world.aircrafts.size() == 3);
 }
 
-TEST_SUITE(test_mission_goal_to_destroy_and_land) {
+TEST_SUITE_TWICE(test_mission_goal_to_destroy_and_land) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -335,7 +335,7 @@ TEST_SUITE(test_mission_goal_to_destroy_and_land) {
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.time == time);
 }
 
-TEST_SUITE(test_mission_goal_primary_targets) {
+TEST_SUITE_TWICE(test_mission_goal_primary_targets) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -363,7 +363,7 @@ TEST_SUITE(test_mission_goal_primary_targets) {
 	mu_test(world.flight_result.reason == "DEFEND 2 PRIMARY TARGETS");
 }
 
-TEST_SUITE(test_mission_goal_aircraft) {
+TEST_SUITE_TWICE(test_mission_goal_aircraft) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -415,7 +415,7 @@ TEST_SUITE(test_mission_goal_aircraft) {
 }
 
 // CANCONTI: who may go on hasn't lost yet
-TEST_SUITE(test_mission_player_is_lost) {
+TEST_SUITE_TWICE(test_mission_player_is_lost) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -472,7 +472,7 @@ TEST_SUITE(test_mission_player_is_lost) {
 }
 
 // UNLOADWP takes the weapons, but only files that know IFLR say anything about flares
-TEST_SUITE(test_mission_flares) {
+TEST_SUITE_TWICE(test_mission_flares) {
 	World world {};
 	_world_init(world);
 	world.aircraft_templates["TEST_PLANE"].dat = fixture_path("weapons/fighter.dat");
@@ -499,7 +499,7 @@ TEST_SUITE(test_mission_flares) {
 	}
 }
 
-TEST_SUITE(test_mission_respawn) {
+TEST_SUITE_TWICE(test_mission_respawn) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -523,7 +523,7 @@ TEST_SUITE(test_mission_respawn) {
 	mu_test(world.aircrafts[0].damage.destroyed);
 }
 
-TEST_SUITE(test_mission_events_change_the_weather) {
+TEST_SUITE_TWICE(test_mission_events_change_the_weather) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -542,7 +542,7 @@ TEST_SUITE(test_mission_events_change_the_weather) {
 	mu_test(world.environment.visibility == 3000 && world.environment.clouds.size() == 1);
 }
 
-TEST_SUITE(test_mission_intentions_one_after_the_other) {
+TEST_SUITE_TWICE(test_mission_intentions_one_after_the_other) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -570,7 +570,7 @@ TEST_SUITE(test_mission_intentions_one_after_the_other) {
 	mu_test(aircraft_on_ground(world.aircrafts[1]));
 }
 
-TEST_SUITE(test_mission_pilot_with_another_order) {
+TEST_SUITE_TWICE(test_mission_pilot_with_another_order) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -585,7 +585,7 @@ TEST_SUITE(test_mission_pilot_with_another_order) {
 	mu_test(world.aircrafts[1].pilot.order.task == PilotTask::CIRCLE);
 }
 
-TEST_SUITE(test_mission_dogfight_waits) {
+TEST_SUITE_TWICE(test_mission_dogfight_waits) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -611,7 +611,7 @@ TEST_SUITE(test_mission_dogfight_waits) {
 }
 
 // somebody else shot down the one that it waits for
-TEST_SUITE(test_mission_dogfight_with_a_target_that_is_gone) {
+TEST_SUITE_TWICE(test_mission_dogfight_with_a_target_that_is_gone) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -640,7 +640,7 @@ TEST_SUITE(test_mission_dogfight_with_a_target_that_is_gone) {
 	mu_test(world.mission.crews[2].intention == 2 && hunter.order.task == PilotTask::GO_TO && hunter.order.position.z == 90000);
 }
 
-TEST_SUITE(test_mission_ground_attack_takes_the_next_target) {
+TEST_SUITE_TWICE(test_mission_ground_attack_takes_the_next_target) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -665,7 +665,7 @@ TEST_SUITE(test_mission_ground_attack_takes_the_next_target) {
 	mu_test(order.task == PilotTask::GO_TO);
 }
 
-TEST_SUITE(test_mission_formation_moves_on) {
+TEST_SUITE_TWICE(test_mission_formation_moves_on) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -702,7 +702,7 @@ TEST_SUITE(test_mission_formation_moves_on) {
 	mu_test(!world.aircrafts[1].weapons.smoke_on);
 }
 
-TEST_SUITE(test_mission_formation_takes_off) {
+TEST_SUITE_TWICE(test_mission_formation_takes_off) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -731,7 +731,7 @@ TEST_SUITE(test_mission_formation_takes_off) {
 	mu_test(glm::distance(world.aircrafts[2].translation, world.aircrafts[0].translation) < 80);
 }
 
-TEST_SUITE(test_mission_defenders_take_off) {
+TEST_SUITE_TWICE(test_mission_defenders_take_off) {
 	World world {};
 	_world_init(world);
 	world.aircraft_templates["TEST_PLANE"].dat = fixture_path("weapons/fighter.dat"); // without weapons it goes home at once
@@ -762,7 +762,7 @@ TEST_SUITE(test_mission_defenders_take_off) {
 }
 
 // they stand anywhere on the deck of a ship, and only one place has a catapult
-TEST_SUITE(test_mission_defenders_leave_the_ship) {
+TEST_SUITE_TWICE(test_mission_defenders_leave_the_ship) {
 	World world {};
 	_world_init(world);
 	world.aircraft_templates["TEST_PLANE"].dat = fixture_path("aircraft/jet.dat");
@@ -797,7 +797,7 @@ TEST_SUITE(test_mission_defenders_leave_the_ship) {
 	}
 }
 
-TEST_SUITE(test_mission_controller_guides) {
+TEST_SUITE_TWICE(test_mission_controller_guides) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -816,7 +816,7 @@ TEST_SUITE(test_mission_controller_guides) {
 	mu_test(said("CLEARED FOR ILS APPROACH TEST_ILS"));
 }
 
-TEST_SUITE(test_mission_ends_with_another_scenery) {
+TEST_SUITE_TWICE(test_mission_ends_with_another_scenery) {
 	World world {};
 	_world_init(world);
 	_start(world, _mission_new());
@@ -829,7 +829,7 @@ TEST_SUITE(test_mission_ends_with_another_scenery) {
 
 ///////////////////////////// save /////////////////////////////
 
-TEST_SUITE(test_mission_from_world) {
+TEST_SUITE_TWICE(test_mission_from_world) {
 	const TmpFile file("saved.yfs");
 	World world {};
 	_world_init(world);
@@ -874,7 +874,7 @@ TEST_SUITE(test_mission_from_world) {
 }
 
 // The nose is above the path of flight. That has to be the same after each time, and what hovers has to go on with it.
-TEST_SUITE(test_mission_saved_in_the_air) {
+TEST_SUITE_TWICE(test_mission_saved_in_the_air) {
 	const TmpFile file("in_the_air.yfs");
 	const auto save_and_load = [&file](World& world) {
 		mu_test(mission_save(mission_from_world(world), file.path.c_str()));
@@ -931,7 +931,7 @@ static Mission _saved_and_read(const World& world, const char* name) {
 	return out;
 }
 
-TEST_SUITE(test_mission_saved_in_the_middle) {
+TEST_SUITE_TWICE(test_mission_saved_in_the_middle) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -970,7 +970,7 @@ TEST_SUITE(test_mission_saved_in_the_middle) {
 }
 
 // who has an order of the player, or none of the mission, does the same when the flight is opened again
-TEST_SUITE(test_mission_saved_with_orders) {
+TEST_SUITE_TWICE(test_mission_saved_with_orders) {
 	World world {};
 	_world_init(world);
 	auto mission = _mission_new();
@@ -1008,7 +1008,7 @@ TEST_SUITE(test_mission_saved_with_orders) {
 	mu_test(world.aircrafts[5].pilot.order.task == PilotTask::DOGFIGHT && world.aircrafts[5].iff == 1);
 }
 
-TEST_SUITE(test_mission_of_an_air_combat) {
+TEST_SUITE_TWICE(test_mission_of_an_air_combat) {
 	World world {};
 	_world_init(world);
 	mu_test(mode_start(world, {.kind = ModeKind::AIR_COMBAT, .aircraft = "TEST_PLANE", .opponent = "TEST_PLANE", .opponents = 2, .wingmen = 1, .opponent_level = 2}).empty());
@@ -1033,7 +1033,7 @@ TEST_SUITE(test_mission_of_an_air_combat) {
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
 }
 
-TEST_SUITE(test_mission_what_cannot_be_saved) {
+TEST_SUITE_TWICE(test_mission_what_cannot_be_saved) {
 	World world {};
 	_world_init(world);
 	mu_test(mission_why_not_saved(world).empty());
@@ -1046,7 +1046,7 @@ TEST_SUITE(test_mission_what_cannot_be_saved) {
 }
 
 // Nothing in a saved file may come from memory that nobody has written.
-TEST_SUITE(test_mission_begins_empty) {
+TEST_SUITE_TWICE(test_mission_begins_empty) {
 	const auto over_garbage = []<typename T>(T*, auto is_empty) {
 		alignas(T) unsigned char memory[sizeof(T)];
 		std::memset(memory, 0x5A, sizeof(memory));
@@ -1063,7 +1063,7 @@ TEST_SUITE(test_mission_begins_empty) {
 	});
 }
 
-TEST_SUITE(test_mission_from_a_flight_without_one) {
+TEST_SUITE_TWICE(test_mission_from_a_flight_without_one) {
 	World world {};
 	_world_init(world);
 	sim_advance(world, 1);

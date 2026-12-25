@@ -1,0 +1,27 @@
+# Hawk T Mk 1, engine Adour Mk 151. Numbers in brackets are these sources:
+#  [1] UK Ministry of Defence, AP 101B-4401-15 third edition, Hawk T Mk 1 and 1A Aircrew Manual, https://assets.publishing.service.gov.uk/media/5feda994e90e0776a30620bf/Binder1.pdf
+#  [2] Elodie Roux, Turbofan and Turbojet Engines Database Handbook, 2007, https://ptabdata.blob.core.windows.net/files/2017/IPR2017-00999/v20_GE-1019%20Turbofan%20and%20Turbojet%20Engines%20Database%20Handbook.pdf
+#  [3] UK Ministry of Defence, AP 101B-4401-14 issue 6, Hawk T1 Flight Reference Cards, https://assets.publishing.service.gov.uk/media/5fedaa18e90e0776aa1412ef/HawkT1_Flight_Reference_Cards_Redacted.pdf
+#  [4] EUROCONTROL Aircraft Performance Database, HAWK (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=HAWK
+#
+IDENTIFY "HAWK"
+IDENTIFY "HAWK_REDARROWS"
+WEIGHCLN  3600kg      # 4,600 kg with 1,000 kg of fuel, less the fuel [1] pdf page 278
+WEIGFUEL  1272kg      # [1] pdf page 21
+WINGAREA  16.7m^2     # [1] pdf page 21
+THRMILIT  5200lb      # [1] pdf page 21
+FUELMILI  0.486kg     # 2.1e-5 kg/(N s) of the Adour Mk 102, no source has that of the Mk 151 [2] page 48 (pdf page 51)
+REFVCRUS  222.4m/s    # Mach 0.75, at 5,000 kg [3] pdf page 17
+REFACRUS  35000ft     # the same
+REFTCRUS  0.737       # Fitted to tests/realism/european_and_soviet_jets.txt
+REFVLAND  122.7kt     # 110 kt over the threshold and 1 kt for each 100 kg of fuel [1] pdf page 287
+REFAOALD  10.7deg     # Fitted to tests/realism/european_and_soviet_jets.txt
+REFTHRLD  0.319       # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITAOAP  14.3deg     # Fitted to tests/realism/european_and_soviet_jets.txt
+MXIPTAOA  17.3deg     # nothing keeps the pilot from a stall [1] pdf page 278, so 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.46        # Fitted to tests/realism/european_and_soviet_jets.txt
+CDBYFLAP  1.48        # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITSPED  250m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
+MAXSPEED  258m/s      # about Mach 0.87 [1] pdf page 277, here at REFACRUS
+REFLNRWY  670m        # 600 m [4]. The source has no weight, so it is taken for half of the fuel, and more with the speed here
+MANESPD1  50kt        # with the original 60 kt it can't get its nose down after a stall

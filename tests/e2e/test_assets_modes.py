@@ -33,6 +33,17 @@ class OriginalModes(unittest.TestCase):
                     self.assertGreater(racer["passed"], 0)
                     self.assertFalse(state["aircraft"][racer["aircraft"]]["damage"]["destroyed"])
 
+    def test_race_of_slow_jets(self):
+        """their real wings carry less than the original ones, and still nobody misses gates by wide turns or hits a hill"""
+        for aircraft, gates in (("A-10A_THUNDERBOLT2", 9), ("A-6_INTRUDER", 8)):
+            with self.subTest(aircraft=aircraft):
+                self.begin("race", scenery="RACING_VALLEY", aircraft=aircraft, opponent=aircraft, opponents=3, laps=9, opponent_level=2)
+                self.game.step(60 * 240)
+                state = self.game.state()
+                for racer in state["mode"]["race"]["racers"][1:]:
+                    self.assertGreaterEqual(racer["passed"], gates)
+                    self.assertFalse(state["aircraft"][racer["aircraft"]]["damage"]["destroyed"])
+
     def test_opponents_fit_to_the_player(self):
         for aircraft, jets in (("F-15C_EAGLE", True), ("P-51_MUSTANG", False)):
             with self.subTest(aircraft=aircraft):

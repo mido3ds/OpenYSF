@@ -1,0 +1,33 @@
+# F-14A, two TF30-P-412A. Numbers in brackets are these sources:
+#  [1] NAVAIR 00-110AF14-1, Standard Aircraft Characteristics F-14A, April 1977, declassified, https://web.archive.org/web/20111014204532id_/http://alternatewars.com/SAC/F-14A_Tomcat_SAC_-_April_1977.pdf
+#  [2] NAVAIR, Review of the Carrier Approach Criteria for Carrier-Based Aircraft, NAWCADPAX/TR-2002/71, https://www.robertheffley.com/docs/HQs/NAVAIR_2002_71.pdf
+#  [3] Eurocontrol Aircraft Performance Database, F14, https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=F14
+#  [4] Aerospaceweb, F-14 Tomcat, https://aerospaceweb.org/aircraft/fighter/f14/
+#  [5] Takahashi, F-14 lateral stability, Journal of Aeronautical History, paper 2025/04, https://www.aerosociety.com/media/27097/paper-2025-04-f-14-lateral-stability-takahashi.pdf
+#
+IDENTIFY "F-14_TOMCAT"
+WEIGHCLN  41068lb     # 57,646 lb at take-off, less the fuel and 378 lb of ammunition [1] page 4 (pdf page 5)
+WEIGFUEL  16200lb     # [1] page 4 (pdf page 5)
+WINGAREA  52.49m^2    # 565 sq ft [1] page 3 (pdf page 4)
+THRMILIT  24700lb     # two of 12,350 lbf [1] page 3 (pdf page 4)
+THRAFTBN  41800lb     # two of 20,900 lbf [1] page 3 (pdf page 4)
+FUELMILI  2.14kg      # 0.689 lb/(lbf h) [1] page 3 (pdf page 4)
+FUELABRN  12.5kg      # 2.780 lb/(lbf h) for all of the thrust, less the part above [1] page 3 (pdf page 4)
+REFVCRUS  500kt       # [3]. That of the longest range is 407 kt [1] page 4 (pdf page 5)
+REFACRUS  35400ft     # where the longest range begins with full tanks [1] page 4 (pdf page 5)
+REFTCRUS  0.734       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  140.9kt     # 134 kt at 51,830 lb, and more with the full tank here, by the root of the weight [2] page 197 (pdf page 217)
+REFAOALD  10.6deg     # [2] table 8, page 82 (pdf page 102)
+REFTHRLD  0.28        # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  17.3deg     # Fitted to tests/realism/western_fighters.txt
+MXIPTAOA  20.3deg     # 3 degrees above CRITAOAP as in the original file. Nothing keeps the pilot from a stall [5] page 174
+CLBYFLAP  0.663       # Fitted to tests/realism/western_fighters.txt
+CDBYFLAP  0.2         # Fitted to tests/realism/western_fighters.txt
+CLVARGEO  0.482       # Fitted to tests/realism/western_fighters.txt
+CDVARGEO  0.0999      # Fitted to tests/realism/western_fighters.txt
+VGWSPED1  226m/s      # the wings begin to sweep. Fitted to tests/realism/western_fighters.txt
+VGWSPED2  250m/s      # where they are swept, as without this line. It has to be below REFVCRUS
+CRITSPED  240m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
+MAXSPEED  663.9m/s    # Mach 2.25, the most in the chart of [1] page 5 (pdf page 6), above 11 km, where sound has 295.07 m/s. Its chart of turns and [4] have 2.37, but then it is 11% too fast at 20,000 ft
+REFLNRWY  3300ft      # 2,500 ft at 43,341 lb, and more for the weight here [1] page 4 (pdf page 5)
+# No source has how fast it rolls in clean flight.

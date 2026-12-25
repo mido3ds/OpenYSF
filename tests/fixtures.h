@@ -1,6 +1,7 @@
 #pragma once
 
 #include "src/world.h"
+#include "tests/test.h"
 
 inline mu::Str fixture_path(mu::StrView relative) {
 	return mu::str_format("{}/{}", OPENYSF_FIXTURES_DIR, relative);
@@ -14,6 +15,7 @@ inline bool fixture_gpu_init() {
 // A World that simulates one plane, one field and one ground object of tests/fixtures.
 // Needs no YSFLIGHT files, window or sound.
 inline void fixture_world_init(World& world) {
+	world.settings.realistic_flight = test_is_realistic;
 	signal_listen(world.signals.scenery_loaded); // aircrafts
 	signal_listen(world.signals.scenery_loaded); // ground objects
 
@@ -36,4 +38,9 @@ inline void fixture_world_init(World& world) {
 	aircraft_template.cockpit = fixture_path("aircraft/tetra.srf");
 	world.aircrafts.push_back(aircraft_new(aircraft_template));
 	world.camera.aircraft = &world.aircrafts[0];
+}
+
+// The pedals of a pilot who wants to fly straight on, against the pull of the propeller. Without a realistic flight there is none.
+inline void fixture_hold_pedals(Aircraft& self) {
+	self.controls.rudder = clamp(-self.forces.propeller_pull, -1.0f, 1.0f);
 }

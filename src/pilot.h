@@ -82,7 +82,7 @@ struct Pilot {
 	glm::vec3 center;       // of the holding pattern
 	bool turns_left;        // there, and on the way to a runway
 
-	// what the .dat file says, 0 until sys::pilots_update() sees the pilot for the first time
+	// what the .dat file says, sys::pilots_update() reads it as long as fuel_capacity is 0
 	float cruise_speed;     // m/s at sea level, where the air has the same pressure on the wings as in the cruise
 	float landing_speed;    // m/s
 	float fuel_capacity;    // kg
@@ -107,10 +107,12 @@ struct Pilot {
 	// of a fight
 	ObjectId enemy;         // Aircraft::id or GroundObj::id
 	double enemy_time;      // World::sim.time of the next look for a better one
+	double fight_begin;     // World::sim.time when it chose this enemy
 	bool is_leaving;        // away from the target, to come back for the next pass
 	int bombs_of_pass;      // that it dropped in this one
 	double ground_look_time; // World::sim.time of the next look for ground_ahead
 	float ground_ahead;     // metres above y=0, the highest that it flies over in the next seconds
+	bool ground_is_close;   // it's in the way, and nearer than a gentle climb can clear it
 	double trigger_time;    // World::sim.time when it may shoot again
 
 	glm::vec2 mouse_pull;   // how far the player moved the stick by the mouse in the last moments, 1 -> to its end
@@ -144,6 +146,7 @@ struct FlightState {
 	float airspeed;         // m/s
 	float altitude;         // metres above y=0
 	float climb;            // m/s, +ve is up
+	float air_climb;        // m/s, of the air around it, 0 if it isn't realistic
 	float track;            // radians clockwise from north, over the ground
 	float ground_speed;     // m/s, level
 	float air_density;

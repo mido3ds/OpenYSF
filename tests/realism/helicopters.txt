@@ -1,0 +1,36 @@
+# Sources of the types in this file:
+#  [1] TM 1-1520-236-10, Operator's Manual AH-1F, https://archive.org/details/TM115202361001AH1F
+#  [2] TM 1-1520-238-10, Operator's Manual AH-64A, 31 August 1994, https://archive.org/details/tm115202381094ah64a
+#  [3] TM 1-1520-237-10, Operator's Manual UH-60A/UH-60L/EH-60A, https://archive.org/details/Operators_Manual_for_UH-60A_Helicopter_TM_1-1520-237-10
+#  [4] USAAEFA Project 83-24, Airworthiness and Flight Characteristics Test of a Sixth Year Production UH-60A, AD-A180181, https://archive.org/details/DTIC_ADA180181
+#  [5] Jane's All the World's Aircraft 1977-78, https://archive.org/details/janes-all-the-worlds-aircraft-1977-78
+# All manuals have charts of torque. The climb is read as they say: full torque less that of level flight, and the difference on the chart for climbs.
+
+TYPE ah1 "AH-1_COBRA"
+top    9000lb    0ft      -      clean,power=0.88       134kt      # continuous limit of the transmission. [1] page 7-32 (pdf page 230)
+climb  9000lb    0ft      64kt   clean                  1950fpm    # [1] page 7-32 (pdf page 230) and page 7-45 (pdf page 243)
+climb  10000lb   0ft      64kt   clean                  1670fpm    # [1] page 7-32 (pdf page 230) and page 7-45 (pdf page 243)
+hover  9500lb    0ft      -      clean                  11000ft    # [1] page 7-13 (pdf page 211)
+hover  9500lb    0ft      -      clean,wheels=5ft       13800ft    # [1] page 7-13 (pdf page 211)
+fuel   9000lb    0ft      133kt  clean                  748lb/h    # [1] page 7-32 (pdf page 230)
+
+TYPE ah64 "AH-64_APACHE"
+top    16000lb   0ft      -      clean                  154kt      # with 8 Hellfire, 20 degrees Celsius. [2] page 7-21 (pdf page 412)
+climb  16000lb   0ft      75kt   clean                  2700fpm    # with 8 Hellfire, 20 degrees Celsius. [2] page 7-21 (pdf page 412) and page 7-73 (pdf page 464)
+hover  16000lb   0ft      -      clean                  8700ft     # [2] page 7-10 (pdf page 401)
+hover  14500lb   0ft      -      clean                  11400ft    # [2] page 7-10 (pdf page 401)
+hover  16000lb   0ft      -      clean,wheels=10ft      10550ft    # [2] page 7-10 (pdf page 401)
+fuel   16000lb   0ft      128kt  clean                  1040lb/h   # with 8 Hellfire, 20 degrees Celsius. [2] page 7-21 (pdf page 412)
+
+TYPE uh60 "UH-60_BLACKHAWK"
+top    16000lb   0ft      -      clean                  156.5kt    # between the charts for 10 and 20 degrees Celsius. [3] page 7-19 (pdf page 432)
+climb  16000lb   0ft      75kt   clean                  2680fpm    # 10 degrees Celsius. [3] page 7-19 (pdf page 432) and page 7-139 (pdf page 552)
+hover  16455lb   0ft      -      clean                  11224ft    # [4] pdf page 12
+hover  16455lb   0ft      -      clean,wheels=10ft      13100ft    # [3] page 7-8 (pdf page 421) and page 7-11 (pdf page 424)
+fuel   16000lb   0ft      132kt  clean                  1000lb/h   # 10 degrees Celsius. [3] page 7-19 (pdf page 432)
+
+TYPE v107 "V-107"
+top    19000lb   0ft      -      clean                  136kt      # "normal rated power", take-off power of the engines is all that is published. [5] page 131 (pdf page 209)
+climb  19000lb   0ft      -      clean                  1520fpm    # the same. [5] page 131 (pdf page 209)
+hover  19000lb   0ft      -      clean                  6200ft     # [5] page 131 (pdf page 209)
+info hover 19000lb 0ft    -      clean,wheels=6ft       9500ft     # near the ground. Not tested, because nobody says how high the wheels were, 6 ft is guessed. [5] page 131 (pdf page 209)

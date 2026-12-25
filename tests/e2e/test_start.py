@@ -16,7 +16,8 @@ def run(*args, commands="", env=None):
     )
 
 
-CONTROL = ("--assets", str(harness.FIXTURES), "--headless", "--control")
+HEADLESS = ("--headless", "--control", "--realistic", "0")
+CONTROL = ("--assets", str(harness.FIXTURES), *HEADLESS)
 
 
 class Start(unittest.TestCase):
@@ -69,7 +70,7 @@ class Start(unittest.TestCase):
 
     def test_no_assets(self):
         with tempfile.TemporaryDirectory() as empty:
-            done = run("--assets", empty, "--headless", "--control")
+            done = run("--assets", empty, *HEADLESS)
         self.assertEqual(done.returncode, 1)
         self.assertIn(b"OpenYSF needs the data files of YSFLIGHT", done.stderr)
 
@@ -78,7 +79,7 @@ class Start(unittest.TestCase):
             assets = Path(directory) / "assets"
             shutil.copytree(harness.FIXTURES, assets)
             shutil.rmtree(assets / "ground")
-            done = run("--assets", str(assets), "--headless", "--control")
+            done = run("--assets", str(assets), *HEADLESS)
             self.assertEqual(done.returncode, 1)
             self.assertIn(b"/ground", done.stderr)
 
@@ -88,7 +89,7 @@ class Start(unittest.TestCase):
             shutil.copytree(harness.FIXTURES, assets)
             for file in (assets / "sound").iterdir():
                 file.unlink()
-            done = run("--assets", str(assets), "--headless", "--control", commands="step 30\n")
+            done = run("--assets", str(assets), *HEADLESS, commands="step 30\n")
             self.assertEqual(done.returncode, 0)
             self.assertTrue(json.loads(done.stdout)["ok"])
             self.assertIn(b"prop3.wav", done.stderr)  # the user is told what is silent
@@ -116,7 +117,7 @@ class Start(unittest.TestCase):
                 for what in ("missing", "unreadable"):
                     with self.subTest(file=file.name, what=what):
                         file.unlink() if what == "missing" else file.chmod(0)
-                        done = run("--assets", str(assets), "--headless", "--size", "64x48", "--control",
+                        done = run("--assets", str(assets), *HEADLESS, "--size", "64x48",
                                    commands=f"set settings.detail 0\nstep 5\nscreenshot {directory}/a.png\n")  # fast without a graphics card too
                         if done.returncode == 1:  # it can't do anything without that one, and says so
                             self.assertIn(f"{file.parent.name}/{file.name}".encode(), done.stderr)
@@ -143,8 +144,28 @@ class Start(unittest.TestCase):
             before = play()
             self.assertLess(play() - before, 1000)
 
+    def test_realistic_flight(self):
+        for args, realistic in ((["--realistic", "1"], True), (["--realistic", "0"], False), ([], True)):
+            with self.subTest(args=args), harness.Game(assets=harness.FIXTURES, size=(64, 48), args=args) as game:
+                self.assertEqual(game.state()["realistic"], realistic)
+
+    def test_realistic_flight_is_one_of_the_options_of_the_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "settings.cfg"
+            env = {"OPENYSF_CONFIG_DIR": directory}
+            for value in ("false", "true"):
+                settings.write_text(f"realistic_flight {value}\n")
+                for option in "01":  # it would do nothing, or stay for his later flights
+                    done = run("--headless", "--control", "--realistic", option, env=env)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn(b"usage", done.stderr)
+                self.assertEqual(settings.read_text(), f"realistic_flight {value}\n")
+                with harness.Game(assets=harness.FIXTURES, size=(64, 48), env=env) as game:
+                    self.assertEqual(game.state()["realistic"], value == "true")
+                self.assertIn(f"realistic_flight {value}\n", settings.read_text())
+
     def test_bad_arguments(self):
-        for args in (["--what"], ["--assets"], ["--headless", "--size"], ["--headless", "--size", "0x10"],
+        for args in (["--headless", "--realistic"], ["--headless", "--realistic", "2"], ["--realistic", "1"], ["--what"], ["--assets"], ["--headless", "--size"], ["--headless", "--size", "0x10"],
                      ["--headless", "--size", "10"], ["--headless", "--size", "10x10x10"], ["--size", "100x100"]):
             with self.subTest(args=args):
                 done = run(*args)

@@ -87,6 +87,7 @@ static void _handle_welcome(World& world, const NetWelcome& welcome) {
 	}
 	world.projectiles.clear();
 	world.settings.traffic = false; // the server has it
+	world.is_realistic = welcome.is_realistic; // his own setting is for the flights without this server
 	world.scenery.scenery_template = it->second;
 	world.scenery.should_be_loaded = true;
 

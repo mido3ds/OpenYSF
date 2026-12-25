@@ -1,0 +1,23 @@
+# EA-6B, two engines J52-P-8A. Later ones have the J52-P-408 with 11,200 lbf, but nobody has published what they can do. Numbers in brackets are these sources:
+#  [1] Standard Aircraft Characteristics EA-6B Prowler, NAVAIR 00-110AA6-3, December 1971, http://web.archive.org/web/20091122103714/http://www.alternatewars.com:80/SAC/EA-6B_Prowler_SAC_-_December_1971.pdf
+#  [2] NASA TP-3194, low-speed wind-tunnel and free-flight tests of an EA-6B model, 1992, https://ntrs.nasa.gov/api/citations/19920016033/downloads/19920016033.pdf
+# No source has the rate of its rolls, so MXIPTROL is that of the original file.
+#
+IDENTIFY "EA-6B_PROWLER"
+WEIGHCLN  33003lb     # 48,425 lb at the take-off without load and pylons, less the fuel [1] performance summary (pdf page 4)
+WEIGFUEL  15422lb     # [1] performance summary (pdf page 4)
+WINGAREA  49.14m^2    # 528.9 sq ft [1] description (pdf page 3)
+THRMILIT  18600lb     # two of 9,300 lbf [1] description (pdf page 3)
+FUELMILI  2.015kg     # 0.86 lb/(lbf h) [1] description (pdf page 3)
+REFVCRUS  416kt       # mean of a flight [1] performance summary (pdf page 4)
+REFACRUS  34400ft     # where that begins with full tanks, it climbs as it gets lighter [1] performance summary (pdf page 4)
+REFTCRUS  0.853       # Fitted to tests/realism/older_jets.txt
+REFVLAND  128.9kt     # 118 kt at 40,552 lb, and more with the full tank here, by the root of the weight [1] chart of approach and stall speeds (pdf page 6)
+REFAOALD  10.6deg     # Fitted to tests/realism/older_jets.txt. The lift that it needs there and the curve of a model say 14, 3 degrees exact, and rather less [2] figure 15, page 35 (pdf page 37)
+REFTHRLD  0.41         # Fitted to tests/realism/older_jets.txt
+CRITAOAP  16.2deg     # Fitted to tests/realism/older_jets.txt. The lift of a model stops to grow at 14 to 16 degrees, and 16 to 24 are its stall [2] figure 16(a), page 36 (pdf page 38)
+MXIPTAOA  19.2deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.468       # Fitted to tests/realism/older_jets.txt
+CRITSPED  235m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  467kt       # at 37,200 ft, 530 at the sea [1] performance summary (pdf page 4)
+REFLNRWY  2200ft      # 1,840 ft at 40,552 lb, and as much more here as the weight [1] performance summary (pdf page 4)

@@ -102,7 +102,7 @@ void net_aircraft_advance(World& world, Aircraft& self) {
 	self.orientation = pose.orientation;
 	self.acceleration = state.acceleration;
 	self.angular_velocity = state.angular_velocity;
-	self.wind = wind_at(world, self.translation);
+	self.wind = wind_around(world, self.translation, {}).middle;
 	self.deck = -1; // who simulates it moves it together with the ship
 	self.iff = state.iff;
 

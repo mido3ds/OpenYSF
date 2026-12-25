@@ -1,0 +1,25 @@
+# F-86F-40, engine J47-GE-27. Numbers in brackets are these sources:
+#  [1] Standard Aircraft Characteristics F-86F-25 through -40, 1 October 1956, http://web.archive.org/web/20111014224612/http://alternatewars.com/SAC/F-86F-25_thru_-40_Sabre_SAC_-_1_October_1956.pdf
+#  [2] Jet-engine.net, Military Turbojet/Turbofan Specifications, http://web.archive.org/web/2018/http://www.jet-engine.net/miltfspec.html
+#  [3] NACA RM A57L11, landing-approach speeds of fighters, https://ntrs.nasa.gov/api/citations/19670022400/downloads/19670022400.pdf
+#  [4] NACA RM L53D22, use of controls during operational training, https://ntrs.nasa.gov/api/citations/19930087504/downloads/19930087504.pdf
+#
+IDENTIFY "F-86_BLUEIMPULSE"
+WEIGHCLN  12356lb     # 15,198 lb at the take-off without load, less the fuel [1] performance summary (pdf page 4)
+WEIGFUEL  2842lb      # [1] description and weights (pdf pages 2 and 3)
+WINGAREA  29.12m^2    # 313.4 sq ft [1] description and weights (pdf pages 2 and 3)
+THRMILIT  6090lb      # by which all that the source says it can do is calculated, and 5,910 is guaranteed [1] description and weights (pdf pages 2 and 3)
+FUELMILI  0.672kg     # 0.902 lb/(lbf h) of the 5,910 lbf [2]
+REFVCRUS  467kt       # mean of a flight [1] performance summary (pdf page 4)
+REFACRUS  35000ft     # where that begins with full tanks, it climbs as it gets lighter [1] performance summary (pdf page 4)
+REFTCRUS  0.637       # Fitted to tests/realism/older_jets.txt
+REFVLAND  113.1kt     # 106 kt at 12,860 lb with a wing of 302 sq ft, for the weight with the full tank and the wing here [3] pages 22 to 24
+REFAOALD  11.7deg     # [3] figure 37, pages 104 and 105
+REFTHRLD  0.432       # Fitted to tests/realism/older_jets.txt
+CRITAOAP  17.2deg     # Fitted to tests/realism/older_jets.txt. The source has 18 degrees with slats and flaps, 1 degree exact [3] figure 37, pages 104 and 105
+MXIPTAOA  20.2deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.103       # Fitted to tests/realism/older_jets.txt
+MXIPTROL  143deg      # 2.5 radians/s, the fastest roll of an F-86A in training [4] figure 10, page 13 (pdf page 14)
+CRITSPED  270m/s      # Fitted to tests/realism/older_jets.txt
+MAXSPEED  525kt       # at 35,000 ft, 597 at the sea [1] performance summary (pdf page 4)
+REFLNRWY  2640ft      # 2,280 ft at 13,140 lb, and as much more here as the weight [1] performance summary (pdf page 4)

@@ -1,0 +1,30 @@
+# F/A-18E, two F414-GE-400. Numbers in brackets are these sources:
+#  [1] Selected Acquisition Report F/A-18E/F, 31 December 2012, https://www.globalsecurity.org/military/library/budget/fy2012/sar/f-a-18e-f_december_2012_sar.pdf
+#  [2] Aerospaceweb, F/A-18E/F Super Hornet, https://aerospaceweb.org/aircraft/fighter/f18ef/
+#  [3] NAVAIR, Review of the Carrier Approach Criteria for Carrier-Based Aircraft, NAWCADPAX/TR-2002/71, https://www.robertheffley.com/docs/HQs/NAVAIR_2002_71.pdf
+#  [4] Wikipedia, General Electric F414, https://en.wikipedia.org/wiki/General_Electric_F414
+#  [5] US Naval Academy, F/A-18 Hornet, https://www.usna.edu/NavalAviation/FixedWingAircraft/FA18_Hornet.php
+#  [6] Wikipedia, Thrust-specific fuel consumption, https://en.wikipedia.org/wiki/Thrust-specific_fuel_consumption
+#  [7] Eurocontrol Aircraft Performance Database, F18, https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=F18
+#  [8] SFI FPL AJS 37 del 2, flight manual of the Swedish Air Force, https://drive.google.com/file/d/11ycx1azykeETm90XvRceDmlLTtye1dhg/view
+#
+IDENTIFY "F-18E_SUPERHORNET"
+WEIGHCLN  31170lb     # 30,968 lb empty [1] page 11, and 90 kg of a pilot, which is what the weights of a Viggen leave for him [8] chapter IV page 34 (pdf page 190)
+WEIGFUEL  14400lb     # [2]
+WINGAREA  46.45m^2    # 500 sq ft [3] page 198 (pdf page 218)
+THRMILIT  26000lb     # two of 13,000 lbf [4]
+THRAFTBN  44000lb     # two of 22,000 lbf [5]
+FUELMILI  2.37kg      # 0.724 lb/(lbf h) [6]
+FUELABRN  7.89kg      # 1.85 lb/(lbf h) for all of the thrust, less the part above [4]
+REFVCRUS  495kt       # that of the F/A-18C, nobody has published the one of the E [7]
+REFACRUS  35000ft     # the same: no source has it, Mach 0.86 of that source is that speed at 35,000 ft [7]
+REFTCRUS  0.782       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  142.5kt     # 140 kt at 44,000 lb, and more with the full tank here, by the root of the weight [3] page 198 (pdf page 218)
+REFAOALD  8.1deg      # [3] table 8, page 82 (pdf page 102)
+REFTHRLD  0.39        # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  16deg       # Fitted to tests/realism/western_fighters.txt
+MXIPTAOA  19deg       # 3 degrees above CRITAOAP
+CLBYFLAP  0.454       # Fitted to tests/realism/western_fighters.txt
+CRITSPED  241m/s      # not faster than the cruise, where its drag begins to grow. The Mach 0.9 of the original file is taken as 306 m/s, which is too late
+MAXSPEED  531.1m/s    # Mach 1.8 above 11 km, where sound has 295.07 m/s [2]
+# No source has how fast it rolls in clean flight, nor its run after a landing.

@@ -659,8 +659,9 @@ namespace sys {
 									p[i].x = -180 + (i / float(p.size())) * 360;
 								}
 
+								const float air_density = air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y);
 								for (int i = 0; i < (int) p.size(); i++) {
-									p[i].y = aircraft_calc_drag_coeff(aircraft, p[i].x, aircraft_airspeed(aircraft), 1e6f);
+									p[i].y = aircraft_calc_drag_coeff(aircraft, p[i].x, aircraft_airspeed(aircraft), air_density, 1e6f);
 								}
 								ImPlot::PlotLine("Cd", &p[0].x, &p[0].y, p.size(), {ImPlotProp_Stride, sizeof(glm::vec2)});
 
@@ -719,8 +720,8 @@ namespace sys {
 						ImGui::DragFloat("Load", &aircraft.mass.load, 10, 0, 1e6);
 
 						ImGui::BeginDisabled();
-						float eff_rate = aircraft.engine.fuel_mili + (aircraft.controls.afterburner ? aircraft.engine.fuel_abrn : 0);
-						float burn_rate_kgs = aircraft.engine.cutoff ? 0.0f : eff_rate * aircraft.engine.speed_percent;
+						float burn_rate_kgs = aircraft_fuel_rate(aircraft, aircraft_airspeed(aircraft),
+							air_density_at(world.scenery.root_fld.base_elevation - aircraft.translation.y));
 						ImGui::DragFloat("Burn Rate (kg/s)", &burn_rate_kgs);
 						ImGui::EndDisabled();
 

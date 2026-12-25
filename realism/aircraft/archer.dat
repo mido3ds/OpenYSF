@@ -1,0 +1,39 @@
+# Piper PA-28-181 Archer II, engine O-360-A4A. Numbers in brackets are these sources:
+#  [1] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, page 1-4 (14 of the PDF), https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [2] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, page 1-3 (13 of the PDF), https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [3] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, page 1-2 (12 of the PDF), https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [4] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, page 5-19 (75 of the PDF), https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [5] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, page 5-21 (77 of the PDF), https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [6] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, page 4-13 to 4-15 (54 to 56 of the PDF), https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [7] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, page 2-1 (24 of the PDF), https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [8] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, page 5-33 (89 of the PDF), https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [9] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#  [10] D. Lednicer, The Incomplete Guide to Airfoil Usage, https://m-selig.ae.illinois.edu/ads/aircraft.html
+#  [11] NACA Technical Note 412, The Aerodynamic Characteristics of Airfoils at Negative Angles of Attack, 1932, figure 16, https://ntrs.nasa.gov/citations/19930081187
+#
+IDENTIFY "PIPER_ARCHER(WASHIN-AIR_MARKING)"
+WEIGHCLN  1416lb      # standard empty weight [1]
+WEIGFUEL  300lb       # 50 US gal of 6 lb [2]
+WINGAREA  15.79m^2    # 170 sq ft [3]
+REALPROP 0 MAXPOWER 180HP        # [2]
+REALPROP 0 IDLEPOWER 3HP         # the propeller takes it by the cube of its speed, 700 of 2,700 rpm
+REALPROP 0 AREAPERBLADE 0.377m^2 # Fitted to tests/realism/rotors_and_propellers.txt
+REALPROP 0 LIFTCENTER 0.608m     # so that the tip is 38 in from the middle [2]
+REALPROP 0 MINPITCH 18.5deg      # 60 in for each turn at 3/4 of the radius, as the name 76EM8S5-0-60 says [2]
+REALPROP 0 MAXPITCH 18.5deg      # fixed [2]
+FUELMILI  0.0106kg    # 10.5 US gal/h of 6 lb with 75% of the power, for full power here [4]
+REFVCRUS  125kt       # [5]
+REFACRUS  8000ft      # [5]
+REFTCRUS  0.914       # Fitted to tests/realism/rotors_and_propellers.txt
+REFVLAND  54.1kt      # 66 kt at 2,550 lb, for the weight here [6]
+REFAOALD  7.06deg     # Fitted to tests/realism/rotors_and_propellers.txt
+REFTHRLD  0.493       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAP  15.1deg     # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAM  -16.7deg    # 0.77 times as far from the angle without lift as CRITAOAP, as other wings with a camber like its NACA 65(2)-415 [10] in the wind tunnel [11]
+MXIPTAOA  18.1deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.203       # Fitted to tests/realism/rotors_and_propellers.txt
+CDBYFLAP  1.31        # Fitted to tests/realism/rotors_and_propellers.txt
+# Nobody has published how it rolls.
+MAXSPEED  154kt       # never exceed. The engine alone is too weak for it [7]
+REFLNRWY  622ft       # 925 ft at 2,550 lb, and as much less here as the weight [8]
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [9]

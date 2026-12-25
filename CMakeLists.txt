@@ -210,6 +210,7 @@ target_compile_definitions(open-ysf-lib
 	PRIVATE
 		OPENYSF_ASSETS_DIR="${OPENYSF_ASSETS_DIR}"
 		OPENYSF_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf"
+		OPENYSF_REALISM_DIR="${CMAKE_CURRENT_SOURCE_DIR}/realism"
 	PUBLIC
 		$<$<PLATFORM_ID:Windows>:UNICODE;_UNICODE>
 		$<$<PLATFORM_ID:Windows>:OS_WINDOWS=1>
@@ -233,7 +234,10 @@ if(EMSCRIPTEN)
 		message(FATAL_ERROR "no YSFLIGHT files in '${OPENYSF_ASSETS_DIR}', set -DOPENYSF_ASSETS_DIR=<dir>")
 	endif()
 	set(FONT ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf)
-	target_link_options(open-ysf PRIVATE ${OPENYSF_LINK_FOR_PAGE} -lidbfs.js -sEXIT_RUNTIME "SHELL:--embed-file ${FONT}@${FONT}")
+	set(REALISM ${CMAKE_CURRENT_SOURCE_DIR}/realism)
+	target_link_options(open-ysf PRIVATE ${OPENYSF_LINK_FOR_PAGE} -lidbfs.js -sEXIT_RUNTIME "SHELL:--embed-file ${FONT}@${FONT}" "SHELL:--embed-file ${REALISM}@${REALISM}")
+	file(GLOB REALISM_FILES CONFIGURE_DEPENDS ${REALISM}/aircraft/*.dat)
+	set_target_properties(open-ysf PROPERTIES LINK_DEPENDS "${REALISM_FILES}")
 
 	find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 	set(PAGE_DIR ${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE})
@@ -307,6 +311,8 @@ elseif(Python3_Interpreter_FOUND)
 	set(E2E_SHARDS_test_assets_crash 2)
 	set(E2E_SHARDS_test_assets_missions 6)
 	set(E2E_SHARDS_test_assets_winning 4)
+	# they fly, so they run with realistic flight too, as <name>_realistic
+	set(E2E_TWICE test_assets_aircraft test_assets_missions test_assets_modes test_assets_winning test_mission test_modes test_pilot)
 	file(GLOB E2E_FILES CONFIGURE_DEPENDS tests/e2e/test_*.py)
 	foreach(E2E_FILE ${E2E_FILES})
 		get_filename_component(E2E_NAME ${E2E_FILE} NAME_WE)
@@ -315,17 +321,25 @@ elseif(Python3_Interpreter_FOUND)
 			set(E2E_SHARDS ${E2E_SHARDS_${E2E_NAME}})
 		endif()
 		math(EXPR E2E_LAST "${E2E_SHARDS} - 1")
-		foreach(E2E_SHARD RANGE ${E2E_LAST})
-			set(E2E_TEST e2e_${E2E_NAME})
-			if(E2E_SHARDS GREATER 1)
-				string(APPEND E2E_TEST _${E2E_SHARD})
+		foreach(E2E_REALISTIC 0 1)
+			if(E2E_REALISTIC AND NOT E2E_NAME IN_LIST E2E_TWICE)
+				continue()
 			endif()
-			add_test(NAME ${E2E_TEST} COMMAND ${Python3_EXECUTABLE} ${E2E_FILE})
-			set_tests_properties(${E2E_TEST} PROPERTIES
-				ENVIRONMENT "OPENYSF_EXE=$<TARGET_FILE:open-ysf>;OPENYSF_SHARD=${E2E_SHARD}/${E2E_SHARDS};PYTHONDONTWRITEBYTECODE=1"
-				SKIP_RETURN_CODE 77
-				TIMEOUT 1200 # drivers that draw by the CPU are slow
-			)
+			foreach(E2E_SHARD RANGE ${E2E_LAST})
+				set(E2E_TEST e2e_${E2E_NAME})
+				if(E2E_REALISTIC)
+					string(APPEND E2E_TEST _realistic)
+				endif()
+				if(E2E_SHARDS GREATER 1)
+					string(APPEND E2E_TEST _${E2E_SHARD})
+				endif()
+				add_test(NAME ${E2E_TEST} COMMAND ${Python3_EXECUTABLE} ${E2E_FILE})
+				set_tests_properties(${E2E_TEST} PROPERTIES
+					ENVIRONMENT "OPENYSF_EXE=$<TARGET_FILE:open-ysf>;OPENYSF_SHARD=${E2E_SHARD}/${E2E_SHARDS};OPENYSF_REALISTIC=${E2E_REALISTIC};PYTHONDONTWRITEBYTECODE=1"
+					SKIP_RETURN_CODE 77
+					TIMEOUT 1200 # drivers that draw by the CPU are slow
+				)
+			endforeach()
 		endforeach()
 	endforeach()
 else()

@@ -342,6 +342,9 @@ namespace sys {
 		auto& self = world.scenery;
 
 		if (self.should_be_loaded) {
+			if (!net_is_client(world.network)) { // else it came with WELCOME
+				world.is_realistic = world.settings.realistic_flight;
+			}
 			scenery_unload(self);
 			scenery_load(self);
 			mission_change_scenery(world);

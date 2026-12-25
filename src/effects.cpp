@@ -68,7 +68,7 @@ static void _add(World& world, Particle particle, float rise = 0) {
 		self.particles.resize(MAX_PARTICLES);
 	}
 	particle.born = _now(world);
-	particle.air = world.wind - glm::vec3{0, rise, 0};
+	particle.air = wind_steady_at(world, particle.position) - glm::vec3{0, rise, 0};
 	particle.angle = _random(world, 0, RADIANS_MAX);
 	if (particle.picture != SPRITE_GLOW) {
 		const int count = particle.picture == SPRITE_SMOKE ? SPRITE_SMOKE_COUNT : SPRITE_FIRE_COUNT;
@@ -118,7 +118,7 @@ void effects_trail(World& world, uint32_t& end, const TrailStyle& style, const g
 	constexpr float SPREAD = 0.4f; // m/s, so that it doesn't stay a straight line
 	const TrailPoint here {
 		.born = _now(world), .life = style.life, .position = position, .source_velocity = velocity,
-		.air = world.wind + _random_in_sphere(world) * SPREAD,
+		.air = wind_steady_at(world, position) + _random_in_sphere(world) * SPREAD,
 		.radius = style.radius, .growth = style.growth, .fade_in = style.fade_in, .color = color,
 	};
 

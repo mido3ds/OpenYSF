@@ -4,6 +4,7 @@
 
 #include "src/assets_dir.h"
 #include "src/memory.h"
+#include "src/realism.h"
 #include "test.h"
 
 constexpr int EXIT_SKIPPED = 77; // the same convention as automake and ctest's SKIP_RETURN_CODE
@@ -11,6 +12,7 @@ constexpr int EXIT_SKIPPED = 77; // the same convention as automake and ctest's 
 struct TestSuite {
 	const char* name;
 	void (*fn)();
+	bool is_realistic;
 };
 
 // function static, because suites register before main() in any order
@@ -20,9 +22,10 @@ static mu::Vec<TestSuite>& _suites() {
 }
 
 const char* test_skip_reason = nullptr;
+bool test_is_realistic = false;
 
-int test_register(const char* name, void (*fn)()) {
-	_suites().push_back(TestSuite { .name = name, .fn = fn });
+int test_register(const char* name, void (*fn)(), bool is_realistic) {
+	_suites().push_back(TestSuite { .name = name, .fn = fn, .is_realistic = is_realistic });
 	return 0;
 }
 
@@ -42,6 +45,7 @@ static int _write_ctest_file(const char* exe, const char* out_path) {
 #endif
 	for (const auto& suite : _suites()) {
 		fmt::print(file, "add_test([==[{0}]==] {2}[==[{1}]==] [==[{0}]==])\n", suite.name, std::filesystem::absolute(exe).generic_string(), RUN_BY);
+		// only for one that hangs, those that fly all the original aircraft take more than a minute
 		fmt::print(file, "set_tests_properties([==[{}]==] PROPERTIES SKIP_RETURN_CODE {} TIMEOUT 600)\n", suite.name, EXIT_SKIPPED);
 	}
 	return 0;
@@ -59,7 +63,7 @@ int main(int argc, char* argv[]) {
 		exact = exact || suite.name == filter;
 	}
 
-	const auto assets_dir = assets_path(".");
+	const auto assets_dir = assets_path("."), realism = realism_dir();
 	int passed = 0, skipped = 0;
 	for (const auto& suite : _suites()) {
 		const mu::StrView name = suite.name;
@@ -69,6 +73,8 @@ int main(int argc, char* argv[]) {
 
 		test_skip_reason = nullptr;
 		assets_dir_set(assets_dir); // suites with fixtures change it
+		realism_dir_set(realism);
+		test_is_realistic = suite.is_realistic;
 		SDL_setenv_unsafe("OPENYSF_CONFIG_DIR", "", 1); // the options of the user stay out of the tests
 		suite.fn();
 		if (test_skip_reason) {

@@ -1,0 +1,27 @@
+# B-2A, four F118-GE-100. Most numbers of it are secret, and those of the air force are rounded. Numbers in brackets are these sources:
+#  [1] https://en.wikipedia.org/wiki/Northrop_B-2_Spirit
+#  [2] https://aerospaceweb.org/aircraft/bomber/b2
+#  [3] Gas turbine engine tables of jet-engine.net, military turbofans, https://web.archive.org/web/20111002090707/http://www.jet-engine.net/miltfspec.html
+#
+IDENTIFY "B-2_SPIRIT"
+WEIGHCLN  158000lb    # [1]
+WEIGFUEL  167000lb    # [1]
+INITFUEL  50%         # what a runway of 3 km allows, with more it needs a longer one
+WINGAREA  478m^2      # [1]
+THRMILIT  69200lb     # four of 17,300 [1]
+FUELMILI  3.27kg      # 0.375 lb/(lb h) [3]
+REFVCRUS  448kt       # Mach 0.78 [2]
+REFACRUS  31500ft     # 37,000 ft [2] without a weight, which is taken for a third of the fuel and 40,000 lb of bombs, and lower because of the full tanks here
+REFTCRUS  0.966        # Fitted to tests/realism/airliners_and_heavies.txt
+REFVLAND  146kt       # Nobody has published how fast it comes down. Fitted to tests/realism/airliners_and_heavies.txt
+REFAOALD  8.45deg     # Fitted to tests/realism/airliners_and_heavies.txt
+REFTHRLD  0.49        # Fitted to tests/realism/airliners_and_heavies.txt
+CRITAOAP  13.7deg     # Nobody has published where it stalls. This is a little above what its computers allow
+MXIPTAOA  12.2deg     # Its computers don't let it stall, at which angle isn't published. Fitted to tests/realism/airliners_and_heavies.txt
+CLBYFLAP  0.479       # Fitted to tests/realism/airliners_and_heavies.txt
+CDBYFLAP  1.13        # Fitted to tests/realism/airliners_and_heavies.txt
+MAXSPEED  461kt       # Mach 0.8 at 40,000 ft [2]
+REFLNRWY  1050m       # the whole 3,450 ft that a source without sources has, https://aerocorner.com/aircraft/northrop-grumman-b-2-spirit/
+MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt
+MANESPD2  80kt        # below every stall too, else its computers can't hold their limit there. The original file has 160 kt
+# No source has its roll rate, so MXIPTROL is that of the original file.

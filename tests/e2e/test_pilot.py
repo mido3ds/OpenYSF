@@ -24,6 +24,7 @@ class Pilots(unittest.TestCase):
         self.game.command("set", "settings.traffic", 0)
         self.game.command("load-scenery", "TEST_AIRFIELD")
         self.game.step()
+        self.assertEqual(self.game.state()["realistic"], harness.REALISTIC == "1")
 
     def put(self, index, x, altitude, z, heading, speed):
         turned = math.radians(heading)

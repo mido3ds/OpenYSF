@@ -1,0 +1,29 @@
+# JAS 39C, one RM12. Numbers in brackets are these sources:
+#  [1] Saab, Gripen C fact sheet, version 1, March 2016, https://www.saab.com/globalassets/products/aeronautics/gripen-c-series/gripen_c_factsheet.pdf
+#  [2] Wikipedia, Saab JAS 39 Gripen, https://en.wikipedia.org/wiki/Saab_JAS_39_Gripen
+#  [3] Wikipedia, Volvo RM12, https://en.wikipedia.org/wiki/Volvo_RM12
+#  [4] Flight International, In the hot seat (flight test of the JAS 39B by C. Yeo), https://www.flightglobal.com/in-the-hot-seat/30875.article
+#  [5] Statens haverikommission, final report SHK 2024:02, JAS 39 C at Ronneby on 7 November 2022, https://asn.flightsafety.org/reports/2022/20221107_SB39_39233.pdf
+#  [6] SFI FPL AJS 37 del 2, flight manual of the Swedish Air Force, https://drive.google.com/file/d/11ycx1azykeETm90XvRceDmlLTtye1dhg/view
+#  [7] Flight International, Saab performs Gripen high-alpha trials, https://www.flightglobal.com/saab-performs-gripen-high-alpha-trials/6712.article
+#
+IDENTIFY "GRIPEN"
+WEIGHCLN  6890kg      # 6,800 kg empty [1] page 1, and 90 kg of a pilot, which is what the weights of a Viggen leave for him [6] chapter IV page 34 (pdf page 190)
+WEIGFUEL  2400kg      # [1] page 1
+WINGAREA  30m^2       # [2]
+THRMILIT  12100lb     # [3]
+THRAFTBN  18100lb     # [1] page 1
+FUELMILI  1.2kg       # [3]
+FUELABRN  2.8kg       # 4.0 kg/s in all, less the part above [3]
+REFVCRUS  467kt       # Mach 0.78 [4]
+REFACRUS  26230ft     # [4]
+REFTCRUS  0.451       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  138.3kt     # 137 kt at 9,119 kg, and more with the full tank here, by the root of the weight [5] pages 18, 21 and 57
+REFAOALD  14deg       # [5] pages 18, 21 and 57
+REFTHRLD  0.559       # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  29deg       # 28 degrees were flown, and the limiter keeps it from a stall, so a little more [7]
+MXIPTAOA  26deg       # the limiter [4]
+MXIPTROL  200deg      # "subjectively more than" [4]
+CRITSPED  295m/s      # Fitted to tests/realism/western_fighters.txt
+MAXSPEED  590.1m/s    # Mach 2 above 11 km, where sound has 295.07 m/s [1] page 1
+REFLNRWY  500m        # weight not given [1] page 1

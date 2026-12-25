@@ -1,0 +1,28 @@
+# Boeing B-29, four engines R-3350-57. Numbers in brackets are these sources:
+#  [1] USAF Characteristics Summary B-29, 9 March 1949, https://archive.org/details/B29SuperfortressCS9March1949
+#  [2] Boeing B-29 Flight and Operational Manual, https://archive.org/details/Flight-And-Operational-Manual-For-The-Boeing-B-29-Bomber_202412
+#  [3] Pilots' and Flight Engineers' Training Manual for the Superfortress B-29, https://archive.org/details/TrainingManualSuperfortressB-29
+#  [4] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#
+IDENTIFY "B-29_SUPERFORTRESS"
+WEIGHCLN  71500lb     # empty [1] page 2 of the PDF
+WEIGFUEL  47196lb     # 7,866 US gal of 6 lb [1] page 2 of the PDF
+WINGAREA  159.8m^2    # 1,720 sq ft [1] page 1 of the PDF
+PROPELLR  10000HP     # four of 2,500 [1] page 1 of the PDF
+PROPEFCY  0.635       # Fitted to tests/realism/rotors_and_propellers.txt
+PROPVMIN  23.4m/s     # Fitted to tests/realism/rotors_and_propellers.txt
+FUELMILI  1.05kg      # four of 305 US gal/h with 2,200 hp, for full power here [2] page 74
+REFVCRUS  285kt       # No source has a fast cruise. About what the normal power of 2,000 hp gives with full tanks, if 2,500 give 331 kt at 100,000 lb [1]
+REFACRUS  25000ft     # where the 331 kt are [1]
+REFTCRUS  0.834       # Fitted to tests/realism/rotors_and_propellers.txt
+REFVLAND  123kt       # 130 mph at 100,000 lb, and more with the full tanks here, by the root of the weight [3] pages 46 and 47
+REFAOALD  5.83deg     # Fitted to tests/realism/rotors_and_propellers.txt
+REFTHRLD  0.665       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAP  15.3deg     # Fitted to tests/realism/rotors_and_propellers.txt
+MXIPTAOA  18.3deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.562       # Fitted to tests/realism/rotors_and_propellers.txt
+CDBYFLAP  1.53        # Fitted to tests/realism/rotors_and_propellers.txt
+MANESPD1  50kt        # so that the elevator works below the stall, or it never gets out of one. Nobody has published a number
+MAXSPEED  360kt       # Mach 0.6, the limit of 221 mph indicated at 35,000 ft, here at REFACRUS [2] "Limiting speeds"
+# Nobody has published how it rolls or how far it rolls after a landing.
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [4]

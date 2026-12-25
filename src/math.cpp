@@ -250,3 +250,11 @@ float air_density_at(float altitude) {
 	}
 	return 0.36391f * std::exp((TROPOPAUSE - altitude) / 6341.62f); // no colder from there on
 }
+
+float air_temperature_ratio(float air_density) {
+	return std::max(std::pow(air_density / 1.225f, 1 / 4.2559f), 216.65f / 288.15f);
+}
+
+float speed_of_sound_in(float air_density) {
+	return SPEED_OF_SOUND_AT_SEA * std::sqrt(air_temperature_ratio(air_density));
+}

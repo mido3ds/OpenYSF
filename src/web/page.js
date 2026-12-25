@@ -2,6 +2,7 @@
 //
 // ?control      a script gives the commands of --control, see tests/e2e/web_game.py. With ?size=<w>x<h>, or ?window to see it on the page
 // ?config=<dir> where settings and flights of a controlled game are, else it has none
+// ?realistic=0  begins a controlled game without realistic flight, 1 with it. Not together with ?config, whose settings.cfg decides
 // ?depth=slow   draw as browsers without EXT_clip_control have to, see gpu_webgl.cpp
 // ?fps          show the pictures of the last second, the longest time between two of them, and what the script and the GPU need for one
 import { touch_begin } from "./touch.js";
@@ -209,6 +210,9 @@ element("canvas").addEventListener("webglcontextlost", () => {
 async function game_load() {
 	if (is_controlled) {
 		Module.arguments.push("--control", ...query.has("window") ? [] : ["--headless", "--size", query.get("size") ?? "640x480"]);
+		if (query.get("realistic")) {
+			Module.arguments.push("--realistic", query.get("realistic"));
+		}
 	}
 	const files = is_controlled ? await control_files() : null;
 	if (files) {

@@ -1,0 +1,214 @@
+# What airliners, business jets, heavy bombers, and those that hunt submarines or see far can do. Sources:
+#  [1] Airbus A300-600 Aircraft Characteristics, December 2009, https://www.aircraft.airbus.com/sites/default/files/2023-02/Airbus-Commercial-Aircraft-AC-A300-600-Dec-2009.pdf
+#  [2] Airbus A320 Aircraft Characteristics, https://mediaassets.airbus.com/pm_38_916_916266-iujedqawwy.pdf?fileName=aca32001-jul-2026-2.pdf
+#  [3] Aircraft Noise and Performance data and its formulas (appendix B), Commission Directive (EU) 2015/996, Official Journal L 168, 1 July 2015, http://publications.europa.eu/resource/celex/32015L0996
+#  [4] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, https://www.eurocontrol.int/archive_download/all/node/10065
+#  [5] Jenkinson, Simpkin, Rhodes, Civil Jet Aircraft Design, aircraft data file, https://booksite.elsevier.com/9780340741528/appendices/data-a/table-1/table.htm, and table-2 to table-4
+#  [6] FAA, 1-g Stall Speed as the Basis for Compliance With Part 25, Federal Register vol. 67 no. 228, 26 November 2002, https://www.govinfo.gov/content/pkg/FR-2002-11-26/pdf/02-29667.pdf
+#  [7] Airbus A318/A319/A320/A321 flight crew operating manual, 2 May 2023, https://archive.org/details/a-319-a-320-a-321-fcom-02-may-23
+#  [8] Continental Airlines 737 Flight Manual, revision of 15 November 2002, https://archive.org/details/737-300-flight-manual-boeing-commercial-airplane-company-continental-airlines-2002
+#  [9] Continental Airlines 777 Flight Manual, https://archive.org/details/Boeing777FlightManual
+#  [10] Hawker 800XP Pro Line 21 Airplane Flight Manual, P/N 140-590032-0005, https://archive.org/details/flight-safety-pilot-training-vol.-i
+#  [11] https://en.wikipedia.org/wiki/Hawker_800
+#  [12] FlightSafety Hawker 800XP pilot training manual, volume 1, https://archive.org/details/flight-safety-pilot-training-vol.-i
+#  [13] https://aerospaceweb.org/aircraft/bomber/b2
+#  [14] https://www.northropgrumman.com/what-we-do/aircraft/b-2-stealth-bomber/technical-details
+#  [15] USAF accident investigation board, summary of facts, B-2A 89-0127, Guam, 23 February 2008, https://web.archive.org/web/20220318053855/http://www.glennpew.com/Special/B2Facts.pdf
+#  [16] Standard Aircraft Characteristics B-52H, February 1963, AFG 2 volume 1 addendum 31, https://archive.org/details/B-52HStratofortressSACFebruary1963
+#  [17] Standard Aircraft Characteristics E-2C, NAVAIR 00-110AW2-2, January 1970, https://web.archive.org/web/20091123005717/http://www.alternatewars.com:80/SAC/E-2C_Hawkeye_SAC_-_January_1970.pdf
+#  [18] Standard Aircraft Characteristics S-3A, NAVAIR 00-110AS3-1, January 1973, https://web.archive.org/web/20111014222824/http://alternatewars.com/SAC/S-3A_Viking_SAC_-_January_1973.pdf
+#  [19] British Airways Concorde Flying Manual, https://archive.org/details/concorde_manual
+#  [20] Posts of Concorde engineers and pilots, https://paulross.github.io/pprune-threads/gh-pages/Concorde/AoA0.html
+#  [21] The same, https://paulross.github.io/pprune-threads/gh-pages/Concorde/Fuel_Burn0.html
+#  [22] https://en.wikipedia.org/wiki/NAMC_YS-11
+#  [23] Piedmont Airlines YS-11 training guide, https://archive.org/details/piedmont-ys-11-training-guide
+#  [24] https://all-aero.com/2025/02/23/namc-ys-11
+#  [25] Gordon, Tupolev Tu-160 Blackjack (Red Star volume 9), https://archive.org/details/09-tupolev-tu-160-blackjack-russia-s-answer-to-the-b-1
+#  [26] http://www.airwar.ru/enc/bomber/tu160.html
+#  [27] https://en.wikipedia.org/wiki/Tupolev_Tu-160
+#  [28] Vishnyakov, Tu-160, https://web.archive.org/web/2010/http://www.airforce.ru/aircraft/tupolev/tu-160/book/page_2_6.htm
+#  [29] https://en.wikipedia.org/wiki/Concorde
+#  [30] https://en.wikipedia.org/wiki/Northrop_B-2_Spirit
+#
+# Airliners have three things in common:
+# - Nobody publishes their stall. The approach speed VREF is 1.23 times the slowest speed where the wings still carry the weight (before 1998 it was 1.3 times the
+#   lowest speed that is seen in a stall, which is about 6% less) [6] page 70822. So VREF / 1.23 is what they stall at here.
+# - "By [3]" is thrust less drag for a steady climb, by formula B-1 and the tables, which come from the makers. The thrust for the climb is the part of that
+#   for the take-off that the same tables have at that speed. The run follows from formula B-9 without wind, and ends where the line of the climb meets
+#   the runway, so it's a bit longer than that of the wheels. Slats come before the flaps and no key has them, so `flap=` is what makes 1.15 times the stall of the
+#   speed that these tables have at the end of the run.
+# - Flight manuals and [4] have the climb at a constant indicated speed, which gets faster with the height. That takes a part of the thrust, so a steady
+#   climb is better by 1 + (V / g) * (dV / dh), and that is what is here.
+# Their top speed is the limit of the airframe. No source has what the engines alone would reach.
+
+TYPE a300 "AIRBUS300"
+stall  300000lb  0ft      -       landing               108.5kt    # 133.5 kt / 1.23. [1] pdf page 59
+stall  200000lb  0ft      -       landing               89.4kt     # 110 kt / 1.23. [1] pdf page 59
+climb  278700lb  0ft      250kt   clean,power=0.758     4653fpm    # by [3] pages L 168/152 and 715
+climb  324100lb  0ft      250kt   clean,power=0.758     3813fpm    # by [3] pages L 168/152 and 715
+climb  378500lb  0ft      250kt   clean,power=0.758     3071fpm    # by [3] pages L 168/152 and 715
+run    278700lb  0ft      -       clean                 1120m      # slats 15, flaps 0. By [3] pages L 168/152, 697 and 715
+run    324100lb  0ft      -       clean                 1522m      # the same. By [3] pages L 168/152, 697 and 715
+run    378500lb  0ft      -       clean                 2090m      # the same. By [3] pages L 168/152, 697 and 715
+top    125t      34000ft  -       clean                 0.82M      # the limit. The weight is not given. [5] table 1
+info climb 125t      6000ft   272.3kt clean,power=0.802     3241fpm    # 2,960 ft/min at 250 kt indicated. Of an older A300 with weaker engines: the heaviest one there has 150 t. [4] page A-3
+info top 125t      0ft      -       clean                 335kt      # a limit, the engines can do more. [5] table 1
+info fuel 125t      34000ft  451kt   clean                 5592kg/h   # Mach 0.78, of an older A300. [4] page A-3
+
+TYPE a320 "AIRBUS320"
+stall  66t       0ft      -       landing               110.6kt    # 136 kt / 1.23. [2] pdf page 188, the factor also in [7] DSC-22_10-50-20
+climb  133400lb  0ft      250kt   clean,power=0.88      4559fpm    # by [3] pages L 168/153 and 716
+climb  145200lb  0ft      250kt   clean,power=0.88      4073fpm    # by [3] pages L 168/153 and 716
+climb  162040lb  0ft      250kt   clean,power=0.88      3501fpm    # by [3] pages L 168/153 and 716
+run    133400lb  0ft      -       flap=0.27             1151m      # flaps 1+F, 144 kt. By [3] pages L 168/153, 698 and 716
+run    145200lb  0ft      -       flap=0.27             1366m      # the same. By [3] pages L 168/153, 698 and 716
+run    162040lb  0ft      -       flap=0.27             1708m      # the same. By [3] pages L 168/153, 698 and 716
+top    62t       36000ft  -       clean                 0.82M      # the limit. The weight is not given. [5] table 1
+roll   62t       0ft      250kt   clean                 15dps      # what the computers hold at any speed. [7] DSC-27-20-10-30
+info climb 62t       6000ft   272.3kt clean,power=0.871     3296fpm    # 3,010 ft/min at 250 kt indicated, a sixth less than by the tables of [3]. [4] page A-5
+info top 62t       0ft      -       clean                 350kt      # a limit, the engines can do more. [5] table 1
+info fuel 62t       36000ft  447kt   clean                 2400kg/h   # Mach 0.78. [4] page A-5
+
+TYPE b737 "B737"
+stall  120000lb  0ft      -       landing               104.9kt    # flaps 30, 129 kt / 1.23. [8] pdf page 825
+info climb 110000lb  0ft      280kt   clean                 5920fpm    # 5,400 ft/min at 280 kt indicated, the thrust for the climb is all of that for the take-off [3] page 711. [8] pdf page 849
+info climb 130000lb  0ft      280kt   clean                 4933fpm    # 4,500 ft/min, the same. [8] pdf page 849
+info climb 150000lb  0ft      280kt   clean                 4166fpm    # 3,800 ft/min, the same. [8] pdf page 849
+climb  110000lb  10000ft  322.8kt clean,power=0.966     5104fpm    # 4,500 ft/min at 280 kt indicated. [8] pdf page 849
+climb  130000lb  10000ft  322.8kt clean,power=0.966     4197fpm    # 3,700 ft/min, the same. [8] pdf page 849
+climb  150000lb  10000ft  322.8kt clean,power=0.966     3516fpm    # 3,100 ft/min, the same. [8] pdf page 849
+climb  130000lb  20000ft  374.6kt clean                 3210fpm    # 2,700 ft/min, the same. [8] pdf page 849
+info climb 130000lb  30000ft  437.4kt clean                 1900fpm    # 1,500 ft/min, the same. [8] pdf page 849
+run    141100lb  0ft      -       flap=0.15             1659m      # flaps 5, 160 kt. By [3] pages L 168/146, 692 and 711
+run    154500lb  0ft      -       flap=0.15             2003m      # the same. By [3] pages L 168/146, 692 and 711
+aoa    130000lb  35000ft  0.76M   clean                 2.5deg     # attitude in level flight. [8] pdf page 849
+top    130000lb  35000ft  -       clean                 0.82M      # the limit. The weight is not given. [8] section 6.15 page 11
+climb  141100lb  0ft      250kt   clean                 4408fpm    # by [3] pages L 168/146 and 711
+info top 130000lb  0ft      -       clean                 340kt      # a limit, the engines can do more. [8] section 6.15 page 11
+info fuel 130000lb  35000ft  440kt   clean                 4802lb/h   # [8] pdf page 767
+
+TYPE b767 "B767"
+stall  122470kg  0ft      -       landing               110.6kt    # 136 kt / 1.23. [5] table 3
+climb  227000lb  0ft      250kt   clean,power=0.834     4840fpm    # by [3] pages L 168/150 and 713
+climb  261400lb  0ft      250kt   clean,power=0.834     4040fpm    # by [3] pages L 168/150 and 713
+climb  303300lb  0ft      250kt   clean,power=0.834     3311fpm    # by [3] pages L 168/150 and 713
+run    227000lb  0ft      -       flap=0.07             1235m      # flaps 5, 146 kt. By [3] pages L 168/150, 696 and 713
+run    261400lb  0ft      -       flap=0.07             1647m      # the same. By [3] pages L 168/150, 696 and 713
+run    303300lb  0ft      -       flap=0.07             2236m      # the same. By [3] pages L 168/150, 696 and 713
+top    150t      34000ft  -       clean                 0.86M      # the limit. The weight is not given. [5] table 3
+info climb 150t      6000ft   272.3kt clean,power=0.882     3285fpm    # 3,000 ft/min at 250 kt indicated, for all kinds of 767. [4] page A-18
+info top 150t      0ft      -       clean                 360kt      # a limit, the engines can do more. [5] table 3
+info fuel 150t      34000ft  463kt   clean                 4884kg/h   # Mach 0.80, for all kinds of 767. [4] page A-18
+
+TYPE b777 "B777"
+stall  460000lb  0ft      -       landing               112.2kt    # flaps 30, 138 kt / 1.23. [9] pdf page 863
+climb  450000lb  0ft      270kt   clean,power=0.724     4251fpm    # 3,900 ft/min at 270 kt indicated, the part of the thrust by [3] page 714. [9] pdf page 890
+climb  650000lb  0ft      270kt   clean,power=0.724     2616fpm    # 2,400 ft/min, the same. [9] pdf page 890
+climb  450000lb  10000ft  311.4kt clean,power=0.851     3602fpm    # 3,200 ft/min, the same. [9] pdf page 890
+climb  650000lb  10000ft  311.4kt clean,power=0.851     2026fpm    # 1,800 ft/min, the same. [9] pdf page 890
+info climb 450000lb  20000ft  361.8kt clean                 2826fpm    # 2,400 ft/min, the same. [9] pdf page 890
+info climb 450000lb  30000ft  437.4kt clean                 2027fpm    # 1,600 ft/min at 280 kt indicated. [9] pdf page 890
+run    483100lb  0ft      -       flap=0.42             1325m      # flaps 5, 166 kt. By [3] pages L 168/151, 696 and 714
+run    551700lb  0ft      -       flap=0.42             1750m      # the same. By [3] pages L 168/151, 696 and 714
+run    656000lb  0ft      -       flap=0.42             2524m      # the same. By [3] pages L 168/151, 696 and 714
+aoa    450000lb  35000ft  473.4kt clean                 2deg       # attitude in level flight at 280 kt indicated. [9] pdf page 890
+top    500000lb  35000ft  -       clean                 0.87M      # the limit. The weight is not given. [5] table 4
+info top 500000lb  0ft      -       clean                 330kt      # a limit, the engines can do more. [5] table 4
+info fuel 500000lb  35000ft  485.9kt clean                 14806lb/h  # Mach 0.843. [9] pdf page 855
+
+TYPE concorde "CONCORDE"
+aoa    111t      0ft      162kt   landing               13.5deg    # 13 to 14 degrees at VREF. It has no stall, so this stands in for one. [19] volume II(b), 07.15.09
+aoa    111t      0ft      200kt   clean                 9.5deg     # 9 to 10 degrees. The weight is taken for the one above. [19] volume II(b), 07.15.09
+info aoa 111t      0ft      250kt   clean                 6.5deg     # 6 to 7 degrees, the same. Its lift grows faster with the angle than a straight line. [19] volume II(b), 07.15.09
+top    140t      51300ft  -       clean                 2.04M      # the limit, without afterburner. The weight is not given. [19] volume II(a), 01.01.08
+info aoa 140t      30000ft  0.95M   clean                 4.75deg    # 4.5 to 5 degrees when it cruises below the speed of sound. Neither weight nor altitude are given. [20]
+info climb 111t      10000ft  289kt   clean,power=0         -16m/s     # the speed / 9.27, its lift to drag there with 250 kt indicated. The weight is not given. [29]
+info climb 340000lb  0ft      250kt   clean,power=0.944     4603fpm    # why it climbs better here isn't known. By [3] pages L 168/159 and 720
+info climb 400000lb  0ft      250kt   clean,power=0.944     3403fpm    # the same. By [3] pages L 168/159 and 720
+info run 340000lb  0ft      -       takeoff,ab,nose=11    2307m      # it leaves the ground at 197 kt. Why it needs less here isn't known. By [3] pages L 168/159, 701 and 720
+info run 400000lb  0ft      -       takeoff,ab,nose=11    3223m      # at 214 kt, the same. By [3] pages L 168/159, 701 and 720
+info fuel 140t      50000ft  2M      clean                 20000kg/h  # [21]
+
+TYPE ys11 "YS-11"
+stall  24000kg   0ft      -       landing               140km/h    # [22]
+top    22000kg   4575m    -       clean,power=0.68      469km/h    # the largest cruise power, 1,880 hp and 525 lb of thrust in place of 2,775 and 740. The weight is not given, this is the largest one without fuel. [22], [23] pdf page 7
+top    50265lb   20000ft  -       clean,power=0.68      257kt      # the same power, of the first YS-11 with the same engines. [24]
+climb  24500kg   0ft      -       clean,power=0.87      6.2m/s     # The weight is not given, this is the largest one. The power is the most that it can have for long. [22], [23] pdf page 7
+climb  50265lb   0ft      -       clean,power=0.87      1520fpm    # of the first YS-11, the same. [24]
+info top 22000kg   0ft      -       clean                 245kt      # a limit, the engines can do more. [23] pdf page 56
+info run 50265lb   0ft      -       flap=0.5              2900ft     # a field length by a rule, so longer than the run. [24]
+
+TYPE u125 "U-125"
+stall  20000lb   0ft      -       landing               88.2kt     # flaps 45. Of the Hawker 800XP, which has the same wing. [10] pdf page 274
+stall  28000lb   0ft      -       landing               102.8kt    # the same. [10] pdf page 274
+stall  20000lb   0ft      -       clean                 99.5kt     # the same without flaps. [10] pdf page 274
+stall  28000lb   0ft      -       clean                 116.5kt    # the same without flaps. [10] pdf page 274
+top    18000lb   29000ft  -       clean                 456kt      # The weight is not given, 18,000 lb is that of the table for the 800XP. [11], [12] page PER-244
+climb  27400lb   0ft      -       clean,power=0.9       3100fpm    # The weight is not given, this is the largest. The TFE731 of a Citation III has 0.9 of its thrust for the climb [3] page 719. [11]
+climb  7.457t    6000ft   272.3kt clean,power=0.9       4632fpm    # 4,230 ft/min at 250 kt indicated, of the 125-700 and -800. [4] page A-49
+climb  8.165t    6000ft   272.3kt clean,power=0.9       4303fpm    # 3,930 ft/min, the same. [4] page A-49
+climb  9.848t    6000ft   272.3kt clean,power=0.9       3690fpm    # 3,370 ft/min, the same. [4] page A-49
+info top 26000lb   35000ft  -       clean                 446kt      # high speed cruise of the Hawker 800XP, which has stronger engines. [12] page PER-245
+info top 18000lb   0ft      -       clean                 335kt      # a limit, the engines can do more. [10] pdf page 99
+info fuel 8.165t    36000ft  430kt   clean                 1080kg/h   # Mach 0.75, of the 125-700 and -800. [4] page A-49
+
+TYPE b2 "B-2_SPIRIT"
+top    250000lb  40000ft  -       clean                 0.8M       # The weight is not given, this is a third of the fuel with 40,000 lb of bombs. [13]
+top    250000lb  0ft      -       clean                 421kt      # The same. [30] has Mach 0.95 there, the true one is secret. [13]
+climb  336500lb  0ft      -       clean                 3000fpm    # The weight is not given, this is the largest one of the maker [14] and the typical one of [30]. [13]
+info run 336500lb  0ft      -       takeoff               5825ft     # Measured in 27 C with 15 kt of wind and the largest continuous thrust, it left the ground at 146 kt. The weight is not given. [15] pdf page 6
+
+TYPE b52 "B-52_STRATOFORTRESS"
+stall  450000lb  0ft      -       landing               147kt      # first buffet. [16] page 4
+stall  488000lb  0ft      -       landing               153kt      # first buffet. [16] page 5
+top    289006lb  35000ft  -       clean,power=0.97      524kt      # military thrust, 16,500 lb of each engine in place of 17,000. [16] pages 3 and 4
+climb  450000lb  0ft      -       clean,power=0.853     3450fpm    # normal thrust, 14,500 lb. [16] pages 3 and 4
+climb  488000lb  0ft      -       clean,power=0.853     3110fpm    # normal thrust. [16] page 5
+climb  289006lb  0ft      -       clean,power=0.97      6990fpm    # military thrust. [16] page 4
+run    450000lb  0ft      -       takeoff               6160ft     # [16] page 4
+run    488000lb  0ft      -       takeoff               7420ft     # [16] page 5
+info top 289006lb  20700ft  -       clean,power=0.97      555kt      # the structure is the limit there. [16] page 4
+info climb 450000lb  39050ft  -       clean,power=0.853     100fpm     # service ceiling. The engines of the game lose more of their thrust up there, so it sinks. [16] page 4
+info climb 289006lb  47200ft  -       clean,power=0.97      500fpm     # combat ceiling, the same. [16] page 4
+
+TYPE e2c "E-2C_HAWKEYE"
+stall  50920lb   0ft      -       takeoff               91.5kt     # [17] page 4
+stall  39756lb   0ft      -       landing               81kt       # [17] page 4
+top    45960lb   13500ft  -       clean                 315kt      # military power. [17] page 4
+top    45960lb   0ft      -       clean                 306kt      # the same. [17] page 4
+top    45960lb   25050ft  -       clean                 304kt      # the same. [17] page 4
+top    50920lb   10000ft  -       clean,power=0.92      302kt      # normal power, 3,730 hp of each engine in place of 4,050. [17] pages 3 and 4
+top    45960lb   0ft      -       clean,power=0.92      291kt      # the same. [17] page 4
+climb  45960lb   0ft      -       clean                 3290fpm    # military power. [17] page 4
+info climb 45960lb   15000ft  -       clean                 1825fpm    # the same. The engines of the game lose their power in another way with the height. [17] page 4
+info climb 45960lb   25050ft  -       clean                 840fpm     # the same. [17] page 4
+climb  45960lb   0ft      -       clean,power=0.92      2930fpm    # normal power. [17] page 4
+climb  50920lb   0ft      -       clean,power=0.92      2515fpm    # the same. [17] page 4
+run    50920lb   0ft      -       takeoff               1590ft     # [17] page 4
+
+TYPE s3 "S-3_VIKING"
+stall  40941lb   0ft      -       flap=0.7              97kt       # flaps 25. It does not say how far they go, so this part is guessed. [18] page 6
+stall  28877lb   0ft      -       landing               78kt       # [18] page 6
+stall  31409lb   0ft      -       landing               81kt       # [18] page 6
+top    35684lb   20000ft  -       clean,power=0.88      447kt      # intermediate thrust, 8,159 lb of each engine in place of 9,275. [18] pages 5 and 6
+top    35684lb   0ft      -       clean,power=0.88      429kt      # the same. [18] page 6
+info climb 35684lb   40000ft  410kt   clean,power=0.88      560fpm     # the same, but the engines of the game lose more of their thrust up there. [18] page 6
+climb  35684lb   0ft      -       clean,power=0.88      5120fpm    # the same. [18] page 6
+climb  40941lb   0ft      -       clean,power=0.88      4450fpm    # the same. [18] page 6
+climb  43449lb   0ft      -       clean,power=0.88      4150fpm    # the same. [18] page 6
+run    40941lb   0ft      -       flap=0.7              1800ft     # flaps 25, all of the thrust. [18] page 6
+run    43449lb   0ft      -       flap=0.7              2040ft     # the same. [18] page 6
+info climb 40941lb   40900ft  -       clean,power=0.88      100fpm     # service ceiling, the same. [18] page 6
+
+# The TU-160 has no numbers in realism/aircraft, because only its top speed and its run with 275 t can be reached, and three rows are needed. With them it climbs with
+# 111 m/s in place of 65, and takes off with 150 t after 617 m in place of 900. Neither thrust nor weight of these two are published. Its lift to drag of 18.75 has no
+# weight and no altitude, and is needed for REFTCRUS already, so it proves nothing. The rows are:
+#
+# TYPE tu160 "TU-160_BLACKJACK"
+# top    180t      12200m   -       ab                    2220km/h   # The weight is not given. [27]
+# run    275t      0m       -       takeoff,ab,nose=12.5  2200m      # 12.5 degrees are the most that its tail allows at a landing [28], and taken for the take-off too. [25] page 66
+# info run 150t      0m       -       takeoff,ab,nose=12.5  900m       # It doesn't say with which thrust. With all of it 600 m would be enough, if the 2,200 m above are right. [25] page 66
+# climb  200t      10000m   0.77M   clean,power=0         -12.3m/s   # the speed / 18.75, its lift to drag below the speed of sound. Mach 0.77 is that of the longest range, neither weight nor altitude are given. [28]
+# info climb 267.6t    0m       -       ab                    65m/s      # 60 to 70 m/s. Neither weight nor thrust are given, this is the usual weight of [26]. [25] page 66
+# info stall 145t      0m       -       landing               225km/h    # where it touches down with 1.2 times the stall, as nobody has published that one. [25] page 66
+# info top 180t      0m       -       ab                    1030km/h   # a limit, the engines can do more. [26]

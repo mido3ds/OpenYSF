@@ -31,12 +31,17 @@ struct Settings {
 	float current_angle_max = DEGREES_MAX;
 	bool handle_collision = true; // without it nothing crashes
 
+	// What the user wants, from the next flight on. The simulation asks World::is_realistic, which is what this one has.
+	bool realistic_flight = true;
+
 	// "Game" options of the manual, same defaults as the flight.cfg that comes with YSFLIGHT
 	bool mid_air_collision = true;
 	bool no_tail_strike = true;
 	bool can_land_anywhere = true;
 
 	bool traffic = true; // aircraft of the scenery, from the next one that is loaded on
+
+	bool buffet_shake = true; // the view from the cockpit, before and in a stall
 
 	// Aircraft break by too many g and too much speed. Off, because the manual only knows of black-outs.
 	bool overstress = false;
@@ -99,7 +104,7 @@ constexpr float THROTTLE_SPEED = 1.0f;
 constexpr float TRIM_SPEED = 0.2f; // of its whole travel to one side in a second
 constexpr float TRIM_MAX = 0.8f;   // that the game sets by itself, so that the stick can still pull where it's too slow to fly
 
-constexpr float ENGINE_PROPELLERS_RESISTENCE = 5.0f; // seconds that an engine takes from idle to full power
+constexpr float ENGINE_PROPELLERS_RESISTENCE = 5.0f; // seconds that any engine takes from idle to full power, see _engine_step() for a realistic flight
 
 constexpr float CTRL_SURFACE_SPEED = 1.9f; // stick and pedals by keys, of their whole travel in a second
 constexpr float STICK_SENSITIVITY_STEP = 0.25f; // of the whole travel by a key press

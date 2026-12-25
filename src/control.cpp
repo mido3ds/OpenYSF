@@ -203,7 +203,7 @@ static const Property PROPERTIES[] = {
 	{"aircraft.visible",          1,  0, 1, AIRCRAFT_SETTER(self.visible = v[0] != 0)},
 	{"aircraft.iff",              1,  0, 3, AIRCRAFT_SETTER(self.iff = v[0])}, // team
 
-	{"wind",                      3, -100, 100,  WORLD_SETTER((world.wind = {v[0], v[1], v[2]}))}, // m/s, where the air goes to
+	{"wind",                      3, -100, 100,  WORLD_SETTER((world.wind = {v[0], v[1], v[2]}))}, // m/s, where the free air goes to
 
 	{"camera.zoom",               1,  0.1, 1000, WORLD_SETTER(world.camera.zoom_multiplier = v[0])},
 	{"camera.yaw",                1, -89, 89,    WORLD_SETTER(world.camera.yaw = glm::radians(v[0]))},   // up and down
@@ -232,6 +232,7 @@ static const Property PROPERTIES[] = {
 	{"settings.instrument_panel", 1,  0, 1, WORLD_SETTER(world.settings.hud.panel = v[0] != 0)},
 	{"settings.indicated_airspeed", 1, 0, 1, WORLD_SETTER(world.settings.hud.indicated_airspeed = v[0] != 0)},
 	{"settings.blackout",         1,  0, 1, WORLD_SETTER(world.settings.hud.blackout = v[0] != 0)},
+	{"settings.buffet_shake",     1,  0, 1, WORLD_SETTER(world.settings.buffet_shake = v[0] != 0)},
 	{"settings.gunsight",         1,  0, 1, WORLD_SETTER(world.settings.hud.gunsight = v[0] != 0)},
 	{"settings.radar_altitude_min", 1, 0, 1e5, WORLD_SETTER(world.settings.hud.radar_altitude_min = v[0])}, // metres
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
@@ -241,6 +242,7 @@ static const Property PROPERTIES[] = {
 	{"settings.shadows",          1,  0, 1, WORLD_SETTER(world.settings.rendering.shadows = v[0] != 0)},
 	{"settings.light_dir",        3, -1, 1, WORLD_SETTER((world.settings.rendering.light_dir = {v[0], v[1], v[2]}))}, // to the sun at noon, +y is down
 	{"settings.hud_line_width",   1,  0.5, 100, WORLD_SETTER(world.settings.rendering.hud_line_width = v[0])}, // pixels
+	{"settings.realistic_flight", 1,  0, 1, WORLD_SETTER(world.settings.realistic_flight = v[0] != 0)}, // from the next load-scenery on
 	{"settings.collision",        1,  0, 1, WORLD_SETTER(world.settings.handle_collision = v[0] != 0)},
 	{"settings.mid_air_collision", 1, 0, 1, WORLD_SETTER(world.settings.mid_air_collision = v[0] != 0)},
 	{"settings.no_tail_strike",   1,  0, 1, WORLD_SETTER(world.settings.no_tail_strike = v[0] != 0)},
@@ -449,6 +451,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "time", world.sim.time);
 	_put(out, "wind", world.wind);
 	_put(out, "paused", world.sim.paused);
+	_put(out, "realistic", world.is_realistic);
 	_put(out, "stick_sensitivity", world.input.stick_sensitivity);
 
 	const int player = player_index(world);
@@ -561,6 +564,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "bank", attitude.bank);
 		out += '}';
 		_put(out, "angular_velocity", aircraft.angular_velocity);
+		_put(out, "buffet", aircraft.forces.buffet);
 		_open(out, "controls", '{');
 			_put(out, "throttle", controls.throttle);
 			_put(out, "afterburner", controls.afterburner);
@@ -598,6 +602,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		}
 		out += ']';
 		_put(out, "engine_speed", aircraft.engine.speed_percent);
+		_put(out, "propeller_speed", aircraft_propeller_speed(aircraft));
 		_put(out, "fuel", aircraft.mass.fuel); // kg
 		_put(out, "airspeed", aircraft_airspeed(aircraft));
 		_put(out, "altitude", aircraft_altitude(aircraft, ground_y));

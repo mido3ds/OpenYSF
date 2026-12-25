@@ -1,0 +1,34 @@
+# Eurofighter Typhoon with one seat, two EJ200. Numbers in brackets are these sources:
+#  [1] Flight International, Eurofighter Typhoon special: Storm force training, https://www.flightglobal.com/eurofighter-typhoon-special-storm-force-training/73226.article
+#  [2] Flug Revue, Eurofighter Typhoon, https://www.flugrevue.de/militaer/eurofighter-typhoon-europas-top-fighter-im-portraet/
+#  [3] Aerospaceweb, Eurofighter Typhoon, https://aerospaceweb.org/aircraft/fighter/typhoon/
+#  [4] MTU Aero Engines, EJ200 brochure, https://www.mtu.de/fileadmin/EN/7_News_Media/2_Media/Brochures/Engines/EJ200.pdf
+#  [5] Wikipedia, Thrust-specific fuel consumption, https://en.wikipedia.org/wiki/Thrust-specific_fuel_consumption
+#  [6] The Aviationist, comparing the landing patterns of the F-104 and the Eurofighter, https://theaviationist.com/2019/09/02/from-the-pilots-point-of-view-comparing-the-f-104-and-the-eurofighter-typhoons-landing-patterns/
+#  [7] Flight International, Typhoon is the ultimate, says test pilot, September 1998, https://www.flightglobal.com/fixed-wing/1998/09/typhoon-is-the-ultimate-says-test-pilot/
+#  [8] Eurocontrol Aircraft Performance Database, EUFI, https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=EUFI
+#  [9] Doppeladler, Eurofighter EF2000 Typhoon, https://www.doppeladler.com/oebh/luftfahrzeuge/eurofighter.php
+#  [10] SFI FPL AJS 37 del 2, flight manual of the Swedish Air Force, https://drive.google.com/file/d/11ycx1azykeETm90XvRceDmlLTtye1dhg/view
+#
+IDENTIFY "EUROFIGHTER_TYPHOON"
+WEIGHCLN  11085kg     # 10,995 kg empty [9], and 90 kg of a pilot, which is what the weights of a Viggen leave for him [10] chapter IV page 34 (pdf page 190)
+WEIGFUEL  4500kg      # [2]
+WINGAREA  51.2m^2     # without the canards [3]
+THRMILIT  27000lb     # two of 13,500 lbf [4] page 2
+THRAFTBN  40000lb     # two of 20,000 lbf [4] page 2
+FUELMILI  2.52kg      # 0.74 lb/(lbf h) [5]
+FUELABRN  5.85kg      # 1.66 lb/(lbf h) for all of the thrust, less the part above [5]
+REFVCRUS  494kt       # Mach 0.85 [1]
+REFACRUS  33000ft     # [1]
+REFTCRUS  0.576       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  145.9kt     # 135 kt [6], which has no weight, so it is taken for half of the fuel, and more with the full tank here, by the root of the weight
+REFAOALD  13deg       # [6]
+REFTHRLD  0.312       # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  30deg       # nobody has published where it stalls. The limiter keeps it from that, so 3 degrees above it
+MXIPTAOA  27deg       # the limiter of the first ones, nobody has published that of service aircraft [7]
+MXIPTROL  200deg      # "in excess of" [7]
+CRITSPED  295m/s      # Fitted to tests/realism/western_fighters.txt
+MAXSPEED  590.1m/s    # Mach 2 above 11 km, where sound has 295.07 m/s [3]
+REFLNRWY  500m        # weight not given, "all data presented is only indicative" [8]
+MANESPD1  40kt        # those of the original F-16, or its computers can't hold their limit when it's slow. The original file has 90 and 110 kt
+MANESPD2  80kt        # the same

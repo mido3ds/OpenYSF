@@ -127,6 +127,13 @@ static Hardpoint* _hardpoint_for(AircraftWeapons& self, WeaponKind kind) {
 
 ///////////////////////////// count /////////////////////////////
 
+float hardpoint_mass(const Hardpoint& self) {
+	if (self.kind == WeaponKind::NONE) {
+		return 0;
+	}
+	return self.count * weapon_spec(self.kind).mass + self.fuel + (self.kind == WeaponKind::FLR ? FLARE_POD_MASS : 0);
+}
+
 void aircraft_count_weapons(Aircraft& self) {
 	auto& weapons = self.weapons;
 	std::fill(std::begin(weapons.counts), std::end(weapons.counts), 0);
@@ -144,7 +151,12 @@ void aircraft_count_weapons(Aircraft& self) {
 			continue;
 		}
 		const auto& spec = weapon_spec(hardpoint.kind);
-		self.mass.load += hardpoint.count * spec.mass + hardpoint.fuel + (hardpoint.kind == WeaponKind::FLR ? FLARE_POD_MASS : 0);
+		self.mass.load += hardpoint_mass(hardpoint);
+		if (self.is_realistic && self.rotor.exists && hardpoint.kind == WeaponKind::AGM65) {
+			// No helicopter carries that one, those of an AH-64 are AGM-114: 99.9 lb each, TM 1-1520-238-10 page 6-13 (pdf page 386)
+			constexpr float AGM114_MASS = 45.3f;
+			self.mass.load -= hardpoint.count * (spec.mass - AGM114_MASS);
+		}
 		if (!hardpoint.internal) {
 			weapons.drag_area += spec.drag_area * (is_pod ? 1 : hardpoint.count);
 		}

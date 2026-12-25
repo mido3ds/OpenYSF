@@ -46,7 +46,7 @@ static float _lowest_wheel(const Aircraft& self) {
 	return lowest;
 }
 
-TEST_SUITE(test_flight_free_fall) {
+TEST_SUITE_TWICE(test_flight_free_fall) {
 	World world {};
 	auto& self = _flying(world, 5000, 0);
 	_remove_air_forces(self);
@@ -57,7 +57,7 @@ TEST_SUITE(test_flight_free_fall) {
 }
 
 // falls as fast as drag is the weight
-TEST_SUITE(test_flight_terminal_speed) {
+TEST_SUITE_TWICE(test_flight_terminal_speed) {
 	for (const float start_speed : {0.0f, 200.0f}) {
 		World world {};
 		auto& self = _flying(world, 6000, 0);
@@ -72,7 +72,7 @@ TEST_SUITE(test_flight_terminal_speed) {
 	}
 }
 
-TEST_SUITE(test_flight_energy) {
+TEST_SUITE_TWICE(test_flight_energy) {
 	for (const bool has_drag : {false, true}) {
 		World world {};
 		auto& self = _flying(world, 5000, 200);
@@ -101,13 +101,14 @@ TEST_SUITE(test_flight_energy) {
 	}
 }
 
-TEST_SUITE(test_flight_same_at_30_60_and_240_hz) {
+TEST_SUITE_TWICE(test_flight_same_at_30_60_and_240_hz) {
 	const auto take_off = [](World& world, int fps) -> Aircraft& {
 		auto& self = _parked(world);
 		self.controls.wheel_brake = false;
 		self.controls.throttle = 1;
 		self.controls.trim = -0.5f;
-		for (int i = 0; i < 30 * fps; i++) {
+		const int seconds = test_is_realistic ? 32 : 30; // the thrust of a real jet gets less when it moves
+		for (int i = 0; i < seconds * fps; i++) {
 			sim_advance(world, 1.0 / fps);
 		}
 		return self;
@@ -122,7 +123,7 @@ TEST_SUITE(test_flight_same_at_30_60_and_240_hz) {
 	}
 }
 
-TEST_SUITE(test_flight_parked) {
+TEST_SUITE_TWICE(test_flight_parked) {
 	for (const char* dat : {"jet.dat", "tail_wheel.dat", "plane.dat", "light.dat"}) {
 		World world {};
 		auto& self = _parked(world, dat);
@@ -149,7 +150,7 @@ TEST_SUITE(test_flight_parked) {
 	mu_test(std::abs(_pitch(_parked(tail_wheel, "tail_wheel.dat")) - glm::degrees(std::atan(1 / 5.5f))) < 0.01f);
 }
 
-TEST_SUITE(test_flight_touch_down) {
+TEST_SUITE_TWICE(test_flight_touch_down) {
 	for (const char* dat : {"jet.dat", "tail_wheel.dat"}) {
 		for (const float sink : {0.5f, 2.0f, 20.0f}) {
 			World world {};
@@ -178,7 +179,7 @@ TEST_SUITE(test_flight_touch_down) {
 }
 
 // falls on its wheels, whatever way it starts
-TEST_SUITE(test_flight_falls_on_wheels) {
+TEST_SUITE_TWICE(test_flight_falls_on_wheels) {
 	for (const char* dat : {"jet.dat", "tail_wheel.dat"}) {
 		for (const float pitch : {-20.0f, 30.0f}) {
 			for (const float bank : {-20.0f, 0.0f, 20.0f}) {
@@ -197,7 +198,7 @@ TEST_SUITE(test_flight_falls_on_wheels) {
 }
 
 // it breaks, but that's for others to decide, here it only has to stay above the ground
-TEST_SUITE(test_flight_crash) {
+TEST_SUITE_TWICE(test_flight_crash) {
 	for (const glm::vec3 degrees : {glm::vec3{0, 0, 180}, {0, -80, 0}, {30, -30, 90}, {0, 80, 0}, {0, -20, 150}}) {
 		World world {};
 		auto& self = _flying(world, 100, 0);
@@ -212,7 +213,7 @@ TEST_SUITE(test_flight_crash) {
 	}
 }
 
-TEST_SUITE(test_flight_belly_landing) {
+TEST_SUITE_TWICE(test_flight_belly_landing) {
 	World wheels {}, belly {}, crash {};
 	const auto slide = [](World& world, float gear, bool can_crash) -> Aircraft& {
 		auto& self = _parked(world);
@@ -235,7 +236,7 @@ TEST_SUITE(test_flight_belly_landing) {
 	mu_test(c.translation.z < 20); // it falls from its wheels first
 }
 
-TEST_SUITE(test_flight_brakes) {
+TEST_SUITE_TWICE(test_flight_brakes) {
 	World braked {}, rolling {};
 	const auto land = [](World& world, bool brake) -> Aircraft& {
 		auto& self = _parked(world);
@@ -250,7 +251,7 @@ TEST_SUITE(test_flight_brakes) {
 	mu_test(land(rolling, false).translation.z > 1.3f * a.translation.z);
 }
 
-TEST_SUITE(test_flight_nose_wheel_steers) {
+TEST_SUITE_TWICE(test_flight_nose_wheel_steers) {
 	World world {};
 	auto& self = _parked(world);
 	self.controls.wheel_brake = false;
@@ -278,7 +279,7 @@ TEST_SUITE(test_flight_nose_wheel_steers) {
 }
 
 // pulls from the beginning, the nose comes up when the air is fast enough
-TEST_SUITE(test_flight_take_off_by_trim) {
+TEST_SUITE_TWICE(test_flight_take_off_by_trim) {
 	for (const char* dat : {"jet.dat", "tail_wheel.dat"}) {
 		World world {};
 		auto& self = _parked(world, dat);
@@ -291,16 +292,20 @@ TEST_SUITE(test_flight_take_off_by_trim) {
 		mu_test(std::abs(_pitch(self) - glm::degrees(self.landing_gear.rest_pitch)) < 0.5f);
 		int seconds = 0;
 		for (; seconds < 60 && _lowest_wheel(self) > -10; seconds++) {
-			sim_advance(world, 1);
+			for (int i = 0; i < 60; i++) {
+				fixture_hold_pedals(self);
+				sim_advance(world, SIM_DT);
+			}
 		}
 		mu_test(seconds < 60);
 		mu_test(aircraft_airspeed(self) > 0.7f * landing_speed && aircraft_airspeed(self) < 1.8f * landing_speed);
 		mu_test(self.translation.z > 50 && self.translation.z < 1500);
-		mu_test(std::abs(self.translation.x) < 0.1f);
+		// the propeller pulls it to the left when the tail comes up, and these pedals follow one step later
+		mu_test(std::abs(self.translation.x) < (self.is_realistic && dat[0] == 't' ? 10 : 0.1f));
 	}
 }
 
-TEST_SUITE(test_flight_wind) {
+TEST_SUITE_TWICE(test_flight_wind) {
 	// who flies in the wind only notices that the ground moves
 	const glm::vec3 wind {7, 0, -12};
 	World calm {}, windy {};
@@ -329,7 +334,7 @@ TEST_SUITE(test_flight_wind) {
 	sim_advance(parked, 10);
 	mu_test(c.velocity == glm::vec3{});
 	mu_test(glm::distance(c.translation, start) < 0.001f);
-	mu_test(std::abs(aircraft_airspeed(c) - 10) < 0.001f);
+	mu_test(std::abs(aircraft_airspeed(c) - (c.is_realistic ? glm::length(wind_at_height(parked, 0)) : 10)) < (c.is_realistic ? 2 : 0.001f)); // it's weaker near the ground, with gusts
 
 	// head wind makes the way to take off shorter
 	const auto distance = [](float wind) {
@@ -342,9 +347,9 @@ TEST_SUITE(test_flight_wind) {
 		for (int i = 0; i < 600 && _lowest_wheel(self) > -1; i++) {
 			sim_advance(world, 0.1);
 		}
-		return self.translation.z;
+		return self.wheel_distance; // nobody steers, and near the ground the wind turns
 	};
-	mu_test(distance(-15) < 0.8f * distance(0));
+	mu_test(distance(-15) < (test_is_realistic ? 0.9f : 0.8f) * distance(0)); // of which 7 are left near the ground
 	mu_test(distance(5) > distance(0));
 }
 
@@ -352,23 +357,38 @@ TEST_SUITE(test_flight_ground_effect) {
 	World world {};
 	auto& self = _flying(world, 100, 60);
 	mu_test(self.half_span == 5); // VAPORPO1
-	const auto drag_at = [&](float altitude) { return aircraft_calc_drag_coeff(self, 10, 60, altitude); };
-	const float zero = aircraft_calc_drag_coeff(self, 0, 60, 100);
+	const auto drag_at = [&](float altitude) { return aircraft_calc_drag_coeff(self, 10, 60, air_density_at(0), altitude); };
+	const float zero = aircraft_calc_drag_coeff(self, 0, 60, air_density_at(0), 100);
 	const float high = drag_at(1000) - zero;
 
 	// half of the span above the ground -> (16h/b)^2/(1+(16h/b)^2) = 64/65
 	mu_test(std::abs((drag_at(5) - zero) / high - 64 / 65.0f) < 0.001f);
 	// b/16 above the ground -> 1/2
 	mu_test(std::abs((drag_at(10 / 16.0f) - zero) / high - 0.5f) < 0.001f);
-	mu_test(aircraft_calc_drag_coeff(self, 0, 60, 0) == zero);
+	mu_test(aircraft_calc_drag_coeff(self, 0, 60, air_density_at(0), 0) == zero);
 }
 
-// drag is all that the engine can do at MAXSPEED, and nothing else changes below CRITSPED
+// the same, but the wings make drag at 0 degrees already, because they lift there
+TEST_SUITE_REALISTIC(test_flight_ground_effect_realistic) {
+	World world {};
+	auto& self = _flying(world, 100, 60);
+	const auto drag_at = [&](float aoa, float altitude) { return aircraft_calc_drag_coeff(self, aoa, 60, air_density_at(0), altitude); };
+	const float no_lift = aircraft_no_lift_aoa(self);
+	const float zero = drag_at(no_lift, 100);
+	mu_test(no_lift < -0.5f && drag_at(no_lift, 0) == zero && drag_at(0, 1000) > zero);
+	for (const float aoa : {0.0f, 10.0f}) {
+		const float high = drag_at(aoa, 1000) - zero;
+		mu_test(std::abs((drag_at(aoa, 5) - zero) / high - 64 / 65.0f) < 0.002f);
+		mu_test(std::abs((drag_at(aoa, 10 / 16.0f) - zero) / high - 0.5f) < 0.002f);
+	}
+}
+
+// drag is all that the engine can do at MAXSPEED, and nothing else changes below CRITSPED. See test_realism_drag for the realistic one
 TEST_SUITE(test_flight_max_speed) {
 	World world {};
 	auto& self = _flying(world, 5000, 200);
 	const auto drag_at = [&](float speed) {
-		return aircraft_calc_drag_coeff(self, 0, speed, 5000) * 0.5f * air_density_at(5000) * speed * speed * self.wing_area;
+		return aircraft_calc_drag_coeff(self, 0, speed, air_density_at(5000), 5000) * 0.5f * air_density_at(5000) * speed * speed * self.wing_area;
 	};
 	const float critical = 850 / 3.6f, max = 1200 / 3.6f;
 	mu_test(std::abs(drag_at(critical) / drag_at(100) - std::pow(critical / 100, 2.0f)) < 0.01f);
@@ -390,7 +410,7 @@ TEST_SUITE(test_flight_max_speed) {
 	mu_test(std::abs(glm::length(self.velocity) / max - 1) < 0.02f);
 }
 
-TEST_SUITE(test_flight_stall) {
+TEST_SUITE_TWICE(test_flight_stall) {
 	World world {};
 	auto& self = _flying(world, 3000, 100);
 	const auto lift = [&](float aoa) { return aircraft_calc_lift_coeff(self, aoa); };
@@ -406,7 +426,7 @@ TEST_SUITE(test_flight_stall) {
 	mu_test(almost_equal(lift(-21), lift(-15) / 2));
 	mu_test(lift(-25) == 0);
 	// MAXCDAOA 45
-	const auto drag = [&](float aoa) { return aircraft_calc_drag_coeff(self, aoa, 100, 3000); };
+	const auto drag = [&](float aoa) { return aircraft_calc_drag_coeff(self, aoa, 100, air_density_at(3000), 3000); };
 	mu_test(drag(45) > drag(40));
 	mu_test(drag(45) == drag(80));
 
@@ -419,7 +439,7 @@ TEST_SUITE(test_flight_stall) {
 }
 
 // PSTMSPD1 20, PSTMSPD2 60, PSTMPWR1 0.2, PSTMPWR2 0.8, PSTMPTCH 40
-TEST_SUITE(test_flight_thrust_turns) {
+TEST_SUITE_TWICE(test_flight_thrust_turns) {
 	const auto turn_rates = [](float speed, float power, float AircraftControls::* control, float position) { // degrees/s
 		World world {};
 		auto& self = _flying(world, 3000, speed);
@@ -452,7 +472,7 @@ TEST_SUITE(test_flight_thrust_turns) {
 }
 
 // Straight up, as a Harrier with its nozzles down. The air comes from above then, and the tail must not turn it over.
-TEST_SUITE(test_flight_vertical_take_off) {
+TEST_SUITE_TWICE(test_flight_vertical_take_off) {
 	const auto take_off = [](World& world) -> Aircraft& {
 		auto& self = _parked(world);
 		self.engine.nozzle_dirs[1] = {0, -1, 0};
@@ -496,7 +516,7 @@ TEST_SUITE(test_flight_vertical_take_off) {
 }
 
 // One key turns the nozzles all the way to the back. They wait for the wings, and the pilot only has to lift the nose.
-TEST_SUITE(test_flight_from_hover_to_wings) {
+TEST_SUITE_TWICE(test_flight_from_hover_to_wings) {
 	World world {};
 	auto& self = _parked(world);
 	self.has.nozzle = true;
@@ -559,7 +579,7 @@ TEST_SUITE(test_flight_from_hover_to_wings) {
 }
 
 // who has the stick at its end gets as many g as CATEGORY allows, at any speed, and what is trimmed for less stays the same
-TEST_SUITE(test_flight_g_limit) {
+TEST_SUITE_TWICE(test_flight_g_limit) {
 	for (const auto& [elevator, speed] : {std::pair{-1.0f, 100.0f}, {-1, 200}, {-1, 330}, {0, 330}, {1, 200}, {1, 330}}) {
 		World world {};
 		auto& self = _flying(world, 1000, speed);
@@ -583,7 +603,7 @@ TEST_SUITE(test_flight_g_limit) {
 }
 
 // the air pushes the side that it blows on
-TEST_SUITE(test_flight_side_force) {
+TEST_SUITE_TWICE(test_flight_side_force) {
 	for (const float side : {-20.0f, 20.0f}) {
 		World world {};
 		auto& self = _flying(world, 3000, 150);
@@ -595,7 +615,7 @@ TEST_SUITE(test_flight_side_force) {
 }
 
 // wheels hold the wings level
-TEST_SUITE(test_flight_ailerons_on_the_ground) {
+TEST_SUITE_TWICE(test_flight_ailerons_on_the_ground) {
 	World world {};
 	auto& self = _parked(world);
 	self.controls.wheel_brake = false;
@@ -608,7 +628,7 @@ TEST_SUITE(test_flight_ailerons_on_the_ground) {
 	}
 }
 
-TEST_SUITE(test_flight_fixed_gear) {
+TEST_SUITE_TWICE(test_flight_fixed_gear) {
 	World jet {}, fixed {};
 	auto& a = _parked(jet);
 	auto& b = _parked(fixed, "tail_wheel.dat");
@@ -651,7 +671,7 @@ TEST_SUITE(test_flight_gear_stays_down_on_the_ground) {
 }
 
 // a fighter doesn't roll on for half a turn after the key is released
-TEST_SUITE(test_flight_roll_stops) {
+TEST_SUITE_TWICE(test_flight_roll_stops) {
 	World world {};
 	auto& self = _flying(world, 3000, 150);
 	const auto bank = [&] { return std::abs(attitude_from_orientation(self.orientation).bank); };
@@ -667,7 +687,7 @@ TEST_SUITE(test_flight_roll_stops) {
 }
 
 // INITSPED, CTLTHROT and CTLLDGEA of .stp
-TEST_SUITE(test_flight_start) {
+TEST_SUITE_TWICE(test_flight_start) {
 	World world {};
 	auto& self = _parked(world);
 	aircraft_set_start(self, StartInfo {
@@ -696,7 +716,7 @@ TEST_SUITE(test_flight_start) {
 }
 
 // The player doesn't touch the stick for two minutes. Starts of sceneries are as fast as jets, a light aircraft begins at its MAXSPEED.
-TEST_SUITE(test_flight_start_is_trimmed) {
+TEST_SUITE_TWICE(test_flight_start_is_trimmed) {
 	for (const float wind : {0.0f, -15.0f, 15.0f}) {
 		for (const auto& [dat, speed, speed_shown] : {std::tuple{"jet.dat", 120.0f, 120.0f}, {"jet.dat", 200.0f, 200.0f},
 			{"plane.dat", 140.0f, 140.0f}, {"light.dat", 136.0f, 250 / 3.6f}}) {
@@ -721,7 +741,7 @@ TEST_SUITE(test_flight_start_is_trimmed) {
 }
 
 // Who lets go of the stick goes on to where he flies, faster or slower.
-TEST_SUITE(test_flight_trims_itself) {
+TEST_SUITE_TWICE(test_flight_trims_itself) {
 	const auto path = [](const Aircraft& self) { return glm::degrees(std::asin(-self.velocity.y / glm::length(self.velocity))); };
 	World world {};
 	auto& self = _flying(world, 1000, 150);
@@ -768,7 +788,7 @@ TEST_SUITE(test_flight_trims_itself) {
 	mu_test(other.controls.trim == before);
 }
 
-TEST_SUITE(test_flight_propeller) {
+TEST_SUITE_TWICE(test_flight_propeller) {
 	World world {};
 	const auto& self = _parked(world, "tail_wheel.dat");
 	mu_test(self.engine.propellers.size() == 1);
@@ -801,7 +821,7 @@ TEST_SUITE(test_flight_propeller) {
 	mu_test(aircraft_calc_thrust(self, 1, false, 30, sea) == propeller_calc_thrust(propeller, 1, 30, sea));
 }
 
-TEST_SUITE(test_flight_malformed_gear) {
+TEST_SUITE_TWICE(test_flight_malformed_gear) {
 	World world {};
 	auto& self = _parked(world, "broken_gear.dat");
 	mu_test(self.landing_gear.rest_height > 0.5f && self.landing_gear.rest_height < 3);
@@ -819,7 +839,7 @@ TEST_SUITE(test_flight_malformed_gear) {
 }
 
 // falls back to PROPELLR
-TEST_SUITE(test_flight_malformed_propeller) {
+TEST_SUITE_TWICE(test_flight_malformed_propeller) {
 	World world {};
 	const auto dat = _parked(world, "tail_wheel.dat").dat;
 	mu_test(propellers_from_dat(dat).size() == 1);

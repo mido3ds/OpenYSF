@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "realism.h"
 #include "shell.h"
 
 static const mu::Vec<mu::Str>& _starts(World& world) {
@@ -84,7 +85,7 @@ static void _draw_aircraft(World& world) {
 	auto& self = world.shell;
 	if (self.categories.empty()) {
 		for (const auto& [name, aircraft_template] : world.aircraft_templates) {
-			self.categories[name] = datmap_get_str(datmap_from_dat_file(aircraft_template.dat), "CATEGORY");
+			self.categories[name] = datmap_get_str(aircraft_dat(aircraft_template, world.settings.realistic_flight), "CATEGORY");
 		}
 	}
 	mu::Vec<mu::Str> categories, names;

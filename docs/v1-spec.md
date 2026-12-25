@@ -1,6 +1,6 @@
 # OpenYSF v1 Specification — "Playable Flight"
 
-Last updated: 2026-06-30
+Last updated: 2026-06-30. Kept as it was written, see [AGENTS.md](../AGENTS.md) for the game as it is.
 
 ## Goal
 

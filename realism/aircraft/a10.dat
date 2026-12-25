@@ -1,0 +1,24 @@
+# A-10A, two TF34-GE-100. Numbers in brackets are these sources:
+#  [1] T.O. 1A-10A-1-1, Performance Data A-10A, change 5 of 16 September 1987, in the same scan https://archive.org/details/T.O.1A10A1FlightManualA10ASerno7500258AndSubsequent15031988
+#  [2] Aerospaceweb, Fairchild A-10, https://aerospaceweb.org/aircraft/attack/a10/
+#  [3] T.O. 1A-10A-1, Flight Manual A-10A, change 8 of 15 March 1988, https://archive.org/details/T.O.1A10A1FlightManualA10ASerno7500258AndSubsequent15031988
+#  [4] GE Aviation, TF34 datasheet AE-44044D (06/14), https://www.geaerospace.com/sites/default/files/datasheet-TF34.pdf
+#
+IDENTIFY "A-10A_THUNDERBOLT2"
+WEIGHCLN  25600lb     # without fuel [1] pdf page 552
+WEIGFUEL  10700lb     # [1] pdf page 552
+WINGAREA  47.0m^2     # 506 sq ft [2]
+THRMILIT  17800lb     # two of 8,900 lbf, installed [3] pdf page 17
+FUELMILI  0.83kg      # 0.371 lb/(lbf h) [4] page 2
+REFVCRUS  293kt       # long range cruise at 35,000 lb [1] pdf page 483
+REFACRUS  25000ft     # the same
+REFTCRUS  0.944       # Fitted to tests/realism/first.txt
+REFVLAND  132.4kt     # 130 kt at 35,000 lb, and more with the full tank here, by the root of the weight [1] page A8-5 (pdf page 542)
+REFAOALD  7.01deg     # Fitted to tests/realism/first.txt, sources have only units of the indicator
+REFTHRLD  0.43        # Fitted to tests/realism/first.txt
+CRITAOAP  15.6deg     # Fitted to tests/realism/first.txt
+MXIPTAOA  18.6deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.175       # Fitted to tests/realism/first.txt [1] page A1-18 (pdf page 418); [1] page A1-18 (pdf page 418)
+MXIPTROL  130deg      # with speed brakes closed, 200 with open ones [3] pdf page 353
+MAXSPEED  450kt       # a limit, the engines alone are too weak for it [3] pdf page 324
+REFLNRWY  1510ft      # at 35,000 lb [1] pdf page 543

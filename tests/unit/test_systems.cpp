@@ -54,7 +54,7 @@ TEST_SUITE(test_systems_initial_controls) {
 	mu_test(controls.throttle == 0);
 
 	auto without_start = aircraft_new(plane.aircraft_template);
-	aircraft_load(without_start);
+	aircraft_load(without_start, false);
 	mu_test(without_start.controls.gear.command == 0);
 	mu_test(without_start.controls.gear.actual == 0);
 	mu_test(without_start.controls.throttle == 0.3f);
@@ -358,7 +358,7 @@ TEST_SUITE(test_systems_turrets) {
 TEST_SUITE(test_systems_malformed_turrets) {
 	const auto path = fixture_path("systems/aircraft/systems.dat");
 	auto plane = aircraft_new({.dat = path});
-	aircraft_load(plane); // without a model
+	aircraft_load(plane, false); // without a model
 	mu_test(plane.turrets.size() == 2);
 
 	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_turrets_{}", (long) time_now_millis());
@@ -370,7 +370,7 @@ TEST_SUITE(test_systems_malformed_turrets) {
 		fputs(content, f);
 		fclose(f);
 		auto self = aircraft_new({.dat = file.c_str()});
-		aircraft_load(self);
+		aircraft_load(self, false);
 		return self;
 	};
 	mu_test(write_and_load("NMTURRET 1000000000\nTURRETNM 0 A\n").turrets.empty());
@@ -514,6 +514,12 @@ TEST_SUITE(test_systems_animation_of_engines) {
 
 	mu_test(!visible("BURNER"));
 	plane.controls.afterburner = true;
+	mu_test(visible("BURNER"));
+	plane.is_realistic = true; // then a slow engine can't light it yet
+	mu_test(visible("BURNER"));
+	plane.engine.speed_percent = 0.5f;
+	mu_test(!visible("BURNER"));
+	plane.is_realistic = false;
 	mu_test(visible("BURNER"));
 	plane.engine.cutoff = true;
 	mu_test(!visible("BURNER"));

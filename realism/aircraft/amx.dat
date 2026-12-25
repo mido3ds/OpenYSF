@@ -1,0 +1,27 @@
+# AMX, engine Spey Mk 807, which has no afterburner. Numbers in brackets are these sources:
+#  [1] Уголок неба, AMX, http://www.airwar.ru/enc/attack/amx.html
+#  [2] Elodie Roux, Turbofan and Turbojet Engines Database Handbook, 2007, https://ptabdata.blob.core.windows.net/files/2017/IPR2017-00999/v20_GE-1019%20Turbofan%20and%20Turbojet%20Engines%20Database%20Handbook.pdf
+#  [3] EUROCONTROL Aircraft Performance Database, AMXM (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=AMXM
+#  [4] Aerospaceweb, AMX, https://aerospaceweb.org/aircraft/attack/amx/
+#  [5] all-aero.com, AMX, https://all-aero.com/2023/12/16/aeritalia-aermacchi-embraer-amx/
+#
+IDENTIFY "AMX"
+AFTBURNR  FALSE       # the original file has one [1]
+WEIGHCLN  6810kg      # 9,600 kg clean with full tanks, less the fuel [1]
+WEIGFUEL  2790kg      # [1]
+WINGAREA  21.0m^2     # [1]
+THRMILIT  5004kg      # 49,070 N [1]
+FUELMILI  0.917kg     # 1.87e-5 kg/(N s) for 49,064 N [2] page 435 (pdf page 438)
+REFVCRUS  251.6m/s    # Mach 0.83 [3]
+REFACRUS  9145m       # where its top speed was published [4]. No source has one for the cruise
+REFTCRUS  0.731       # Fitted to tests/realism/european_and_soviet_jets.txt
+REFVLAND  151.4kt     # 140 kt [3]. The source has no weight, so it is taken for half of the fuel, and more with the full tank here
+REFAOALD  10.9deg     # Fitted to tests/realism/european_and_soviet_jets.txt
+REFTHRLD  0.473       # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITAOAP  20deg       # nobody published where it stalls, so this is the original one
+MXIPTAOA  23deg       # 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.448       # Fitted to tests/realism/european_and_soviet_jets.txt
+CDBYFLAP  0.8         # Fitted to tests/realism/european_and_soviet_jets.txt
+MAXSPEED  260.7m/s    # Mach 0.86 at 9,145 m [4]
+REFLNRWY  1525m       # [5]. The 500 m of [3] would need brakes of half a g
+MANESPD1  50kt        # the original 95 kt are above its stall speed with flaps, and it can't get its nose down below

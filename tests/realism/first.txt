@@ -1,0 +1,157 @@
+# What the first ten types can do. Sources:
+#  [1] T.O. GR1F-16CJ-1-1, Supplemental Flight Manual (performance) F-16C/D, Appendix B for the F110-GE-129, change 8 of 15 June 2003, https://archive.org/details/haf-f-16-supplement
+#  [2] T.O. 1F-15A-1, Flight Manual F-15A/B/C/D Block 7 and up, change 5 of 1 March 1986, https://archive.org/details/f-15-a-b-c-d-block7-flight-manual
+#  [3] T.O. 1A-10A-1-1, Performance Data A-10A, change 5 of 16 September 1987, in the same scan https://archive.org/details/T.O.1A10A1FlightManualA10ASerno7500258AndSubsequent15031988
+#  [4] Wikipedia, Mikoyan-Gurevich MiG-21, Specifications (MiG-21bis), from Jane's All the World's Aircraft 1992-93, https://en.wikipedia.org/wiki/Mikoyan-Gurevich_MiG-21
+#  [5] Aerospaceweb, MiG-21, https://aerospaceweb.org/aircraft/fighter/mig21/
+#  [6] Aircraft MiG-21bis, Pilot's Flight Operating Instructions (English export edition), https://archive.org/details/mig-21bis-pilots-flight-operating-instructions
+#  [7] NAVAIR 00-110AV8-4, Standard Aircraft Characteristics AV-8B Harrier II, October 1986, https://web.archive.org/web/20010613110302/http://www.history.navy.mil:80/planes/av-8b.pdf
+#  [8] AN 01-60JE-1, Pilot's Flight Operating Instructions P-51D-5, 5 April 1944, page 25 of the PDF, http://www.wwiiaircraftperformance.org/mustang/P-51D-manual-5april44.pdf
+#  [9] North American Aviation Report NA-46-130, 6 February 1946, calculated performance of the P-51D, http://www.wwiiaircraftperformance.org/mustang/p-51d-na-46-130.html
+#  [10] USAAF Memorandum Report TSCEP5E-1908, 15 June 1945, flight tests of P-51D-15-NA 44-15342, http://www.wwiiaircraftperformance.org/mustang/p51d-15342.html
+#  [11] AN 01-60JE-1, Pilot's Flight Operating Instructions P-51D-5, 5 April 1944, page 53 of the PDF, http://www.wwiiaircraftperformance.org/mustang/P-51D-manual-5april44.pdf
+#  [12] Flight Operation Instruction Chart P-51D/K, V-1650-7, 9,600 to 8,000 lb with wing racks, 20 August 1944, http://www.wwiiaircraftperformance.org/mustang/p_51_flightopschart_199.jpg
+#  [13] NACA Wartime Report L-353, Stalling Characteristics of the Supermarine Spitfire VA, 1942, page 7 of the PDF, https://ntrs.nasa.gov/api/citations/19930092581/downloads/19930092581.pdf
+#  [14] A&AEE Boscombe Down, report on Spitfire IX BS.543 (Merlin 66), https://web.archive.org/web/2016id_/http://www.spitfireperformance.com/bs543.html
+#  [15] A.P. 1565J, P & L, Pilot's Notes for Spitfire IX, XI and XVI, 3rd edition, September 1946, page 37 of the PDF, https://forum.il2sturmovik.com/applications/core/interface/file/attachment.php?id=44986
+#  [16] Cessna Model 172R Skyhawk, Pilot's Operating Handbook, 1996, revision 7, page iii, https://kerrville.cap.gov/media/cms/Cessna_172R_POH_712F3D6CCB3C7.pdf
+#  [17] Cessna Model 172R Skyhawk, Pilot's Operating Handbook, 1996, revision 7, page 5-15, https://kerrville.cap.gov/media/cms/Cessna_172R_POH_712F3D6CCB3C7.pdf
+#  [18] TAIC report 03-003, Boeing 747-412 9V-SMT, Auckland, 12 March 2003, page 9, https://www.taic.org.nz/sites/default/files/inquiry/documents/03-003.pdf
+#  [19] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, type B74B (747-400), page A-16 (32 of the PDF), https://www.eurocontrol.int/archive_download/all/node/10065
+#  [20] Standard Aircraft Characteristics EC-130Q, NAVAIR 00-110ATC130-5, March 1970, page 4, https://web.archive.org/web/20111014180159id_/http://alternatewars.com/SAC/EC-130Q_TACAMO_SAC_-_March_1970.pdf
+#  [21] Standard Aircraft Characteristics EC-130Q, NAVAIR 00-110ATC130-5, March 1970, page 5, chart of speed, https://web.archive.org/web/20111014180159id_/http://alternatewars.com/SAC/EC-130Q_TACAMO_SAC_-_March_1970.pdf
+#  [22] EUROCONTROL EEC Note 10/98, BADA 3.0 performance tables, type C130, page 41 of the PDF, https://www.eurocontrol.int/archive_download/all/node/10065
+#  [23] NACA Report 868, figure 47, page 40 of the PDF, https://ntrs.nasa.gov/api/citations/19930090943/downloads/19930090943.pdf
+#  [24] NASA CR-114494 (Boeing D6-30643 volume II), The Simulation of a Jumbo Jet Transport Aircraft, 1970, page 14.2-25 (416 of the PDF), https://ntrs.nasa.gov/api/citations/19730001300/downloads/19730001300.pdf
+#  [25] Jenkinson, Simpkin, Rhodes, Civil Jet Aircraft Design, aircraft data file, table 3, column 747-400 (PW4056), https://booksite.elsevier.com/9780340741528/appendices/data%2Da/table-3/table.htm
+# "info fuel" is where the formulas miss the fuel of the cruise by more than 10%: one consumption for each kind of engine, and the thrust that the
+# published climbs and speeds need.
+
+TYPE f16 "F-16C_FIGHTINGFALCON"
+stall  26000lb   0ft      -      clean                  130kt      # [1] page B1-21 (pdf page 274)
+stall  22000lb   0ft      -      clean                  119.5kt    # [1] page B1-21 (pdf page 274)
+top    26000lb   36000ft  -      clean,ab               2.02M      # weight not given. [1] page B8-7 (pdf page 403)
+top    26000lb   0ft      -      clean                  645kt      # [1] page B4-8 (pdf page 326)
+climb  22000lb   0ft      560kt  clean,ab               72000fpm   # Mach 0.84 to 0.94, falls to 60,000 below Mach 0.8. [1] page B8-54 (pdf page 450)
+climb  28000lb   5000ft   490kt  clean                  15100fpm   # mean up to 10,000 ft, 470 kt indicated. [1] page B3-8 (pdf page 316)
+run    24000lb   0ft      -      takeoff,ab             1010ft     # [1] page B2-9 (pdf page 286)
+run    26000lb   0ft      -      takeoff                2015ft     # [1] page B2-9 (pdf page 286)
+turn   22000lb   0ft      0.6M   clean,ab               21.1dps    # [1] page B8-54 (pdf page 450)
+turn   22000lb   10000ft  0.875M clean,ab               17.25dps   # [1] page B8-56 (pdf page 452)
+turn   22000lb   20000ft  0.9M   clean,ab               12.45dps   # [1] page B8-58 (pdf page 454)
+top      26000lb   30000ft  -      clean                  604kt      # [1] page B4-43 (pdf page 361)
+info fuel 26000lb   30000ft  480kt  clean                  2636lb/h   # [1] page B4-43 (pdf page 361)
+aoa    33000lb   30000ft  0.8M   clean                  4.6deg     # [1] page B1-21 (pdf page 274)
+
+TYPE f15 "F-15C_EAGLE"
+stall  40000lb   0ft      -      clean                  127.5kt    # [2] page A1-8 (pdf page 248)
+stall  35000lb   0ft      -      landing                116kt      # [2] page A1-7 (pdf page 247)
+top    35000lb   36000ft  -      clean,ab               2.24M      # [2] page A9-4C (pdf page 346)
+top    40000lb   0ft      -      clean                  633.4kt    # [2] page A5-22 (pdf page 302)
+run    35000lb   0ft      -      takeoff,ab             830ft      # [2] page A3-11 (pdf page 265)
+run    40000lb   0ft      -      takeoff,ab             1130ft     # [2] page A3-11 (pdf page 265)
+turn   35000lb   0ft      0.72M  clean,ab               20.6dps    # [2] page A9-35 (pdf page 387)
+load   35000lb   10000ft  0.92M  clean,ab               8.7g       # [2] page A9-35 (pdf page 387)
+load   35000lb   20000ft  0.93M  clean,ab               6.25g      # [2] page A9-35 (pdf page 387)
+load   35000lb   30000ft  0.92M  clean,ab               4.4g       # [2] page A9-35 (pdf page 387)
+top    35000lb   0ft      -      clean,ab               1.16M      # [2] page A9-35 (pdf page 387)
+info climb 40000lb   5000ft   370kt  clean,ab               26000fpm   # contradicts the sustained turns of the same manual, the excess power that they show is much more. No other source. [2] page A4-6 (pdf page 276)
+fuel      40000lb   30000ft  480kt  clean                  4649lb/h   # [2] page A5-33 (pdf page 313)
+info top 40000lb   30000ft  -      clean                  605.2kt    # the thrust without afterburner falls too little with the altitude, see docs/realism.md. [2] page A5-33 (pdf page 313)
+
+TYPE a10 "A-10A_THUNDERBOLT2"
+stall  35000lb   0ft      -      clean                  119.5kt    # [3] page A1-18 (pdf page 418)
+stall  30000lb   0ft      -      landing                99.5kt     # [3] page A1-18 (pdf page 418)
+top    35000lb   0ft      -      clean                  345kt      # [3] page A6-8 (pdf page 518)
+top    35000lb   20000ft  -      clean                  367kt      # [3] page A6-8 (pdf page 518)
+climb  35000lb   2500ft   -      clean                  4500fpm    # mean up to 5,000 ft, from the time to climb. [3] page A3-9 (pdf page 468)
+climb  30000lb   2500ft   -      clean                  5400fpm    # the same. [3] page A3-9 (pdf page 468)
+run    30000lb   0ft      -      flap=0.35              1350ft     # 7 of 20 degrees of flaps. [3] pages A2-19 and A2-21 (pdf page 439)
+run    35000lb   0ft      -      flap=0.35              2020ft     # the same. [3] pages A2-19 and A2-21 (pdf page 439)
+load   35000lb   0ft      273kt  clean                  3.2g       # [3] page A6-14 (pdf page 524)
+load   35000lb   5000ft   282kt  clean                  2.85g      # 262 kt indicated. [3] page A6-14 (pdf page 524)
+fuel      35000lb   25000ft  293kt  clean                  2720lb/h   # [3] pdf page 483
+roll   35000lb   0ft      300kt  clean                  130dps     # "up to", with closed speed brakes. The weight is not given. T.O. 1A-10A-1 in the scan of [3], pdf page 353
+
+TYPE mig21 "MIG-21_FISHBED"
+top    7500kg    13000m   -      clean,ab               2.05M      # weight not given. [4]
+top    7500kg    0m       -      clean,ab               1275km/h   # weight not given. [5]
+climb  7900kg    4000m    870km/h clean                  36.4m/s    # 8,620 kg before the start. [6] page 9 (pdf page 11)
+run    8750kg    0m       -      takeoff,ab,nose=12     757m       # [6] page 31 (pdf page 33), the angle on page 54 (pdf page 56) is that of the indicator
+load   7500kg    1000m    0.897M clean,ab               6.15g      # 1,035 km/h indicated. [6] page 123 (pdf page 125)
+load   7500kg    5000m    0.908M clean,ab               4.05g      # 825 km/h indicated. [6] page 123 (pdf page 125)
+info stall 7500kg    0m       -      clean                  225km/h    # the source has no weight. [6] page 13 (pdf page 15)
+info stall 7500kg    0m       -      landing                200km/h    # the source has no weight. [6] page 13 (pdf page 15)
+info fuel 7500kg    11000m   915km/h clean                  1170kg/h   # weight not given. [6] page 10 (pdf page 12)
+
+TYPE av8b "AV-8B_HARRIER"
+stall  21201lb   0ft      -      clean                  135kt      # [7] page 4 (pdf page 5)
+stall  13919lb   0ft      -      landing                109kt      # [7] page 4 (pdf page 5)
+top    17837lb   0ft      -      clean                  574kt      # [7] page 4 (pdf page 5)
+top    17837lb   30000ft  -      clean                  535kt      # [7] page 4 (pdf page 5)
+climb  17837lb   0ft      -      clean                  18950fpm   # [7] page 4 (pdf page 5)
+climb  21201lb   0ft      -      clean                  16000fpm   # [7] page 4 (pdf page 5)
+load   20947lb   0ft      0.67M  clean                  3.95g      # with 4 AIM-9, which are not in the drag here. [7] page 8 (pdf page 9)
+info run 21201lb   0ft      -      takeoff                1030ft     # with nozzles turned a little and water, neither is in the test. [7] page 4 (pdf page 5)
+info fuel 17700lb   40400ft  456kt  clean                  2360lb/h   # mean of a flight. [7] page 4 (pdf page 5)
+
+TYPE p51 "P-51_MUSTANG"
+stall  9000lb    0ft      -      clean                  97.3mph    # [8] figure 24
+stall  9071lb    0ft      -      landing                95.4mph    # [9]
+top    9700lb    0ft      -      clean                  375mph     # [10]
+top    9660lb    10000ft  -      clean                  417mph     # [10]
+top    9590lb    26000ft  -      clean                  442mph     # [10]
+climb  9760lb    0ft      -      clean                  3600fpm    # [10]
+run    9000lb    0ft      -      power=0.92             1400ft     # 1,500 of 1,630 hp, no flaps. [11] figure 43
+info fuel 9600lb    10000ft  362mph clean                  588lb/h    # 98 US gal/h of 6 lb. [12]
+roll   9000lb    10000ft  186.2mph clean                55dps      # 160 mph indicated, 50 lb on the stick of a P-51B. The weight is not given. [23]
+roll   9000lb    10000ft  244.4mph clean                75dps      # 210 mph indicated, 50 lb on the stick of a P-51B. The weight is not given. [23]
+roll   9000lb    10000ft  302.6mph clean                90dps      # 260 mph indicated, 50 lb on the stick of a P-51B. The weight is not given. [23]
+roll   9000lb    10000ft  360.7mph clean                94dps      # 310 mph indicated, 50 lb on the stick of a P-51B. The weight is not given. [23]
+roll   9000lb    10000ft  453.8mph clean                88dps      # 390 mph indicated, 50 lb on the stick of a P-51B. The weight is not given. [23]
+
+TYPE spitfire "SPITFIRE"
+stall  6184lb    0ft      -      clean                  91mph      # [13]
+stall  6184lb    0ft      -      landing                81mph      # [13]
+top    7110lb    0ft      -      clean                  336mph     # [14]
+top    7110lb    10800ft  -      clean                  384mph     # [14]
+top    7110lb    22000ft  -      clean                  407mph     # [14]
+climb  7485lb    0ft      -      clean                  4620fpm    # [14]
+info fuel 7110lb    20000ft  328mph clean                  576lb/h    # 80 imp gal/h of 7.2 lb. [15]
+# Its ailerons get heavy: a pilot's 50 lb turn them less and less above 200 mph, and no key has that. MXIPTROL is what it rolls at best.
+info roll   7110lb    10000ft  186.2mph clean                87dps      # 160 mph indicated, 50 lb on the stick. The weight is not given. [23]
+info roll   7110lb    10000ft  232.7mph clean                105dps      # 200 mph indicated, 50 lb on the stick. The weight is not given. [23]
+info roll   7110lb    10000ft  349.1mph clean                78dps      # 300 mph indicated, 50 lb on the stick. The weight is not given. [23]
+info roll   7110lb    10000ft  453.8mph clean                44dps      # 390 mph indicated, 50 lb on the stick. The weight is not given. [23]
+# No source has its run to take off, only the 480 yd that it needs up to 50 ft.
+
+TYPE cessna172r "CESSNA_172R"
+stall  2450lb    0ft      -      clean                  51kt       # [16]
+stall  2450lb    0ft      -      landing                47kt       # [16]
+top    2450lb    0ft      -      clean                  123kt      # [16]
+climb  2450lb    0ft      -      clean                  720fpm     # [16]
+climb  2450lb    8000ft   -      clean                  365fpm     # [17]
+run    2450lb    0ft      -      flap=0.33              945ft      # 10 of 30 degrees of flaps. [16]
+# No source of its roll rate was found.
+
+TYPE b747 "B747"
+stall  347400kg  0ft      -      flap=0.67              151kt      # flaps 20 of 30. [18] which quotes the flight manual
+climb  372000kg  0ft      186kt  clean                  2570fpm    # with "climb thrust", which nobody has in newtons. At 85% of all the engines give, as in the test of their emissions, the other two rows need a glide ratio of 25. A real one has 17 to 18. [19]
+climb  372000kg  10000ft  289kt  clean                  2560fpm    # the same. [19]
+climb  300000kg  30000ft  0.85M  clean                  1850fpm    # the same. [19]
+top    300000kg  36000ft  -      clean                  0.92M      # the limit. No source has the speed that the engines alone would reach. The weight is not given. [25]
+info fuel 300000kg  36000ft  487kt  clean                  3.265kg/s  # [19]
+roll   564000lb  0ft      142kt  landing                15.5dps    # 747-100. [24]
+roll   564000lb  0ft      180kt  landing                21.5dps    # the same. [24]
+roll   710000lb  10000ft  232.7kt flap=0.33             19dps      # the same, 200 kt indicated, flaps 10 of 30. [24]
+roll   550000lb  35000ft  0.86M  clean                  23dps      # the same. [24]
+# No source has its run to take off, only the length of a field with all reserves.
+
+TYPE c130 "C-130_HERCULES"
+stall  155000lb  0ft      -      landing                102kt      # [20]
+stall  100631lb  0ft      -      landing                83kt       # [20]
+top    155000lb  17000ft  -      power=0.951            343kt      # 4,368 of 4,591 shp. [21]
+climb  155000lb  0ft      -      power=0.885            1880fpm    # 4,061 of 4,591 shp. [20]
+climb  106231lb  0ft      -      power=0.915            3300fpm    # 4,200 of 4,591 shp. [20]
+run    155000lb  0ft      -      flap=0.5,power=0.915   3550ft     # 4,200 of 4,591 shp. [20]
+info fuel 58960kg   20000ft  297kt  clean                  0.877kg/s  # [22]

@@ -1,0 +1,33 @@
+# Concorde, four Olympus 593 Mk 610. Numbers in brackets are these sources:
+#  [1] https://aerospaceweb.org/aircraft/jetliner/concorde
+#  [2] https://en.wikipedia.org/wiki/Concorde
+#  [3] Posts of Concorde engineers and pilots, https://paulross.github.io/pprune-threads/gh-pages/Concorde/Fuel_Burn0.html
+#  [4] The same, https://paulross.github.io/pprune-threads/gh-pages/Concorde/AoA0.html
+#  [5] British Airways Concorde Flying Manual, https://archive.org/details/concorde_manual
+#  [6] https://www.heritageconcorde.com/airframe-performance
+#
+IDENTIFY "CONCORDE"
+WEIGHCLN  78700kg     # [1]
+WEIGFUEL  95680kg     # [1]
+INITFUEL  60%         # what a runway of 3 km allows, with more it needs a longer one to come down again
+WINGAREA  358.25m^2   # [2]
+THRMILIT  124000lb    # four of 31,000 [2]
+AFTBURNR  TRUE        # for the take-off, and from Mach 0.93 to 1.7 [5] volume II(b), 08.12.01
+THRAFTBN  152200lb    # four of 38,050 [2]
+FUELMILI  13.33kg     # four of 12 t/h [3]
+FUELABRN  10kg        # four of 9 t/h more [3]
+REFVCRUS  590.1m/s    # Mach 2 [2]
+REFACRUS  50000ft     # [3]
+REFTCRUS  0.822       # so that the drag is the weight / 7.14 [2]
+REFVLAND  203.7kt     # 207 kt at 180 t, for the full tanks here by the root of the weight [5] volume II(b), 07.15.09
+REFAOALD  14deg       # 13 to 14 degrees on every approach. The most of them, because the lift of its wing grows faster there than that of the game [5] volume II(b), 07.15.09
+REFTHRLD  0.732       # so that the drag is the weight / 4.35 [2]
+CRITAOAP  23deg       # of the largest lift [4]
+MXIPTAOA  16.5deg     # the most that is allowed, there the stick shakes [5] volume II(a), 01.01.07
+CLBYFLAP  0           # it has no flaps
+CDBYFLAP  0           # the same
+CDBYGEAR  0.3         # Fitted to tests/realism/airliners_and_heavies.txt
+CRITSPED  274.4m/s    # Mach 0.93, from there to Mach 1.7 it needs its afterburner [5] volume II(b), 08.12.01
+MAXSPEED  602m/s      # Mach 2.04, the limit [5] volume II(a), 01.01.08
+REFLNRWY  3510m       # 2,220 m from a height of 35 ft and with 162 kt [6], and more by the square of the speed here. The run alone is a bit less, no source has it
+# No source has its roll rate, so MXIPTROL is that of the original file.

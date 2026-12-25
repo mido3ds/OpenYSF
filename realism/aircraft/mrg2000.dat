@@ -1,0 +1,31 @@
+# Mirage 2000C, engine M53-P2. Numbers in brackets are these sources:
+#  [1] Уголок неба, Mirage 2000C, http://www.airwar.ru/enc/fighter/mirag2c.html
+#  [2] 14 CFR 23.25(a)(2), weight of an occupant with a parachute, https://chanrobles.com/usa/uslaws/cfr/title14/14-1.0.1.3.10.2.59.3.php
+#  [3] Elodie Roux, Turbofan and Turbojet Engines Database Handbook, 2007, https://ptabdata.blob.core.windows.net/files/2017/IPR2017-00999/v20_GE-1019%20Turbofan%20and%20Turbojet%20Engines%20Database%20Handbook.pdf
+#  [4] EUROCONTROL Aircraft Performance Database, MIR2 (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=MIR2
+#  [5] Airforce Technology, Mirage 2000, https://www.airforce-technology.com/projects/mirage/
+#  [6] Wikipedia, Dassault Mirage 2000, https://en.wikipedia.org/wiki/Dassault_Mirage_2000
+#  [7] Milavia, Mirage 2000 Specifications, https://milavia.net/aircraft/mirage2000/mirage2000_specs.htm
+#
+IDENTIFY "MIRAGE2000"
+WEIGHCLN  7586kg      # 7,500 kg empty [1] and a pilot of 86 kg [2]
+WEIGFUEL  3160kg      # [1]
+WINGAREA  41.0m^2     # [1]
+THRMILIT  6560kg      # 64,330 N [1]
+THRAFTBN  9700kg      # 95,120 N [1]
+FUELMILI  1.638kg     # 2.56e-5 kg/(N s) for 64,000 N [3] page 335 (pdf page 338)
+FUELABRN  3.958kg     # 5.89e-5 kg/(N s) for all of the 95,000 N, less the part above [3] page 335 (pdf page 338)
+REFVCRUS  505kt       # [4]
+REFACRUS  9400m       # where 505 kt are the Mach 0.86 of the same source [4]
+REFTCRUS  0.441       # Fitted to tests/realism/european_and_soviet_jets.txt
+REFVLAND  151.6kt     # 140 kt [5]. The source has no weight, so it is taken for half of the fuel, and more with the full tank here
+REFAOALD  12.7deg     # Fitted to tests/realism/european_and_soviet_jets.txt
+REFTHRLD  0.338       # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITAOAP  31deg       # nobody published where it stalls. It has flown at 30 degrees [6]
+MXIPTAOA  30deg       # most that it has shown in tests, where its controls keep it is not published [6]
+CLBYFLAP  0.05        # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITSPED  319m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
+MAXSPEED  649.2m/s    # Mach 2.2 at 11 km, where sound has 295.07 m/s [7]
+REFLNRWY  1320m       # 900 m from a threshold that it passes with 125 kt, and more with the speed here [4]
+MANESPD1  40kt        # those of the original F-16, or its computers can't hold their limit when it's slow. The original file has 80 and 100 kt
+MANESPD2  80kt        # the same

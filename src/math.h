@@ -145,6 +145,12 @@ constexpr float GRAVITY = 9.80665f; // m/s^2
 // kg/m^3 at metres above the sea, https://en.wikipedia.org/wiki/International_Standard_Atmosphere
 float air_density_at(float altitude);
 
+constexpr float SPEED_OF_SOUND_AT_SEA = 340.29f; // m/s, in the standard atmosphere
+
+// Of air with this density (kg/m^3), as the standard atmosphere has it: the temperature over that at the sea, and m/s
+float air_temperature_ratio(float air_density);
+float speed_of_sound_in(float air_density);
+
 namespace fmt {
 	template<>
 	struct formatter<glm::uvec2> {

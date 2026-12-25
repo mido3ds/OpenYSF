@@ -7,6 +7,7 @@
 #include "src/config.h"
 #include "src/mission.h"
 #include "src/parser.h"
+#include "src/realism.h"
 #include "src/world.h"
 
 // Files of users are full of mistakes. These load, fly and draw the fixtures with random ones, see test_fuzz_factor().
@@ -29,7 +30,7 @@ struct Fuzz {
 	Fuzz() {
 		const char* other = getenv("OPENYSF_FUZZ_DIR");
 		source = other ? other : OPENYSF_FIXTURES_DIR;
-		dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-fuzz-{}", SDL_GetPerformanceCounter()).c_str();
+		dir = fs::temp_directory_path() / mu::str_tmpf("openysf-test-fuzz-{}", test_unique_number()).c_str();
 		for (const auto& entry : fs::recursive_directory_iterator(source)) {
 			const auto file = fs::relative(entry.path(), source);
 			if (entry.is_directory()) {
@@ -133,6 +134,10 @@ static void _load(const fs::path& file, const mu::Str& path) {
 		const auto dat = datmap_from_dat_file(path);
 		datmap_get_excameras(dat);
 		turrets_from_dat(dat);
+		if (file.parent_path() == fs::path("realism") / "aircraft") { // one of our own, laid over itself
+			realism_dir_set(fs::path(path).parent_path().parent_path().string());
+			aircraft_dat({.dat = path}, true);
+		}
 	} else if (extension == ".yfs") {
 		Mission mission;
 		if (mission_from_yfs_file(path, mission)) {
@@ -190,6 +195,7 @@ struct FuzzTemplates {
 
 	void world_init(World& world) const {
 		world.headless = true;
+		world.settings.realistic_flight = test_is_realistic;
 		world.projection.aspect = 4 / 3.0f;
 		signal_listen(world.signals.scenery_loaded); // aircrafts
 		signal_listen(world.signals.scenery_loaded); // ground objects
@@ -206,7 +212,7 @@ static bool _is_somewhere(const World& world) {
 }
 
 // everything of a flight but the window: a player who does this and that, a computer who fights him, a tank, and a frame
-TEST_SUITE(test_fuzz_flights) {
+TEST_SUITE_TWICE(test_fuzz_flights) {
 	Fuzz fuzz;
 	const FuzzTemplates templates(fuzz);
 	const auto others = fuzz.files_with({".acp", ".ist"});
@@ -235,6 +241,7 @@ TEST_SUITE(test_fuzz_flights) {
 		world.scenery = scenery_new(scenery);
 		world.camera.aircraft = &aircraft_add(world, plane);
 		world.environment.turbulence = fuzz.below(2);
+		world.wind = fuzz.below(2) ? glm::vec3{10, 0, -5} : glm::vec3{};
 		world.environment.clouds = {CloudLayer { .coverage = 0.3f, .bottom = 500, .top = 900 }};
 		sim_load(world);
 		aircraft_add(world, enemy).iff = 1;
@@ -282,7 +289,7 @@ TEST_SUITE(test_fuzz_flights) {
 	}
 }
 
-TEST_SUITE(test_fuzz_missions) {
+TEST_SUITE_TWICE(test_fuzz_missions) {
 	Fuzz fuzz;
 	const FuzzTemplates templates(fuzz);
 	for (const auto& file : fuzz.files_with({".yfs"})) {

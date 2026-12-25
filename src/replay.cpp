@@ -33,6 +33,7 @@ static ReplayAircraft _state_of(const World& world, const Aircraft& self) {
 	out.deck = self.deck == -1 ? 0 : world.ground_objs[self.deck].id;
 	out.controls = self.controls;
 	out.engine_speed = self.engine.speed_percent;
+	out.rotor_speed = self.rotor.speed;
 	out.wheel_distance = self.wheel_distance;
 	out.load = self.mass.load;
 	out.fuel = self.mass.fuel;
@@ -58,6 +59,7 @@ static void _apply(const World& world, const ReplayAircraft& state, Aircraft& se
 	self.deck = state.deck == 0 ? -1 : world_find_ground_obj(world, state.deck);
 	self.controls = state.controls;
 	self.engine.speed_percent = state.engine_speed;
+	self.rotor.speed = state.rotor_speed;
 	self.wheel_distance = state.wheel_distance;
 	self.mass.load = state.load;
 	self.mass.fuel = state.fuel;
@@ -507,7 +509,7 @@ bool replay_start(World& world) {
 	for (const auto& track : self.aircrafts) {
 		if (world_find_aircraft(world, track.id) == -1) {
 			auto& aircraft = aircraft_add(world, track.aircraft_template);
-			aircraft_load(aircraft);
+			aircraft_load(aircraft, world.is_realistic);
 			aircraft.id = track.id;
 			aircraft.iff = track.iff;
 			aircraft.tag = track.tag;
