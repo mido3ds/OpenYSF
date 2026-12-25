@@ -444,7 +444,7 @@ TEST_SUITE_TWICE(test_pilot_gives_stick_back) {
 	}
 	sim_advance(world, 1);
 	mu_test(plane.pilot.order.task == PilotTask::STRAIGHT);
-	for (int i = 0; i < 48; i++) {
+	for (int i = 0; i < 8; i++) {
 		move_mouse(20);
 	}
 	mu_test(plane.pilot.order.task == PilotTask::NONE);
