@@ -1,0 +1,28 @@
+# Rafale C, two M88-2. Numbers in brackets are these sources:
+#  [1] Wikipedia, Dassault Rafale, https://en.wikipedia.org/wiki/Dassault_Rafale
+#  [2] Flight International, Rampant Rafale (flight test of the Rafale B301 by P. Collins), November 2009, https://www.flightglobal.com/flight-test-dassault-rafale-rampant-rafale/90047.article
+#  [3] Flight International, Snecma M88, https://www.flightglobal.com/snecma-m88/26559.article
+#  [4] Wikipedia, Snecma M88, https://en.wikipedia.org/wiki/Snecma_M88
+#  [5] Flight International, Combat ready (flight test of the Rafale B01 by C. Yeo), June 1999, https://www.flightglobal.com/combat-ready/27260.article
+#  [6] SFI FPL AJS 37 del 2, flight manual of the Swedish Air Force, https://drive.google.com/file/d/11ycx1azykeETm90XvRceDmlLTtye1dhg/view
+#
+IDENTIFY "RAFALE"
+WEIGHCLN  9940kg      # 9,850 kg empty [1], and 90 kg of a pilot, which is what the weights of a Viggen leave for him [6] chapter IV page 34 (pdf page 190)
+WEIGFUEL  4700kg      # [2]
+WINGAREA  45.7m^2     # [1]
+THRMILIT  22500lb     # two of 11,250 lbf [3]
+THRAFTBN  33700lb     # two of 16,850 lbf [3]
+FUELMILI  2.21kg      # 3,977 kg/h of each engine [4]
+FUELABRN  4.84kg      # 12,695 kg/h of each engine in all, less the part above [4]
+REFVCRUS  494kt       # Mach 0.82 [5]
+REFACRUS  25000ft     # [5]
+REFTCRUS  0.452       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  123.5kt     # 125 kt at 15,000 kg, and less for the weight here, by its root [2]
+REFAOALD  16deg       # [2]
+REFTHRLD  0.447       # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  32deg       # nobody has published where it stalls. The limiter keeps it from that, so 3 degrees above it
+MXIPTAOA  29deg       # the limiter [2]
+MXIPTROL  270deg      # at 350 and 450 kt [2]
+CRITSPED  295m/s      # Fitted to tests/realism/western_fighters.txt
+MAXSPEED  531.1m/s    # Mach 1.8 above 11 km, where sound has 295.07 m/s [2]
+REFLNRWY  500m        # weight not given, braking as hard as possible [2]

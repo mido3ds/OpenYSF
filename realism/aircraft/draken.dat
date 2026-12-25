@@ -1,0 +1,27 @@
+# J 35J, one RM 6C with EBK 67. The J 35F has the same engine and wing. Numbers in brackets are these sources:
+#  [1] Arboga Elektronikhistoriska Förening, J35J Draken Notis 2, https://www.aef.se/Flygvapnet/Notiser/J35J_Notis_2.htm
+#  [2] Aerospaceweb, J 35 Draken, https://aerospaceweb.org/aircraft/fighter/draken/
+#  [3] Ka 3 Kamratförening, RM 6C, https://ka3kamratforening.se/infotavlor/engelska/rm_6c.html
+#  [4] FAS, J 35 Draken, https://man.fas.org/dod-101/sys/ac/row/draken.htm
+#  [5] AeroCorner, Saab J-35 Draken, https://aerocorner.com/aircraft/saab-j35-draken/
+#  [6] Hush-Kit, Interview with Cold War Saab Draken pilot, https://hushkit.net/2023/03/29/interview-with-cold-war-saab-draken-pilot/
+#  [7] Doppeladler, Saab J-35Oe Draken Mk.II, https://www.doppeladler.com/oebh/luftfahrzeuge/draken.php
+#
+IDENTIFY "DRAKEN"
+WEIGHCLN  8382kg      # 10,562 kg at take-off, less the fuel [1]
+WEIGFUEL  2180kg      # [1]
+WINGAREA  49.2m^2     # [2]
+THRMILIT  5845kg      # [1]
+THRAFTBN  7880kg      # [1]
+FUELMILI  1.48kg      # 7,000 l/h [3], with the 0.761 kg/l that 2,180 kg and 2,865 l make [1]
+FUELABRN  2.54kg      # 19,000 l/h in all, less the part above [3]
+REFVCRUS  984km/h     # Mach 0.9 at that altitude [4]
+REFACRUS  9000m       # no source has it, taken from other fighters of its time
+REFTCRUS  0.525       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  314.7km/h   # 298 km/h [5], which has no weight, so it is taken for half of the fuel, and more with the full tank here, by the root of the weight
+REFAOALD  12deg       # [6]
+REFTHRLD  0.336       # Fitted to tests/realism/western_fighters.txt
+CRITSPED  259m/s      # Fitted to tests/realism/western_fighters.txt
+MAXSPEED  590.1m/s    # Mach 2 above 11 km, where sound has 295.07 m/s [7]
+REFLNRWY  1560m       # 1,240 m with the least fuel and no parachute [1]. That is taken as none, and it needs more for the weight here
+# No source has the angle of its superstall, nor how fast it rolls. Nothing keeps the pilot from a stall [6].

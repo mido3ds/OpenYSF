@@ -1,0 +1,26 @@
+# AJS 37, one RM 8A. Numbers in brackets are these sources:
+#  [1] SFI FPL AJS 37 del 2, flight manual of the Swedish Air Force, 1 November 1994, declassified 2016, https://drive.google.com/file/d/11ycx1azykeETm90XvRceDmlLTtye1dhg/view
+#  [2] Arboga Elektronikhistoriska Förening, AJ37 Viggen Notis 2, https://www.aef.se/Flygvapnet/Notiser/AJ37_Notis_2.htm
+#  [3] DCS AJS-37 Viggen flight manual, for a simulator but made after the real one, https://www.digitalcombatsimulator.com/upload/iblock/56b/DCS_AJS37_Flight_Manual_EN.pdf
+#
+IDENTIFY "VIGGEN"
+WEIGHCLN  10749kg     # 15,225 kg with pilot and fuel, less the fuel [1] chapter IV page 34 (pdf page 190)
+WEIGFUEL  4476kg      # [1] chapter IV page 34 (pdf page 190)
+WINGAREA  46.0m^2     # without the canards [3] page 19
+THRMILIT  6455kg      # [2]
+THRAFTBN  10405kg     # zone III [2]
+FUELMILI  1.167kg     # [3] table before page 57
+FUELABRN  7.09kg      # 8.253 kg/s in all, less the part above [3] table before page 57
+REFVCRUS  991km/h     # Mach 0.9 at that altitude [1] chapter II page 19 (pdf page 22)
+REFACRUS  8500m       # 8 to 9 km [1] chapter II page 19 (pdf page 22)
+REFTCRUS  0.604       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  293km/h     # 271 km/h at 13,000 kg, and more with the full tank here, by the root of the weight [1] chapter IV page 25 (pdf page 181)
+REFAOALD  12deg       # [1] chapter IV page 25 (pdf page 181)
+REFTHRLD  0.67        # 36.3 kN at 13,000 kg, more for the weight here, of 63.3 kN [1] chapter IV page 24 (pdf page 180)
+CRITAOAP  28deg       # where it pitches up into a superstall or a spin [1] chapter II page 38 (pdf page 41)
+MXIPTAOA  31deg       # nothing keeps the pilot from a stall
+CLBYFLAP  0.244       # Fitted to tests/realism/western_fighters.txt
+CRITSPED  263m/s      # Fitted to tests/realism/western_fighters.txt
+MAXSPEED  575.4m/s    # Mach 1.95 above 11 km, where sound has 295.07 m/s [1] chapter IV page 4 (pdf page 167)
+REFLNRWY  1245m       # 1,065 m at 13,000 kg without the reverser, and more for the speed here, by its square [1] chapter IV page 19 (pdf page 177)
+# No source has how fast it rolls, only a limit with weapons.

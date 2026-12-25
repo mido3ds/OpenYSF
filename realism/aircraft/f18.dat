@@ -1,0 +1,31 @@
+# F/A-18C, two F404-GE-402. Numbers in brackets are these sources:
+#  [1] F/A-18E Characteristics, a table of the U.S. Navy that compares it with the F/A-18C, https://web.archive.org/web/20010613113308id_/http://www.history.navy.mil:80/planes/fa-18e.pdf
+#  [2] Aerospaceweb, F/A-18 Hornet, https://aerospaceweb.org/aircraft/fighter/f18/
+#  [3] Wikipedia, General Electric F404, section F404-GE-402, https://en.wikipedia.org/wiki/General_Electric_F404
+#  [4] GE Aerospace, F404 family data sheet, https://www.geaerospace.com/sites/default/files/datasheet-F404-Family.pdf
+#  [5] Eurocontrol Aircraft Performance Database, F18, https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=F18
+#  [6] NAVAIR, Review of the Carrier Approach Criteria for Carrier-Based Aircraft, NAWCADPAX/TR-2002/71, https://www.robertheffley.com/docs/HQs/NAVAIR_2002_71.pdf
+#  [7] NASA Facts FS-002-DFRC, F-18 High Angle-of-Attack Research Vehicle, https://www.nasa.gov/wp-content/uploads/2021/09/120262main_FS-002-DFRC.pdf
+#  [8] SFI FPL AJS 37 del 2, flight manual of the Swedish Air Force, https://drive.google.com/file/d/11ycx1azykeETm90XvRceDmlLTtye1dhg/view
+#
+IDENTIFY "F-18C_HORNET"
+IDENTIFY "F-18C_BLUEANGELS"
+WEIGHCLN  24800lb     # 24,600 lb empty [1], and 90 kg of a pilot, which is what the weights of a Viggen leave for him [8] chapter IV page 34 (pdf page 190)
+WEIGFUEL  10860lb     # [2]
+WINGAREA  37.16m^2    # 400 sq ft [1]
+THRMILIT  22000lb     # two of 11,000 lbf [3]
+THRAFTBN  35400lb     # two of 17,700 lbf [4]
+FUELMILI  2.25kg      # 0.81 lb/(lbf h) [3]
+FUELABRN  5.51kg      # 1.74 lb/(lbf h) for all of the thrust, less the part above [3]
+REFVCRUS  495kt       # [5]
+REFACRUS  35000ft     # no source has it, Mach 0.86 of the same source is that speed at 35,000 ft [5]
+REFTCRUS  0.657       # Fitted to tests/realism/western_fighters.txt
+REFVLAND  144.4kt     # 141 kt at 34,000 lb, and more with the full tank here, by the root of the weight [6] page 198 (pdf page 218)
+REFAOALD  8.1deg      # [6] table 7, page 80 (pdf page 100)
+REFTHRLD  0.347       # Fitted to tests/realism/western_fighters.txt
+CRITAOAP  16deg       # Fitted to tests/realism/western_fighters.txt. The real one has its greatest lift at 34 degrees, but it grows less and less before that
+MXIPTAOA  19deg       # 3 degrees above CRITAOAP. Nothing keeps the pilot from a stall [7] pages 2 and 3
+CLBYFLAP  0.4         # Fitted to tests/realism/western_fighters.txt
+CRITSPED  266m/s      # Fitted to tests/realism/western_fighters.txt
+MAXSPEED  531.1m/s    # Mach 1.8 above 11 km, where sound has 295.07 m/s [2]
+# No source has how fast it rolls or how long it brakes with its weight, only "400 m" of [5], which says that it's only indicative.
