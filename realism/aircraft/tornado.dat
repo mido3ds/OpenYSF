@@ -1,0 +1,31 @@
+# Tornado IDS, that is the GR.1, two RB199 Mk 103. Numbers in brackets are these sources:
+#  [1] Уголок неба, Tornado GR.1, http://www.airwar.ru/enc/fighter/tornd_gr.html
+#  [2] Federation of American Scientists, Tornado, https://man.fas.org/dod-101/sys/ac/row/tornado.htm
+#  [3] Milavia, Tornado Specifications, https://milavia.net/aircraft/tornado/tornado_specs.htm
+#  [4] Elodie Roux, Turbofan and Turbojet Engines Database Handbook, 2007, https://ptabdata.blob.core.windows.net/files/2017/IPR2017-00999/v20_GE-1019%20Turbofan%20and%20Turbojet%20Engines%20Database%20Handbook.pdf
+#  [5] EUROCONTROL Aircraft Performance Database, TOR (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=TOR
+#  [6] UK Ministry of Defence, answer FOI 2020/02656, Tornado GR4 circuit procedure, https://assets.publishing.service.gov.uk/media/5ebd4704e90e071e2d2aca2a/Information_regarding_a_copy_of_the_to_the_procedure_used_by_Toronto_GR4_documentation_2020_02656.pdf
+#  [7] AAIB Bulletin 6/2009, Tornado GR4A ZA 371, https://assets.publishing.service.gov.uk/media/5422eb7f40f0b6134200007f/Tornado_GR4A__ZA_371_06-09.pdf
+#
+IDENTIFY "TORNADO"
+WEIGHCLN  15320kg     # 20,410 kg clean with full tanks, less the fuel [1]
+WEIGFUEL  5090kg      # [1]
+WINGAREA  26.6m^2     # wings forward [2]
+THRMILIT  7848kg      # two of 38,480 N [3]
+THRAFTBN  14582kg     # two of 71,500 N [3]
+FUELMILI  1.393kg     # 1.81e-5 kg/(N s) [4] page 399 (pdf page 402)
+FUELABRN  8.531kg     # 6.94e-5 kg/(N s) for all of the thrust, less the part above [4] page 399 (pdf page 402)
+REFVCRUS  284.4m/s    # Mach 0.9 [5]
+REFACRUS  20000ft     # no source has one that fits, 420 kt of the same source are Mach 0.9 nowhere. Full tanks can fly so fast here
+REFTCRUS  0.6         # Fitted to tests/realism/european_and_soviet_jets.txt
+REFVLAND  187kt       # 175 kt indicated [6] page 3. The source has no weight, so it is taken for half of the fuel, and more with the full tank here
+REFAOALD  10deg       # [6] page 4, and [7] page 78 (pdf page 2)
+REFTHRLD  0.4         # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITAOAP  18deg       # nobody published where it stalls. This is 3 degrees above the 15 that pilots may use when they land [6] page 4
+MXIPTAOA  21deg       # it has a limiter, but its angle is not published: 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.4         # Fitted to tests/realism/european_and_soviet_jets.txt
+CLVARGEO  0.4         # Fitted to tests/realism/european_and_soviet_jets.txt
+CDVARGEO  0.05        # Fitted to tests/realism/european_and_soviet_jets.txt, the original 1.0 doubles the drag of a spread wing
+CRITSPED  290m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
+MAXSPEED  649.2m/s    # Mach 2.2 at 11 km, where sound has 295.07 m/s [2]
+REFLNRWY  1500m       # 900 m from a threshold that it passes with 145 kt, and more with the speed here [5]

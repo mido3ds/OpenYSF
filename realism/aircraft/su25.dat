@@ -1,0 +1,28 @@
+# Su-25K, two R-195. Numbers in brackets are these sources:
+#  [1] Уголок неба, Су-25, http://www.airwar.ru/enc/attack/su25.html
+#  [2] 14 CFR 23.25(a)(2), weight of an occupant with a parachute, https://chanrobles.com/usa/uslaws/cfr/title14/14-1.0.1.3.10.2.59.3.php
+#  [3] all-aero.com, Su-25, https://all-aero.com/2025/04/18/sukhoi-su-25-frogfoot/
+#  [4] Sukhoi Company, Su-25K, aircraft performance, http://web.archive.org/web/20171229002116/http://www.sukhoi.org:80/eng/planes/military/su25k/lth/
+#  [5] Уголок неба, Р-195, http://www.airwar.ru/enc/engines/r195.html
+#  [6] EUROCONTROL Aircraft Performance Database, SU25 (calls itself indicative only), https://contentzone.eurocontrol.int/aircraftperformance/details.aspx?ICAO=SU25
+#  [7] UK Ministry of Defence, AP 101B-4401-15 third edition, Hawk T Mk 1 and 1A Aircrew Manual, https://assets.publishing.service.gov.uk/media/5feda994e90e0776a30620bf/Binder1.pdf
+#
+IDENTIFY "SU-25_FROGFOOT"
+WEIGHCLN  9586kg      # 9,500 kg empty [1] and a pilot of 86 kg [2]
+WEIGFUEL  2705kg      # 3,430 l [3] of 0.789 kg [7] pdf page 21
+WINGAREA  33.7m^2     # [1]
+THRMILIT  9000kg      # two of 4,500 kg [4]
+FUELMILI  2.225kg     # 0.89 kg/(kg h) [5]
+REFVCRUS  240.4m/s    # Mach 0.75 [6]
+REFACRUS  5000m       # no source has one that fits, 350 kt of the same source are Mach 0.75 nowhere. Full tanks can fly so fast here
+REFTCRUS  0.62        # Fitted to tests/realism/european_and_soviet_jets.txt
+REFVLAND  227km/h     # 215 km/h [3], taken for the usual 11,020 kg of a landing [4], and more with the full tank here
+REFAOALD  12.6deg     # Fitted to tests/realism/european_and_soviet_jets.txt
+REFTHRLD  0.343       # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITAOAP  17deg       # Fitted to tests/realism/european_and_soviet_jets.txt
+MXIPTAOA  20deg       # 3 degrees above CRITAOAP as in the original file
+CLBYFLAP  0.491       # Fitted to tests/realism/european_and_soviet_jets.txt
+CDBYFLAP  1.43        # Fitted to tests/realism/european_and_soviet_jets.txt
+CRITSPED  319m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
+MAXSPEED  262.8m/s    # Mach 0.82 [4], here at REFACRUS
+REFLNRWY  613m        # 550 m at 11,020 kg, and more with the full tank here [4]
