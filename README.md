@@ -106,7 +106,7 @@ What you will notice, and what to do about it:
 - **Wind** is weaker near the ground, rough there and behind hills, and rises where it blows up a slope.
 - **Helicopters** need power: a heavy one can't hover high up, but it can fly there. Don't cut the throttle high above the ground, keep half of what a hover needs to come down. When the HUD says `VORTEX RING` fly forward.
   Without fuel the air turns the rotor: keep the throttle down and some speed, and pull it up near the ground, once.
-- **A Harrier** hovers only with little fuel and few weapons, about 30% of its fuel without any. With more it takes off as others do.
+- **A Harrier** hovers only with little fuel: about 60% of it without any weapons, and 30% with those that it usually carries. With more it takes off as others do.
 
 Computer pilots have the same physics as you. Many numbers are measured against published ones and are within 10% of them, others are guessed: [docs/realism.md](docs/realism.md) says how all of it works, which these are, and what
 isn't as in reality. The corrected numbers and their sources are in [realism/aircraft](realism/aircraft/README.md), and the files of YSFLIGHT are never changed.

@@ -260,7 +260,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 ## Contracts between domains
 - **Realistic flight**: `Settings::realistic_flight` is what the user wants, `World::is_realistic` what this flight has. Only `sys::scenery_update()` sets it, when a scenery is loaded, and a client takes it from the server. Physics and
   whoever has an aircraft read `Aircraft::is_realistic`, all else the one of the world. What is new in the flight model or in what pilots do asks for it, because with the switch off no number may change. The `.dat` of an aircraft comes from
-  `aircraft_dat(template, is_realistic)` and never from `datmap_from_dat_file()`. If the value changes, aircraft that outlive the scenery are loaded again and keep their damage.
+  `aircraft_dat(template, is_realistic)` and never from `datmap_from_dat_file()`. If the value changes, aircraft that outlive the scenery are loaded again and keep their damage. Behind the menus `_demo_update()` loads the scenery again when the user changes the switch, else the page "Loading" would show another aircraft than he gets.
   A number of our files needs a source, and one that has none is guessed and gets a `shortcut:` comment. Read `docs/realism.md` before you change anything of it.
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
   (gear, flap, spoiler, variable wing, nozzle, reverser, bomb bay, doors) and of `Aircraft::turrets`. Physics, animation and
@@ -307,6 +307,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   brakes on the catapult is a launch, with brakes the holdback bar keeps it there at any thrust, the hook goes down with the brake.
   `carrier_pull()` returns an acceleration, only the physics adds it. A computer for whom the deck is too short from where he stands
   is brought by `carrier_bring_to_take_off()` to a free catapult, or to the end of the runway of an island, one after the other.
+  The catapult reaches `CATAPULT_SPEED` times the stall speed of the flaps as they are. In a realistic flight that is with the engines, so their thrust isn't added to it.
 - **Supply**: `supply_offer(world, aircraft)` is the only rule about who can refuel where. `shell_update` takes `Events::supply` and opens the
   menu, which begins with `supply_usual` (`RELDCMND` of a mission) and gives the aircraft its loads by `supply_take`.
 - **Helicopters**: `Aircraft::rotor.exists` is for `AIRCLASS HELICOPTER`. The throttle asks for a climb and the stick for a lean, so
@@ -978,7 +979,7 @@ src/gpu.h:
   model decides about crashes.
 - By their original numbers the engines of B-29, G4M, CESSNA172R, ECLIPSE and ARCHER are too weak for `MAXSPEED` if `REFVCRUS` and `REFTCRUS` are right.
 - What realistic flight doesn't reach, what of it is guessed and what nobody has tried is at the end of `docs/realism.md`. The most important: nobody has flown it by hand, TU-160 has its original numbers, the fuel of a cruise is off by up to
-  73%, a limiter doesn't hold who stands on his tail, and helicopters get higher than real ones.
+  73%, an A320 falls through its limiter when it stands on its tail, F-104 and TORNADO pass half of the gates of a race, and helicopters get higher than real ones.
 - `.fld` tokens whose meaning is unknown: `FLG` and `MPS` of ground objects, `RANDOMNOISE`, `SUB DEADLOCKFREEAP`, `CANRESUME`,
   `LOWFUEL`. They are read into fields with a comment that says so.
 - `flight.cfg` and `option.cfg` are only read as long as the user has no `settings.cfg`, and of them what `Settings` has. `ANTIALIAS`, `ZBUFFQUAL`

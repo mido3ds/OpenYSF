@@ -43,6 +43,8 @@ can't change it there, and sees what the server has. Who has a `settings.cfg` wi
 `World::is_realistic` is what this flight has. It's set when a scenery is loaded, which every flight, mission and game mode begins with, and
 doesn't change before the next one. `aircraft_load()` and the physics read only this one. So the switch does nothing in a flight that goes on.
 Aircraft may outlive the scenery, as that of a player who joins a server does. If the value changes all of them are loaded again.
+Only beside the menus, where nobody flies, the scenery is loaded again as soon as the user changes the option (`_demo_update()` in `src/shell.cpp`). The page "Loading" takes the fuel and the weapons of the
+next flight from the aircraft that stands there, and a B747 with the numbers of the other setting would show 40% and fly with 75%.
 
 In a network game the server puts its `World::is_realistic` in `WELCOME`, beside the scenery, because both change at the same time. The
 client takes it before it loads the scenery. It doesn't go to `NetEnvironment`, which may come at any moment, and the setting of the
@@ -160,8 +162,10 @@ holds. What is different begins there.
   limiter has `MXIPTAOA` below it. No new key is needed, and an F-16 doesn't spin by the stick alone. `MANESPD2` is as slow as in the original file of the F-16 then, 80 kt, which is below every
   stall. With the 90 to 160 kt of the others the elevator got weak before that, and with flaps and gear out the nose went up to 6 degrees beyond the stall. A TORNADO and a B-2 stall at a guessed angle, because none is published. The others have it 3 degrees above as in the original
   files, because a key is always the whole stick, and who holds it in the take-off run would never get off the ground if he stalled deeper.
-- **A limiter doesn't hold everything.** It does at the speed of an approach, with flaps and gear out too. But who pulls the whole stick at 90 to 120 m/s with both out goes up steeply until he is at 20 to 40 m/s, a CONCORDE at 65,
-  and nothing holds the nose there. Of eight types six were beyond the critical angle for 1 to 13 seconds then, an A320 for the longest, and F-16 and TORNADO weren't. No test looks at that.
+- **A limiter lowers the nose before it's too late.** Who pulls the whole stick at 90 to 120 m/s with flaps and gear out goes up steeply until he is at 20 to 40 m/s, where no elevator works. Then he falls, and the air comes from below, whatever
+  the limiter says: NASA TP-1538 (page 25) describes that for an F-16. Six of eight types that were tried hung beyond the critical angle for 1 to 13 seconds then. So below the stall speed the limiter asks for less and less, and at 80% of
+  that for no lift at all, while the tail can still turn the nose. That is guessed, no source says what the real ones do there. Of 72 such climbs of these eight 18 went beyond the angle before and 5 do now, an A320 for up to 9 seconds and a B-2 for up to 7: they are too heavy to follow.
+  No wing drops, and they come back with the stick still held (`test_assets_flight_limiter_in_a_zoom`).
 - **Buffet** goes from 0 to 1 between 80% of the critical angle and the stall. The view from the cockpit shakes by it and a rumble gets louder, which
   `audio_buffer_*()` makes as it makes the wind. It's in `ReplayAircraft`, so that a replay shakes too. `Settings::buffet_shake` turns off the
   shaking only, it's the user's own and not the server's. Other views never shake.
@@ -227,7 +231,8 @@ different is that the engine has to be able to do that.
   the rotor pushes down in a hover, ends at twice that, and nobody has it who flies forward at 0.95 times that (NASA/TP-2005-213477, table 4). In it a helicopter falls 1.5 times as fast as that air,
   11 m/s for a V-107 and 22 for an AH-64. The view shakes, one hears it, and the HUD says `VORTEX RING`.
 - Half of the throttle of a hover never gets there: it lands softly from any height, also in the gusts of 8 m/s of wind and with a turbulence of 1, because the throttle asks for sinking through
-  the air and not over the ground. Only a stronger gust from below can begin one: with a turbulence of 2 a V-107 had some damage in 5 of 40 landings, and was lost in one of them.
+  the air and not over the ground. Only a stronger gust from below can begin one: with a turbulence of 2 and 5 to 8 m/s of wind a V-107 had some damage in 5 of 40 landings, and was lost in one of them. Without wind nothing carries it out of its own air,
+  so there a V-107 and a UH-60 were damaged in all 8 landings of each. With a turbulence of 1 they never are.
 - All of the throttle down lands softly from 50 m too, but from 60 m on for a V-107, 80 to 90 for AH-1 and UH-60 and 110 for an AH-64 it ends in a vortex ring and a wreck. That is what is
   harder than with the switch off, all the rest a player does with the same keys.
 - **Rotor speed** (`Rotor::speed`) drops when more power is asked for than there is, and then the tail rotor can't hold the nose, which turns to
@@ -249,6 +254,17 @@ as much fuel as it can hover with, as if it had burnt the rest: an AV-8B without
 wings, 1.3 times as fast as it stalls and with full throttle. Its weapons stay. It takes off vertically with 30% of its fuel and not with all of it, with more it rolls. No scenery or mission of the original
 files begins with one in a hover.
 
+## Catapults
+
+How fast a catapult throws is guessed: 1.35 times the stall speed at the end of the deck, with the flaps as they are. Real wings carry the least without flaps, and real engines give more than half of the weight.
+So a catapult that knew neither threw an F-14 with 5.6 g and 240 kt. In a realistic flight
+
+- it counts what the engines pull, and gives only the rest,
+- it looks along the deck and not along the nose, because a parked F-14 looks down and the deck seemed to end after two thirds of it,
+- the message that tells the player to give full throttle also tells him to put the flaps down, as long as they aren't.
+
+The F-14 leaves with 164 kt and 2.6 g now, and without flaps with 197 kt and 3.8 g. Computers put the flaps down on the catapult, but don't wait until they are out, so they are nearly as fast as without.
+
 ## Computer pilots
 
 They ask the flight model what an aircraft can do (`aircraft_stall_speed()`, `aircraft_calc_thrust()`, `aircraft_turning()`), so much follows by itself. What they do in a realistic flight only:
@@ -261,8 +277,10 @@ They ask the flight model what an aircraft can do (`aircraft_stall_speed()`, `ai
 - What they can climb is through the air. In air that sinks faster they sink too, and don't get slower and slower.
 - In a fight they bend a steep climb down while they still have the speed for that, and they pull hard when the ground ahead is nearer than a gentle climb can clear. They look at the
   ground each half second of their way, because a ridge fits between 2 and 4 seconds. A wingman who follows his leader in a dive pulls up by himself.
+- In a race they fly at least 1.7 times as fast as they stall. Around a gate they bank as steeply as 2.2 g need, and they never take more than 80% of what the wings give. Slower, as the lower levels of opponents were made to fly, an A-10, an A-6
+  or a HAWK made wide turns, missed gates and hit the hills.
 - Two that turn equally well turn back to each other in the same time, meet head-on and do that again until the fuel is gone. So after a minute who is higher passes 1.5 radii of his circle beside the other one, and turns in
-  2 radii before him. Of 640 duels of 10 pairs 58 have no winner after 10 minutes and 20 end with both dead, without this it was 83 and 45. If he does so from the first pass on it's 15 of 320, but then a MIG-23 beats an F-15C.
+  2 radii before him. Of 640 duels of 10 pairs 55 have no winner after 10 minutes and 8 end with both dead, without this it was 83 and 45. If he does so from the first pass on it's 15 of 320, but then a MIG-23 beats an F-15C.
 - Who fights near a mountain has to know how wide his circle is. The wings also carry him in it, so of 1.3 g only 0.8 turn him.
 - They look for a runway that is long enough to take off from. They know that the flaps come out for that, and that drag takes a part of the thrust, which is most of it in a weak propeller aircraft.
   A CONCORDE isn't a Harrier for them, though its nose has the key of a nozzle. On a runway that is just as long as they want all 83 that they fly are in the air before its end, an ARCHER with 112 m left and all others with more.
@@ -307,11 +325,12 @@ A step of the simulation may take 1.3 times as long as before. Measured by `tool
 
 | 20 aircraft | The code before | Switch on | Switch off |
 |---|---|---|---|
-| around a mountain of HAWAII, in wind | 0.386 ms | 0.399 ms, 3% more | 0.387 ms |
-| 550 m high over hills, in wind | 0.354 ms | 0.378 ms, 7% more | not measured |
-| all four helicopters, in wind | 0.245 ms | 0.267 ms, 9% more | 0.245 ms |
+| around a mountain of HAWAII, in wind | 0.394 ms | 0.410 ms, 4% more | 0.397 ms |
+| 550 m high over hills, in wind | 0.337 ms | 0.379 ms, 12% more | 0.340 ms |
+| all four helicopters, in wind | 0.254 ms | 0.278 ms, 9% more | 0.255 ms |
 
-About half of it is for the wind, whose height above the ground and slopes have to be looked up: without wind the first one takes 0.392 ms.
+About half of it is for the wind, whose height above the ground and slopes have to be looked up, most of all near the ground: without wind the first one takes 0.399 ms, and 0.391 in the code before.
+Each is the middle of two or three runs, one after the other on the same day.
 
 ## Steps
 
@@ -340,17 +359,21 @@ All of this is measured. What is off by more than 10% is printed by `test_assets
 - **Faster than sound**: a CONCORDE reaches Mach 1.33 near the sea without afterburner, because its drag is small and the engine would overcome no higher peak at 11 km with full tanks. With these it stays at Mach 1.07 at 30,000 ft
   without its afterburner, and the real one needs it from Mach 0.93 to 1.7. Lighter it gets through by itself: with 60% of its fuel it's at Mach 1.76 after 10 minutes, and with the afterburner at Mach 2 after 4. An F-22 reaches Mach 1.06 near the sea without afterburner.
   Nobody has published how fast the two are there.
-- **Spins** are steeper than those of a real F-15, and a B747, a C-130 and a B-52 don't have any, see above. So is what a limiter doesn't hold.
+- **Spins** are steeper than those of a real F-15, and a B747, a C-130 and a B-52 don't have any, see above.
+- **Limiters**: who pulls an A320 or a B-2 up until it hardly flies falls through its limit for up to 9 seconds. The NTSB says of the A320 (AAR-10/03, page 12) that it can't be stalled.
 - **Helicopters**: an AH-64 climbs 9% slower than its manual says and hovers up to 9% higher. One wants more power and the other less. The rotor of its model is 14% too small, which `PROPEFCY` makes up for. No blade stalls in thin air,
   so AH-1, AH-64 and UH-60 with the weights of the tests still climb 100 ft/min at 20,000 to 23,000 ft, and light ones get to 8 km and more. We have a source only for the V-107.
-- **Duels without a winner**: an F-104 flies wide circles at 300 m/s around a MIG-21 that is half as fast, and neither stays behind the other: about two of three duels with guns have no winner after 10 minutes.
-  A-10 and SU-25 are equal, slow and near the ground, 39 of their 64 duels have no winner. With the switch off it's 14 of 32.
+- **Duels without a winner**: an F-104 flies wide circles at 300 m/s around a MIG-21 that is half as fast, and neither stays behind the other: 55 of 64 duels with guns have no winner after 10 minutes. With the switch off all have one.
+  A-10 and SU-25 are equal, slow and near the ground, 35 of their 64 duels have no winner. With the switch off it's 14 of 32.
+- **Races**: the smallest circle of an aircraft grows with its stall speed, so some don't get around the gates as with the wings of their original files, and fly away from a gate first that lies inside of their circle. In 8 minutes at RACING_VALLEY
+  computers pass 21 gates with the switch off and 20 to 22 of most types with it on, but 19 of an F-4E, 16 of an A-6 or a HAWK, 15 of an SU-24, 12 of a TORNADO and 10 of an F-104. B747, B767, B777, A300 and B-52 touch each other on the way to the first gate, because all
+  begin side by side, and a B-52 does that with the switch off too. Who stalls above 76 m/s with the flaps in flies at the same speed on all levels, because 1.7 times that is more than the highest one asks for.
 - **Fights near mountains**: of 224 aircraft in 44 fights at SMALL_MAP an A-10 and a MIG-21 flew into one, which came out of a dive right in front of a slope that is steeper
   than they can climb. With the switch off it's two as well.
 - **A B-29 in 10 m/s from the side**: the pedals give 5 degrees of sideslip and the wind alone makes more, so computers are up to 30 m beside the middle of the runway then, which is 45 m wide. A Spitfire
   just stays on it with 22 m. With the switch off types with a tail wheel leave it by 76 to 243 m in half of that wind.
-- **Rough air**: in 10 m/s with a turbulence of 2 one of 208 landings of 13 types brought some damage, a B747 that touched with 5.4 m/s, and 47 do with the switch
-  off. With a turbulence of 3 it's 10 of 312, and one of these, a G4M, was lost. None of 36 PIPER_ARCHER, C172 or ECLIPSE that circled 800 m high for three minutes was lost in gusts of 10 m/s, but where
+- **Rough air**: in 10 m/s with a turbulence of 2 none of 208 landings of 13 types brought damage, and 47 do with the switch
+  off. With a turbulence of 3 it's 10 of 312, and none of them was lost. None of 36 PIPER_ARCHER, C172 or ECLIPSE that circled 800 m high for three minutes was lost in gusts of 10 m/s, but where
   the air sinks faster than it climbs an ECLIPSE came down to 73 m. That was before ARCHER and ECLIPSE had numbers of ours.
 
 ## What is guessed
