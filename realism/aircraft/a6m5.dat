@@ -1,0 +1,30 @@
+# Mitsubishi A6M5 Zero, Model 52, engine Sakae 31A. Numbers in brackets are these sources:
+#  [1] TAIC 102D, Zeke 52, March 1945, https://www.wwiiaircraftperformance.org/japan/Zeke-52-TAIC-102D.pdf
+#  [2] TAIC Manual No. 1, page 853, Sakae Model 31 A, December 1944 (214 of the PDF), https://archive.org/details/japanese-aircraft-performance-characteristics-taic-manual
+#  [3] Memorandum Report on Zeke 52, 13 March 1946, https://www.wwiiaircraftperformance.org/japan/Zeke_52_Pilots_Comments.pdf
+#  [4] TAIC Report 38, Zeke 52, April 1945, pages 3 and 11, https://www.wwiiaircraftperformance.org/japan/zeke52-taic38.pdf
+#  [5] NACA Report 868, figure 47, page 40 of the PDF, https://ntrs.nasa.gov/api/citations/19930090943/downloads/19930090943.pdf
+#  [6] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#
+IDENTIFY "A6M5_ZERO"
+WEIGHCLN  5090lb      # 6,026 lb with full tanks, less the fuel [1] page 1
+WEIGFUEL  936lb       # 156 US gal [1] page 1
+WINGAREA  21.37m^2    # 230 sq ft [1] page 1
+PROPELLR  1210HP      # war emergency power [2]
+PROPEFCY  0.629       # Fitted to tests/realism/rotors_and_propellers.txt
+PROPVMIN  69.8m/s     # Fitted to tests/realism/rotors_and_propellers.txt
+# Nobody has published how much fuel it takes at full power.
+REFVCRUS  325.1km/h   # 202 mph [1] page 2
+REFACRUS  1500ft      # the same
+REFTCRUS  0.384       # Fitted to tests/realism/rotors_and_propellers.txt
+REFVLAND  130km/h     # 75 to 80 mph over the runway at 5,544 lb, and more with the full tank here, by the root of the weight [3]
+REFAOALD  13.7deg     # Fitted to tests/realism/rotors_and_propellers.txt
+REFTHRLD  0.768       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAP  19.3deg     # Fitted to tests/realism/rotors_and_propellers.txt
+MXIPTAOA  22.3deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.188       # Fitted to tests/realism/rotors_and_propellers.txt
+CDBYFLAP  0.882       # Fitted to tests/realism/rotors_and_propellers.txt
+MXIPTROL  56deg       # the most it does, at 160 mph. The ailerons get heavy above that, and no key has it [5]
+MAXSPEED  621km/h     # 325 mph indicated, the limit in a dive [4]. That is Mach 0.51 at 10,000 ft where it was flown, here at REFACRUS. The engine alone is too weak for it
+# Nobody has published how far it rolls after a landing.
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [6]

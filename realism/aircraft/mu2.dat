@@ -1,0 +1,29 @@
+# Mitsubishi MU-2S, two engines TPE331-6-251M. Nobody has published enough about it, so these are numbers of the MU-2K, which is the same without the equipment for rescues. Numbers in brackets are these sources:
+#  [1] Jane's All the World's Aircraft 1977-78, MU-2K, https://archive.org/details/janes-all-the-worlds-aircraft-1977-78, page 133 (211 of the PDF)
+#  [2] Mitsubishi Heavy Industries America, MU-2 History, https://www.mhi.com/company/regions/amer/products/mu-2/history
+#  [3] Jane's All the World's Aircraft 1977-78, TPE331, https://archive.org/details/janes-all-the-worlds-aircraft-1977-78, page 808 (886 of the PDF)
+#  [4] Jane's All the World's Aircraft 1977-78, MU-2K, https://archive.org/details/janes-all-the-worlds-aircraft-1977-78, page 134 (212 of the PDF)
+#  [5] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#
+IDENTIFY "MU-2S"
+WEIGHCLN  2685kg      # empty, with its equipment [1]
+WEIGFUEL  1112kg      # 366 US gal [1] of 6.7 lb
+WINGAREA  16.55m^2    # [1]
+PROPELLR  1330HP      # two of 665 [2]
+PROPEFCY  0.802       # Fitted to tests/realism/rotors_and_propellers.txt
+PROPVMIN  49.5m/s     # Fitted to tests/realism/rotors_and_propellers.txt
+FUELMILI  0.105kg     # 0.626 lb/h for each horsepower [3]
+REFVCRUS  320kt       # [1]
+REFACRUS  15000ft     # the same
+REFTCRUS  0.95        # Fitted to tests/realism/rotors_and_propellers.txt
+REFVLAND  90.4kt      # No source has it. 1.3 times its stall, 71 kt at 3,960 kg and less with the weight here, by its root [1]
+REFAOALD  10.7deg     # Fitted to tests/realism/rotors_and_propellers.txt
+REFTHRLD  0.296       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAP  18.3deg     # Fitted to tests/realism/rotors_and_propellers.txt
+MXIPTAOA  21.3deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.781       # Fitted to tests/realism/rotors_and_propellers.txt
+CDBYFLAP  1.49        # Fitted to tests/realism/rotors_and_propellers.txt
+# Nobody has published how it rolls.
+MAXSPEED  342kt       # 250 kt indicated, the limit [1], at 20,000 ft where Mach is 0.55, here at REFACRUS. No source has a Mach number for it
+REFLNRWY  492m        # 455 m at 3,510 kg, and as much more here as the weight. That is from a height of 15 m, nobody has published only the run [4]
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [5]

@@ -1,0 +1,32 @@
+# Avro Lancaster I, four engines Merlin 24. Numbers in brackets are these sources:
+#  [1] Aircraft data sheet, Lancaster I and III, card 7 (Merlin 24 and 224), 12 February 1945, https://www.wwiiaircraftperformance.org/Lancaster/Lancaster_I_III_ADS.jpg
+#  [2] Pilot's Notes Lancaster, A.P. 2062A, May 1944, paragraph 50, copied at https://airpages.ru/eng/uk/lan_07.shtml
+#  [3] Aircraft data sheet, Lancaster I and III, card 7a (Merlin 22, 28 and 38), 12 February 1945, https://www.wwiiaircraftperformance.org/Lancaster/Lancaster_I_III_ADS-b.jpg
+#  [4] A&AEE, Lancaster I PD.435, July 1945, https://www.wwiiaircraftperformance.org/Lancaster/Lancaster_I_PD435_Performance.pdf
+#  [5] Pilot's Notes Lancaster, A.P. 2062A, May 1944, paragraph 39, copied at https://airpages.ru/eng/uk/lan_05.shtml
+#  [6] Pilot's Notes Lancaster, A.P. 2062A, May 1944, paragraph 46, copied at https://airpages.ru/eng/uk/lan_06.shtml
+#  [7] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#
+IDENTIFY "LANCASTER"
+WEIGHCLN  41000lb     # without fuel, oil and bombs [1]
+WEIGFUEL  15480lb     # 2,150 imp gal of 7.2 lb [1]
+WINGAREA  120.5m^2    # 1,297 sq ft [1]
+PROPELLR  6560HP      # four of 1,640 [1]
+PROPEFCY  0.668       # Fitted to tests/realism/rotors_and_propellers.txt
+PROPVMIN  31.7m/s     # Fitted to tests/realism/rotors_and_propellers.txt
+FUELMILI  0.51kg      # 500 imp gal/h of 7.2 lb with +14 lb/sq in [2], which are 1,460 hp in each of four Merlin 22 [3], for full power here
+REFVCRUS  392.7km/h   # 244 mph [4]
+REFACRUS  16600ft     # the same
+REFTCRUS  0.594       # Fitted to tests/realism/rotors_and_propellers.txt
+REFVLAND  179.4km/h   # 110 mph at 55,000 lb, and more with the full tanks here, by the root of the weight [5]
+REFAOALD  6.32deg     # Fitted to tests/realism/rotors_and_propellers.txt
+REFTHRLD  0.429       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAP  12.3deg     # Fitted to tests/realism/rotors_and_propellers.txt
+MXIPTAOA  15.3deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.448       # Fitted to tests/realism/rotors_and_propellers.txt
+CDBYFLAP  0.797       # Fitted to tests/realism/rotors_and_propellers.txt
+MANESPD1  50kt        # so that the elevator works below the stall, or it never gets out of one. Nobody has published a number
+# Nobody has published how it rolls.
+MAXSPEED  579.4km/h   # 360 mph, the limit in a dive. The engines alone are too weak for it [6]
+REFLNRWY  1347m       # 1,070 yd after it touched down with 90 to 100 mph [4], for the speed here, by its square
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [7]

@@ -1,0 +1,28 @@
+# Focke-Wulf Fw 190 A-8, engine BMW 801 D-2. Numbers in brackets are these sources:
+#  [1] Focke-Wulf sheet GL/C-E2 Nr. 7578/44, Fw 190 A-8, 1 November 1944, https://www.wwiiaircraftperformance.org/fw190/fw190-a8-glce2.jpg
+#  [2] NACA Report 868, figure 47, page 40 of the PDF, https://ntrs.nasa.gov/api/citations/19930090943/downloads/19930090943.pdf
+#  [3] US Army Air Forces memorandum Eng-47-1658-D, 6 December 1943, page 5, https://www.wwiiaircraftperformance.org/fw190/Fw_190_Eng-47-1658-D.pdf
+#  [4] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#
+IDENTIFY "FOCKE_WULF_FW190"
+WEIGHCLN  3875kg      # 4,365 kg with full tanks, less the fuel [1]
+WEIGFUEL  490kg       # 640 l [1]
+WINGAREA  18.3m^2     # [1]
+PROPELLR  1775HP      # 1,800 metric horsepower [1]
+PROPEFCY  0.72        # Fitted to tests/realism/rotors_and_propellers.txt
+PROPVMIN  57.3m/s     # Fitted to tests/realism/rotors_and_propellers.txt
+FUELMILI  0.152kg     # 367 kg/h with 1,210 metric horsepower, by the range at that power, for full power here [1]
+REFVCRUS  580km/h     # [1]
+REFACRUS  5500m       # the same
+REFTCRUS  0.71        # 1,210 metric horsepower [1]
+REFVLAND  181.7km/h   # 165 km/h at 3,600 kg, and more with the full tank here, by the root of the weight [1]
+REFAOALD  12.8deg     # Fitted to tests/realism/rotors_and_propellers.txt
+REFTHRLD  0.407       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAP  15.9deg     # Fitted to tests/realism/rotors_and_propellers.txt
+MXIPTAOA  18.9deg     # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.285       # Fitted to tests/realism/rotors_and_propellers.txt
+CDBYFLAP  0.8         # Fitted to tests/realism/rotors_and_propellers.txt
+MXIPTROL  162deg      # the most it does, at 255 mph indicated [2]
+MAXSPEED  750km/h     # 466 mph indicated, the limit in a dive at 10,000 ft. The engine alone is too weak for it [3]
+# Nobody has published how far it rolls after a landing.
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [4]

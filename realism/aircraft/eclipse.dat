@@ -1,0 +1,36 @@
+# Diamond DA20-C1 Eclipse, engine IO-240-B. Numbers in brackets are these sources:
+#  [1] Diamond DA20-C1 brochure 2022, page 4, https://www.diamondaircraft.com/fileadmin/diamondaircraft/documents/da20/Brochure_DA20-C1_2022_DIGITAL.pdf
+#  [2] Diamond DA20-C1 Flight Manual, Doc. DA202-C1, revision 23, page 1-5 (17 of the PDF), https://www.keilir.net/static/files/Flugakademian/Diamond/DA20_C1_AFM_incl_R23.pdf
+#  [3] Diamond DA20-C1 Flight Manual, Doc. DA202-C1, revision 23, page 1-4 (16 of the PDF), https://www.keilir.net/static/files/Flugakademian/Diamond/DA20_C1_AFM_incl_R23.pdf
+#  [4] Diamond DA20-C1 Flight Manual, Doc. DA202-C1, revision 23, page 5-17 (99 of the PDF), https://www.keilir.net/static/files/Flugakademian/Diamond/DA20_C1_AFM_incl_R23.pdf
+#  [5] Diamond DA20-C1 Flight Manual, Doc. DA202-C1, revision 23, page 4-2 (64 of the PDF), https://www.keilir.net/static/files/Flugakademian/Diamond/DA20_C1_AFM_incl_R23.pdf
+#  [6] Diamond DA20-C1 Flight Manual, Doc. DA202-C1, revision 23, page 5-3 (85 of the PDF), https://www.keilir.net/static/files/Flugakademian/Diamond/DA20_C1_AFM_incl_R23.pdf
+#  [7] Diamond DA20-C1 Flight Manual, Doc. DA202-C1, revision 23, page 2-2 (27 of the PDF), https://www.keilir.net/static/files/Flugakademian/Diamond/DA20_C1_AFM_incl_R23.pdf
+#  [8] Diamond DA20-C1 Flight Manual, Doc. DA202-C1, revision 23, page 5-20 (102 of the PDF), https://www.keilir.net/static/files/Flugakademian/Diamond/DA20_C1_AFM_incl_R23.pdf
+#  [9] NACA Report 583, The Rolling Friction of Several Airplane Wheels and Tires, 1937, page 8, https://ntrs.nasa.gov/citations/19930091658
+#  [10] D. Lednicer, The Incomplete Guide to Airfoil Usage, https://m-selig.ae.illinois.edu/ads/aircraft.html
+#  [11] NACA Technical Note 412, The Aerodynamic Characteristics of Airfoils at Negative Angles of Attack, 1932, figure 16, https://ntrs.nasa.gov/citations/19930081187
+#
+IDENTIFY "DIAMOND_ECLIPSE"
+WEIGHCLN  1180lb      # empty [1]
+WEIGFUEL  147lb       # 24.5 US gal of 6 lb [2]
+WINGAREA  11.61m^2    # 125 sq ft [3]
+PROPELLR  125HP       # [2]
+PROPEFCY  0.582       # Fitted to tests/realism/rotors_and_propellers.txt
+PROPVMIN  83.5kt      # Fitted to tests/realism/rotors_and_propellers.txt
+FUELMILI  0.0079kg    # 8.7 US gal/h of 6 lb with 83% of the power, for full power here [4]
+REFVCRUS  126kt       # [4]
+REFACRUS  6000ft      # [4]
+REFTCRUS  0.874       # Fitted to tests/realism/rotors_and_propellers.txt
+REFVLAND  50.7kt      # 52 kt indicated at 1,653 lb [5], which are 56.6 kt [6], for the weight here
+REFAOALD  8.17deg     # Fitted to tests/realism/rotors_and_propellers.txt
+REFTHRLD  0.328       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAP  13deg       # Fitted to tests/realism/rotors_and_propellers.txt
+CRITAOAM  -11.8deg    # 0.77 times as far from the angle without lift as CRITAOAP, as other wings in the wind tunnel [11]. Nobody has measured that of its FX 63-137 [10]
+MXIPTAOA  16deg       # 3 degrees above CRITAOAP as in the original file. A key pulls the whole stick, and deep in a stall nobody gets off the runway
+CLBYFLAP  0.478       # Fitted to tests/realism/rotors_and_propellers.txt
+CDBYFLAP  0.857       # Fitted to tests/realism/rotors_and_propellers.txt
+# Nobody has published how it rolls.
+MAXSPEED  164kt       # never exceed. The engine alone is too weak for it [7]
+REFLNRWY  466ft       # 581 ft at 1,653 lb, and as much less here as the weight [8]
+TIREFRIC  0.035       # 0.009 to 0.035 on concrete [9]

@@ -1,0 +1,120 @@
+# What the propeller types can do that are neither in first.txt nor airliners. The helicopters are in helicopters.txt. Sources:
+#  [1] TAIC 102D, Zeke 52, March 1945, https://www.wwiiaircraftperformance.org/japan/Zeke-52-TAIC-102D.pdf
+#  [2] TAIC Report 17 / PTR-1111, November 1944, https://www.wwiiaircraftperformance.org/japan/ptr-1111.pdf
+#  [3] Memorandum Report on Zeke 52, 13 March 1946, https://www.wwiiaircraftperformance.org/japan/Zeke_52_Pilots_Comments.pdf
+#  [4] TAIC Report 38, Zeke 52, April 1945, https://www.wwiiaircraftperformance.org/japan/zeke52-taic38.pdf
+#  [5] NACA Report 868, figure 47, page 40 of the PDF, https://ntrs.nasa.gov/api/citations/19930090943/downloads/19930090943.pdf
+#  [6] Focke-Wulf sheet GL/C-E2 Nr. 7578/44, Fw 190 A-8, 1 November 1944, https://www.wwiiaircraftperformance.org/fw190/fw190-a8-glce2.jpg
+#  [7] Focke-Wulf, Leistungsdaten, 1 October 1944, https://www.wwiiaircraftperformance.org/fw190/leistungsdaten-1-10-44.jpg
+#  [8] Flight report Nr. 1 of Fw 190 A-8 733705, 23 October 1944, https://www.wwiiaircraftperformance.org/fw190/fw190a8-733705-1.html
+#  [9] NACA Memorandum Report, April 1942, Measurements of the Flying Qualities of a Hawker Hurricane Airplane, https://ntrs.nasa.gov/api/citations/19930092603/downloads/19930092603.pdf
+#  [10] A&AEE report, Hurricane IIB Z.3564, October 1941, https://www.wwiiaircraftperformance.org/hurricane/z3564.html
+#  [11] US Army Air Corps, Hurricane Z-2974, September 1941, https://www.wwiiaircraftperformance.org/hurricane/Hurricane_II_Z-2974_Level.pdf
+#  [12] Wikipedia, Mitsubishi G4M, Specifications (G4M1 Model 11), from Francillon, Japanese Aircraft of the Pacific War, 1979, and Aoki 1972, https://en.wikipedia.org/wiki/Mitsubishi_G4M
+#  [13] Polish Wikipedia, Mitsubishi G4M, table of the versions, column G4M1 Model 11, from K. Zalewski, Mitsubishi G4M (Betty), Lotnictwo, February 2012, pages 86 to 98, https://pl.wikipedia.org/wiki/Mitsubishi_G4M
+#  [14] Russian Wikipedia, Mitsubishi G4M, table of the versions, column Kasei 11, https://ru.wikipedia.org/wiki/Mitsubishi_G4M
+#  [15] USAF Characteristics Summary B-29, 9 March 1949, https://archive.org/details/B29SuperfortressCS9March1949
+#  [16] Pilots' and Flight Engineers' Training Manual for the Superfortress B-29, https://archive.org/details/TrainingManualSuperfortressB-29
+#  [17] Boeing B-29 Flight and Operational Manual, https://archive.org/details/Flight-And-Operational-Manual-For-The-Boeing-B-29-Bomber_202412
+#  [18] A&AEE, Lancaster III, 31 March 1944, https://www.wwiiaircraftperformance.org/Lancaster/Lancaster_III_Performance.pdf
+#  [19] Aircraft data sheet, Lancaster I and III, card 7 (Merlin 24 and 224), 12 February 1945, https://www.wwiiaircraftperformance.org/Lancaster/Lancaster_I_III_ADS.jpg
+#  [20] Aircraft data sheet, Lancaster I and III, card 7a (Merlin 22, 28 and 38), 12 February 1945, https://www.wwiiaircraftperformance.org/Lancaster/Lancaster_I_III_ADS-b.jpg
+#  [21] A&AEE, Lancaster I HK.541, https://www.wwiiaircraftperformance.org/Lancaster/Lancaster_I_HK541_Overload_trials.pdf
+#  [22] A&AEE, Lancaster I PD.435, July 1945, https://www.wwiiaircraftperformance.org/Lancaster/Lancaster_I_PD435_Performance.pdf
+#  [23] Piper PA-28-181 Cherokee Archer II, Pilot's Operating Handbook, Report VB-790, https://longislandaviators.com/wp-content/uploads/2019/02/PA-28-181-POH-N727AC.pdf
+#  [24] Diamond DA20-C1 Flight Manual, Doc. DA202-C1, revision 23, https://www.keilir.net/static/files/Flugakademian/Diamond/DA20_C1_AFM_incl_R23.pdf
+#  [25] Jane's All the World's Aircraft 1977-78, MU-2K, https://archive.org/details/janes-all-the-worlds-aircraft-1977-78
+# Indicated speeds are taken as true ones at the sea. "info fuel" is where one consumption for each kind of engine misses the fuel of the cruise by more than 10%.
+
+TYPE a6m5 "A6M5_ZERO"
+stall     5544lb    0ft      -      clean                    74mph      # indicated. [3]
+stall     5544lb    0ft      -      landing                  68mph      # indicated. [3]
+top       6026lb    0ft      -      clean                    295mph     # [1] page 1
+top       6094lb    18000ft  -      clean                    335mph     # measured. [2] pdf pages 2 to 7
+top       6026lb    22000ft  -      clean                    340mph     # measured. 358 mph on the same sheet are calculated. [1] page 1
+climb     6026lb    0ft      -      clean                    3140fpm    # [1] page 1
+run       6026lb    0ft      -      power=0.926              975ft      # 1,120 of 1,210 hp, the source doesn't say anything about flaps. [1] page 1
+run       5860lb    0ft      -      power=0.926              800ft      # "approximately", the same. [4] page 7
+info climb 5860lb   10000ft  -      clean                    2500fpm    # "very inconclusive", the engine ran rough. [4] page 2
+info climb 5860lb   25000ft  -      clean                    1100fpm    # the same. [4] page 2
+roll      6026lb    10000ft  232.7mph clean                  54dps      # 200 mph indicated. "Japanese Zero", without its version and weight. [5]
+# Its ailerons get heavy above that, and no key has it. MXIPTROL is what it rolls at best.
+info roll 6026lb    10000ft  186.2mph clean                  56dps      # 160 mph indicated, the same. [5]
+info roll 6026lb    10000ft  349.1mph clean                  42dps      # 300 mph indicated, the same. [5]
+
+TYPE fw190 "FOCKE_WULF_FW190"
+top       4365kg    0m       -      clean                    555km/h    # [6]
+top       4365kg    0m       -      power=0.867              535km/h    # 1,560 of 1,800 metric horsepower. [6]
+top       4365kg    6200m    -      clean                    645km/h    # [6]
+climb     4365kg    0m       -      power=0.867              14.4m/s    # 1,560 of 1,800 metric horsepower. [6]
+run       4300kg    0m       -      clean                    430m       # on concrete. The sources don't say anything about flaps. [7]
+info run  4365kg    0m       -      clean                    350m       # contradicts the other one, which says what the ground is. [6]
+info stall 4365kg   0m       -      clean                    195km/h    # indicated. The source has no weight. [8]
+info stall 4365kg   0m       -      landing                  172km/h    # the same. [8]
+# Its ailerons get heavy above 255 mph indicated, and no key has that. MXIPTROL is what it rolls at best.
+info roll 4365kg    10000ft  232.7mph clean                  136dps     # 200 mph indicated, 50 lb on the stick. The weight is not given. [5]
+info roll 4365kg    10000ft  296.7mph clean                  162dps     # 255 mph indicated, 50 lb on the stick. The weight is not given. [5]
+info roll 4365kg    10000ft  407.3mph clean                  93dps      # 350 mph indicated, 50 lb on the stick. The weight is not given. [5]
+
+TYPE hurricane "HURRICANE"
+stall     7014lb    0ft      -      clean                    89.5mph    # [9] page 17
+stall     7014lb    0ft      -      landing                  72.6mph    # [9] page 17
+top       7397lb    20800ft  -      clean                    330mph     # [10]
+top       6848lb    5000ft   -      clean                    284mph     # [11] page 1
+climb     7397lb    0ft      142mph power=0.965              2710fpm    # 1,255 of 1,300 hp [9] page 1. [10]
+run       7397lb    0ft      -      flap=0.44                705ft      # 35 of 80 degrees of flaps [9] page 2. [10]
+run       7397lb    0ft      -      flap=0.06                840ft      # 5 of 80 degrees of flaps [9] page 2. [10]
+roll      7014lb    0ft      190mph clean                    63dps      # 40 lb on the stick. [9] page 10
+info fuel 6848lb    15000ft  288.5mph clean                  460lb/h    # 77 US gal/h of 6 lb. [11] page 2
+
+TYPE g4m "G4M_TYPE1BOMBER"
+top       9500kg    4200m    -      power=0.876              428km/h    # 1,340 of 1,530 hp at 4,000 m. [12] and [13]
+climb     9500kg    0m       -      clean                    1805fpm    # [12]
+climb     9500kg    2500m    -      power=0.92               1543fpm    # mean up to 5,000 m, that it needs 10 minutes and 38 seconds for [13]. 1,410 of 1,530 hp at 2,000 m [12]
+info climb 9500kg   3500m    -      power=0.876              1276fpm    # mean up to 7,000 m, that it needs 18 minutes for. Its engines are weaker above 5,000 m. [14]
+info stall 9500kg   0m       -      landing                  120km/h    # the source has neither weight nor flaps. It lands with 128 km/h [13]. [12]
+# No source has its run to take off, only that of the G4M2 with other engines.
+
+TYPE b29 "B-29_SUPERFORTRESS"
+stall     140000lb  0ft      -      landing                  103kt      # [15] pdf page 2
+stall     100000lb  0ft      -      clean                    123mph     # indicated. [16] page 47
+top       100000lb  31400ft  -      clean                    353kt      # [15] pdf page 2
+top       100000lb  25000ft  -      clean                    331kt      # [15] pdf page 2
+climb     100000lb  0ft      -      clean                    1730fpm    # [15] pdf page 2
+climb     140000lb  0ft      -      power=0.8                500fpm     # 2,000 of 2,500 hp. [15] pdf page 2
+info climb 100000lb 35000ft  -      clean                    500fpm     # above 31,400 ft nobody has published its power. [15] pdf page 2
+run       140000lb  0ft      -      power=0.88,flap=0.56     4130ft     # 2,200 of 2,500 hp [15] pdf page 1, 25 of 45 degrees of flaps [17]. [15] pdf page 2
+
+TYPE lancaster "LANCASTER"
+stall     60000lb   0ft      -      clean                    111mph     # indicated. [18] page 4
+stall     60000lb   0ft      -      landing                  95mph      # indicated. [18] page 4
+top       64500lb   4000ft   -      clean                    278mph     # [19]
+top       64500lb   11500ft  -      clean                    287mph     # [19]
+top       64500lb   11000ft  -      power=0.875              281mph     # Merlin 22 with 1,435 hp, of 1,640 here. [20]
+climb     61500lb   9000ft   -      power=0.765              830fpm     # 2,850 rpm and +9 lb/sq in, for which a Merlin XX has 1,255 hp at 10,000 ft [9] page 1, of 1,640 here. [18] page 4
+run       72000lb   0ft      -      flap=0.35                3240ft     # 1,080 yd in standard air with 20 degrees of flaps, taken as about a third of all, which no source says. [22] pages 4 and 6
+info run  66500lb   0ft      -      flap=0.35                2580ft     # 860 yd, but in air that is 26 degrees warmer, and pulled off as soon as it flies. The same flaps. [21] page 14
+
+TYPE archer "PIPER_ARCHER(WASHIN-AIR_MARKING)"
+stall     2550lb    0ft      -      clean                    59kt       # [23] page 5-12 (pdf page 68)
+stall     2550lb    0ft      -      landing                  53.5kt     # [23] page 5-12 (pdf page 68)
+top       2550lb    0ft      -      clean                    127.5kt    # [23] page 5-21 (pdf page 77)
+climb     2550lb    0ft      76kt   clean                    735fpm     # [23] page 5-17 (pdf page 73)
+climb     2550lb    13650ft  -      clean                    100fpm     # [23] page 5-17 (pdf page 73)
+run       2550lb    0ft      -      clean                    1000ft     # [23] page 5-15 (pdf page 71)
+run       2550lb    0ft      -      flap=0.625               870ft      # 25 of 40 degrees of flaps. [23] page 5-16 (pdf page 72)
+
+TYPE eclipse "DIAMOND_ECLIPSE"
+stall     1653lb    0ft      -      clean                    52kt       # [24] page 5-6 (pdf page 88)
+stall     1653lb    0ft      -      landing                  44kt       # [24] page 5-6 (pdf page 88)
+top       1653lb    0ft      -      clean                    129.5kt    # [24] page 5-15 (pdf page 97)
+top       1653lb    6000ft   -      clean                    126kt      # [24] page 5-17 (pdf page 99)
+climb     1653lb    0ft      79kt   clean                    950fpm     # 75 kt indicated, page 5-3. [24] page 5-11 (pdf page 93)
+run       1653lb    0ft      -      flap=0.33                1120ft     # 15 of 45 degrees of flaps. [24] page 5-9 (pdf page 91)
+
+TYPE mu2 "MU-2S"
+stall     3960kg    0ft      -      clean                    95kt       # [25] page 133 (pdf page 211)
+stall     3960kg    0ft      -      landing                  71kt       # [25] page 133 (pdf page 211)
+top       3960kg    15000ft  -      clean                    320kt      # [25] page 133 (pdf page 211)
+climb     3960kg    0ft      -      clean                    3100fpm    # [25] page 133 (pdf page 211)
+info run  4500kg    0ft      -      takeoff                  520m       # until it is 15 m high, not only the run. [25] page 134 (pdf page 212)
