@@ -201,7 +201,7 @@ TEST_SUITE_TWICE(test_physics_coefficients) {
 
 // it flies by the default coefficients then
 TEST_SUITE_TWICE(test_physics_absurd_reference_values) {
-	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_physics_{}", (long) time_now_millis());
+	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_physics_{}", test_unique_number());
 	std::filesystem::create_directories(dir);
 	mu_defer(std::filesystem::remove_all(dir));
 	const auto file = (dir / "a.dat").string();

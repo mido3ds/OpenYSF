@@ -94,7 +94,7 @@ void pilot_command(Aircraft& self, const PilotOrder& order) {
 
 void pilot_disengage(Aircraft& self) {
 	auto& controls = self.controls;
-	controls.trim = clamp(controls.trim + controls.elevator, -1.0f, 1.0f);
+	controls.trim = self.rotor.exists ? 0 : clamp(controls.trim + controls.elevator, -1.0f, 1.0f); // a helicopter stops by itself
 	controls.elevator = controls.aileron = controls.rudder = 0;
 	self.weapons.wanted_target = 0; // who flies now chooses by himself
 	self.pilot = pilot_new({});
@@ -104,14 +104,13 @@ mu::StrView pilot_why_not(const World& world, const Aircraft& self, PilotTask ta
 	if (self.damage.destroyed) {
 		return "destroyed";
 	}
-	// shortcut: only wings, change it when a pilot can fly with a rotor
-	if (self.maneuver.pitch_input_max <= 0 || self.cl_consts.slope <= 0) {
+	if (!self.rotor.exists && (self.maneuver.pitch_input_max <= 0 || self.cl_consts.slope <= 0)) {
 		return "no wings";
 	}
 	if (task == PilotTask::LAND) {
 		Runway runway;
-		if (!pilot_find_base(world, self, true, runway)) {
-			return "no ILS and long runway";
+		if (!pilot_find_base(world, self, !self.rotor.exists, runway)) {
+			return self.rotor.exists ? "no place to land" : "no ILS and long runway";
 		}
 		if (glm::length(world.wind) > AUTOLAND_WIND_MAX) {
 			return "too much wind";
@@ -130,7 +129,7 @@ bool pilot_find_base(const World& world, const Aircraft& self, bool for_autopilo
 		return true;
 	}
 	const auto can_stop = [&self](const GroundObj& ship, const Runway& deck) {
-		if (self.hook != glm::vec3{} && !ship.carrier.wires.vertices.empty()) {
+		if (self.rotor.exists || (self.hook != glm::vec3{} && !ship.carrier.wires.vertices.empty())) {
 			return true;
 		}
 		float speed = 0;
@@ -252,8 +251,7 @@ static ObjectId _formation_leader(const World& world, const Aircraft& self) {
 	return leader->id;
 }
 
-// Go over or under who comes too near. by_plan: id of one that it wants to be near
-static void _avoid_aircraft(const World& world, int index, Course& course, ObjectId by_plan) {
+void pilot_avoid_aircraft(const World& world, int index, Course& course, ObjectId by_plan) {
 	const auto& self = world.aircrafts[index];
 	for (int i = 0; i < (int) world.aircrafts.size(); i++) {
 		const auto& other = world.aircrafts[i];
@@ -285,7 +283,7 @@ static void _avoid_aircraft(const World& world, int index, Course& course, Objec
 
 void pilot_follow_safely(World& world, int index, const FlightState& state, Course course, float terrain_margin, ObjectId by_plan) {
 	auto& self = world.aircrafts[index];
-	_avoid_aircraft(world, index, course, by_plan);
+	pilot_avoid_aircraft(world, index, course, by_plan);
 	pilot_avoid_terrain(world, self, state, course, terrain_margin);
 	pilot_follow(self, state, course);
 }
@@ -322,10 +320,6 @@ const AirRoute* pilot_air_route(const World& world, const Pilot& self) {
 	return nullptr;
 }
 
-static bool _is_place_to_land(const AirRoute::Point& point) {
-	return point.kind == AirRoute::Point::Kind::AIRPORT || point.kind == AirRoute::Point::Kind::CARRIER;
-}
-
 void pilot_route_advance(const World& world, Aircraft& self) {
 	const auto* route = pilot_air_route(world, self.pilot);
 	if (route) {
@@ -333,10 +327,30 @@ void pilot_route_advance(const World& world, Aircraft& self) {
 	}
 }
 
+bool pilot_route_begin(const World& world, Aircraft& self) {
+	const auto* route = pilot_air_route(world, self.pilot);
+	if (!route) {
+		return false;
+	}
+	float nearest = INFINITY;
+	for (int i = 0; i < (int) route->points.size(); i++) {
+		glm::vec3 pos;
+		if (airport_place_find(world, route->points[i].label, pos) && glm::distance(pos, self.translation) < nearest) {
+			nearest = glm::distance(pos, self.translation);
+			self.pilot.route_next = i;
+		}
+	}
+	pilot_route_advance(world, self);
+	return true;
+}
+
 // the best runway of an airport, or the deck of a ship
-static bool _route_runway(const World& world, int index, const AirRoute::Point& point, Runway& out) {
+bool pilot_route_runway(const World& world, int index, const AirRoute::Point& point, Runway& out) {
 	if (point.kind == AirRoute::Point::Kind::CARRIER) {
 		return runway_find(world, point.label, out);
+	}
+	if (point.kind != AirRoute::Point::Kind::AIRPORT) {
+		return false;
 	}
 	float best = INFINITY;
 	for (const auto& name : point.ils) {
@@ -378,7 +392,7 @@ static void _fly_route(World& world, int index, const FlightState& state) {
 	constexpr float SPEED_MAX = 129;
 	const float speed = std::max(std::min(pilot.cruise_speed, SPEED_MAX) * std::sqrt(air_density_at(0) / state.air_density), 1.5f * state.stall_speed);
 	pilot.speed = speed;
-	if (Runway runway; _is_place_to_land(point) && distance < point.approach_distance + 20000 && _route_runway(world, index, point, runway)) {
+	if (Runway runway; distance < point.approach_distance + 20000 && pilot_route_runway(world, index, point, runway)) {
 		pilot.runway = runway;
 		pilot_begin_approach(world, index, state, point.approach_distance);
 		return;
@@ -478,10 +492,6 @@ void pilot_return_to_base(World& world, int index) {
 static void _fly(World& world, int index, const FlightState& state) {
 	auto& self = world.aircrafts[index];
 	auto& pilot = self.pilot;
-	if (_has_to_return(world, index)) {
-		pilot_return_to_base(world, index);
-	}
-
 	const float speed_min = 1.25f * state.stall_speed;
 	const float speed = std::max(pilot.speed, speed_min);
 	switch (pilot.order.task) {
@@ -602,7 +612,13 @@ namespace sys {
 			if ((i != player || pilot.order.task >= PilotTask::DOGFIGHT) && !self.is_traffic) {
 				pilot_dispense_flares(world, i);
 			}
-			if (pilot.phase == PilotPhase::FLY && !aircraft_on_ground(self)) {
+			const bool flies = pilot.phase == PilotPhase::FLY && !aircraft_on_ground(self);
+			if (flies && _has_to_return(world, i)) {
+				pilot_return_to_base(world, i);
+			}
+			if (self.rotor.exists) {
+				pilot_fly_helicopter(world, i, state);
+			} else if (flies) {
 				_fly(world, i, state);
 			} else {
 				pilot_use_runway(world, i, state);

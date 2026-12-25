@@ -279,8 +279,10 @@ They ask the flight model what an aircraft can do (`aircraft_stall_speed()`, `ai
   ground each half second of their way, because a ridge fits between 2 and 4 seconds. A wingman who follows his leader in a dive pulls up by himself.
 - In a race they fly at least 1.7 times as fast as they stall. Around a gate they bank as steeply as 2.2 g need, and they never take more than 80% of what the wings give. Slower, as the lower levels of opponents were made to fly, an A-10, an A-6
   or a HAWK made wide turns, missed gates and hit the hills.
-- Two that turn equally well turn back to each other in the same time, meet head-on and do that again until the fuel is gone. So after a minute who is higher passes 1.5 radii of his circle beside the other one, and turns in
-  2 radii before him. Of 640 duels of 10 pairs 55 have no winner after 10 minutes and 8 end with both dead, without this it was 83 and 45. If he does so from the first pass on it's 15 of 320, but then a MIG-23 beats an F-15C.
+- They keep the gun on an enemy who turns: they know how both of them accelerate and where the lead will be when the wings have followed. Without that they flew behind each other until the fuel was gone. Of 704 duels of 11 pairs
+  with only guns 2 have no winner after 10 minutes and 22 end with both dead, most of these touch each other. Before it was 53 and 8 of 352.
+- Head-on they don't aim that well in the first two minutes, because who hits first there is only luck: with it a pilot with 76% of the skill won 15 of 48 duels against one with all of it, without it 5.
+- Who is faster than his engine can hold climbs a little instead of flying straight on, 1 m below the height that the ground ahead asks for, until his fuel is gone.
 - Who fights near a mountain has to know how wide his circle is. The wings also carry him in it, so of 1.3 g only 0.8 turn him.
 - They look for a runway that is long enough to take off from. They know that the flaps come out for that, and that drag takes a part of the thrust, which is most of it in a weak propeller aircraft.
   A CONCORDE isn't a Harrier for them, though its nose has the key of a nozzle. On a runway that is just as long as they want all 83 that they fly are in the air before its end, an ARCHER with 112 m left and all others with more.
@@ -363,8 +365,7 @@ All of this is measured. What is off by more than 10% is printed by `test_assets
 - **Limiters**: who pulls an A320 or a B-2 up until it hardly flies falls through its limit for up to 9 seconds. The NTSB says of the A320 (AAR-10/03, page 12) that it can't be stalled.
 - **Helicopters**: an AH-64 climbs 9% slower than its manual says and hovers up to 9% higher. One wants more power and the other less. The rotor of its model is 14% too small, which `PROPEFCY` makes up for. No blade stalls in thin air,
   so AH-1, AH-64 and UH-60 with the weights of the tests still climb 100 ft/min at 20,000 to 23,000 ft, and light ones get to 8 km and more. We have a source only for the V-107.
-- **Duels without a winner**: an F-104 flies wide circles at 300 m/s around a MIG-21 that is half as fast, and neither stays behind the other: 55 of 64 duels with guns have no winner after 10 minutes. With the switch off all have one.
-  A-10 and SU-25 are equal, slow and near the ground, 35 of their 64 duels have no winner. With the switch off it's 14 of 32.
+- **Duels without a winner**: two bad pilots (about half of the skill) of the same type still turn around each other until the fuel is gone.
 - **Races**: the smallest circle of an aircraft grows with its stall speed, so some don't get around the gates as with the wings of their original files, and fly away from a gate first that lies inside of their circle. In 8 minutes at RACING_VALLEY
   computers pass 21 gates with the switch off and 20 to 22 of most types with it on, but 19 of an F-4E, 16 of an A-6 or a HAWK, 15 of an SU-24, 12 of a TORNADO and 10 of an F-104. B747, B767, B777, A300 and B-52 touch each other on the way to the first gate, because all
   begin side by side, and a B-52 does that with the switch off too. Who stalls above 76 m/s with the flaps in flies at the same speed on all levels, because 1.7 times that is more than the highest one asks for.

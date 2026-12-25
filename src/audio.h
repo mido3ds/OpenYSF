@@ -47,6 +47,7 @@ struct AudioVoice {
 	uint64_t key;   // AudioLoop::key, 0 if nobody updates it
 	double pos;     // in samples
 	glm::vec2 gains; // left and right, that it had last
+	uint32_t serial; // what page.js knows it by, 0 if it doesn't yet
 };
 
 // a sound that goes on as long as it's in the list that audio_loops_set() gets
@@ -73,9 +74,13 @@ struct AudioMixer {
 void audio_mix(AudioMixer& self, float* out, int frames);
 
 // SDL calls audio_mix() in its own thread, with the lock of the stream. All functions below take that lock too.
+// A page has no such thread for us. There the browser adds up the voices in its own, see sound_update() of page.js, and audio_mix() is
+// only for tests.
 struct AudioDevice {
 	SDL_AudioStream* stream; // null if there is no device, everything else works the same but silently
 	AudioMixer mixer;
+	bool is_on_page;
+	uint32_t last_serial;
 };
 
 void audio_device_init(AudioDevice* self);
@@ -89,6 +94,9 @@ void audio_device_loops_set(AudioDevice& self, const mu::Vec<AudioLoop>& loops);
 
 void audio_device_listener_set(AudioDevice& self, const AudioListener& listener);
 void audio_device_volume_set(AudioDevice& self, float volume);
+
+// Tells the browser what has changed in the `seconds` since the last call, once for each picture. Does nothing elsewhere.
+void audio_device_update(AudioDevice& self, float seconds);
 
 bool audio_device_is_playing(const AudioDevice& self, const AudioBuffer& audio);
 

@@ -35,8 +35,7 @@ build*
 .vscode
 .worktrees
 
-assets/*
-!assets/fonts
+/assets/
 
 open-ysf-imgui.ini
 docs/superpowers/

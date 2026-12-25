@@ -18,7 +18,8 @@
 struct World;
 
 // Every flight is recorded in memory from when its scenery is loaded, and replay_start() shows it again from the beginning.
-// Nothing is simulated meanwhile, and replay_stop() goes on with the flight where it was.
+// Nothing is simulated meanwhile, and replay_stop() goes on with the flight where it was. replay_save() makes a file of the recording,
+// and replay_open() shows one, with no flight to go on with.
 
 constexpr int REPLAY_STEPS = 3; // simulation steps from one frame of the recording to the next, 0.05 s as the manual says
 
@@ -122,6 +123,7 @@ struct Replay {
 	int speed;                 // 1 -> as it was, 0 -> pause, negative -> backwards
 	ObjectId viewed;           // chosen by replay_next_aircraft(), 0 -> the player
 	mu::Vec<ObjectId> added;   // aircraft and ground objects that weren't there anymore
+	bool is_of_file;           // by replay_open(). Of AircraftWeapons in `loads` only what changes in a flight is there until replay_start()
 
 	// how it goes on after the replay
 	struct {
@@ -143,8 +145,13 @@ enum class ReplayCommand { PLAY, PAUSE, REWIND, FAST_REWIND, FAST_FORWARD, VERY_
 // others don't wait.
 bool replay_start(World& world);
 
-// Go on with the flight.
+// Go on with the flight. After replay_open() there is only an empty field.
 void replay_stop(World& world);
+
+// replay_file.cpp: both return what went wrong, or an empty string
+constexpr mu::StrView REPLAY_EXTENSION = ".replay";
+mu::Str replay_save(const World& world, mu::StrView path); // all that was recorded of this flight
+mu::Str replay_open(World& world, mu::StrView path);       // ends the flight, and shows the one of the file
 
 void replay_command(World& world, ReplayCommand command);
 

@@ -1,5 +1,7 @@
 #include "world.h"
 
+#include <filesystem>
+
 #include "shell_hooks.h"
 
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
@@ -33,9 +35,14 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 	return error;
 }
 
-mu::Str hook_flight_open(World& world, mu::StrView yfs_path) {
+mu::Str hook_flight_open(World& world, mu::StrView path) {
+	if (SDL_strcasecmp(std::filesystem::path(path).extension().string().c_str(), REPLAY_EXTENSION.data()) == 0) {
+		const auto error = replay_open(world, path);
+		world.camera.mode = CameraMode::Chase; // one sees more of it than from the cockpit
+		return error;
+	}
 	Mission mission;
-	if (!mission_from_yfs_file(yfs_path, mission) || mission.scenery.empty()) {
+	if (!mission_from_yfs_file(path, mission) || mission.scenery.empty()) {
 		return "This file is no flight";
 	}
 	if (!mission_start(world, mission)) {
@@ -60,6 +67,10 @@ mu::Str hook_flight_save(World& world, mu::StrView yfs_path) {
 
 mu::Str hook_replay_begin(World& world) {
 	return replay_start(world) ? "" : world.network.role != NetRole::NONE ? "The others don't wait for a replay" : "There is no recording of this flight";
+}
+
+mu::Str hook_replay_save(const World& world, mu::StrView path) {
+	return replay_save(world, path);
 }
 
 void hook_flight_end(World& world) {

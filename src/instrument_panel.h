@@ -6,6 +6,7 @@
 
 #include "dat.h"
 #include "instruments.h"
+#include "model.h"
 
 struct HudPen;
 
@@ -45,6 +46,8 @@ struct InstrumentPanel {
 	float speed_flaps, speed_normal, speed_never, speed_range;
 	float speed_arc = RADIANS_MAX * 300 / 360; // of the whole scale
 	bool shows_mach;
+
+	Mesh board; // behind the gauges, y is down. Empty if the cockpit has one. Set by instrument_panel_board_load()
 };
 
 // Reads .ist files. What it doesn't understand is skipped with a warning.
@@ -53,8 +56,12 @@ InstrumentPanel instrument_panel_from_str(mu::StrView str, mu::StrView file_path
 // The panel that INSTPANL and the ISPNL* keys describe, it doesn't exist without INSTPANL
 InstrumentPanel instrument_panel_from_dat(const DATMap& dat);
 
+// For who has no cockpit model, and for panels that cover the picture, which no cockpit has a board for.
+void instrument_panel_board_load(InstrumentPanel& self, const Model& cockpit);
+
 bool instrument_panel_has(const InstrumentPanel& self, GaugeKind kind);
 
+void instrument_panel_board_prepare_render(World& world); // of the player, where instrument_panel_draw() is called too
 void instrument_panel_draw(World& world, const Aircraft& aircraft, const FlightData& data, float alpha);
 
 // what the HUD has too

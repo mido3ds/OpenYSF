@@ -1,5 +1,6 @@
 """The game on a page, as it is in a browser build."""
 import gzip
+import json
 import os
 import re
 import shutil
@@ -99,11 +100,42 @@ class TestWeb(unittest.TestCase):
                 return gl.getParameter(extension.PROVOKING_VERTEX_WEBGL) === extension.FIRST_VERTEX_CONVENTION_WEBGL;
             })()"""))
 
-    def test_sound_survives_a_slow_frame(self):
-        with harness.fixture_game(headless=False) as game:  # who draws also mixes the sound
-            seconds = game.script("Module.SDL3.audio_playback.scriptProcessorNode.bufferSize / Module.SDL3.audioContext.sampleRate")
-            self.assertGreater(seconds, 0.08)
-            self.assertLess(seconds, 0.2, "one hears that it comes too late")
+    def test_sound(self):
+        with harness.fixture_game(headless=False) as game:
+            game.command("spawn", "TEST_PLANE")
+            game.step(5)
+            self.assertGreater(game.script("Module.sound().voices.size"), 0, "the engine")
+            game.script("(() => { globalThis.heard = new AnalyserNode(Module.sound().context); Module.sound().volume.connect(heard); return 0; })()")
+            loudness = "(() => { const all = new Float32Array(2048); heard.getFloatTimeDomainData(all); return Math.hypot(...all) / Math.sqrt(2048); })()"
+            time.sleep(0.5)
+            loud = game.script(loudness)
+            self.assertGreater(loud, 0.01)
+            self.assertLess(loud, 0.5)
+
+            # it comes at once, and goes on while the page does something else
+            game.menu("open", "pause")
+            game.step()
+            time.sleep(0.5)
+            self.assertLess(game.script(loudness), 0.001, "nothing is heard in a pause")
+            game.menu("press", "Resume")
+            millis = game.script(f"""(async () => {{
+                Module.ccall("web_command", "string", ["string"], ["step 2"]);
+                const begin = performance.now();
+                while ({loudness} < 0.001 && performance.now() - begin < 1000) {{
+                    await new Promise(done => setTimeout(done, 1));
+                }}
+                return performance.now() - begin;
+            }})()""")
+            self.assertLess(millis, 80, "one hears that it comes too late")
+            game.script("(() => { for (const end = performance.now() + 500; performance.now() < end;); return 0; })()")
+            self.assertGreater(game.script(loudness), loud / 3)
+
+            # and ends with what makes it
+            game.menu("open", "pause")
+            game.menu("press", "End flight")
+            game.menu("press", "Main menu")
+            game.step(3)
+            self.assertEqual(game.script("Module.sound().voices.size"), 0)
 
     def test_goes_on_when_the_browser_refuses_something(self):
         with harness.fixture_game() as game:  # as it does with the mouse
@@ -231,6 +263,58 @@ class TestPage(unittest.TestCase):
             game.reload()
             self.assertEqual(self.options(game, "Graphics")["Detail"], "Low")
 
+    def test_replay_to_a_friend(self):
+        # the browser's own windows for files are the only thing that isn't real here
+        with harness.fixture_game(env=SAVES) as game:
+            def upload(name, content):
+                game.script("""((name, content) => {
+                    HTMLInputElement.prototype.click = function() {
+                        const all = new DataTransfer();
+                        all.items.add(new File([content ? new Uint8Array(content) : given.content], name));
+                        this.files = all.files;
+                        this.dispatchEvent(new Event("change"));
+                    };
+                })(%s, %s), 0""" % (json.dumps(name), json.dumps(content)))
+                game.command("menu", "press", "Upload")
+                self.wait(game)
+
+            game.script("""(() => {
+                HTMLAnchorElement.prototype.click = async function() {
+                    globalThis.given = { name: this.download, content: new Uint8Array(await (await fetch(this.href)).arrayBuffer()) };
+                };
+            })(), 0""")
+            game.command("spawn", "TEST_PLANE")
+            game.step(60)
+            game.command("menu", "open", "result")
+            game.step(2)
+            for command in (["press", "Save replay"], ["set", "Name", "loop"], ["press", "Save"]):
+                game.command("menu", *command)
+                game.step(2)
+            game.command("menu", "open", "open")
+            game.step(2)
+            game.command("menu", "set", "Flight", "My flights/loop.replay")
+            game.step(2)
+            game.command("menu", "press", "Download")
+            self.wait(game)
+            self.assertEqual(game.script("[given.name, String.fromCharCode(...given.content.slice(0, 4)), given.content.length > 1000]"), ["loop.replay", "OYSR", True])
+
+            upload("loop.replay", None)
+            self.assertEqual(widgets(game)["Flight"], "My flights/loop 2.replay")  # and the first one is still there
+            upload("../bad<name>.REPLAY", None)
+            uploaded = widgets(game)["Flight"]
+            self.assertRegex(uploaded, r"^My flights/[^/<>]*bad_name_\.REPLAY$")
+            upload("notes.txt", [1, 2, 3])
+            self.assertIn("Only .yfs and .replay", game.command("menu")["error"])
+
+            game.reload()
+            game.command("menu", "open", "open")
+            game.step(2)
+            game.command("menu", "set", "Flight", uploaded)
+            game.step(2)
+            game.command("menu", "press", "Open")
+            game.step(3)
+            self.assertTrue(game.state()["replay"]["is_on"])
+
     def test_full_screen_stays_wanted(self):
         with harness.fixture_game(env=SAVES, headless=False) as game:
             game.script("""(() => {
@@ -325,7 +409,7 @@ class TestPage(unittest.TestCase):
         with harness.fixture_game(headless=False) as game:
             game.command("spawn", "TEST_PLANE")
             game.step(2)
-            sound = "Module.SDL3.audioContext.state"
+            sound = "Module.sound().context.state"
             self.assertEqual(game.script(sound), "running")
             game.script(f"{HIDE}(true), 0")
             self.wait(game)
@@ -358,7 +442,7 @@ class TestPage(unittest.TestCase):
             document.exitPointerLock = () => fetch("control/log", {{ method: "POST", body: "the mouse is free" }});
             setTimeout(() => {{ hide(true); GL.currentContext.GLctx.getExtension("WEBGL_lose_context").loseContext(); }}, 200);
             setTimeout(() => {{ hide(false); dispatchEvent(new Event("pointerup")); }}, 500);
-            setTimeout(() => fetch("control/log", {{ method: "POST", body: "sound: " + Module.SDL3.audioContext.state }}), 1000);
+            setTimeout(() => fetch("control/log", {{ method: "POST", body: "sound: " + Module.sound().context.state }}), 1000);
         }})(), 0""")
         end = time.monotonic() + 10
         while "sound: " not in game.log() and time.monotonic() < end:

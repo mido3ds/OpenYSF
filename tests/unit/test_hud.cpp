@@ -621,6 +621,52 @@ TEST_SUITE(test_hud_panel_draws) {
 	mu_test(count("NAV1") == 1 && count("NAV2") == 1 && count("ADF") == 1);
 }
 
+// A panel that no cockpit has a board for gets one, behind all of its gauges and with room at the edge
+TEST_SUITE(test_hud_panel_board) {
+	Model cockpit {}, empty {};
+	cockpit.meshes.push_back(Mesh { .vertices = mu::Vec<glm::vec3>(3) });
+	auto panel = instrument_panel_from_dat(datmap_from_dat_file(fixture_path("instruments/plane.dat")));
+	mu_test(panel.exists && panel.in_aircraft && !panel.gauges.empty());
+
+	instrument_panel_board_load(panel, cockpit);
+	mu_test(panel.board.vertices.empty());
+
+	const auto is_behind_gauges = [&panel] {
+		// inside of a triangle that lies in the plane of the gauges
+		const auto is_covered = [&panel](glm::vec2 p) {
+			const auto& v = panel.board.vertices;
+			for (size_t i = 0; i + 2 < v.size(); i += 3) {
+				const auto side = [&](const glm::vec3& a, const glm::vec3& b) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); };
+				const float s[] {side(v[i], v[i+1]), side(v[i+1], v[i+2]), side(v[i+2], v[i])};
+				if (v[i].z == 0 && v[i+1].z == 0 && v[i+2].z == 0
+					&& (std::min({s[0], s[1], s[2]}) >= -1e-5f || std::max({s[0], s[1], s[2]}) <= 1e-5f)) {
+					return true;
+				}
+			}
+			return false;
+		};
+		return std::all_of(panel.gauges.begin(), panel.gauges.end(), [&](const Gauge& gauge) {
+			return gauge.kind == GaugeKind::CROSSHAIR
+				|| (is_covered({gauge.min.x, -gauge.max.y}) && is_covered({gauge.max.x, -gauge.max.y})
+					&& is_covered({gauge.min.x, -gauge.min.y}) && is_covered({gauge.max.x, -gauge.min.y}));
+		});
+	};
+	instrument_panel_board_load(panel, empty);
+	mu_test(!panel.board.vertices.empty() && is_behind_gauges());
+	mesh_unload_from_gpu(panel.board);
+
+	panel.board = {};
+	panel.in_aircraft = false; // on the picture
+	instrument_panel_board_load(panel, cockpit);
+	mu_test(!panel.board.vertices.empty() && is_behind_gauges());
+	mesh_unload_from_gpu(panel.board);
+
+	panel.board = {};
+	panel.gauges.clear();
+	instrument_panel_board_load(panel, cockpit);
+	mu_test(panel.board.vertices.empty());
+}
+
 TEST_SUITE(test_hud_original_panels) {
 	TEST_NEEDS_ASSETS();
 

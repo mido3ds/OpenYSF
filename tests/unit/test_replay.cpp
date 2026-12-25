@@ -1,3 +1,7 @@
+#include <filesystem>
+#include <random>
+
+#include "src/config.h"
 #include "tests/airfield.h"
 #include "tests/test.h"
 
@@ -386,4 +390,111 @@ TEST_SUITE(test_replay_of_ground_objects_that_come_and_go) {
 	mu_test(is_shown(late_id) && !is_shown(gone_id) && world.instruments.messages.size() == 1);
 	sim_advance(world, SIM_DT);
 	mu_test(world.ground_objs.size() == count && world_find_ground_obj(world, gone_id) == -1);
+}
+
+///////////////////////////// files /////////////////////////////
+
+struct ReplayFileTest {
+	mu::Str path = mu::Str((std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-{}.replay", test_unique_number()).c_str()).string());
+	~ReplayFileTest() { std::filesystem::remove(path.c_str()); }
+};
+
+// Another game shows the same flight, with ids of its own
+TEST_SUITE_TWICE(test_replay_file) {
+	ReplayFileTest file;
+	World world {};
+	mu_test(!replay_save(world, file.path).empty()); // nothing is recorded
+	_flight_init(world);
+	world.scenery_templates["TEST"] = world.scenery.scenery_template;
+	world.scenery_templates["TEST"].name = world.scenery.scenery_template.name = "TEST";
+	const auto moments = _fly(world, 3);
+	aircraft_damage(world, 1, 1000, DamageCause::WEAPON, world.aircrafts[1].translation);
+	sim_advance(world, 2);
+	const size_t events = world.replay.damage_events.size();
+	mu_test(events > 0 && replay_save(world, file.path).empty());
+	const auto size = std::filesystem::file_size(file.path.c_str());
+	mu::log_info("5 s of {} aircraft and {} ground objects are {} kB", world.aircrafts.size(), world.ground_objs.size(), size / 1000);
+	mu_test(size < 300'000);
+
+	World other {};
+	airfield_world_init(other);
+	other.scenery_templates = world.scenery_templates;
+	other.is_realistic = other.settings.realistic_flight = !test_is_realistic;
+	other.scenery.should_be_loaded = true;
+	sim_advance(other, 1);
+	const auto id_before = other.aircrafts[0].id;
+	const auto error = replay_open(other, file.path);
+	mu_test(error.empty());
+	mu_test(other.is_realistic == test_is_realistic && other.settings.realistic_flight == !test_is_realistic);
+	mu_test(other.replay.is_on && other.aircrafts.size() == world.aircrafts.size() && other.ground_objs.size() == world.ground_objs.size());
+	mu_test(other.replay.damage_events.size() == events && player_index(other) == 0);
+	for (const auto& aircraft : other.aircrafts) {
+		mu_test(aircraft.id > id_before && world_find_aircraft(world, aircraft.id) == -1);
+	}
+	const auto is_near = [](const Moment& a, const Moment& b) {
+		return glm::distance(a.positions[0], b.positions[0]) < 0.1f && glm::distance(a.positions[1], b.positions[1]) < 0.1f && glm::distance(a.ship, b.ship) < 0.1f;
+	};
+	mu_test(is_near(_moment_of(other), moments[0]));
+	size_t bullets = 0;
+	for (size_t i = 1; i < moments.size(); i++) {
+		sim_advance(other, SIM_DT);
+		mu_test(is_near(_moment_of(other), moments[i]));
+		bullets = std::max(bullets, other.projectiles.size());
+	}
+	mu_test(bullets > 5 && !other.aircrafts[1].damage.destroyed);
+	sim_advance(other, 3);
+	mu_test(other.replay.speed == 0 && other.aircrafts[1].damage.destroyed);
+
+	// there is no flight behind it
+	replay_stop(other);
+	sim_advance(other, 1);
+	mu_test(other.aircrafts.empty() && other.ground_objs.empty() && other.camera.aircraft == nullptr && !other.replay.is_on);
+	mu_test(replay_open(other, file.path).empty()); // and it can be seen again
+	replay_stop(other);
+
+	other.scenery_templates.clear();
+	mu_test(replay_open(other, file.path).find("TEST") != mu::Str::npos);
+	mu_test(!replay_open(other, "/nowhere.replay").empty());
+}
+
+// Who shares one may have changed it: any mistake in it is an error, or shows something else
+TEST_SUITE(test_replay_file_with_mistakes) {
+	ReplayFileTest file;
+	World world {};
+	_flight_init(world);
+	world.scenery_templates["TEST"] = world.scenery.scenery_template;
+	world.scenery_templates["TEST"].name = world.scenery.scenery_template.name = "TEST";
+	_fly(world, 3);
+	mu_test(replay_save(world, file.path).empty());
+	const auto content = config_read_file(file.path);
+
+	std::mt19937 random {(uint32_t) test_fuzz_seed()};
+	int opened = 0, refused = 0;
+	for (int i = 0; i < 60 * test_fuzz_factor(); i++) {
+		auto changed = content;
+		if (i % 4 == 0) {
+			changed.resize(random() % changed.size());
+		} else {
+			for (int changes = 1 + random() % 5; changes > 0; changes--) {
+				// half of them near the begin, where the counts are
+				changed[random() % (random() % 2 ? changed.size() : 2000)] = random();
+			}
+		}
+		config_write_file(file.path, changed);
+		if (replay_open(world, file.path).empty()) {
+			opened++;
+			sim_advance(world, 0.5);
+			replay_command(world, ReplayCommand::TO_END);
+			sim_advance(world, 0.1);
+			replay_command(world, ReplayCommand::REWIND);
+			sim_advance(world, 0.1);
+			replay_stop(world);
+		} else {
+			refused++;
+			mu_test(!world.replay.is_on);
+		}
+		memory_reset_tmp();
+	}
+	mu::log_info("{} opened, {} refused", opened, refused);
+	mu_test(opened > 0 && refused > 0);
 }

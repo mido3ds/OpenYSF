@@ -209,7 +209,7 @@ target_link_libraries(open-ysf-lib
 target_compile_definitions(open-ysf-lib
 	PRIVATE
 		OPENYSF_ASSETS_DIR="${OPENYSF_ASSETS_DIR}"
-		OPENYSF_FONT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf"
+		OPENYSF_FONT_FILE="${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf"
 		OPENYSF_REALISM_DIR="${CMAKE_CURRENT_SOURCE_DIR}/realism"
 	PUBLIC
 		$<$<PLATFORM_ID:Windows>:UNICODE;_UNICODE>
@@ -233,7 +233,7 @@ if(EMSCRIPTEN)
 	if(NOT IS_DIRECTORY ${OPENYSF_ASSETS_DIR}/aircraft)
 		message(FATAL_ERROR "no YSFLIGHT files in '${OPENYSF_ASSETS_DIR}', set -DOPENYSF_ASSETS_DIR=<dir>")
 	endif()
-	set(FONT ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/zig.ttf)
+	set(FONT ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf)
 	set(REALISM ${CMAKE_CURRENT_SOURCE_DIR}/realism)
 	target_link_options(open-ysf PRIVATE ${OPENYSF_LINK_FOR_PAGE} -lidbfs.js -sEXIT_RUNTIME "SHELL:--embed-file ${FONT}@${FONT}" "SHELL:--embed-file ${REALISM}@${REALISM}")
 	file(GLOB REALISM_FILES CONFIGURE_DEPENDS ${REALISM}/aircraft/*.dat)
@@ -243,13 +243,14 @@ if(EMSCRIPTEN)
 	set(PAGE_DIR ${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE})
 	set(WEB_COMPRESS ${CMAKE_CROSSCOMPILING_EMULATOR} ${CMAKE_CURRENT_SOURCE_DIR}/tools/web_compress.js) # by the node of Emscripten
 	file(GLOB_RECURSE USER_FILES CONFIGURE_DEPENDS ${OPENYSF_ASSETS_DIR}/*)
+	file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/assets.txt CONTENT "${USER_FILES}") # changes when one is gone, too
 	add_custom_command(
 		OUTPUT ${PAGE_DIR}/open-ysf.data ${PAGE_DIR}/open-ysf-assets.js
 		COMMAND ${Python3_EXECUTABLE} ${EMSCRIPTEN_ROOT_PATH}/tools/file_packager.py ${PAGE_DIR}/open-ysf.data
 			--preload ${OPENYSF_ASSETS_DIR}@/assets --exclude *.exe *.dll */document */plugin
 			--js-output=${PAGE_DIR}/open-ysf-assets.js --no-node --quiet
 		COMMAND ${WEB_COMPRESS} ${PAGE_DIR}/open-ysf.data ${PAGE_DIR}/open-ysf-assets.js
-		DEPENDS ${USER_FILES} tools/web_compress.js
+		DEPENDS ${USER_FILES} ${CMAKE_BINARY_DIR}/assets.txt tools/web_compress.js
 		VERBATIM
 	)
 	set(PAGE_FILES ${PAGE_DIR}/open-ysf.data)

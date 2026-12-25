@@ -6,6 +6,7 @@ constexpr float DESCENT_SLOPE_MAX = 0.1f;
 
 FlightState pilot_flight_state(const World& world, const Aircraft& self) {
 	FlightState state {};
+	state.is_realistic = self.is_realistic;
 	const auto air_velocity = self.velocity - self.wind;
 	state.airspeed = glm::length(air_velocity);
 	state.air_dir = state.airspeed > 1 ? air_velocity / state.airspeed : aircraft_angles(self).front;
@@ -156,8 +157,9 @@ float pilot_climb_to(const FlightState& state, float altitude, float speed) {
 	constexpr float GAIN = 0.15f; // 1/s
 	// Speed first: who climbs with too little of it stalls.
 	const float speed_min = std::max(1.25f * state.stall_speed, 0.85f * speed);
-	// It may get slower, but doesn't have to go down as long as it isn't slow.
-	const float slope_min = state.airspeed > speed_min ? 0 : -DESCENT_SLOPE_MAX;
+	// It may get slower, but doesn't have to go down as long as it isn't slow. In a realistic flight who is faster than his engine
+	// can hold climbs a little too, or an F-104 at Mach 1 stays below the height that it wants until its fuel is gone.
+	const float slope_min = state.airspeed <= speed_min ? -DESCENT_SLOPE_MAX : state.is_realistic ? 0.1f * (1 - speed_min / state.airspeed) : 0;
 	const float slope_max = clamp(0.9f * state.excess + 0.5f * (1 - speed_min / std::max(state.airspeed, 1.0f)), slope_min, CLIMB_SLOPE_MAX);
 	// Slopes are through the air. In air that sinks faster than it can climb it has to sink too, or it gets slower until it stalls.
 	const float climb_max = state.air_climb + slope_max * state.airspeed;

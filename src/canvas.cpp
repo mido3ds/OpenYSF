@@ -987,6 +987,7 @@ namespace sys {
 	}
 
 	static void _mesh_look_set(const canvas::Mesh& mesh, bool is_inside = false) {
+		const auto down = normalize_or_zero(glm::vec3(mesh.model[1]));
 		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::MeshLook {
 			.gradient_bottom_color = mesh.gradient_bottom_color,
 			.gradient_bottom_y = mesh.gradient_bottom_y,
@@ -997,6 +998,7 @@ namespace sys {
 			.gloss = mesh.gloss,
 			.ground_y = mesh.ground_y,
 			.water_y = mesh.water_y,
+			.down_x = down.x, .down_y = down.y, .down_z = down.z,
 		});
 	}
 
@@ -1101,7 +1103,7 @@ namespace sys {
 		for (size_t i = 0; i < count; i++) {
 			const auto& face = *faces[i];
 			_placement_set(face.model);
-			_mesh_look_set({ .brightness = face.brightness, .water_y = face.water_y }, face.is_inside);
+			_mesh_look_set({ .model = face.model, .brightness = face.brightness, .water_y = face.water_y }, face.is_inside);
 			gpu_draw(face.buf, face.first, face.buf_len);
 		}
 	}

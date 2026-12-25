@@ -54,8 +54,10 @@ class Menus(unittest.TestCase):
         self.press(game, "Down")
         self.assertEqual(self.focus(game), "Create new flight")
         self.press(game, "Return")
+        self.assertEqual(self.screen(game), "modes")
+        self.press(game, "Return")
         self.assertEqual(self.screen(game), "new-flight")
-        self.press(game, "Escape")
+        self.press(game, "Escape", "Escape")
         self.assertEqual(self.screen(game), "main")
 
         self.press(game, "Return")  # Fly now
@@ -123,6 +125,47 @@ class Menus(unittest.TestCase):
         with self.assertRaises(harness.CommandError):
             game.menu("set", "Port", 70000)
 
+    def test_replay_as_a_file(self):
+        game = self.game()
+        game.menu("open", "main")
+        game.menu("press", "Fly now")
+        game.step(120)
+        x, y, z = game.state()["aircraft"][0]["position"]
+        game.menu("open", "pause")
+        game.menu("press", "End flight")
+        game.menu("press", "Save replay")
+        game.menu("set", "Name", "my best one")
+        game.menu("press", "Save")
+        self.assertEqual(self.screen(game), "result")
+        self.assertTrue((self.config / "flights/my best one.replay").is_file())
+        game.close()
+
+        # another day
+        game = self.game()
+        game.menu("open", "main")
+        game.menu("press", "Open flight")
+        game.menu("set", "Flight", "My flights/my best one.replay")
+        game.menu("press", "Open")
+        game.step(2)
+        state = game.state()
+        self.assertEqual((self.screen(game), state["replay"]["is_on"], len(state["aircraft"])), ("none", True, 1))
+        game.step(180)
+        state = game.state()
+        self.assertAlmostEqual(state["replay"]["duration"], 2, delta=0.1)
+        for shown, flown in zip(state["aircraft"][0]["position"], (x, y, z)):
+            self.assertAlmostEqual(shown, flown, delta=3)
+        self.press(game, "Escape")  # there is no flight to go on with
+        game.step(2)
+        self.assertEqual(self.screen(game), "main")
+        self.assertFalse(game.state()["replay"]["is_on"])
+
+        (self.config / "flights/broken.replay").write_bytes(b"OYSR nothing")
+        game.menu("press", "Open flight")
+        game.menu("set", "Flight", "My flights/broken.replay")
+        game.menu("press", "Open")
+        self.assertEqual(self.screen(game), "open")
+        self.assertIn("no replay", self.value(game, "error"))
+
     def test_mouse(self):
         game = self.game(size=(1080, 720))
         game.menu("open", "main")
@@ -134,7 +177,7 @@ class Menus(unittest.TestCase):
         game.step(2)
         game.command("mouse", "up", "left")
         game.step(2)
-        self.assertEqual(self.screen(game), "new-flight")
+        self.assertEqual(self.screen(game), "modes")
 
     def test_menus_are_in_the_picture(self):
         game = self.game()

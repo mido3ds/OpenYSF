@@ -688,6 +688,7 @@ void aircraft_load(Aircraft& self, bool is_realistic) {
 
 	self.excameras = datmap_get_excameras(self.dat);
 	self.panel = instrument_panel_from_dat(self.dat);
+	instrument_panel_board_load(self.panel, self.cockpit_model);
 
 	// STALHORN TRUE                 #STALL WARNING HORN
 	self.horns.stall = datmap_get_bool(self.dat, "STALHORN", true);
@@ -721,6 +722,7 @@ void aircraft_unload(Aircraft& self) {
 	for (auto& mesh : self.coarse_model.meshes) {
 		mesh_unload_from_gpu(mesh);
 	}
+	mesh_unload_from_gpu(self.panel.board);
 }
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {

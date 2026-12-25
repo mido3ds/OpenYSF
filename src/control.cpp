@@ -1329,6 +1329,12 @@ static const Command COMMANDS[] = {
 			return mission_save(mission_from_world(world), args[0]) ? mu::Str() : mu::str_format("can't write '{}'", args[0]);
 		}},
 
+	{"save-replay", "<path.replay>", 1, 1, "write the recording of this flight",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str { return replay_save(world, args[0]); }},
+
+	{"load-replay", "<path.replay>", 1, 1, "end the flight and show the one of a file, as `replay start` does",
+		[](World& world, const Args& args, mu::Str&) -> mu::Str { return replay_open(world, args[0]); }},
+
 	{"replay", "<command>", 1, 1, "start, stop, play, pause, rewind, fast-rewind, fast-forward, very-fast-forward, begin, end, next-aircraft",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			constexpr std::pair<const char*, ReplayCommand> REPLAY_COMMANDS[] = {

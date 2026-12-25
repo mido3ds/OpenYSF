@@ -1,6 +1,5 @@
 #include "web.h"
 
-#include <bit>
 #include <optional>
 
 #include <emscripten.h>
@@ -98,20 +97,6 @@ void web_begin(World& self, void (*frame_of_game)(World&)) {
 	_prepare(nullptr);
 }
 
-int web_audio_frames() {
-	// The page mixes the sound between two pictures, and it cracks when one takes longer than what was mixed before
-	constexpr float SECONDS = 0.08f;
-	const int rate = EM_ASM_INT({
-		if (!globalThis.AudioContext) {
-			return 48000;
-		}
-		const context = new AudioContext();
-		context.close();
-		return context.sampleRate;
-	});
-	return std::bit_ceil((unsigned) (SECONDS * rate)) / 2; // SDL takes twice as many
-}
-
 static std::optional<bool> fullscreen_wanted;
 
 bool web_wants_fullscreen(bool is_full) {
@@ -121,6 +106,14 @@ bool web_wants_fullscreen(bool is_full) {
 void web_fullscreen(bool is_wanted) {
 	fullscreen_wanted = is_wanted;
 	EM_ASM({ Module.fullscreen_set?.($0 !== 0); }, is_wanted);
+}
+
+void web_file_download(mu::StrView path) {
+	EM_ASM({ Module.file_download?.(UTF8ToString($0)); }, mu::Str(path).c_str());
+}
+
+void web_file_upload(mu::StrView dir) {
+	EM_ASM({ Module.file_upload?.(UTF8ToString($0)); }, mu::Str(dir).c_str());
 }
 
 bool web_has_fullscreen() {
@@ -179,6 +172,14 @@ extern "C" {
 	}
 
 	// Browsers give the mouse back when somebody presses Escape, and the game never sees that key. It also loses the mouse when it doesn't want it anymore.
+	EMSCRIPTEN_KEEPALIVE void web_file_refused(const char* why) {
+		world->shell.error = why;
+	}
+
+	EMSCRIPTEN_KEEPALIVE void web_file_arrived(const char* name) {
+		shell_file_arrived(*world, name);
+	}
+
 	EMSCRIPTEN_KEEPALIVE void web_mouse_lost() {
 		const bool wants_it = world->controlled || SDL_GetWindowRelativeMouseMode(world->sdl_window); // controlled games never have it
 		if (wants_it && !shell_is_open(world->shell)) {

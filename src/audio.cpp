@@ -4,7 +4,7 @@
 
 #include "math.h"
 #ifdef __EMSCRIPTEN__
-#include "web.h"
+#include <emscripten.h>
 #endif
 
 constexpr float SPEED_OF_SOUND = 340; // m/s
@@ -223,6 +223,11 @@ struct AudioLock {
 };
 
 void audio_device_init(AudioDevice* self) {
+	self->mixer.voices.reserve(2 * AUDIO_VOICES_MAX);
+#ifdef __EMSCRIPTEN__
+	self->is_on_page = SDL_WasInit(SDL_INIT_AUDIO);
+	return;
+#endif
 	const SDL_AudioSpec spec { .format = SDL_AUDIO_F32, .channels = 2, .freq = AUDIO_FREQUENCY };
 	const auto callback = [](void* userdata, SDL_AudioStream* stream, int needed, int) {
 		float block[2 * AUDIO_STREAM_SIZE];
@@ -232,13 +237,7 @@ void audio_device_init(AudioDevice* self) {
 		}
 	};
 
-	self->mixer.voices.reserve(2 * AUDIO_VOICES_MAX);
-#ifdef __EMSCRIPTEN__
-	const int frames = web_audio_frames();
-#else
-	const int frames = AUDIO_STREAM_SIZE;
-#endif
-	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, mu::str_tmpf("{}", frames).c_str());
+	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, mu::str_tmpf("{}", AUDIO_STREAM_SIZE).c_str());
 	self->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, callback, self);
 	if (self->stream == nullptr) {
 		mu::log_warning("no sound, failed to open the audio device: {}", SDL_GetError());
@@ -345,6 +344,41 @@ void audio_device_volume_set(AudioDevice& self, float volume) {
 void audio_device_listener_set(AudioDevice& self, const AudioListener& listener) {
 	const AudioLock lock(self);
 	self.mixer.listener = listener;
+}
+
+void audio_device_update([[maybe_unused]] AudioDevice& self, [[maybe_unused]] float seconds) {
+#ifdef __EMSCRIPTEN__
+	struct WebVoice { // page.js reads it, 4 bytes each
+		uint32_t serial;
+		const float* samples;
+		uint32_t size, is_loop;
+		float left, right, pitch;
+	};
+	constexpr float LATE = 0.25f; // s, that the browser may be behind us, or the end of a sound would be missing
+	auto& mixer = self.mixer;
+	const bool is_deaf = mixer.listener.is_deaf;
+	mu::Vec<WebVoice> shown(mu::memory::tmp());
+	for (int i = (int) mixer.voices.size() - 1; i >= 0; i--) {
+		auto& voice = mixer.voices[i];
+		const auto& samples = voice.audio->samples;
+		if (voice.is_ending || (!voice.is_loop && voice.pos > samples.size() + LATE * AUDIO_FREQUENCY)) {
+			mu::vec_remove_unordered(mixer.voices, i); // the page lets it fade when it's missing
+			continue;
+		}
+		const auto heard = _hear(mixer.listener, voice.source);
+		voice.gains = heard.gains;
+		voice.pos += is_deaf || voice.is_loop ? 0 : heard.pitch * seconds * AUDIO_FREQUENCY; // loops never end
+		voice.serial = voice.serial ? voice.serial : ++self.last_serial;
+		shown.push_back({ voice.serial, samples.data(), (uint32_t) samples.size(), voice.is_loop, heard.gains.x, heard.gains.y, is_deaf ? 0 : heard.pitch });
+	}
+	if (self.is_on_page) {
+		EM_ASM({
+			const begin = $0 >> 2;
+			const end = begin + $1 * $2;
+			Module.sound_update?.(HEAPU32.subarray(begin, end), HEAPF32.subarray(begin, end), $2, $3, $4);
+		}, shown.data(), shown.size(), sizeof(WebVoice) / 4, is_deaf ? 0 : mixer.volume, AUDIO_FREQUENCY);
+	}
+#endif
 }
 
 bool audio_device_is_playing(const AudioDevice& self, const AudioBuffer& audio) {

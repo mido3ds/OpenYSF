@@ -56,6 +56,7 @@ your YSFLIGHT files with it. Never put the page where others find it, these file
 - Phones begin in full screen, with low graphics and a lower resolution. "Options" changes that. iPhones have no full screen for pages: "Add to Home Screen" gives one without bars.
 - Options, keys and saved flights stay in that browser. Safari forgets them after a week without a visit, unless the page is on the home screen.
 - Too slow? Add `?fps` to the address to see what the script and the graphics card need for a picture, and try "Resolution" and "Detail" in the options.
+- Saved flights and replays are in the browser too. "Open flight" has "Download" and "Upload", to give them to others.
 - There is no multiplayer. Escape gives the mouse back and pauses, because the browser wants it that way.
 
 # First flight
@@ -65,6 +66,8 @@ or what of the touch screen: full power, lift the nose, once around the runway t
 Only in this flight the aircraft keeps its height in turns by itself. In all others you have to pull the stick a little when you lean.
 
 # Keys
+"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air and race.
+
 The menus work by mouse, by the arrow keys, Enter and Escape, or by a game controller. "Keys and joysticks" there changes all the
 keys below, and saves them for you. Until you do that, `config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and
 joysticks do, as far as OpenYSF has the function. Without that file they are the default ones of the manual of YSFLIGHT:
@@ -152,6 +155,7 @@ Or in the one that the environment variable `OPENYSF_CONFIG_DIR` says. The first
 
 # Replay
 Every flight is recorded in memory. "Replay" in the menu after a flight shows it, but not while others play with you.
+"Save replay" there keeps it as a file, `flights/<name>.replay` of [your files](#your-files), and "Open flight" in the main menu shows it again. Give that file to others who have the same scenery and aircraft.
 While it is shown these keys do something else than in a flight:
 
 | Key | Function |
@@ -257,13 +261,13 @@ Both variables are optional: the default is the build of this repo, and the file
   colors of the HUD, effects, how loud sounds are, and what some menus have.
 - With "Realistic flight" aircraft have other weights, engines, wings and speeds than in their `.dat` files, and can stall, spin and swing at take-off. Turn it off to fly by the original numbers.
 - Multiplayer has its own protocol. OpenYSF and YSFLIGHT can't play with each other.
-- A replay is gone when the next flight begins, there is no file for it.
+- Replays have files of their own format, which YSFLIGHT can't read.
+- Instrument panels have a board behind their gauges where the files have none.
 - No refuelling in the air, no language but English, no pictures in the briefing of a mission, and no map to choose a start from.
 - Mountains have finer shapes than in the files, coasts are bent, and there are forests, fields and villages that no file has. They are the same for
   everybody, and who touches a tree or a house crashes.
 - Light, sky, clouds and shadows are made by code for any hour of the day. Some options of old graphics cards in `flight.cfg` do nothing.
 - An aircraft that crashes stays where it hit the ground, a building or a tree. In water it sinks, without fire. One that is shot down burns on its way down.
-- Computers don't fly helicopters.
 - Paths in the `.lst` and `.dat` files must have the right case where the file system cares, as on Linux. Those of YSFLIGHT itself do.
 
 "Known problems" in [AGENTS.md](AGENTS.md#known-problems) goes into details, and [docs/network.md](docs/network.md#what-isnt-there) has
@@ -287,3 +291,5 @@ TODO
 
 I (mido3ds) do NOT own the name `ysflight` and do NOT claim ownership of any of `ysflight` assets.
 But, I (mido3ds) own the source code in this repo (without the empbedded dnm/fld/srf/dat/stp files).
+
+The letters of the menus are Roboto by Google, under the Apache License 2.0. It comes with ImGui.

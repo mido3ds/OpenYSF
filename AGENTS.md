@@ -33,12 +33,12 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/aircraft_physics.cpp` | Engine, fuel, forces, torques, stall and spin, pull of propellers, ground contact |
 | `src/propeller.{h,cpp}` | Thrust of the `REALPROP` engines |
 | `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
-| `src/audio.{h,cpp}` | Audio device, buffers and the mixer, knows nothing of the world |
+| `src/audio.{h,cpp}` | Audio device, buffers and the mixer, knows nothing of the world. In a browser `page.js` mixes |
 | `src/sounds.cpp` | All sounds of the world: loops of aircraft, and what the event lists say |
 | `src/aircraft_render.cpp` | Push aircraft to the canvas |
 | `src/hud.{h,cpp}` | Which view has a HUD or a panel (`hud_shown`), standard and simple HUD, messages, menu, black-out |
 | `src/hud_pen.{h,cpp}`, `src/stroke_font.h` | Lines, filled shapes and letters on the picture, on the glass of the HUD or on a panel |
-| `src/instrument_panel.{h,cpp}` | `INSTPANL`: `.ist` files and all the gauges |
+| `src/instrument_panel.{h,cpp}` | `INSTPANL`: `.ist` files, all the gauges, and a board behind them where the cockpit has none |
 | `src/instruments.{h,cpp}` | `Instruments` of the player, `flight_data` (what gauges show, in kt and ft), receivers and their menu, warnings, strain by g |
 | `src/nav.{h,cpp}` | VOR, NDB, ILS and DME: stations from ground objects, what a receiver shows |
 | `src/radar.{h,cpp}` | What the radar sees and its picture |
@@ -57,6 +57,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/pilot_flight.cpp` | How pilots fly: `pilot_steer`, `pilot_follow`, circles and lines |
 | `src/pilot_runway.cpp`, `src/pilot_tasks.h` | Taxi, take off, approach, landing, terrain ahead |
 | `src/pilot_combat.cpp` | Dogfight, ground attack, bombing, get out of the way of missiles, the ground and others |
+| `src/pilot_helicopter.cpp` | All orders to a helicopter: take off, fly, stop, land, attack |
 | `src/menu.{h,cpp}` | Which menu is open, and what gets the number keys |
 | `src/pilot_menu.{h,cpp}` | Autopilot and radio menus |
 | `src/shell.{h,cpp}` | The menus around a flight (`World::shell`): main menu, pause, result, files, network, from screen to screen, quick configuration |
@@ -79,6 +80,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/mission_run.cpp` | `World::mission`: place all of a mission, its crews, events, controller and goals, and make one of the flight as it is now |
 | `src/flight_result.{h,cpp}` | `World::flight_result`: how the flight ended, kills and score of missions and game modes |
 | `src/replay.{h,cpp}` | `World::replay`: records every flight in memory and shows it again |
+| `src/replay_file.cpp` | `replay_save`, `replay_open`: `.replay` files, a format of our own |
 | `src/network.{h,cpp}` | Multiplayer: the interface for all others, options, chat, names on the picture. Read `docs/network.md` first |
 | `src/net_server.cpp`, `src/net_client.cpp`, `src/net_world.cpp` | Both sides, and what is between messages and the world |
 | `src/net_codec.{h,cpp}`, `src/net_channel.{h,cpp}`, `src/net_socket.{h,cpp}` | Messages as bytes, reliable messages, UDP sockets |
@@ -258,7 +260,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `load-mission <path or name>` flies a `.yfs` file, `restart-mission` begins it again, `save-mission <path>` writes the flight as it is
   now, `list missions` has the names. `state` has `mission` (time, and each goal with its state) and `result`.
 - `replay start` shows the flight again from the beginning, `replay stop` goes on with it, `help` has the rest. While it's on, `step`
-  moves the replay, and `state` is what it shows.
+  moves the replay, and `state` is what it shows. `save-replay <path>` writes the recording to a file, `load-replay <path>` shows one.
 - `mode <name> [<key>=<value>...]` begins a game mode with the next step, `mode none` ends it. `state` has `mode` (status, wave,
   opponents, base, race, `step` and `target` of `first-flight`) while it goes on, and `result` (outcome, reason, score, kills) also after that. `damage` and `damage-ground`
   take who shot as their last argument: the index of an aircraft, or `vehicle`.
@@ -289,6 +291,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   A new task has a case in `sys::pilots_update`, bends the path by `pilot_steer` or `pilot_follow`, and stays away from the ground.
   They have the same physics as the player. In a realistic flight they ask for 85% of the critical angle at most, hold the pedals against `forces.propeller_pull`, hold the tail wheel down as long as it steers, and
   come down to ships flatter. When one crashes change what the pilot does, never the physics or a mission.
+  Helicopters take the same orders, but `pilot_fly_helicopter()` does all of them. It never writes a pitch or a bank, `helicopter_stick_for()` and `helicopter_throttle_for()` say which stick and throttle ask for what it wants.
+  It stays 60 m above the ground, stops where wings would circle, and lands at any airport or deck. `LAND` on the ground means that it stays there, as for the others. `pilot_why_not()` knows who can't do what.
 - **Missions**: `mission_start(world, mission)` begins one, it brings the scenery and all aircraft with the next `sim_load()`. The
   mission gives its orders by `pilot_command()`, and leaves a pilot alone who got another one. What it allows and loads is on
   the aircraft, so nobody has to ask it. It ends when anything else loads a scenery. `mission_from_world()` and `mission_save()`
@@ -306,6 +310,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   the world anymore is added for the replay and removed after it, so indices of the end don't change. In a recording things are named
   by their ids. There is none while others play with this computer, their time goes on. The recording grows with the flight until
   `Replay::bytes_max`, a test that measures memory sets `replay.megabytes`.
+  A file has all of it, by `_sync_*()` of `src/replay_file.cpp` that both write and read, with the numbers of `net_codec.h`. New state goes there too, and changes `REPLAY_VERSION`. Files come from others, so whatever is
+  read is checked, and `memory_max` ends what grows too big. Behind a replay of a file is no flight (`Replay::is_of_file`), so it ends in the main menu. What the one who looks at it doesn't have, like an aircraft, is left out.
 - **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
   Places bank with the leader, ask `pilot_formation_offset()` where one is.
   Pilots don't get out of the way of their own leader. In a fight everybody gets out of the way of everybody, `_avoid_collision()`.
@@ -438,6 +444,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `instruments_ground_obj_removed()`. Other lists of indices use `index_after_removal()`.
 - **Instruments**: gauges, HUD and `state` take their numbers from `flight_data()`, and what they show of weapons from
   `weapons_shown()`, which reads `Aircraft::weapons`. `World::instruments` is only for the player.
+  A panel on the picture (no `ISPNLPOS`), and one in an aircraft without a cockpit model, gets `InstrumentPanel::board`: a mesh around its gauges, drawn like the cockpit, so sun and night need nothing of their own.
+  Only the big picture has it, because the sub window has no gauges. The gauges shine by themselves, only their rims are as bright as the cockpit.
 - **HUD**: draw with a `HudPen`, never with places on the canvas. 0 is the middle of its plane and 1 its upper edge, x is as long as y.
   In the cockpit the plane is the glass, so the pitch ladder, the velocity vector and the target are where they are outside.
   Lines are above all that is filled, unless `canvas_hud_layer_begin()` begins a new layer. What must be readable in front of others
@@ -493,6 +501,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Page**: the browser calls the game for each picture, so nothing may wait or loop until something happens. There are no threads, sockets or `--dedicated`. `game_free()` never runs, so what has to be
   kept is saved before, by `web_hidden()` too. `/config` is what the browser keeps, all other files are only in memory.
   Two pages may be open at once: `saves_load()` only deletes what this one has seen.
+  "Download" and "Upload" of the screen "Open flight" (`web_file_download()`, `web_file_upload()`) are the only way for a file out of the browser and into it. An upload never replaces a file.
 - **Touch**: buttons of `index.html` have the name of a function of `ctlassign.cfg` (`data-function`), or a key that nobody can change (`data-key`). They call
   `input_function_press()` and `input_function_axis()`, which work beside the assigned keys. `input_release_all()` lets go of them. A control that gets hidden lets go before that. What they show comes from `web_state()`. `Input::uses_touch` leaves the
   mouse free, and the mouse that browsers make of fingers is only for the menus. Menus scroll by a dragged finger, but a slider or a field to type in keeps it (`ShellUi::finger`).
@@ -515,6 +524,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   happens read an event list there, for something that goes on add a loop to the list of the frame: it ends when it isn't in the list
   anymore, so nobody has to stop it. The rumble before a stall and in a vortex ring follows from `forces.buffet`. There may be no audio device or no file in `sound/`, then everything else works.
   Nothing is heard behind the main menu (`shell_shows_demo()`).
+  In a browser `audio_device_update()` tells the page once for each picture which voices there are, and `Module.sound_update()` of `page.js` lets the browser play and mix them in its own thread. So whatever changes how a voice sounds
+  has to be done in both. `audio_mix()` is only for tests there.
 - **Network**: whoever flies an aircraft simulates it, the server does all the rest and decides what weapons hit. `Aircraft::is_remote`
   is flown by another computer: only `net_aircraft_advance` moves it, and pilots, gunners and crashes leave it alone. `net_may_damage`
   is asked by `aircraft_damage` and `ground_obj_damage`, so callers don't have to. Nobody has to tell the network anything: after each
@@ -969,6 +980,7 @@ AudioMixer { AudioVoice voices[]; AudioListener; limiter }
   audio_mix(mixer, out, frames)   // stereo floats, no SDL and no allocation, tests call it
 AudioDevice { SDL_AudioStream* stream; AudioMixer mixer }
   its thread calls audio_mix(), all audio_device_*() take the lock of the device
+  audio_device_update()           // browsers only, once for each picture: AudioVoice::serial is what the page knows a voice by
 ```
 - Each voice has gain, pitch, and a place or none: inverse distance, pan and Doppler, seen from `AudioListener` (the camera).
 - At most `AUDIO_SAME_MAX` of the same buffer and `AUDIO_VOICES_MAX` played once, the quietest gives way. Same for loops.
@@ -982,7 +994,6 @@ assets/
 ├─ aircraft/    → .dat, .dnm            (air*.lst → AircraftTemplate)
 ├─ ground/      → .dat, .dnm, .srf      (gro*.lst → GroundObjTemplate)
 ├─ sound/       → engine0-9.wav, prop0-9.wav, burner.wav
-├─ fonts/       → zig.ttf (ours, in git)
 └─ misc/        → particle_tile.png
 
 parser.h → Parser (str, pos, line) + accept/peek/expect/panic/fork
@@ -1037,7 +1048,7 @@ src/gpu.h:
 - How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
   mountains.
-- Pilots don't fly helicopters, and don't see ground objects in their way when they taxi. With realistic flight off their B-29, G4M and
+- Pilots don't see ground objects in their way when they taxi. How careful those of helicopters are (climb, speeds, 60 m above the ground) is guessed. With realistic flight off their B-29, G4M and
   LANCASTER roll for 48, 48 and 36 seconds until they take off, and a full B-29 stays parked where the runway is too short for it. With it on it's 35, 48 and 18 seconds, and all take off from 3 km.
 - Multiplayer is only tested on one computer and with simulated loss and latency, and the Winsock part of `src/net_socket.cpp` was never compiled.
   What it leaves out is at the end of `docs/network.md`.
@@ -1048,10 +1059,11 @@ src/gpu.h:
 - Wingmen may touch each other when mountains push the formation up. Who waits on a ship for
   its catapult is moved there at once, nobody taxis on a deck. Harriers of computers don't use their nozzles, so they can't land on
   a ship without wires.
-- A replay is only in memory, there is no file format for it in the original files. After a jump it has no smoke until some seconds
+- YSFLIGHT can't read our `.replay` files, and another version of the game that changed them can't either. After a jump a replay has no smoke until some seconds
   later.
+- How boards, hoods and rims of instrument panels look is guessed, and so is how dark it gets below the eye in a cockpit. Nothing there throws a shadow.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
-- In a browser: sound is mixed between two pictures and comes 85 to 170 ms late, because a page without https has no other thread for it. The debug windows are of no use on a phone.
+- In a browser the debug windows are of no use on a phone.
   The first visit compiles the shaders for some seconds.
 - The menus have one language, and no map to choose a start position from.

@@ -197,6 +197,9 @@ void render_frame(World& world) {
 	sys::camera_update(world);
 
 	_view_prepare(world);
+	if (!shell_shows_demo(world)) {
+		instrument_panel_board_prepare_render(world); // the sub window has no gauges
+	}
 	sys::canvas_rendering_begin(world);
 	_view_draw(world);
 	if (sub_window_is_shown(world)) {

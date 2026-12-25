@@ -14,11 +14,12 @@ const element = id => document.getElementById(id);
 ///////////////////////////// messages /////////////////////////////
 
 const is_running = () => element("start").hidden;
+let sound = null; // see sound_begin()
 
 function show_error(text) {
 	console.error(text);
 	element("start").hidden = false;
-	Module.SDL3?.audioContext?.close(); // nobody else tells the engines to stop
+	sound?.context.close(); // nobody else tells the engines to stop
 	document.exitPointerLock?.();
 	element("progress").hidden = true;
 	element("message").textContent = text;
@@ -198,9 +199,9 @@ function visibility_changed() {
 	}
 	if (document.hidden) {
 		Module.ccall("web_hidden");
-		Module.SDL3?.audioContext?.suspend();
+		sound?.context.suspend();
 	} else {
-		Module.SDL3?.audioContext?.resume();
+		sound?.context.resume();
 	}
 }
 
@@ -264,12 +265,102 @@ for (const name of ["pointerup", "keydown"]) {
 		if (waits_for_user) {
 			fullscreen_set(true, true);
 		}
-		const audio = Module.SDL3?.audioContext; // same for sound, and SDL only looks at fingers that come and not at those that leave
-		if (audio?.state === "suspended") {
-			audio.resume();
+		if (sound?.context.state === "suspended") { // same for sound
+			sound.context.resume();
 		}
 	});
 }
+
+///////////////////////////// files to give to others /////////////////////////////
+
+Module.file_download = path => {
+	const link = document.createElement("a");
+	link.href = URL.createObjectURL(new Blob([FS.readFile(path)]));
+	link.download = path.split("/").pop();
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(link.href), 60_000); // the browser may ask the user first
+};
+
+Module.file_upload = directory => {
+	const input = document.createElement("input");
+	input.type = "file"; // no `accept`, phones don't know these files and would hide them
+	input.onchange = async () => {
+		const [file] = input.files;
+		let name = file.name.replace(/[^\w. -]/g, "_").replace(/^\.+/, "");
+		const [, stem, extension] = /^(.+)(\.(?:yfs|replay))$/i.exec(name) ?? [];
+		if (!stem) {
+			Module.ccall("web_file_refused", null, ["string"], ["Only .yfs and .replay files are flights"]);
+			return;
+		}
+		for (let i = 2; FS.analyzePath(`${directory}/${name}`).exists; i++) { // that is another flight
+			name = `${stem} ${i}${extension}`;
+		}
+		FS.mkdirTree(directory);
+		FS.writeFile(`${directory}/${name}`, new Uint8Array(await file.arrayBuffer()));
+		Module.ccall("web_file_arrived", null, ["string"], [name]);
+	};
+	input.click();
+};
+
+///////////////////////////// sound /////////////////////////////
+
+// The browser plays and adds up the voices of the game in a thread of its own. So they come at once, and go on while a picture takes long.
+const LIMIT = { threshold: -2, knee: 0, ratio: 20, attack: 0.001, release: 0.5 }; // for what is too loud together
+const LIMITER_ADDS = 10 ** (0.6 * -LIMIT.threshold * (1 - 1 / LIMIT.ratio) / 20); // by itself, the specification of Web Audio says so
+
+function sound_begin() {
+	const context = new AudioContext();
+	const ears = new ChannelMergerNode(context, { numberOfInputs: 2 });
+	const limiter = new DynamicsCompressorNode(context, LIMIT);
+	const volume = new GainNode(context, { gain: 0 });
+	ears.connect(limiter).connect(volume).connect(context.destination);
+	return { context, ears, volume, voices: new Map(), buffers: new Map() };
+}
+
+function sound_voice_begin(samples, is_loop, gains) {
+	const { context, ears } = sound;
+	const source = new AudioBufferSourceNode(context, { buffer: samples, loop: is_loop });
+	const sides = gains.map((gain, side) => {
+		const node = new GainNode(context, { gain: is_loop ? 0 : gain }); // a loop fades in
+		source.connect(node).connect(ears, 0, side);
+		return node;
+	});
+	source.onended = () => sides.forEach(node => node.disconnect());
+	source.start();
+	return { source, sides };
+}
+
+// All voices that are heard now, `length` numbers for each: WebVoice of audio.cpp. A sound that isn't there anymore ends.
+Module.sound_update = (integers, floats, length, volume, frequency) => {
+	const FADE = 0.015; // s, faster changes click
+	sound ??= sound_begin();
+	const { context, voices, buffers } = sound, now = context.currentTime;
+	const gone = new Set(voices.keys());
+	for (let i = 0; i < integers.length; i += length) {
+		const [serial, address, size, is_loop] = integers.subarray(i, i + 4), [left, right, pitch] = floats.subarray(i + 4, i + 7);
+		if (!buffers.has(address)) { // the game never frees or changes them
+			const buffer = new AudioBuffer({ length: size, sampleRate: frequency });
+			buffer.copyToChannel(HEAPF32.subarray(address >> 2, (address >> 2) + size), 0);
+			buffers.set(address, buffer);
+		}
+		if (!voices.has(serial)) {
+			voices.set(serial, sound_voice_begin(buffers.get(address), is_loop !== 0, [left, right]));
+		}
+		gone.delete(serial);
+		const { source, sides } = voices.get(serial);
+		source.playbackRate.value = pitch; // 0 in a pause
+		sides[0].gain.setTargetAtTime(left, now, FADE);
+		sides[1].gain.setTargetAtTime(right, now, FADE);
+	}
+	for (const serial of gone) {
+		const { source, sides } = voices.get(serial);
+		sides.forEach(node => node.gain.setTargetAtTime(0, now, FADE));
+		source.stop(now + 6 * FADE);
+		voices.delete(serial);
+	}
+	sound.volume.gain.setTargetAtTime(volume / LIMITER_ADDS, now, FADE);
+};
+Module.sound = () => sound; // for tests
 
 ///////////////////////////// ?fps /////////////////////////////
 

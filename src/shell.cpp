@@ -8,6 +8,11 @@
 
 #include "config.h"
 #include "shell.h"
+#ifdef __EMSCRIPTEN__
+#include "web.h"
+#endif
+
+static void _prepare(World& world, ShellScreen screen);
 
 ///////////////////////////// screens /////////////////////////////
 
@@ -29,6 +34,8 @@ static void _button_for(Shell& self, const char* label, ShellRequest request, bo
 	}
 }
 
+constexpr int SAVE_REPLAY = 1; // Shell::tab of SAVE
+
 static void _button_to_save(World& world) {
 	const auto why_not = hook_flight_why_not_saved(world);
 	if (ui_button(world.shell.ui, "Save flight", why_not.empty())) {
@@ -46,13 +53,7 @@ static void _draw_main(World& world) {
 	_button_for(self, "Fly now", ShellRequest::FLY);
 	ui_default_focus();
 	_button_for(self, "First flight, step by step", ShellRequest::LESSON);
-	_button_to(world, "Create new flight", ShellScreen::NEW_FLIGHT);
-	_button_to(world, "Create air combat", ShellScreen::AIR_COMBAT);
-	_button_to(world, "Endurance", ShellScreen::ENDURANCE);
-	_button_to(world, "Intercept mission", ShellScreen::INTERCEPT);
-	_button_to(world, "Close air support", ShellScreen::CLOSE_AIR_SUPPORT);
-	_button_to(world, "Ground-to-air defense", ShellScreen::GROUND_TO_AIR);
-	_button_to(world, "Air race", ShellScreen::AIR_RACE);
+	_button_to(world, "Create new flight", ShellScreen::MODES);
 	_button_to(world, "Open flight", ShellScreen::OPEN);
 #ifndef __EMSCRIPTEN__ // a page has no sockets, and one closes it to exit
 	_button_to(world, "Network play", ShellScreen::NETWORK);
@@ -62,6 +63,23 @@ static void _draw_main(World& world) {
 #ifndef __EMSCRIPTEN__
 	_button_for(self, "Exit", ShellRequest::QUIT);
 #endif
+	ImGui::PopStyleVar();
+}
+
+static void _draw_modes(World& world) {
+	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0, 0.5f});
+	_button_to(world, "Free flight", ShellScreen::NEW_FLIGHT);
+	ui_default_focus();
+	_button_to(world, "Air combat", ShellScreen::AIR_COMBAT);
+	_button_to(world, "Endurance", ShellScreen::ENDURANCE);
+	_button_to(world, "Intercept mission", ShellScreen::INTERCEPT);
+	_button_to(world, "Close air support", ShellScreen::CLOSE_AIR_SUPPORT);
+	_button_to(world, "Ground-to-air defense", ShellScreen::GROUND_TO_AIR);
+	_button_to(world, "Air race", ShellScreen::AIR_RACE);
+	ui_gap(world.shell.ui);
+	if (ui_button(world.shell.ui, "Back")) {
+		shell_back(world);
+	}
 	ImGui::PopStyleVar();
 }
 
@@ -117,7 +135,12 @@ static void _draw_result(World& world) {
 	const int vehicle = vehicle_index(world);
 	const bool can_go_on = vehicle != -1 ? !world.ground_objs[vehicle].damage.destroyed : player && !player->damage.destroyed;
 	_button_for(self, "Go on flying", ShellRequest::RESUME, can_go_on);
-	_button_for(self, "Replay", ShellRequest::REPLAY);
+	_button_for(self, "Replay", ShellRequest::REPLAY, true, 200);
+	ui_same_line(ui);
+	if (ui_button(ui, "Save replay", world.replay.begin >= 0)) {
+		shell_open(world, ShellScreen::SAVE);
+		self.tab = SAVE_REPLAY;
+	}
 	_button_to_save(world);
 }
 
@@ -132,7 +155,7 @@ static void _add_files(mu::Vec<mu::Str>& names, mu::StrView dir, mu::StrView pre
 	for (std::filesystem::directory_iterator it(std::filesystem::path(dir), err), end; !err && it != end; it.increment(err)) {
 		auto extension = it->path().extension().string();
 		std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
-		if (extension == ".yfs") {
+		if (extension == ".yfs" || (extension == REPLAY_EXTENSION && !prefix.empty())) {
 			names.push_back(mu::str_format("{}{}", prefix, it->path().filename().string()));
 		}
 	}
@@ -155,6 +178,24 @@ static void _draw_open(World& world) {
 	ui_same_line(self.ui);
 	const bool is_chosen = std::find(self.files.begin(), self.files.end(), self.file_name) != self.files.end();
 	_button_for(self, "Open", ShellRequest::OPEN, is_chosen, 160);
+#ifdef __EMSCRIPTEN__ // nobody finds the files of a browser, so this is how to give one to others
+	ui_same_line(self.ui);
+	if (ui_button(self.ui, "Download", is_chosen && mu::StrView(self.file_name).starts_with(OWN_FLIGHT), 160)) {
+		web_file_download(_file_path(world, self.file_name));
+	}
+	ui_same_line(self.ui);
+	if (const auto dir = _flights_dir(world); ui_button(self.ui, "Upload", !dir.empty(), 160)) {
+		web_file_upload(dir);
+	}
+#endif
+}
+
+void shell_file_arrived(World& world, mu::StrView file_name) {
+	auto& self = world.shell;
+	if (self.screen == ShellScreen::OPEN) {
+		_prepare(world, ShellScreen::OPEN);
+		self.file_name = mu::str_format("{}{}", OWN_FLIGHT, file_name);
+	}
 }
 
 // only what is harmless in a file name everywhere, and nothing that leads to another directory
@@ -171,19 +212,22 @@ static mu::Str _clean_file_name(mu::StrView name) {
 static void _draw_save(World& world) {
 	auto& self = world.shell;
 	_error_draw(self);
+	ui_tabs(self.ui, {"Flight", "Replay"}, self.tab);
+	const bool is_replay = self.tab == SAVE_REPLAY;
+	ui_note(self.ui, is_replay ? "All that has happened until now, to look at." : "As it is now, to go on with it.");
 	ui_text(self.ui, "Name", self.file_name, 60);
 	const auto name = _clean_file_name(self.file_name);
 	const auto dir = _flights_dir(world);
 	std::error_code err;
-	const auto path = mu::str_format("{}/{}.yfs", dir, name);
-	const auto why_not = hook_flight_why_not_saved(world);
+	const auto path = mu::str_format("{}/{}{}", dir, name, is_replay ? REPLAY_EXTENSION : ".yfs");
+	const auto why_not = is_replay ? mu::Str(world.replay.begin < 0 ? "There is no recording of this flight" : "") : hook_flight_why_not_saved(world);
 	const bool can_be_saved = !name.empty() && !dir.empty() && why_not.empty();
 	if (!why_not.empty()) {
 		ui_note(self.ui, why_not, true);
 	} else if (dir.empty()) {
 		ui_note(self.ui, "This game has no directory for your files");
 	} else if (can_be_saved && std::filesystem::exists(std::filesystem::path(mu::StrView(path)), err)) {
-		ui_note(self.ui, "There is a flight with that name, it will be replaced");
+		ui_note(self.ui, "There is one with that name, it will be replaced");
 	} else {
 		ui_note(self.ui, mu::str_tmpf("In {}", dir));
 	}
@@ -194,7 +238,7 @@ static void _draw_save(World& world) {
 	ui_same_line(self.ui);
 	if (ui_button(self.ui, "Save", can_be_saved, 160)) {
 		std::filesystem::create_directories(std::filesystem::path(mu::StrView(dir)), err);
-		self.error = hook_flight_save(world, path);
+		self.error = is_replay ? hook_replay_save(world, path) : hook_flight_save(world, path);
 		if (self.error.empty()) {
 			shell_back(world);
 		}
@@ -280,8 +324,9 @@ constexpr glm::vec2 LEFT {0.64f, 1};
 static const ScreenInfo SCREENS[] = {
 	{"none"},
 	{"main",              "OpenYSF",               _draw_main, {0, 0}, {0.32f, 1}},
-	{"new-flight",        "Create new flight",     shell_draw_flight_setup, {0, 0}, LEFT, true},
-	{"air-combat",        "Create air combat",     shell_draw_flight_setup, {0, 0}, LEFT, true},
+	{"modes",             "Create new flight",     _draw_modes, {0, 0}, {0.32f, 1}},
+	{"new-flight",        "Free flight",           shell_draw_flight_setup, {0, 0}, LEFT, true},
+	{"air-combat",        "Air combat",            shell_draw_flight_setup, {0, 0}, LEFT, true},
 	{"endurance",         "Endurance",             shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"intercept",         "Intercept mission",     shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"close-air-support", "Close air support",     shell_draw_mode_setup, {0, 0}, LEFT, true},
@@ -325,7 +370,7 @@ mu::Vec<mu::Str> shell_scenery_names(const World& world) { return _names(world.s
 
 // Escape in the others leads back to one of these
 static bool _is_root(ShellScreen screen) {
-	return screen == ShellScreen::MAIN || screen == ShellScreen::PAUSE || screen == ShellScreen::RESULT;
+	return screen == ShellScreen::MAIN || screen == ShellScreen::MODES || screen == ShellScreen::PAUSE || screen == ShellScreen::RESULT;
 }
 
 static void _enable(World& world) {
@@ -343,7 +388,7 @@ static void _prepare(World& world, ShellScreen screen) {
 	auto& self = world.shell;
 	const bool was_race = self.setup.mode == FlightMode::RACE, was_lesson = self.setup.mode == FlightMode::LESSON;
 	switch (screen) {
-	case ShellScreen::MAIN: case ShellScreen::NEW_FLIGHT:
+	case ShellScreen::MAIN: case ShellScreen::MODES: case ShellScreen::NEW_FLIGHT:
 		self.setup.mode = FlightMode::FREE;
 		break;
 	case ShellScreen::NETWORK:
@@ -438,6 +483,7 @@ void shell_back(World& world) {
 	auto& self = world.shell;
 	switch (self.screen) {
 	case ShellScreen::NONE: case ShellScreen::MAIN: break;
+	case ShellScreen::MODES:  shell_open(world, ShellScreen::MAIN); break;
 	case ShellScreen::PAUSE:  self.request = ShellRequest::END_FLIGHT; break;
 	case ShellScreen::RESULT: self.request = ShellRequest::MAIN_MENU; break;
 	case ShellScreen::SUPPLY: self.request = ShellRequest::RESUME; break;
@@ -603,7 +649,7 @@ static void _request_handle(World& world, ShellRequest request) {
 // the aircraft that the user is about to choose, or some in formation, flies next to the menu
 static void _demo_update(World& world) {
 	auto& self = world.shell;
-	const bool chooses = self.screen != ShellScreen::MAIN && self.screen != ShellScreen::OPTIONS && self.screen != ShellScreen::CONTROLS;
+	const bool chooses = self.screen != ShellScreen::MAIN && self.screen != ShellScreen::MODES && self.screen != ShellScreen::OPTIONS && self.screen != ShellScreen::CONTROLS;
 	const auto& wanted = chooses ? self.setup.player.aircraft : world.settings.default_aircraft;
 	const auto* shown = templates_default(world.aircraft_templates, wanted);
 	const int wingmen = chooses ? 0 : 2;
@@ -687,8 +733,12 @@ void shell_update(World& world) {
 ///////////////////////////// events and frames /////////////////////////////
 
 void shell_leave_picture(World& world) {
-	const bool ends_replay = world.replay.is_on;
+	const bool ends_replay = world.replay.is_on, is_of_file = world.replay.is_of_file;
 	replay_stop(world);
+	if (is_of_file) { // there is no flight behind it
+		world.shell.request = ShellRequest::MAIN_MENU;
+		return;
+	}
 	shell_open(world, ends_replay ? ShellScreen::RESULT : ShellScreen::PAUSE);
 }
 

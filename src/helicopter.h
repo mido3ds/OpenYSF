@@ -45,3 +45,11 @@ float helicopter_power_max(const Aircraft& self, float air_density);
 // stick points, and brakes until it stands still if that is in the middle. Not faster than Aircraft::maneuver.hover_omega.
 // stick: to the front and to the right, -1..1. velocity: m/s over the ground or deck
 glm::vec3 hover_steer(const Aircraft& self, glm::vec2 stick, float rudder, const glm::vec3& velocity);
+
+// radians, the pitch with which the thrust points straight up
+float hover_pitch(const Aircraft& self);
+
+// For pilots, the other way round: the stick that asks for this pitch and bank (radians),
+glm::vec2 helicopter_stick_for(const Aircraft& self, const glm::vec2& attitude, const glm::vec3& velocity);
+// and the throttle that climbs so fast (m/s)
+float helicopter_throttle_for(const Aircraft& self, float climb);

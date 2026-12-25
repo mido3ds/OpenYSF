@@ -13,11 +13,12 @@ struct World;
 // all but FREE and COMBAT
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup);
 
-mu::Str hook_flight_open(World& world, mu::StrView yfs_path); // the world is that flight then
+mu::Str hook_flight_open(World& world, mu::StrView path); // a .yfs file or a replay, the world is that flight then
 mu::Str hook_flight_why_not_saved(const World& world); // empty if it can be saved
 mu::Str hook_flight_save(World& world, mu::StrView yfs_path);
 
 mu::Str hook_replay_begin(World& world); // of the flight that has just ended
+mu::Str hook_replay_save(const World& world, mu::StrView path);
 
 // The user leaves to the main menu: nobody has to judge what flies there, and the network game ends.
 void hook_flight_end(World& world);

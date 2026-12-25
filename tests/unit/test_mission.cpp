@@ -905,6 +905,7 @@ TEST_SUITE_TWICE(test_mission_saved_in_the_air) {
 	_world_init(helicopter);
 	helicopter.aircraft_templates["TEST_PLANE"].dat = fixture_path("modes/helicopter.dat");
 	_start(helicopter, _mission_new());
+	pilot_disengage(*helicopter.camera.aircraft); // the user hovers
 	helicopter.camera.aircraft->translation = {0, -200, 0};
 	helicopter.camera.aircraft->velocity = {};
 	for (const bool flies : {false, true}) {

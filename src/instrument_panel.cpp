@@ -1,5 +1,6 @@
 #include "instrument_panel.h"
 
+#include "hud.h"
 #include "hud_pen.h"
 #include "world.h"
 
@@ -207,6 +208,95 @@ InstrumentPanel instrument_panel_from_dat(const DATMap& dat) {
 	return self;
 }
 
+// A board around these places, as far from them as its corners are round, and a hood over it which keeps the sun off the gauges.
+// It goes down to bottom. y of the mesh is down, and the pilot looks to the front.
+static Mesh _board_new(mu::Vec<glm::vec2>& places, float bottom) {
+	constexpr float round = 0.08f;
+	constexpr glm::vec3 BOARD {0.22f, 0.23f, 0.25f}, HOOD {0.1f, 0.1f, 0.11f};
+	std::sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+	// the upper half of the convex hull, from the left to the right
+	mu::Vec<glm::vec2> hull(mu::memory::tmp());
+	const auto cross = [](glm::vec2 a, glm::vec2 b) { return a.x * b.y - a.y * b.x; };
+	for (const auto& place : places) {
+		while (hull.size() > 1 && cross(hull.back() - hull[hull.size() - 2], place - hull.back()) >= 0) {
+			hull.pop_back();
+		}
+		hull.push_back(place);
+	}
+
+	struct Edge { glm::vec2 pos, out; };
+	mu::Vec<Edge> edge(mu::memory::tmp());
+	edge.push_back({{hull[0].x - round, -bottom}, {-1, 0}});
+	float angle = -RADIANS_MAX/4; // from upward to the right
+	for (size_t i = 0; i < hull.size(); i++) {
+		const auto way = i + 1 < hull.size() ? hull[i+1] - hull[i] : glm::vec2{0, -1};
+		const float to = std::atan2(-way.y, way.x);
+		const int steps = 1 + int(std::abs(to - angle) / (RADIANS_MAX/32));
+		for (int step = 0; step <= steps; step++) {
+			const float at = angle + (to - angle) * step / steps;
+			const glm::vec2 out {std::sin(at), -std::cos(at)};
+			edge.push_back({glm::vec2{hull[i].x, -hull[i].y} + round * out, out});
+		}
+		angle = to;
+	}
+	edge.push_back({{hull.back().x + round, -bottom}, {1, 0}});
+
+	Mesh self {};
+	self.name = "board";
+	self.is_smooth_by_angle = true;
+	self.transformation = glm::identity<glm::mat4>();
+	const auto triangle = [&self](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& color) {
+		const uint32_t first = self.vertices.size();
+		for (const auto& vertex : {a, b, c}) {
+			self.vertices.push_back(vertex);
+			self.vertices_has_smooth_shading.push_back(false);
+		}
+		self.faces.push_back(Face { .vertices_ids = {first, first + 1, first + 2}, .color = {color, 1}, .center = (a + b + c) / 3.0f });
+	};
+	// a strip along the edge, from so far outside of it and in front of the board to there
+	const auto strip = [&](glm::vec2 from, glm::vec2 to, const glm::vec3& color) {
+		const auto at = [&](int i, glm::vec2 way) { return glm::vec3{edge[i].pos + way.x * edge[i].out, way.y}; };
+		for (int i = 0; i + 1 < (int) edge.size(); i++) {
+			triangle(at(i, from), at(i, to), at(i + 1, to), color);
+			triangle(at(i, from), at(i + 1, to), at(i + 1, from), color);
+		}
+	};
+	constexpr float SHADE = 0.05f, LIP = 0.03f, OVER = -0.1f, DEEP = 0.5f;
+	strip({0, 0}, {-SHADE / 2, 0}, 0.5f * BOARD); // the shadow of the hood
+	strip({-SHADE / 2, 0}, {-SHADE, 0}, 0.75f * BOARD);
+	strip({0, 0}, {0, OVER}, HOOD);
+	strip({0, OVER}, {LIP, OVER}, HOOD);
+	strip({LIP, OVER}, {LIP / 2, DEEP}, HOOD);
+	const glm::vec3 middle {(edge[0].pos + edge.back().pos) / 2.0f, 0};
+	for (int i = 0; i + 1 < (int) edge.size(); i++) {
+		triangle(middle, {edge[i].pos - SHADE * edge[i].out, 0}, {edge[i+1].pos - SHADE * edge[i+1].out, 0}, BOARD);
+	}
+	return self;
+}
+
+void instrument_panel_board_load(InstrumentPanel& self, const Model& cockpit) {
+	const bool is_open = std::all_of(cockpit.meshes.begin(), cockpit.meshes.end(), [](const auto& mesh) { return mesh.vertices.empty() && mesh.children.empty(); });
+	if (!self.exists || (self.in_aircraft && !is_open)) {
+		return;
+	}
+	mu::Vec<glm::vec2> places(mu::memory::tmp());
+	for (const auto& gauge : self.gauges) {
+		if (gauge.kind != GaugeKind::CROSSHAIR) { // it's on the glass
+			places.push_back({gauge.min.x, gauge.max.y});
+			places.push_back(gauge.max);
+		}
+	}
+	if (is_open) { // shortcut: guessed, as wide as an aircraft that shows nothing else of itself
+		places.push_back(self.max + glm::vec2{3, 0});
+		places.push_back({self.min.x - 3, self.max.y});
+	}
+	if (places.empty()) {
+		return;
+	}
+	self.board = _board_new(places, self.min.y - 3);
+	mesh_load_to_gpu(self.board);
+}
+
 bool instrument_panel_has(const InstrumentPanel& self, GaugeKind kind) {
 	return std::any_of(self.gauges.begin(), self.gauges.end(), [&](const auto& gauge) { return gauge.kind == kind; });
 }
@@ -226,6 +316,32 @@ static HudPen _pen(const HudPen& self, glm::vec4 color) {
 static void _dial_draw(const HudPen& pen, glm::vec2 c, float r) {
 	pen_fill_arc(_pen(pen, BLACK), c, r);
 	pen_arc(_pen(pen, GRAY), c, r);
+}
+
+// A rim of metal around a gauge, with the light from the left above. The color of the pen is that light.
+static void _rim_draw(const HudPen& pen, const Gauge& self) {
+	const auto metal = [&pen](float angle) {
+		const float gray = 0.27f + 0.2f * std::cos(angle + RADIANS_MAX/8);
+		return pen_with(pen, {gray * glm::vec3(pen.color), pen.color.a});
+	};
+	const auto c = (self.min + self.max) / 2.0f, half = (self.max - self.min) / 2.0f;
+	const bool is_round = std::abs(half.x - half.y) < 1e-4f * half.x && self.kind != GaugeKind::GEAR && self.kind != GaugeKind::BRAKE;
+	if (is_round) {
+		constexpr int PARTS = 12;
+		for (int i = 0; i < PARTS; i++) {
+			const float from = RADIANS_MAX * i / PARTS, to = RADIANS_MAX * (i + 1) / PARTS;
+			pen_fill_arc(metal((from + to) / 2), c, 1.05f * half.x, from, to, half.x);
+		}
+		return;
+	}
+	constexpr float WIDTH = 0.008f;
+	const glm::vec2 corners[] {{-1, -1}, {-1, 1}, {1, 1}, {1, -1}};
+	for (int i = 0; i < 4; i++) {
+		const auto a = corners[i], b = corners[(i + 1) % 4];
+		const auto side = metal(RADIANS_MAX * (i + 3) / 4);
+		pen_fill_triangle(side, c + a * half, c + a * (half + WIDTH), c + b * (half + WIDTH));
+		pen_fill_triangle(side, c + a * half, c + b * (half + WIDTH), c + b * half);
+	}
 }
 
 static void _tick(const HudPen& pen, glm::vec2 c, float r, float angle, float length) {
@@ -658,23 +774,47 @@ static void _gauge_draw(const HudPen& pen, const World& world, const Aircraft& a
 	}
 }
 
-void instrument_panel_draw(World& world, const Aircraft& aircraft, const FlightData& data, float alpha) {
+// how the panel lies around the camera: 1 to the right, 1 down and 1 to the front of it, and its middle
+static glm::mat4 _place(World& world, const Aircraft& aircraft) {
 	const auto& self = aircraft.panel;
-	const glm::vec4 color {1, 1, 1, alpha};
-	auto pen = hud_pen_on_picture(world, color, std::min(world.projection.aspect, 1.0f));
 	if (self.in_aircraft) {
 		const auto pose = aircraft_pose_shown(world, aircraft);
-		const auto in_world = glm::mat4_cast(pose.orientation) * self.transformation;
-		pen = hud_pen_in_world(world, color, pose.translation - world.camera.position + glm::vec3(in_world[3]), in_world[0], in_world[1]);
+		return glm::translate(pose.translation - world.camera.position) * glm::mat4_cast(pose.orientation) * self.transformation * glm::scale(glm::vec3{1, -1, 1});
+	}
+	// on the picture, and nearer than what the cockpit has there
+	constexpr float DISTANCE = 0.1f;
+	const auto pen = hud_pen_on_picture(world, {}, std::min(world.projection.aspect, 1.0f));
+	const auto from_clip = glm::inverse(world.mats.projection_rotation);
+	const auto at = [&](glm::vec2 p) {
+		const auto place = from_clip * glm::vec4{DISTANCE * glm::vec2(pen.to_clip * glm::vec3{p, 1}), world.projection.near, DISTANCE};
+		return glm::vec3(place) / place.w;
+	};
+	const auto middle = at({0, 0}), right = at({1, 0}) - middle, down = at({0, -1}) - middle;
+	return {{right, 0}, {down, 0}, {glm::cross(right, down) / glm::length(right), 0}, {middle, 1}};
+}
+
+void instrument_panel_board_prepare_render(World& world) {
+	if (hud_shown(world).panel && !world.camera.aircraft->panel.board.vertices.empty()) {
+		canvas_add_mesh(world, world.camera.aircraft->panel.board, _place(world, *world.camera.aircraft), CanvasMeshKind::COCKPIT);
+	}
+}
+
+void instrument_panel_draw(World& world, const Aircraft& aircraft, const FlightData& data, float alpha) {
+	const auto& self = aircraft.panel;
+	// the rims are as bright as the cockpit, the gauges have lamps
+	const auto& atmosphere = world.canvas.atmosphere;
+	const float light = std::pow(clamp(glm::dot(atmosphere.ambient + 0.2f * atmosphere.sunlight, glm::vec3(1 / 3.0f)), 0.0f, 1.0f), 1 / 2.2f);
+	const glm::vec4 color {glm::vec3(light), alpha};
+	auto pen = hud_pen_on_picture(world, color, std::min(world.projection.aspect, 1.0f));
+	if (self.in_aircraft) {
+		const auto place = _place(world, aircraft);
+		pen = hud_pen_in_world(world, color, place[3], place[0], -place[1]);
 	}
 
-	// many cockpits have the board already, with holes where the gauges are
-	const auto& cockpit = aircraft.cockpit_model.meshes;
-	if (std::all_of(cockpit.begin(), cockpit.end(), [](const auto& mesh) { return mesh.vertices.empty() && mesh.children.empty(); })) {
-		constexpr glm::vec4 BOARD {0.22f, 0.23f, 0.25f, 1};
-		pen_fill_rect(_pen(pen, BOARD), self.min, self.max);
-	}
 	for (const auto& gauge : self.gauges) {
+		if (gauge.kind != GaugeKind::CROSSHAIR) {
+			_rim_draw(pen, gauge);
+		}
 		_gauge_draw(pen, world, aircraft, data, self, gauge);
 	}
 }

@@ -201,8 +201,7 @@ static bool _is_same(const ReplayWeather& a, const ReplayWeather& b) {
 			[](const auto& a, const auto& b) { return a.coverage == b.coverage && a.bottom == b.bottom && a.top == b.top; });
 }
 
-// Everything as it is now. shortcut: about 0.2 MB each second with 20 aircraft in the air, in memory only, because no file
-// of YSFLIGHT that we know has a recording. Write one in our own format when somebody wants to keep it.
+// Everything as it is now, about 0.2 MB each second with 20 aircraft in the air.
 static void _record_frame(World& world, double time) {
 	auto& self = world.replay;
 	if (self.begin < 0) {
@@ -469,12 +468,30 @@ void replay_advance(World& world) {
 	events_clear_once(world.events);
 }
 
+// A file only has what changes of the weapons, all else is as it's loaded.
+static void _weapons_complete(Aircraft& aircraft, AircraftWeapons& of_file) {
+	const auto loaded = aircraft.weapons;
+	auto& weapons = aircraft.weapons;
+	weapons.selected = of_file.selected;
+	weapons.flares = of_file.flares;
+	of_file.hardpoints.resize(weapons.hardpoints.size());
+	for (size_t i = 0; i < weapons.hardpoints.size(); i++) {
+		weapons.hardpoints[i].kind = of_file.hardpoints[i].kind;
+		weapons.hardpoints[i].count = of_file.hardpoints[i].count;
+		weapons.hardpoints[i].fuel = of_file.hardpoints[i].fuel;
+	}
+	aircraft_count_weapons(aircraft);
+	of_file = std::exchange(weapons, loaded);
+}
+
 bool replay_start(World& world) {
 	auto& self = world.replay;
 	if (self.is_on || self.begin < 0 || world.network.role != NetRole::NONE) {
 		return false;
 	}
-	_record_frame(world, world.sim.time);
+	if (!self.is_of_file) {
+		_record_frame(world, world.sim.time);
+	}
 
 	auto& live = self.live;
 	const int player = player_index(world);
@@ -506,7 +523,7 @@ bool replay_start(World& world) {
 			self.added.push_back(track.id);
 		}
 	}
-	for (const auto& track : self.aircrafts) {
+	for (auto& track : self.aircrafts) {
 		if (world_find_aircraft(world, track.id) == -1) {
 			auto& aircraft = aircraft_add(world, track.aircraft_template);
 			aircraft_load(aircraft, world.is_realistic);
@@ -515,6 +532,9 @@ bool replay_start(World& world) {
 			aircraft.tag = track.tag;
 			aircraft.visible = false;
 			self.added.push_back(track.id);
+			for (size_t i = 0; self.is_of_file && i < track.loads.size(); i++) {
+				_weapons_complete(aircraft, track.loads[i].weapons);
+			}
 		}
 	}
 
@@ -571,6 +591,9 @@ void replay_stop(World& world) {
 	effects_clear(world);
 	sys::collisions_begin_step(world);
 	_place_models(world);
+	if (self.is_of_file) {
+		replay_clear(world); // what comes now belongs to no flight
+	}
 }
 
 void replay_command(World& world, ReplayCommand command) {

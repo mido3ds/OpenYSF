@@ -15,16 +15,17 @@ UNIFORMS(1, MeshLook, look);
 
 layout(location = 0) out vec4 out_color;
 
-// Spots and streaks of old concrete, stone and paint, 1 on average. Smaller ones than a pixel vanish
-float stains() {
+// Spots and streaks of old concrete, stone and paint, 1 on average. Smaller ones than a pixel vanish. biggest: metres.
+// Each octave costs time, and a cockpit covers much of the picture
+float stains(float biggest, int octaves) {
 	vec3 dx = dFdx(at), dy = dFdy(at), side = abs(cross(dx, dy));
 	// one of both wins at 45 degrees too, or rounding would choose for each pixel
 	bool is_wall = side.y < 1.03 * max(side.x, side.z);
 	vec2 uv = !is_wall ? at.xz : 1.03 * side.x > side.z ? at.zy : at.xy;
 	float texel = max(length(dx), length(dy)), sum = 0.0;
 	const ivec2 PERIOD = ivec2(4096);
-	for (int i = 0; i < 4; i++) {
-		float size = 6.0 / float(1 << (2 * i)); // metres: 6, 1.5, 0.4, 0.1
+	for (int i = 0; i < octaves; i++) {
+		float size = biggest / float(1 << (2 * i));
 		float left = 1.0 - smoothstep(0.25, 0.7, texel / size);
 		vec2 stretched = is_wall && i < 2 ? vec2(1.0, 0.3) : vec2(1.0); // rain runs down
 		sum += left > 0.0 ? left * (noise(uv * stretched / size + 2048.0, PERIOD, i) - 0.5) * (i == 0 ? 0.24 : 0.14) : 0.0;
@@ -63,10 +64,14 @@ void main() {
 	// everything is drawn from both sides
 	vec3 facing = normalize(gl_FrontFacing ? normal : -normal), albedo = linear(c.rgb) * look.brightness;
 	if (look.is_inside != 0.0) {
-		// shortcut: a part of the sun everywhere, cockpits need walls and a roof to have shadows
-		vec3 light = mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * facing.y)
-			+ frame.sunlight * max(dot(facing, frame.light_dir), 0.0) * 0.35 * sun_through_clouds(place);
-		out_color = vec4(shown(through_air(albedo * light, place)), c.a);
+		// Files have black boards, but paint and plastic are never as black as that, and have a grain.
+		albedo = max(albedo, vec3(0.03)) * stains(0.08, 2);
+		// shortcut: a part of the sun everywhere, cockpits need walls and a roof to have shadows. The sky comes in from above, so it gets darker below the eye
+		float below = dot(place, vec3(look.down_x, look.down_y, look.down_z)), open = 1.0 - 0.7 * smoothstep(-0.1, 1.0, below);
+		float sun = max(dot(facing, frame.light_dir), 0.0) * 0.35 * sun_through_clouds(place);
+		vec3 light = open * (mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * facing.y) + frame.sunlight * sun);
+		vec3 shine = c.a < 1.0 ? vec3(0.0) : open * mirrored_by(place, facing, sun, 0.6);
+		out_color = vec4(shown(through_air(albedo * light + shine, place)), c.a);
 		return;
 	}
 	float sun = sun_on(place, facing);
@@ -80,7 +85,7 @@ void main() {
 		albedo *= 0.25; // one looks into the dark behind it
 		gloss = look.brightness < 1.0 ? 0.0 : 1.0; // of a wreck it's black with soot
 	} else if (look.gloss < 1.0) {
-		albedo *= mix(stains(), 1.0, look.gloss) * mix(0.72, 1.0, smoothstep(0.0, 1.5, look.ground_y - place.y));
+		albedo *= mix(stains(6.0, 4), 1.0, look.gloss) * mix(0.72, 1.0, smoothstep(0.0, 1.5, look.ground_y - place.y));
 	}
 	vec3 light = albedo * light_with(place, facing, sun);
 	if (gloss > 0.0) {

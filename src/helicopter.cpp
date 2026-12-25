@@ -314,15 +314,21 @@ void helicopter_forces_update(Aircraft& self, float ground_y, float air_density)
 	forces.thrust = weight * clamp(lift / std::max(up, 0.6f), 0.0f, LIFT_MAX * air_density / air_density_at(0));
 }
 
-glm::vec3 hover_steer(const Aircraft& self, glm::vec2 stick, float rudder, const glm::vec3& velocity) {
-	const auto front = self.orientation * glm::vec3{0, 0, 1};
-	const auto right = self.orientation * glm::vec3{1, 0, 0};
-	const auto up = self.orientation * glm::vec3{0, -1, 0};
-	const float pitch = std::asin(clamp(-front.y, -1.0f, 1.0f));
-	const float bank = std::atan2(right.y, -up.y);
+float hover_pitch(const Aircraft& self) {
+	const auto dir = _thrust_dir(self);
+	return std::atan2(dir.z, -dir.y);
+}
 
-	const auto along = heading_dir(heading_of(front));
-	const glm::vec2 speed {glm::dot(velocity, along), glm::dot(velocity, glm::vec3{along.z, 0, -along.x})}; // to the front, to the right
+// m/s over the ground, to the front and to the right
+static glm::vec2 _level_speed(const Aircraft& self, const glm::vec3& velocity) {
+	const auto along = heading_dir(heading_of(self.orientation * glm::vec3{0, 0, 1}));
+	return {glm::dot(velocity, along), glm::dot(velocity, glm::vec3{along.z, 0, -along.x})};
+}
+
+// The pitch and the bank that the stick asks for, radians. Parameters as those of hover_steer().
+static glm::vec2 _attitude_for(const Aircraft& self, glm::vec2 stick, const glm::vec3& velocity) {
+	const auto along = heading_dir(heading_of(self.orientation * glm::vec3{0, 0, 1}));
+	const auto speed = _level_speed(self, velocity);
 
 	// nobody pushes the stick: lean back until it stands still, when it's slow enough for that
 	constexpr float BRAKE = 0.07f, BRAKE_MAX = 0.3f; // radians for each m/s, radians
@@ -333,9 +339,7 @@ glm::vec3 hover_steer(const Aircraft& self, glm::vec2 stick, float rudder, const
 	if (self.is_realistic && self.rotor.exists) {
 		stick *= glm::smoothstep(0.85f, 1.0f, self.rotor.speed); // to lean takes power, and a careful pilot sees when there is none left
 	}
-	const auto dir = _thrust_dir(self);
-	const float rest = std::atan2(dir.z, -dir.y); // with the nose so high the thrust points straight up
-	float pitch_target = rest - LEAN_MAX * stick.x - hold(stick.x, speed.x);
+	float pitch_target = hover_pitch(self) - LEAN_MAX * stick.x - hold(stick.x, speed.x);
 	float bank_target = BANK_MAX * stick.y + hold(stick.y, speed.y);
 	if (self.is_realistic && self.rotor.exists) {
 		// A rotor leans back the faster it flies, so the stick asks for a speed. The drag of the body alone would stop nobody.
@@ -346,11 +350,41 @@ glm::vec3 hover_steer(const Aircraft& self, glm::vec2 stick, float rudder, const
 		pitch_target += std::atan(back * glm::dot(air, along));
 		bank_target -= std::atan(back * glm::dot(air, glm::vec3{along.z, 0, -along.x}));
 	}
+	return {pitch_target, bank_target};
+}
+
+glm::vec2 helicopter_stick_for(const Aircraft& self, const glm::vec2& attitude, const glm::vec3& velocity) {
+	glm::vec2 least {-1, -1}, most {1, 1};
+	for (int i = 0; i < 10; i++) {
+		const auto stick = (least + most) / 2.0f;
+		const auto by_stick = _attitude_for(self, stick, velocity);
+		(by_stick.x > attitude.x ? least : most).x = stick.x;
+		(by_stick.y < attitude.y ? least : most).y = stick.y;
+	}
+	return (least + most) / 2.0f;
+}
+
+float helicopter_throttle_for(const Aircraft& self, float climb) {
+	const float hover = self.rotor.hover_throttle;
+	const float up = climb / (self.is_realistic ? CLIMB_ALL : CLIMB_MAX), down = -climb / SINK_MAX;
+	return clamp(climb > 0 ? hover + THROTTLE_MIDDLE + up * (1 - hover - THROTTLE_MIDDLE)
+		: climb < 0 ? hover - THROTTLE_MIDDLE - down * (hover - THROTTLE_MIDDLE) : hover, 0.0f, 1.0f);
+}
+
+glm::vec3 hover_steer(const Aircraft& self, glm::vec2 stick, float rudder, const glm::vec3& velocity) {
+	const auto front = self.orientation * glm::vec3{0, 0, 1};
+	const auto right = self.orientation * glm::vec3{1, 0, 0};
+	const auto up = self.orientation * glm::vec3{0, -1, 0};
+	const float pitch = std::asin(clamp(-front.y, -1.0f, 1.0f));
+	const float bank = std::atan2(right.y, -up.y);
+	const auto speed = _level_speed(self, velocity);
+
+	const auto target = _attitude_for(self, stick, velocity);
 
 	const auto& omega_max = self.maneuver.hover_omega;
 	constexpr float SPRING = 3; // 1/s
-	const float pitch_rate = clamp(SPRING * (pitch_target - pitch), -omega_max.x, omega_max.x);
-	const float bank_rate = clamp(SPRING * std::remainder(bank_target - bank, RADIANS_MAX), -omega_max.z, omega_max.z);
+	const float pitch_rate = clamp(SPRING * (target.x - pitch), -omega_max.x, omega_max.x);
+	const float bank_rate = clamp(SPRING * std::remainder(target.y - bank, RADIANS_MAX), -omega_max.z, omega_max.z);
 
 	// the pedals turn it, and where it's fast the tail follows the way that it leans to
 	const float fast = glm::smoothstep(5.0f, 20.0f, speed.x);

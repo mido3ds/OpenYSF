@@ -361,7 +361,7 @@ TEST_SUITE(test_systems_malformed_turrets) {
 	aircraft_load(plane, false); // without a model
 	mu_test(plane.turrets.size() == 2);
 
-	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_turrets_{}", (long) time_now_millis());
+	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_turrets_{}", test_unique_number());
 	std::filesystem::create_directories(dir);
 	mu_defer(std::filesystem::remove_all(dir));
 	const auto write_and_load = [&](const char* content) {

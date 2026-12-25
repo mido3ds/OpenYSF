@@ -788,20 +788,9 @@ void pilot_use_runway(World& world, int index, const FlightState& state) {
 			break;
 		}
 		if (pilot.order.task == PilotTask::ROUTE && pilot.route_next < 0) {
-			// it stands at the airport where the route begins, so it goes to the one after that
-			const auto* route = pilot_air_route(world, pilot);
-			if (!route) {
+			if (!pilot_route_begin(world, self)) {
 				break;
 			}
-			float nearest = INFINITY;
-			for (int i = 0; i < (int) route->points.size(); i++) {
-				glm::vec3 pos;
-				if (airport_place_find(world, route->points[i].label, pos) && glm::distance(pos, self.translation) < nearest) {
-					nearest = glm::distance(pos, self.translation);
-					pilot.route_next = i;
-				}
-			}
-			pilot_route_advance(world, self);
 		}
 		if (_plan_departure(world, index, state)) {
 			pilot_set_phase(pilot, PilotPhase::TAXI_OUT);

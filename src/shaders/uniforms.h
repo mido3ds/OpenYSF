@@ -64,7 +64,7 @@ struct MeshLook {
 	float gloss;     // 1 is new paint, 0 is bare stone
 	float ground_y;  // around the camera, what stands there is dirty near it. Far below without a ground
 	float water_y;   // around the camera, surface of the water that it's in. Far below without one
-	float _unused0, _unused1, _unused2;
+	float down_x, down_y, down_z; // of a cockpit, unit
 };
 
 struct PictureColors {

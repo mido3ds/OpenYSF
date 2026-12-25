@@ -113,6 +113,7 @@ struct Pilot {
 	double ground_look_time; // World::sim.time of the next look for ground_ahead
 	float ground_ahead;     // metres above y=0, the highest that it flies over in the next seconds
 	bool ground_is_close;   // it's in the way, and nearer than a gentle climb can clear it
+	float speed_safe;       // m/s, of a helicopter, any faster and it doesn't get over what is ahead
 	double trigger_time;    // World::sim.time when it may shoot again
 
 	glm::vec2 mouse_pull;   // how far the player moved the stick by the mouse in the last moments, 1 -> to its end
@@ -152,6 +153,7 @@ struct FlightState {
 	float air_density;
 	float mass;             // kg
 	float stall_speed;      // m/s
+	bool is_realistic;
 	float excess;           // slope that it can climb with full throttle at this speed, without afterburner
 	float load_max;         // g, the most that the wings can give now and the airframe may have
 };

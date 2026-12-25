@@ -229,6 +229,59 @@ TEST_SUITE_REALISTIC(test_assets_pilot_lands_on_ship) {
 	}
 }
 
+// every helicopter flies over the ridge and back, stops where it should and lands, and those with weapons use them
+TEST_SUITE_TWICE(test_assets_pilot_helicopters) {
+	TEST_NEEDS_ASSETS()
+
+	World world {};
+	_init(world);
+	int flown = 0;
+	for (const auto* name : {"AH-1_COBRA", "AH-64_APACHE", "UH-60_BLACKHAWK", "V-107"}) {
+		if (world.aircraft_templates.count(name) == 0) {
+			continue;
+		}
+		flown++;
+		const int index = airfield_add_plane(world, 1, {60, 0, 0}, 0, 0, name);
+		{
+			auto& self = world.aircrafts[index];
+			self.engine.speed_percent = 0;
+			self.should_be_parked = true;
+		}
+		sim_advance(world, 1);
+		const auto fly_until = [&](int seconds, const auto& is_there) {
+			for (int i = 0; i < seconds && !is_there(world.aircrafts[index]); i++) {
+				sim_advance(world, 1);
+				memory_reset_tmp();
+			}
+			return is_there(world.aircrafts[index]);
+		};
+		const auto hovers_at = [](float x) {
+			return [x](const Aircraft& self) { return std::abs(self.translation.x - x) < 10 && glm::length(self.velocity) < 1; };
+		};
+		for (const float x : {17'000, 3000}) {
+			pilot_command(world.aircrafts[index], {.task = PilotTask::GO_TO, .position = {x, 0, 0}, .altitude = 200});
+			const bool is_there = fly_until(900, hovers_at(x));
+			const auto& self = world.aircrafts[index];
+			mu::log_info("{} at {}, {} m high, {} m/s, damage {}", name, self.translation.x, -self.translation.y, glm::length(self.velocity), self.damage.taken);
+			mu_test(is_there && self.damage.taken == 0);
+		}
+		if (const auto& weapons = world.aircrafts[index].weapons; weapons.gun_rounds > 0 || weapons.counts[(int) WeaponKind::RKT] > 0) {
+			auto& truck = *std::find_if(world.ground_objs.begin(), world.ground_objs.end(), [](const auto& it) { return it.ground_obj_template.short_name == "TEST_TRUCK"; });
+			truck.spawn.iff = 2;
+			truck.can_be_target = true;
+			truck.damage = {.strength = truck.damage.strength};
+			pilot_command(world.aircrafts[index], {.task = PilotTask::GROUND_ATTACK, .target = truck.id});
+			mu_test(fly_until(400, [&](const Aircraft&) { return truck.damage.destroyed; }));
+		}
+		pilot_command(world.aircrafts[index], {.task = PilotTask::LAND});
+		mu_test(fly_until(400, [](const Aircraft& self) { return self.pilot.phase == PilotPhase::ARRIVED; }));
+		mu_test(world.aircrafts[index].damage.taken == 0);
+		world.aircrafts[index].should_be_removed = true;
+		sim_advance(world, SIM_DT);
+	}
+	mu_test(flown > 0);
+}
+
 TEST_SUITE_TWICE(test_assets_pilot_dogfight) {
 	TEST_NEEDS_ASSETS()
 
@@ -253,6 +306,38 @@ TEST_SUITE_TWICE(test_assets_pilot_dogfight) {
 			mu_test(!damage.destroyed || damage.cause == DamageCause::WEAPON);
 		}
 	}
+}
+
+// Two of the same speed, who both turn badly and have only guns. They used to fly behind each other until the fuel was gone.
+TEST_SUITE_REALISTIC(test_assets_pilot_dogfight_of_equals) {
+	TEST_NEEDS_ASSETS()
+
+	int won = 0;
+	constexpr int TRIES = 4;
+	for (int i = 0; i < TRIES; i++) {
+		World world {};
+		_init(world);
+		const int fighters[] {
+			airfield_add_plane(world, 1, {-20'000, -3000, 0}, 0, 200, "F-104_STARFIGHTER"),
+			airfield_add_plane(world, 2, {-19'700.0f + 400 * i, -3000 - 200 * i, 8000}, 180, 200, "MIG-21_FISHBED"),
+		};
+		for (const int fighter : fighters) {
+			aircraft_unload_weapons(world.aircrafts[fighter]);
+			airfield_load_gun(world.aircrafts[fighter], 3000);
+			pilot_command(world.aircrafts[fighter], {.task = PilotTask::DOGFIGHT});
+		}
+		const auto is_lost = [&](int fighter) {
+			const auto& damage = world.aircrafts[fighter].damage;
+			return damage.destroyed && damage.cause == DamageCause::WEAPON;
+		};
+		for (int second = 0; second < 600 && !is_lost(fighters[0]) && !is_lost(fighters[1]); second++) {
+			sim_advance(world, 1);
+			memory_reset_tmp();
+		}
+		won += is_lost(fighters[0]) || is_lost(fighters[1]);
+	}
+	mu::log_info("{} of {} have a winner", won, TRIES);
+	mu_test(won >= TRIES / 2);
 }
 
 // weak engines and steep hills

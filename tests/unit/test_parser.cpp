@@ -133,7 +133,7 @@ static bool _file_read_fails(mu::StrView path) {
 
 TEST_SUITE(test_parser_files) {
 	namespace fs = std::filesystem;
-	const auto dir = fs::temp_directory_path() / fmt::format("openysf_test_parser_{}", (long) mu::time_now_millis());
+	const auto dir = fs::temp_directory_path() / fmt::format("openysf_test_parser_{}", test_unique_number());
 	fs::create_directories(dir / "a_directory.lst");
 	mu_defer(fs::remove_all(dir));
 	const auto path = [&](const char* name) { return mu::Str((dir / name).string()); };
@@ -168,7 +168,7 @@ TEST_SUITE(test_parser_words) {
 // one line that nobody understands takes nothing else away
 TEST_SUITE(test_parser_malformed_lines) {
 	namespace fs = std::filesystem;
-	const auto dir = fs::temp_directory_path() / fmt::format("openysf_test_lines_{}", (long) mu::time_now_millis());
+	const auto dir = fs::temp_directory_path() / fmt::format("openysf_test_lines_{}", test_unique_number());
 	fs::create_directories(dir);
 	mu_defer(fs::remove_all(dir));
 	const auto lst = (dir / "sce.lst").string(), dat = (dir / "a.dat").string();

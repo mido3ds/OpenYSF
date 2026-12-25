@@ -166,7 +166,7 @@ TEST_SUITE(test_scenery_ground_objects_of_yfs) {
 	mu_test(tank.spawn.iff == 1 && tank.spawn.is_primary_target);
 
 	// only the thing with the malformed line is missing
-	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_yfs_{}", (long) time_now_millis());
+	const auto dir = std::filesystem::temp_directory_path() / fmt::format("openysf_test_yfs_{}", test_unique_number());
 	std::filesystem::create_directories(dir);
 	mu_defer(std::filesystem::remove_all(dir));
 	const auto file = (dir / "a.yfs").string();

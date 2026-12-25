@@ -261,6 +261,7 @@ namespace sys {
 		if (is_new) {
 			_play(world, "notice", { .gain = 0.5f });
 		}
+		audio_device_update(world.audio_device, world.loop_timer.delta_time);
 	}
 
 } // namespace sys

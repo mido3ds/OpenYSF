@@ -19,7 +19,7 @@
 // control.cpp and the tests call them by the names in SCREENS
 enum class ShellScreen {
 	NONE, // the flight
-	MAIN, NEW_FLIGHT, AIR_COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, AIR_RACE, OPEN, SAVE, OPTIONS, CONTROLS, NETWORK,
+	MAIN, MODES, NEW_FLIGHT, AIR_COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, AIR_RACE, OPEN, SAVE, OPTIONS, CONTROLS, NETWORK,
 	PAUSE, SUPPLY, PLAYERS, RESULT, // in a flight
 	COUNT
 };
@@ -60,7 +60,7 @@ struct Shell {
 	mu::Vec<mu::Str> vehicles, drivable; // that shoot, and that drive. Empty until they are needed
 	FlightLoadout supply;
 
-	mu::Str file_name;    // to save
+	mu::Str file_name;    // to save or to open
 	mu::Vec<mu::Str> files;
 	NetworkForm network;
 	bool is_joining;      // until hook_network_state() has an answer
@@ -84,6 +84,9 @@ void shell_leave_picture(World& world); // Escape without a menu: pause a flight
 // ENDURANCE for "endurance", COUNT if there is none
 ShellScreen shell_screen_find(mu::StrView name);
 const char* shell_screen_name(ShellScreen screen);
+
+// what the user gave to the page, it's in the directory of his flights now
+void shell_file_arrived(World& world, mu::StrView file_name);
 
 // Do what the last frame asked for, open what keys ask for, and move the camera of the main menu. After events_collect().
 void shell_update(World& world);

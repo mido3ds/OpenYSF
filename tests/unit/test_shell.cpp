@@ -168,6 +168,13 @@ TEST_SUITE(test_shell_from_menu_to_flight_and_back) {
 	mu_test(test.screen() == ShellScreen::MAIN); // nowhere to go
 
 	mu_test(test.act("Create new flight").empty());
+	mu_test(test.act("Air combat").empty());
+	test.escape();
+	mu_test(test.screen() == ShellScreen::MODES); // Escape goes back by one screen, and by the next one to the main menu
+	test.escape();
+	mu_test(test.screen() == ShellScreen::MAIN);
+	test.act("Create new flight");
+	mu_test(test.act("Free flight").empty());
 	test.frame();
 	mu_test(test.screen() == ShellScreen::NEW_FLIGHT);
 	mu_test(test.act("Start position", "PARKED").empty());
@@ -435,6 +442,7 @@ TEST_SUITE(test_shell_errors_stay) {
 
 	// a field where nobody can play that
 	world.scenery_templates["TEST_SEA"] = {.name = "TEST_SEA", .fld = fixture_path("scenery/hills.fld"), .stp = fixture_path("modes/base.stp")};
+	test.act("Create new flight");
 	test.act("Intercept mission");
 	test.frame();
 	mu_test(test.act("Field", "TEST_SEA").empty());
@@ -466,6 +474,7 @@ TEST_SUITE(test_shell_drives_a_vehicle) {
 	_add_base(world);
 	shell_begin(world);
 	test.act("Create new flight");
+	test.act("Free flight");
 	test.frame();
 	mu_test(test.act("Field", "TEST_BASE").empty());
 	mu_test(test.act("Drive a vehicle", "TEST_FUEL_TRUCK").empty()); // without any weapon
@@ -481,6 +490,7 @@ TEST_SUITE(test_shell_drives_a_vehicle) {
 	test.escape();
 	test.act("Main menu");
 	test.act("Create new flight");
+	test.act("Free flight");
 	test.frame();
 	mu_test(test.act("Drive a vehicle", "No, fly").empty());
 	test.act("Fly");
@@ -633,12 +643,14 @@ TEST_SUITE(test_shell_menu_follows_realistic_flight) {
 		test.escape();
 		mu_test(test.screen() == ShellScreen::MAIN);
 		test.act("Create new flight");
+		test.act("Free flight");
 		test.frame();
 		mu_test(world.is_realistic == wanted && world.camera.aircraft->is_realistic == wanted);
 		mu_test(world.camera.aircraft->mass.clean == (wanted ? 12000 : 10000));
 		const auto id = world.camera.aircraft->id;
 		test.frame();
 		mu_test(world.camera.aircraft->id == id); // once is enough
+		test.escape();
 		test.escape();
 	}
 }
@@ -883,7 +895,7 @@ TEST_SUITE(test_shell_search) {
 TEST_SUITE(test_shell_scrolls_by_finger) {
 	ShellTest test;
 	test.world.headless_size = {852, 393};
-	test.world.settings.ui_scale = 2; // the menu of a page is shorter, and has to scroll too
+	test.world.settings.ui_scale = 3; // the menu of a page is shorter, and has to scroll too
 	auto& io = ImGui::GetIO();
 	const auto content = [] {
 		for (auto* window : ImGui::GetCurrentContext()->Windows) {
