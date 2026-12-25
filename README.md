@@ -37,6 +37,26 @@ cmake --build build --target open-ysf -j
 That is a build to work on the code. The fast one is `cmake -S. -Bbuild-release -DCMAKE_BUILD_TYPE=Release`, which ends up in
 `build-release/bin/Release`.
 
+# In a browser
+The same game on a page, also on phones. It needs [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) (4.0.7 was used), and your YSFLIGHT files
+become a part of the page:
+
+```sh
+emcmake cmake -S. -Bbuild-web -DCMAKE_BUILD_TYPE=Release
+cmake --build build-web --target open-ysf -j
+python3 tools/web_serve.py
+```
+The last one prints the addresses to open, on this computer, in the same Wi-Fi and over Tailscale. Everybody in these networks can open the page as long as it runs, and gets
+your YSFLIGHT files with it. Never put the page where others find it, these files aren't yours to give away.
+
+- It takes a browser with WebGL 2 and exceptions of WebAssembly: Chrome, Edge, Firefox and Safari have both since 2022.
+- A finger brings the controls: stick at the left, power at the right with the afterburner at its upper end, buttons between them. **More** has the rest. In the cockpit a finger
+  that is dragged over the picture turns your head, and in the views around the aircraft the camera.
+- Phones begin in full screen, with low graphics and a lower resolution. "Options" changes that. iPhones have no full screen for pages: "Add to Home Screen" gives one without bars.
+- Options, keys and saved flights stay in that browser. Safari forgets them after a week without a visit, unless the page is on the home screen.
+- Too slow? Add `?fps` to the address to see what the script and the graphics card need for a picture, and try "Resolution" and "Detail" in the options.
+- There is no multiplayer. Escape gives the mouse back and pauses, because the browser wants it that way.
+
 # Keys
 The menus work by mouse, by the arrow keys, Enter and Escape, or by a game controller. "Keys and joysticks" there changes all the
 keys below, and saves them for you. Until you do that, `config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and
@@ -131,6 +151,8 @@ python3 tests/e2e/test_commands.py
 ```
 - `tests/unit` tests the code without a window.
 - `tests/e2e` starts the real game with a hidden window and controls it.
+
+`ctest --test-dir build-web -j3` runs nearly all of them for the browser, in node and in a hidden Chrome. Install these first, and `cmake --build build-web`.
 
 Both have their own made up data in `tests/fixtures`. Tests that need the original game files are skipped when the files are missing.
 
@@ -228,6 +250,7 @@ simulated input. What they can't tell about:
 - a visible window, full screen, and other graphics cards than that of an Apple computer. On Linux Mesa drew without any
 - real joysticks and game controllers
 - how it sounds
+- the page in Firefox and on a real iPhone. It was tried in Chrome and in WebKit, which Safari uses, on a Mac
 - multiplayer between two computers
 - the same flight in YSFLIGHT and here, side by side
 

@@ -349,6 +349,7 @@ void window_remember(World& world);
 
 // what Settings::fullscreen says
 void window_fullscreen_update(World& world);
+bool window_has_fullscreen(); // iPhones have none
 
 // Load, place and remove all that is marked to be (should_be_loaded, should_be_removed), takes no simulated time.
 // Every simulation step starts with it.
@@ -417,6 +418,10 @@ int player_index(const World& world);
 // Obey the commands that come from stdin and reply on stdout, until `quit` or the end of stdin.
 // See control.cpp for the protocol.
 void control_loop(World& world);
+// before the first command
+void control_begin(World& world);
+// one command, returns its line of JSON
+mu::Str control_run(World& world, mu::StrView line);
 
 // Forward declarations for sys functions defined in separate .cpp files
 namespace sys {

@@ -69,6 +69,9 @@ struct Joystick {
 struct Input {
 	ControlAssignment assignment;
 	Joystick joysticks[INPUT_JOYSTICKS];
+	mu::Vec<ButtonAssignment> touched_buttons; // by input_function_press(), device and code don't matter
+	mu::Vec<AxisAssignment> touched_axes;      // `last` is where they are
+	bool uses_touch;                           // fingers fly, so the mouse stays free
 	float stick_sensitivity = 1; // how far the aircraft's stick goes when the user's goes to its end
 	bool elevator_by_mouse, aileron_by_mouse; // the mouse moved it last, so it stays where it is
 	bool quit_armed; // Escape was the last key, once more quits
@@ -107,6 +110,11 @@ int input_axis_count(const Joystick& self);
 
 // Which button does an event press or release? False if it isn't about one.
 bool input_event_button(const Input& self, const SDL_Event& event, int& device, int& code);
+
+// The same as a key or an axis that has this function, without one, for the controls on a touch screen. value: -1..1 as of a joystick, 0 leaves
+// a stick to the others. input_release_all() lets go of these too.
+void input_function_press(World& world, const ButtonFunction& function, bool is_down);
+void input_function_axis(World& world, const AxisFunction& function, float value);
 
 // nobody holds a key or button anymore, for when somebody else gets the input
 void input_release_all(World& world);

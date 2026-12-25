@@ -35,8 +35,13 @@ static int _write_ctest_file(const char* exe, const char* out_path) {
 	}
 	mu_defer(fclose(file));
 
+#ifdef __EMSCRIPTEN__
+	constexpr auto RUN_BY = "node ";
+#else
+	constexpr auto RUN_BY = "";
+#endif
 	for (const auto& suite : _suites()) {
-		fmt::print(file, "add_test([==[{0}]==] [==[{1}]==] [==[{0}]==])\n", suite.name, std::filesystem::absolute(exe).generic_string());
+		fmt::print(file, "add_test([==[{0}]==] {2}[==[{1}]==] [==[{0}]==])\n", suite.name, std::filesystem::absolute(exe).generic_string(), RUN_BY);
 		fmt::print(file, "set_tests_properties([==[{}]==] PROPERTIES SKIP_RETURN_CODE {} TIMEOUT 600)\n", suite.name, EXIT_SKIPPED);
 	}
 	return 0;

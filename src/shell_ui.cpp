@@ -78,7 +78,34 @@ void ui_scale_update(World& world) {
 	}
 }
 
+// shortcut: it stops when the finger leaves, let it run out when somebody misses that in the long lists
+static void _scroll_by_finger(ShellUi& self) {
+	constexpr float DISTANCE = 10; // that nobody moves by mistake, points
+	auto& finger = self.finger;
+	const auto& io = ImGui::GetIO();
+	if (!io.MouseDown[0] || io.MouseSource != ImGuiMouseSource_TouchScreen) {
+		finger = {};
+		return;
+	}
+	const auto way = ImGui::GetMouseDragDelta(0, 0);
+	if (finger.window == 0 && !finger.is_on_value && std::abs(way.y) > std::max(DISTANCE, std::abs(way.x))) {
+		auto* window = GImGui->HoveredWindow;
+		while (window && window->ScrollMax.y == 0 && (window->Flags & ImGuiWindowFlags_ChildWindow)) {
+			window = window->ParentWindow;
+		}
+		if (window && window->ScrollMax.y > 0) {
+			finger.window = window->ID;
+			finger.scroll = window->Scroll.y;
+			ImGui::ClearActiveID(); // it doesn't press what it began on
+		}
+	}
+	if (auto* window = finger.window ? ImGui::FindWindowByID(finger.window) : nullptr) {
+		ImGui::SetScrollY(window, glm::clamp(finger.scroll - way.y, 0.0f, window->ScrollMax.y));
+	}
+}
+
 void ui_begin(ShellUi& self) {
+	_scroll_by_finger(self);
 	g_style_outside = ImGui::GetStyle();
 	auto style = _shell_style();
 	style.ScaleAllSizes(self.scale);
@@ -268,6 +295,7 @@ static bool _number(ShellUi& self, mu::StrView label, T& value, T min, T max, T 
 	_row_label(label, enabled);
 	ImGui::BeginDisabled(!enabled);
 	slider(_id(label).c_str());
+	self.finger.is_on_value |= ImGui::IsItemActive();
 	ImGui::EndDisabled();
 	_remember_focus(self);
 	if (enabled) {
@@ -359,6 +387,7 @@ bool ui_text(ShellUi& self, mu::StrView label, mu::Str& value, int length_max) {
 	if (ImGui::InputText(_id(label).c_str(), buffer, std::min<size_t>(sizeof buffer, length_max + 1))) {
 		value = buffer;
 	}
+	self.finger.is_on_value |= ImGui::IsItemActive();
 	_remember_focus(self);
 	return value != before;
 }

@@ -5,6 +5,7 @@
 // Everything that is made here works without a device too, and does nothing then: the simulation runs without a window in tests.
 
 #include <initializer_list>
+#include <span>
 
 #include <SDL3/SDL_gpu.h>
 #include <glm/vec2.hpp>
@@ -22,6 +23,16 @@ mu::Str gpu_init(SDL_Window* window);
 void gpu_free();
 bool gpu_exists();
 SDL_GPUDevice* gpu_device();
+
+#ifdef __EMSCRIPTEN__
+// Begins to compile what these pipelines need, and returns without waiting how many are ready. Call it again until all are. A browser needs
+// seconds for that when it sees them for the first time. Those that aren't among them are compiled at their first use, and the page stands still.
+struct GpuPipeline;
+size_t gpu_prepare(std::span<const GpuPipeline> pipelines);
+
+// What was drawn until now goes to the GPU, and the picture to the page, below what others draw there by themselves until the frame ends.
+void gpu_show(SDL_GPUTexture* picture, glm::ivec2 size);
+#endif
 
 // all that was drawn is finished after it
 void gpu_wait();
@@ -90,6 +101,7 @@ struct GpuShader {
 	size_t spirv_size;
 	const uint8_t* msl;
 	size_t msl_size;
+	const char* essl; // for browsers, which get neither of the others
 	uint32_t samplers, uniforms;
 	uint32_t uniform_sizes[4]; // bytes
 	struct {

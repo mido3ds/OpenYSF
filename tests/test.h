@@ -24,6 +24,20 @@ extern const char* test_skip_reason;
 // for suites that read the user's own YSFLIGHT files
 #define TEST_NEEDS_ASSETS() { if (!assets_missing_message().empty()) TEST_SKIP("no YSFLIGHT files, set OPENYSF_ASSETS_DIR") }
 
+// A browser has neither, and WebGL is only there on a page, not in node.
+#ifdef __EMSCRIPTEN__
+	#define TEST_NEEDS_THREADS() TEST_SKIP("a browser has no threads")
+	#define TEST_NEEDS_SOCKETS() TEST_SKIP("a browser has no sockets")
+#else
+	#define TEST_NEEDS_THREADS()
+	#define TEST_NEEDS_SOCKETS()
+#endif
+#ifdef OPENYSF_TESTS_IN_NODE
+	#define TEST_NEEDS_GPU() TEST_SKIP("node has no WebGL")
+#else
+	#define TEST_NEEDS_GPU()
+#endif
+
 // Tests that make random mistakes make the same ones each time, and others with these variables:
 // OPENYSF_FUZZ=<n> makes n times as many, OPENYSF_FUZZ_SEED=<n> others.
 inline int test_env_number(const char* name, int fallback) {

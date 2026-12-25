@@ -3,6 +3,7 @@
 Environment, set by ctest:
     OPENYSF_EXE    the game, build/bin/Debug/open-ysf if not set
     OPENYSF_SHARD  "2/4" runs the third of 4 parts of what shard() is given
+    OPENYSF_WEB    build-web/bin/Release/open-ysf.html, to test the game on that page
 """
 import os
 import struct
@@ -24,7 +25,10 @@ os.environ.pop("OPENYSF_CONFIG_DIR", None)  # the options of the user stay out o
 
 
 def fixture_game(**kwargs):
-    """the game with the made up data of tests/fixtures"""
+    """the game with the made up data of tests/fixtures, on a page if OPENYSF_WEB is one"""
+    if os.environ.get("OPENYSF_WEB"):
+        from web_game import WebGame
+        return WebGame(**{"assets": FIXTURES, "size": (320, 240), **kwargs})
     return Game(**{"assets": FIXTURES, "size": (320, 240), **kwargs})
 
 

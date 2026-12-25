@@ -79,6 +79,7 @@ void shell_begin(World& world, bool in_flight = false);
 
 void shell_open(World& world, ShellScreen screen);
 void shell_back(World& world); // Escape
+void shell_leave_picture(World& world); // Escape without a menu: pause a flight, or end a replay
 
 // ENDURANCE for "endurance", COUNT if there is none
 ShellScreen shell_screen_find(mu::StrView name);

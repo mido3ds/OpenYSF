@@ -33,6 +33,13 @@ struct ShellUi {
 	bool takes_escape;     // a list is open or somebody types, Escape ends that first
 	mu::Str search;        // in the list that is shown
 
+	// A finger that is dragged up or down scrolls what is below it, there is no wheel.
+	struct {
+		unsigned int window;  // ImGuiID of what scrolls now, 0 -> none
+		float scroll;         // of that window when it began
+		bool is_on_value;     // a slider or a field to type in, which moves with the finger itself
+	} finger;
+
 	ImFont* font; // null until ui_scale_update()
 };
 

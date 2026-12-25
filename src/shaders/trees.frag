@@ -14,6 +14,15 @@ UNIFORMS(1, NatureLook, look);
 
 layout(location = 0) out vec4 out_color; // alpha: how many samples of the pixel it covers
 
+#ifdef WEB
+// shortcut: WebGL 2 can't tell which of the smaller pictures is read, so without the anisotropy of the sampler
+vec2 query_lod(vec2 texel) {
+	vec2 dx = dFdx(texel), dy = dFdy(texel);
+	return vec2(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0)));
+}
+#define textureQueryLod(of, at) query_lod(at * vec2(textureSize(of, 0).xy))
+#endif
+
 void main() {
 	float random = fract(shape), other = fract(random * 57.0), is_leaf = float(uv.z > 0.5);
 	vec4 leaf = texture(leaves, vec3(uv.xy, max(uv.z - 1.0, 0.0)));

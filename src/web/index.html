@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>OpenYSF</title>
+	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+	<!-- without bars when it's opened from the home screen of a phone -->
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<link rel="icon" href="data:,">
+	<link rel="stylesheet" href="page.css">
+	<link rel="stylesheet" href="touch.css">
+</head>
+<body>
+	<div id="game">
+		<canvas id="canvas" tabindex="-1"></canvas>
+		<!-- data-function: a name of ctlassign.cfg, data-key: a key that nobody can change -->
+		<div id="touch" hidden>
+			<div id="top">
+				<button data-key="Escape">Menu</button>
+				<button id="view">View</button>
+				<button id="full_screen">Full<br>screen</button>
+				<button id="more_button">More</button>
+			</div>
+			<div id="more">
+				<button data-function="DISPENSEFLARE">Flare</button>
+				<button data-function="BOMBBAYDOOR">Bomb bay</button>
+				<button data-function="TOGGLELIGHT">Lights</button>
+				<button data-function="TRIMUP">Trim up</button>
+				<button data-function="TRIMDOWN">Trim down</button>
+				<button data-function="REVERSETHRUST">Reverse</button>
+				<button data-function="NOZZLEDOWN">Nozzle down</button>
+				<button data-function="NOZZLEUP">Nozzle up</button>
+				<button data-function="RADAR">Radar</button>
+				<button data-function="OPENSUBWINDOWMENU">Second view</button>
+				<button data-function="OPENAUTOPILOTMENU">Autopilot</button>
+				<button data-function="OPENRADIOCOMMMENU">Radio</button>
+				<button data-function="OPENVORMENU">Stations</button>
+				<button data-function="OPENSUPPLYDLG">Fuel, weapons</button>
+				<button data-function="VIEWZOOM">Zoom in</button>
+				<button data-function="VIEWMOOZ">Zoom out</button>
+			</div>
+			<div id="stick"><i></i></div>
+			<div id="buttons">
+				<button data-function="SELECTWEAPON">Weapon</button>
+				<button data-function="LANDINGGEAR">Gear</button>
+				<button data-function="FLAP">Flaps</button>
+				<button data-function="FIREWEAPON" class="fire">Fire</button>
+				<button data-function="SPOILERBRAKE">Brake</button>
+				<div id="rudder"><i></i></div>
+			</div>
+			<div id="throttle"><i></i></div>
+			<div id="numbers">
+				<span id="digits"></span>
+				<button id="turn_left" data-function="ROTATEVORLEFT">Left</button>
+				<button id="turn_right" data-function="ROTATEVORRIGHT">Right</button>
+			</div>
+			<div id="replay">
+				<button data-key="Home">Begin</button>
+				<button data-key="X">Back</button>
+				<button data-key="D">Pause</button>
+				<button data-key="C">Play</button>
+				<button data-key="V">Fast</button>
+				<button data-key="End">End</button>
+				<button data-key="F5">Other aircraft</button>
+			</div>
+			<button id="again" data-key="Return">Start again</button>
+		</div>
+		<!-- opens the keyboard of a phone, touch.js -->
+		<input id="keyboard" tabindex="-1" aria-hidden="true" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+	</div>
+	<div id="start" role="status">
+		<h1>OpenYSF</h1>
+		<p id="message">Loading</p>
+		<progress id="progress" max="1" value="0"></progress>
+		<button id="reload" onclick="location.reload()" hidden>Load again</button>
+	</div>
+	<div id="fps" hidden></div>
+	<noscript>OpenYSF needs JavaScript.</noscript>
+	<script>
+		function page_missing() { // the only thing that has to work without the other files
+			document.getElementById("message").textContent = "OpenYSF couldn't load its scripts. Load the page again to retry.";
+			document.getElementById("progress").hidden = true;
+			document.getElementById("reload").hidden = false;
+		}
+	</script>
+	<script type="module" src="page.js" onerror="page_missing()"></script>
+</body>
+</html>

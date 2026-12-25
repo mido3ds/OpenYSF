@@ -33,5 +33,10 @@ void main() {
 		float shore = frame.camera_pos.y + place.y > -12.0 ? max(map.shore, 0.0) : 1000.0;
 		light = land_light(land_at(color, place, dx, dy, normal, bumps.z, shore, map.growth), place, bumps.z);
 	}
+#ifdef WEB
+	if (place.y + frame.camera_pos.y > 0.05) { // WebGL 2 has no gl_ClipDistance
+		discard;
+	}
+#endif
 	out_color = vec4(shown(through_air(light, place)), 1.0);
 }
