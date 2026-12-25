@@ -1,5 +1,8 @@
 #include "tests/test.h"
 
+#include <filesystem>
+#include <fstream>
+
 #include "tests/airfield.h"
 
 static Aircraft& _helicopter(World& world) {
@@ -236,6 +239,70 @@ TEST_SUITE_REALISTIC(test_helicopter_power) {
 	mu_test(std::abs((fuel - self.mass.fuel) / 60 - 0.1f * (0.25f + 0.75f * rotor.power / rotor.power_max)) < 0.001f); // FUELMILI 0.1kg
 }
 
+// only the power says how fast it climbs, how high it gets, and that thin air at full power leaves the nose where it is
+TEST_SUITE_REALISTIC(test_helicopter_uses_all_power) {
+	for (const auto& [clean, height, speed] : {std::tuple{2500.0f, 100.0f, 0.0f}, {4000.0f, 5500.0f, 30.0f}, {4000.0f, 2800.0f, 0.0f}}) {
+		World world {};
+		auto& self = _helicopter_at(world, height, speed);
+		self.mass.clean = clean;
+		self.mass.fuel = 200;
+		self.rotor.density_full = air_density_at(3000);
+		self.controls.throttle = 1;
+		self.controls.elevator = speed / self.rotor.speed_max;
+		const float heading = _heading(self);
+		sim_advance(world, 10);
+		const float power = self.rotor.power / helicopter_power_max(self, air_density_at(_height(self)));
+		fmt::print(stderr, "{:.0f} kg at {:.0f} m: climbs {:.1f} m/s with {:.2f} of the power, {:.1f} degrees around\n", clean, height, -self.velocity.y, power, _heading(self) - heading);
+		mu_test(self.velocity.y < -3 && power > 0.97f && std::abs(self.rotor.speed - 1) < 0.02f);
+		mu_test(std::abs(std::remainder(_heading(self) - heading, 360.0f)) < 1);
+	}
+}
+
+// Who can hover can also fly away. The two rotors of a tandem fly one in the air of the other, but not as long as they are slow.
+TEST_SUITE_REALISTIC(test_helicopter_flies_away_from_a_hover) {
+	World world {};
+	auto& self = _helicopter(world);
+	self.rotor.speed = 1;
+	const auto needed = [&](float times_weight, float speed, bool is_tandem) {
+		self.rotor.is_tandem = is_tandem;
+		return helicopter_power_needed(self, times_weight * self.rotor.weight, speed, 0, 1000, air_density_at(0));
+	};
+	for (const bool is_tandem : {false, true}) {
+		const float hover = needed(1, 0, is_tandem);
+		for (float speed = 1; speed < 30; speed += 1) {
+			mu_test(needed(1, speed, is_tandem) < (speed < 10 ? 1.001f : 0.98f) * hover);
+		}
+	}
+	// fast ones push nearly twice as much air down as each of them alone would, which is inflow^2 / speed (Glauert)
+	const float inflow = std::sqrt(self.rotor.weight / (2 * air_density_at(0) * RADIANS_MAX * self.rotor.radius * self.rotor.radius)); // m/s, in a hover
+	const float fast = (needed(1, 70, true) - needed(0, 70, true)) / (needed(1, 0, true) - needed(0, 0, true)) * 70 / inflow;
+	mu_test(fast > 1.7f && fast < 2);
+}
+
+// a file without WEIGFUEL has 5 t of fuel, and it takes off with that as it does in the flight of before
+TEST_SUITE_TWICE(test_helicopter_without_weight_of_fuel) {
+	const auto path = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-helicopter-{}.dat", SDL_GetPerformanceCounter()).c_str();
+	mu_defer(std::filesystem::remove(path));
+	{
+		std::ifstream in(fixture_path("modes/helicopter.dat").c_str());
+		std::ofstream out(path);
+		for (std::string line; std::getline(in, line);) {
+			if (!line.starts_with("WEIGFUEL")) {
+				out << line << "\n";
+			}
+		}
+	}
+	World world {};
+	auto& self = _helicopter(world);
+	self.aircraft_template.dat = path.string().c_str();
+	self.should_be_loaded = true;
+	sim_load(world);
+	mu_test(self.mass.fuel == 5000);
+	self.controls.throttle = 1;
+	sim_advance(world, 20);
+	mu_test(_height(self) > 20);
+}
+
 // Too heavy to hover so high up, and not to fly there. Without the power the rotor gets slower, and the tail rotor with it.
 TEST_SUITE_REALISTIC(test_helicopter_too_heavy) {
 	for (const bool is_tandem : {false, true}) {
@@ -403,35 +470,44 @@ TEST_SUITE_TWICE(test_assets_helicopter) {
 	mu_test(count >= 5);
 }
 
-// The throttle all the way down lands softly from 40 m, and half of what a hover takes does from anywhere, with their own weapons
+// The throttle all the way down lands softly from 40 m, and half of what a hover takes does from anywhere, with their own weapons, and
+// also in the gusts of a light wind, half of the time with some turbulence. They are others at each start.
 TEST_SUITE_REALISTIC(test_assets_helicopter_sinks) {
 	TEST_NEEDS_ASSETS();
 	auto templates = aircraft_templates_from_dir(assets_path("aircraft"));
 	for (const char* name : {"AH-1_COBRA", "AH-64_APACHE", "UH-60_BLACKHAWK", "UH-60J_BLACKHAWK", "V-107"}) {
-		for (const auto& [height, part] : {std::pair{40.0f, 0.0f}, {300.0f, 0.5f}}) {
-			World world {};
-			fixture_world_init(world);
-			world.camera.aircraft = nullptr;
-			world.aircrafts[0].aircraft_template = templates[mu::Str(name)];
-			sim_load(world);
-			world.ground_objs.clear();
-			auto& self = world.aircrafts[0];
-			_begin_at(world, self, height, 0);
-			self.controls.throttle = part * self.rotor.hover_throttle;
-			float seconds = 0, sink = 0;
-			for (; seconds < 180 && !aircraft_on_ground(self); seconds += SIM_DT) {
-				sink = self.velocity.y;
-				sim_advance(world, SIM_DT);
+		for (const auto& [height, part, wind, starts] : {std::tuple{40.0f, 0.0f, 0.0f, 1}, {300.0f, 0.5f, 0.0f, 1}, {300.0f, 0.5f, 5.0f, 12}}) {
+			for (int start = 0; start < starts; start++) {
+				World world {};
+				fixture_world_init(world);
+				world.camera.aircraft = nullptr;
+				world.aircrafts[0].aircraft_template = templates[mu::Str(name)];
+				world.wind = {wind, 0, 0};
+				world.environment.turbulence = start % 2;
+				sim_load(world);
+				world.ground_objs.clear();
+				auto& self = world.aircrafts[0];
+				_begin_at(world, self, height, 0);
+				self.translation.x = 100 * start;
+				self.controls.throttle = part * self.rotor.hover_throttle;
+				float seconds = 0, sink = 0, ring = 0;
+				for (; seconds < 180 && !aircraft_on_ground(self); seconds += SIM_DT) {
+					sink = self.velocity.y;
+					sim_advance(world, SIM_DT);
+					ring = std::max(ring, self.rotor.ring);
+				}
+				sim_advance(world, 5);
+				fmt::print(stderr, "{:20} from {:3.0f} m with {:.1f} of the throttle in {:.0f} m/s, turbulence {}: {:3.0f} s, {:.1f} m/s, ring {:.2f}\n", name, height, part, wind, start % 2,
+					seconds, sink, ring);
+				mu_test(aircraft_on_ground(self) && self.damage.taken == 0 && sink < 3);
+				memory_reset_tmp();
 			}
-			sim_advance(world, 5);
-			fmt::print(stderr, "{:20} from {:3.0f} m with {:.1f} of the throttle: {:3.0f} s, {:.1f} m/s\n", name, height, part, seconds, sink);
-			mu_test(aircraft_on_ground(self) && self.damage.taken == 0 && sink < 3);
-			memory_reset_tmp();
 		}
 	}
 }
 
-// how far the blades reach in the models, some are children of the hub. AH-1 has 6.71 m, AH-64 7.32, UH-60 8.18 and V-107 7.62
+// How far the blades reach in the models, some are children of the hub. AH-1 has 6.71 m, AH-64 7.32, UH-60 8.18 and V-107 7.62, the sources are
+// at TIP_SPEED in src/helicopter.cpp.
 TEST_SUITE_REALISTIC(test_assets_helicopter_rotors) {
 	TEST_NEEDS_ASSETS();
 	World world {};

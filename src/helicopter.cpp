@@ -12,15 +12,23 @@ constexpr float BANK_MAX  = 40 * RADIANS_MAX / DEGREES_MAX;
 constexpr float CLIMB_MAX = 10, SINK_MAX = 12; // m/s, at both ends of the throttle
 constexpr float THROTTLE_MIDDLE = 0.07f;       // so far from hover_throttle it neither climbs nor sinks, a tap of a key can't jump over that
 constexpr float CLIMB_SECONDS = 0.7f;          // until it climbs as the throttle says
-constexpr float LIFT_MAX = 1.7f;               // times the weight at the sea, so it can't climb forever
+constexpr float LIFT_MAX = 1.7f;               // times the weight at the sea, so it can't climb forever. In a realistic flight at any height, the power ends the climb there
 
 // Realistic flight. The power for what lifts is that of momentum theory, see Leishman, Principles of Helicopter Aerodynamics.
 constexpr float BLADES = 0.2f;     // of the power to hover turns the blades through the air, the rest lifts. shortcut: fitted to all four types
 constexpr float GEARS = 0.8f;      // of any more power arrives, the tail rotor and the gears take the rest. The climb charts of the manuals of AH-1, AH-64 and UH-60 have 0.75 to 0.77
-constexpr float TIP_SPEED = 220;   // m/s of the blades: 227 AH-1, 222 AH-64, 221 UH-60, 210 V-107
+// m/s of the blades, by the diameter and the speed of the rotor:
+//   AH-1  227, 44 ft and 324 rpm: USAAEFA, AH-1S (Prod) with K747 blades, AD-A128532, Appendix B, https://archive.org/details/DTIC_ADA128532
+//   AH-64 222, 48 ft and 289.3 rpm: USAAEFA Project 84-10, AD-A170594, Appendix B (pdf page 64), https://archive.org/details/DTIC_ADA170594
+//   UH-60 221, 53 ft 8 in and 257.9 rpm: USAAEFA Project 83-24, AD-A180181, pdf pages 20 to 22, https://archive.org/details/DTIC_ADA180181
+//   V-107 210, 50 ft: Jane's All the World's Aircraft 1977-78, page 131, https://archive.org/details/janes-all-the-worlds-aircraft-1977-78,
+//         and 264 rpm of a CH-46E, whose 94% are 248: AD-A134320, chapter 2.3.2, https://archive.org/details/DTIC_ADA134320
+constexpr float TIP_SPEED = 220;
 constexpr float ENERGY = 2.5f;     // seconds that the rotor could hover by its own speed. shortcut: guessed
-constexpr float CLIMB_ALL = 20;    // m/s that full throttle asks for, more than any has power for
-constexpr float RING_BEGINS = 0.45f, RING_FULL = 1.1f, RING_FALLS = 1.5f, RING_ENDS = 2, RING_ACROSS = 0.95f; // times the speed of the air through it in a hover
+constexpr float CLIMB_ALL = 40;    // m/s that full throttle asks for, more than any has power for
+constexpr float HOLD_MAX = 1.2f;   // times the weight, what the pilot asks for without the power for it. shortcut: guessed, the rotor stays at 1 / sqrt(1.2) of its speed then
+constexpr float RING_BEGINS = 0.45f, RING_FALLS = 1.5f, RING_ENDS = 2, RING_ACROSS = 0.95f; // times the speed of the air through it in a hover
+constexpr float RING_FULL = 1.1f;  // the same. shortcut: guessed
 
 // metres from the axis to the end of the longest blade
 static float _reach(const Mesh& mesh, const glm::mat4& to_hub) {
@@ -74,7 +82,7 @@ static void _load_realistic(Aircraft& self) {
 	}
 
 	const float sea = air_density_at(0);
-	float fuel_max = 0;
+	float fuel_max = 5000; // as in aircraft_load()
 	datmap_get_floats(self.dat, "WEIGFUEL", {&fuel_max});
 	rotor.weight = std::max(self.mass.clean + fuel_max, 100.0f) * GRAVITY;
 	// PROPEFCY 0.65                 #PROPELLER EFFICIENCY. Of a rotor that is the ideal power to hover by the real one
@@ -164,8 +172,10 @@ float helicopter_power_needed(const Aircraft& self, float thrust, float across, 
 	thrust = std::max(thrust, 0.01f * rotor.weight);
 	const float hover = _hover_inflow(rotor, thrust, air_density);
 	float inflow = hover * _inflow(across / hover, along / hover);
-	if (rotor.is_tandem) { // fast ones fly one in the air that the other has pushed down, as two wings of the same span
-		inflow *= 1 + across * across / (across * across + hover * hover);
+	if (rotor.is_tandem) {
+		// Fast ones fly one in the air that the other has pushed down, as two wings of the same span. shortcut: how that begins is guessed, so
+		// that it never takes more than a hover
+		inflow *= 2 - _inflow(across / hover, 0);
 	}
 	// Cheeseman and Bennett, The effect of the ground on a helicopter rotor in forward flight, ARC R&M 3021, in equation 1.2 of Khromov and Rand, ICAS 2008.
 	// That is the thrust for the same power, which grows with thrust^1.5.
@@ -226,18 +236,23 @@ static void _forces_update_realistic(Aircraft& self, float ground_y, float air_d
 			climb = CLIMB_ALL * more / (1 - rotor.hover_throttle - THROTTLE_MIDDLE);
 		} else if (less > 0) {
 			const float part = less / (rotor.hover_throttle - THROTTLE_MIDDLE);
+			float sink = std::min(SINK_MAX, 1.1f * inflow) * part;
+			// He sinks through the air: where that rises he would fall into a vortex ring if he sank as fast over the ground. But somewhat over the
+			// ground too, or nobody would land there.
+			sink = clamp(sink + self.wind.y, std::min(sink, 1.0f), sink);
 			constexpr float SPEEDS_UP = 40; // m/s, more sinking for a rotor that stands still
 			climb = engine.cutoff ? -part * std::max(_autorotation(self, weight, across, air_density) + SPEEDS_UP * (1 - rotor.speed), 0.0f)
-				: -std::min(std::min(SINK_MAX, 1.1f * inflow) * part, 1 + 0.1f * std::max(above_wheels, 0.0f)); // softly near the ground, with the 0.4 of _climb_target() it would end in a vortex ring from 40 m on
+				: -std::min(sink, 1 + 0.1f * std::max(above_wheels, 0.0f)); // softly near the ground, with the 0.4 of _climb_target() it would end in a vortex ring from 40 m on
 		}
-		const auto thrust_for = [&](float climb) {
+		const auto thrust_for = [&](float climb, float most) {
 			const float lift = 1 + (climb + self.velocity.y) / (CLIMB_SECONDS * GRAVITY);
-			return weight * clamp(lift / up, 0.0f, LIFT_MAX * air_density / air_density_at(0));
+			return weight * clamp(lift / up, 0.0f, most);
 		};
-		thrust = thrust_for(climb);
-		// The pilot asks for no more climb than the engine has power for. But he holds the height at any price, and the rotor pays it.
+		thrust = thrust_for(climb, LIFT_MAX);
+		// The pilot asks for no more climb than the engine has power for. But he holds the height at any price, and the rotor pays it: not
+		// more than HOLD_MAX, or it gets so slow that he can't fly away.
 		if (!engine.cutoff && power_for(thrust) > power_max) {
-			float least = std::min(thrust, thrust_for(std::min(climb, 0.0f)));
+			float least = std::min(thrust, thrust_for(std::min(climb, 0.0f), HOLD_MAX));
 			for (int i = 0; i < 8; i++) {
 				const float middle = (least + thrust) / 2;
 				(power_for(middle) > power_max ? thrust : least) = middle;
@@ -268,9 +283,9 @@ static void _forces_update_realistic(Aircraft& self, float ground_y, float air_d
 	rotor.speed = clamp(rotor.speed - (stands && rotor.speed > wanted ? DT * STOPS : 0), 0.0f, 1.05f);
 
 	// The rotor turns to the left, so the body wants to the right, and the tail rotor that holds it gets slower with it. The two rotors of a
-	// tandem hold each other.
-	constexpr float SPARE = 1.25f, FULL_PEDAL = 0.4f; // times what full power takes at the sea. shortcut: guessed
-	const float lacks = rotor.power / (rotor.power_max * std::max(rotor.speed, 0.2f)) - SPARE * air_density / air_density_at(0) * rotor.speed * rotor.speed;
+	// tandem hold each other. Thin air alone doesn't turn it.
+	constexpr float SPARE = 1.25f, FULL_PEDAL = 0.4f; // times what full power takes at that height. shortcut: guessed
+	const float lacks = rotor.power / (std::max(power_max, 1.0f) * std::max(rotor.speed, 0.2f)) - SPARE * rotor.speed * rotor.speed;
 	rotor.swings = rotor.is_tandem ? 0 : std::max(lacks / FULL_PEDAL, 0.0f);
 }
 
