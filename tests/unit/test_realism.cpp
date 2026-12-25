@@ -812,6 +812,11 @@ TEST_SUITE_REALISTIC(test_realism_loads) {
 	mu_test(in_front.pitch_spring < 0.9f * far_out.pitch_spring && in_front.roll_damper > far_out.roll_damper);
 	mu_test(_near(far_out.pitch_spring, empty.pitch_spring, 1e-3f) && far_out.yaw_spring < 0.95f * empty.yaw_spring);
 
+	// HTRADIUS 1e20m of an add-on
+	self.landing_gear.roll_inertia = INFINITY;
+	const auto endless = aircraft_turning(self);
+	mu_test(endless.yaw_spring == self.maneuver.yaw_spring && std::isfinite(endless.roll_damper) && endless.pitch_spring == in_front.pitch_spring);
+
 	self.is_realistic = false;
 	mu_test(aircraft_turning(self).pitch_spring == self.maneuver.pitch_spring);
 }

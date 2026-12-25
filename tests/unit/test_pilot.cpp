@@ -348,6 +348,28 @@ TEST_SUITE_TWICE(test_pilot_lands) {
 }
 
 // a ship that sails away, and turns
+// CYAWMANE 0 of an add-on: no pedal gives a sideslip that turns it
+TEST_SUITE_TWICE(test_pilot_rolls_out_without_fin) {
+	World world {};
+	airfield_world_init(world);
+	auto& plane = world.aircrafts[0];
+	plane.aircraft_template.dat = fixture_path("aircraft/jet.dat");
+	plane.should_be_loaded = true;
+	sim_load(world);
+	plane.maneuver.yaw_spring = 0;
+	airfield_put_in_air(plane, {0, -400, -9000}, 0, 80);
+	pilot_command(plane, {.task = PilotTask::LAND});
+	int whole_pedal = 0, nose_is_up = 0;
+	for (int i = 0; i < 60 * 300 && plane.pilot.order.task != PilotTask::NONE; i++) {
+		sim_advance(world, SIM_DT);
+		nose_is_up += plane.pilot.phase == PilotPhase::ROLL_OUT && !plane.steers_by_wheel;
+		whole_pedal += !(std::abs(plane.controls.rudder) < 1);
+	}
+	fmt::print(stderr, "without a fin: {} steps with the nose up, {} with the whole pedal\n", nose_is_up, whole_pedal);
+	mu_test(nose_is_up > 0 && whole_pedal == 0);
+	mu_test(plane.pilot.order.task == PilotTask::NONE && std::abs(plane.translation.x) < 10 && plane.damage.taken == 0);
+}
+
 TEST_SUITE_TWICE(test_pilot_uses_ship) {
 	World world {};
 	airfield_world_init(world);

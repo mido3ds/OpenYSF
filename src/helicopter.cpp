@@ -27,6 +27,7 @@ constexpr float TIP_SPEED = 220;
 constexpr float ENERGY = 2.5f;     // seconds that the rotor could hover by its own speed. shortcut: guessed
 constexpr float CLIMB_ALL = 40;    // m/s that full throttle asks for, more than any has power for
 constexpr float HOLD_MAX = 1.2f;   // times the weight, what the pilot asks for without the power for it. shortcut: guessed, the rotor stays at 1 / sqrt(1.2) of its speed then
+constexpr float MASS_MIN = 100;    // kg, a file may have numbers that make it less than nothing
 constexpr float RING_BEGINS = 0.45f, RING_FALLS = 1.5f, RING_ENDS = 2, RING_ACROSS = 0.95f; // times the speed of the air through it in a hover
 constexpr float RING_FULL = 1.1f;  // the same. shortcut: guessed
 
@@ -84,7 +85,7 @@ static void _load_realistic(Aircraft& self) {
 	const float sea = air_density_at(0);
 	float fuel_max = 5000; // as in aircraft_load()
 	datmap_get_floats(self.dat, "WEIGFUEL", {&fuel_max});
-	rotor.weight = std::max(self.mass.clean + fuel_max, 100.0f) * GRAVITY;
+	rotor.weight = std::max(self.mass.clean + fuel_max, MASS_MIN) * GRAVITY;
 	// PROPEFCY 0.65                 #PROPELLER EFFICIENCY. Of a rotor that is the ideal power to hover by the real one
 	float efficiency = 0.65f;
 	datmap_get_floats(self.dat, "PROPEFCY", {&efficiency});
@@ -210,7 +211,8 @@ static void _forces_update_realistic(Aircraft& self, float ground_y, float air_d
 	auto& rotor = self.rotor;
 	auto& forces = self.forces;
 	const auto& engine = self.engine;
-	const float weight = forces.weight = aircraft_mass_total(self) * GRAVITY;
+	forces.weight = aircraft_mass_total(self) * GRAVITY;
+	const float weight = std::max(forces.weight, MASS_MIN * GRAVITY);
 	const auto air = self.velocity - self.wind;
 	forces.airlift = forces.side = forces.dynamic = 0;
 	forces.drag = 0.5f * air_density * glm::dot(air, air) * rotor.drag_area;

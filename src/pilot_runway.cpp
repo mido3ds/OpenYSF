@@ -166,10 +166,10 @@ static void _steer_wheels(Aircraft& self, const glm::vec3& target) {
 		: std::atan(2 * self.landing_gear.wheelbase * std::sin(turn) / distance);
 	float rudder = angle / MAX_WHEEL_STEER_ANGLE;
 	const auto& maneuver = self.maneuver;
-	if (self.is_realistic && !self.steers_by_wheel && maneuver.yaw_input_max > 0) {
+	const auto turning = aircraft_turning(self);
+	if (self.is_realistic && !self.steers_by_wheel && maneuver.yaw_input_max > 0 && turning.yaw_spring > 0) {
 		// The tail, or the nose after a landing, is up and only the fin turns it, which wants to go into the wind. This is the sideslip that turns it as fast, see _turn() of the physics.
 		constexpr float QUICKNESS = 2; // 1/s
-		const auto turning = aircraft_turning(self);
 		const float wanted = 2 * _speed_on_ground(self) * std::sin(turn) / distance, turns = self.angular_velocity.y; // radians/s
 		const float from_front = glm::dot(self.velocity - self.wind, aircraft_angles(self).front);
 		const float effect = clamp((from_front - maneuver.speed_min) / std::max(maneuver.speed_full - maneuver.speed_min, 1.0f), 0.1f, 1.0f);

@@ -303,6 +303,16 @@ TEST_SUITE_TWICE(test_helicopter_without_weight_of_fuel) {
 	mu_test(_height(self) > 20);
 }
 
+// INITFUEL -500% of an add-on. Who looks out of its cockpit sees the picture shake by `buffet`.
+TEST_SUITE_REALISTIC(test_helicopter_weighs_less_than_nothing) {
+	World world {};
+	auto& self = _helicopter(world);
+	self.mass.fuel = -5 * self.mass.clean;
+	sim_advance(world, 1);
+	mu_test(self.forces.weight < 0);
+	mu_test(std::isfinite(self.rotor.ring) && std::isfinite(self.rotor.speed) && std::isfinite(self.rotor.power) && std::isfinite(self.forces.buffet));
+}
+
 // Too heavy to hover so high up, and not to fly there. Without the power the rotor gets slower, and the tail rotor with it.
 TEST_SUITE_REALISTIC(test_helicopter_too_heavy) {
 	for (const bool is_tandem : {false, true}) {

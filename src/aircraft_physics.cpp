@@ -712,7 +712,10 @@ AircraftTurning aircraft_turning(const Aircraft& self) {
 		const float x2 = hardpoint.pos.x * hardpoint.pos.x, z2 = hardpoint.pos.z * hardpoint.pos.z;
 		all += hardpoint_mass(hardpoint) * glm::vec3{z2, x2 + z2, x2};
 	}
-	const auto share = clean / all;
+	auto share = clean / all;
+	for (int i = 0; i < 3; i++) {
+		share[i] = share[i] > 0 && share[i] < 1 ? share[i] : 1; // a file may have numbers that no aircraft has: without end, or less than nothing
+	}
 	out.pitch_spring *= share.x;
 	out.pitch_damper = critical(out.pitch_spring, maneuver.pitch_damper * share.x);
 	out.yaw_spring *= share.y;
