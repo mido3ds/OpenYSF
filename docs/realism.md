@@ -1,7 +1,7 @@
 # Realistic flight
 
-Status: specification of 2026-12-24. Steps 1 to 6 of the *Order of the work* are written: engines, drag, fuel and loads, the numbers of the first ten types,
-stall, spin and buffet, wind, propellers, helicopters and the Harrier.
+Status: specification of 2026-12-24. Steps 1 to 7 of the *Order of the work* are written: engines, drag, fuel and loads, stall, spin and buffet, wind, propellers,
+helicopters and the Harrier, and the numbers of all types but one.
 
 Aircraft shall fly as the real ones do, and still be flown with a keyboard and a mouse. Two things are in the way. Many numbers of
 the original `.dat` files are far from real: an F-15C can fly at full dry power for 4.8 hours. And a lot of what real air does to an
@@ -86,25 +86,30 @@ slow and high, all that is faster or lower would be flown with the nose far belo
 less than `REFAOALD` as a wing of that span needs for the difference in lift, by Helmbold's equation, and between 0 and 5 degrees.
 
 The 88 original files are 72 types, without the variants: ten more F-15, and one more each of F-16, F-18C, F-4E, Hawk, U-125 and UH-60. The first ten
-prove the method: F-16C, F-15C, A-10A, MiG-21, AV-8B, P-51, Spitfire, Cessna 172R, B747 and C-130. The others follow in the same pull request.
+prove the method: F-16C, F-15C, A-10A, MiG-21, AV-8B, P-51, Spitfire, Cessna 172R, B747 and C-130. Now each original aircraft is in exactly one file, but the TU-160: only two of
+its published numbers can be true at once, and three are needed, so it flies by its original ones.
+
+Aircraft begin with 75% of their fuel in all original files. With their real weight and thrust some airliners and bombers need a longer runway than the 3 km that missions and modes begin
+on, and computers would stay parked. These have their own `INITFUEL`: B747 40%, B777, B-2 and B-52 50%, B767 and CONCORDE 60%.
 
 ## Energy and engines
 
 - **Thrust** depends on Mach number and air density by the simple formulas for classes of engines in Mattingly, Heiser and Pratt, *Aircraft
   Engine Design*, second edition, equations 2.53 to 2.55b. The class follows from keys: with `AFTBURNR` or a supersonic `MAXSPEED` it's a low-bypass engine,
-  `CATEGORY` `NORMAL`, `UTILITY` and `HEAVYBOMBER` have a high-bypass one, all other jets are turbojets. A-10 and S-3 have a high-bypass one by their name,
-  because as a turbojet an A-10 that climbs right is 18% too slow. `THRMILIT` and `THRAFTBN` are at the sea and standing still, so the factors of the book that
+  `CATEGORY` `NORMAL`, `UTILITY` and `HEAVYBOMBER` have a high-bypass one, all other jets are turbojets. Some have the class of their real engine by their name, because with
+  that of the keys they miss published numbers: high bypass for A-10, S-3 and T-400, low bypass for F-117A and B-2, and a turbojet for F-100D, F-104, F-4E, F-5, MIG-21 and
+  CONCORDE. As a turbojet an A-10 that climbs right is 18% too slow, and an F-5 with a low-bypass engine burns 23% more than published and not 4%. `THRMILIT` and `THRAFTBN` are at the sea and standing still, so the factors of the book that
   make dry thrust from that with afterburner are left out. The callers of `aircraft_calc_thrust()` stay as they are, because in the standard atmosphere the
   speed of sound follows from the density.
   - With afterburner a low-bypass engine has the better one of its own formula and that of a turbojet. Its own one alone ends at Mach 2.2, where an F-15 still flies.
   - The air in the inlet gets too hot for the engine beyond 1.0 times its temperature at the sea, with afterburner 1.08 times. That fits the F100 engine of NASA
     TP-1538 best. An engine is also made for the cruise of its aircraft, or Concorde would have no thrust there.
-- **Propellers** lose power with the density of the air, but those of `WW2...` have a supercharger and keep all of it up to 5,000 m, and turboprops up to
-  3,000 m, because their turbine can do more near the ground than the gearbox may take.
+- **Propellers** lose power with the density of the air, but those of `WW2...` have a supercharger and keep all of it up to 5,000 m, a B-29 has turbochargers and keeps it up to 9,570 m,
+  and turboprops up to 3,000 m, because their turbine can do more near the ground than the gearbox may take.
 - **Drag by lift** is a parabola around the angle without lift. With the switch off it begins at 0 degrees, where a wing already lifts what it carries in the
   cruise. Both reference points stay what they are. In the cruise at most half of the drag is by lift, because nobody cruises slower than at his best glide.
 - **Drag** near the speed of sound grows by Mach number and not by speed. It's highest at Mach 1.1, and after that it goes evenly to what the engine can
-  overcome at `MAXSPEED`. If it grew until `MAXSPEED` an F-16 would fly Mach 1.3 without its afterburner. `CRITSPED` and a subsonic `MAXSPEED` count at the altitude
+  overcome at `MAXSPEED`. At the peak it leaves the engine enough for the drag by lift too, or a heavy SU-24 stays at Mach 1.06. If it grew until `MAXSPEED` an F-16 would fly Mach 1.3 without its afterburner. `CRITSPED` and a subsonic `MAXSPEED` count at the altitude
   of the cruise, a supersonic one at 11 km, which is what "Mach 2" is published for. Beyond a subsonic `MAXSPEED` it grows by the 10th power of the Mach number,
   because in the thick air below its cruise the engines of a B747 would push it to Mach 1.03. What breaks an aircraft is the same Mach number at every altitude then,
   so nobody breaks in level flight.
@@ -178,9 +183,8 @@ the square of the speed.
 - It lowers the wing as much with the stick exactly in the middle, where keys leave it, as beside it, where a mouse does. The same goes for gusts.
 - As long as the nose or tail wheel is on the ground only 2% of it is left. The same pedal turns the wheel by 29 degrees and the air by 5, and tires hold the nose. So a P-51 swings when its tail comes up,
   and leaves a runway of 45 m without pedals. A C172 is 12 m aside when it flies.
-- Who holds the whole stick back from less than the landing speed on may lose a wing and stay on the ground, also with keys for pedals and ailerons: P-51, Spitfire, C172, ECLIPSE, FW190 and MU-2 at some of these speeds,
-  HURRICANE and PIPER_ARCHER up to 1.1 times the landing speed. With these keys all 13 types that were tried take off, if one lets go of the stick when the cockpit shakes, but a HURRICANE only from its landing speed on.
-  PIPER_ARCHER, ECLIPSE and HURRICANE have no numbers of ours yet, and stay there without a propeller that pulls too.
+- Who holds the whole stick back from less than the landing speed on may lose a wing and stay on the ground, also with keys for pedals and ailerons: P-51, Spitfire, C172, ECLIPSE, PIPER_ARCHER, FW190 and A6M5 at some of these speeds.
+  With these keys all 13 types that were tried take off, if one lets go of the stick when the cockpit shakes.
 
 ## Wind and air
 
@@ -255,6 +259,8 @@ They already ask the flight model what an aircraft can do (`aircraft_stall_speed
 - What it can climb is through the air. In air that sinks faster it sinks too, and doesn't get slower and slower.
 - In a fight it bends a steep climb down while it still has the speed for that, and it pulls hard when the ground ahead is nearer than a gentle climb can clear. It looks at the
   ground each half second of its way, because a ridge fits between 2 and 4 seconds. A wingman who follows his leader in a dive pulls up by himself.
+- Two that turn equally well turn back to each other in the same time, meet head-on and do that again until the fuel is gone. So after a minute who is higher passes 1.5 radii of his circle beside the other one, and turns in
+  2 radii before him. Of 640 duels of 10 pairs 58 have no winner after 10 minutes and 20 end with both dead, without this it was 83 and 45. If he does so from the first pass on it's 15 of 320, but then a MIG-23 beats an F-15C.
 - Who fights near a mountain has to know how wide his circle is. The wings also carry him in it, so of 1.3 g only 0.8 turn him.
 - Pilots who wait for thrust have to give throttle earlier, most of all in a landing that goes wrong and in a formation.
 - `Pilot::returns_to_base` and the fuel for that have to fit the real consumption.
@@ -275,15 +281,18 @@ Retuning them is the largest risk of all this. A pilot never gets other physics 
 - `test_realism.cpp`, with the fixtures: files laid over others, the switch and when it counts, thrust and fuel by altitude, a loaded aircraft that
   rolls slower, wind by height, still air that stays still, a hill, the swing at take-off, a Harrier that begins in a hover. `test_helicopter.cpp` has the power of a hover,
   what is too heavy for it, vortex ring, autorotation, and landings of the original ones with the throttle down.
-- **Spin**, with a stick that goes beyond the stall: full stick and rudder at the stall make at least two turns within 20 seconds, but not a B747 or a C-130,
+- **Spin**, with a stick that goes beyond the stall: full stick and rudder at the stall make at least two turns within 20 seconds, but not a B747, a C-130 or a B-52,
   which are too heavy for that. The nose goes around too, and the airspeed stays below 1.7 times the stall speed. Rudder against it and stick forward end it within
   two more turns, and so does letting go, of all types and with full throttle too. Who holds that for some seconds more doesn't stall again. With a limiter the
-  stick alone never stalls it, back or forward.
+  stick alone never stalls it, back or forward. After a spin that one lets go of a B777 takes the longest to fly again, 4 seconds.
 - `test_assets_realism.cpp`, with the original files: a table of what each type can do, with its weight, altitude and source. Tested are the stall speed, the top
   speed at its best altitude, the first climb and the run to take off. The sustained turn of fighters and the top speed at the sea are tested where there is a source. Of
   helicopters it's the top speed, the climb and the highest hover. How fast it rolls and its angle in level flight are tested where a source has
   them too. All within 10%. A number that no public source has is left out with a comment, and a type with fewer than three isn't done. The numbers are in
-  `tests/realism/`, one or more files that the test reads when it runs, see the README there.
+  `tests/realism/`, one or more files that the test reads when it runs, see the README there. It has 483 numbers of 71 types that are tested, and 121 more that are only printed, each with the reason.
+- Many numbers of the rarer types are published without a weight. A top speed, a climb or a load then takes the one that the same source calls normal, or else the empty weight, the pilot and half of the
+  fuel, and the line says so. A stall or a run without a weight is only printed.
+- **All take off**: computers get every original aircraft into the air from a runway of 3 km, with the switch on and off.
 - **Missions**: `test_assets_winning` has to win what it wins today. If it doesn't, the pilots change and not the missions.
 - **Network**: a client whose own switch is off flies realistically with a server that has it on, and has his own setting again after that.
 - **Speed**: a step of the simulation with 20 aircraft takes at most 1.3 times as long in a Release build.
@@ -306,10 +315,17 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
 
 ## What isn't known yet
 
-- Whether public sources have enough for the rarer types, such as T-2, AMX, MU-2 and G4M.
-- How to get the fuel of a cruise right. The three classes of engines are enough for what an aircraft can do, once A-10 and S-3 have a name in the list, but
-  not for that: an F-15 and an A-10 burn within 10% of what is published, an F-16 19% more, an AV-8B 41% and a MiG-21 64% more, a B747 21% and a C-130 31% less.
-  Piston engines have only one consumption too, so a P-51 burns 39% more and a Spitfire 17% less.
+- What a TU-160 can do. With its published top speed and its run at 275 t it climbs 111 m/s and not 65, and nobody tells the thrust or the weight of that climb. `tests/realism/airliners_and_heavies.txt` has all that was found.
+- What the rarer types can do beside their three numbers. F-18C, EUROFIGHTER, F-22, DRAKEN, F-1, T-2, T-4, F-117A, B-2, CONCORDE, MIRAGE2000, TORNADO, KFIR, AMX, SU-22, SU-24 and G4M have no more that can be tested. The third
+  one of a TORNADO and the angles of a CONCORDE are near what their files say anyway. An F-2 has some numbers of an F-16C, an MU-2S those of an MU-2K, and an F-4EJ those of an F-4E. How a B-2 lands follows from its other numbers.
+- How fast most types roll. Where nobody has published it, `MXIPTROL` is the one of the original file. All types keep the span of the original file, because no key has it alone.
+- Why some climb better than published where they do the rest right: A300 31%, E-2C 25 to 31% up high, HAWK and CONCORDE 20%, B737 16 to 19% at the sea, A320 15% and B777 12% at 20,000 ft. Others climb worse, a B767 by 15%, a B737 by 21% and a
+  B777 by 13% at 30,000 ft. A U-125 is 23% too slow at 35,000 ft. All these are printed and not tested, and so are runs whose source has no weight.
+- How to get the fuel of a cruise right. The classes of engines are enough for what an aircraft can do, but not for that. F-15, A-10, F-5, B737, B767 and B777 burn within 10% of what is published.
+  An F-16 burns 19% more, an F-4E 20%, a HAWK 24%, a MiG-21 40%, an AV-8B 41% and a CONCORDE at Mach 2 73%. An A320 burns 15% less, a B747 21%, an A300 29%, a C-130 and a T-400 31% and a U-125 45%.
+  Piston engines have only one consumption too, so a P-51 burns 39% more, a HURRICANE 35% more and a Spitfire 17% less.
+- How an F-104 can win against a MIG-21, or lose. It flies wide circles at 300 m/s around one that is half as fast, and neither stays behind the other: about two of three duels with guns have no winner after 10 minutes.
+- How equal A-10 and SU-25 are. Slow and near the ground none of them gets behind the other, 39 of 64 duels have no winner. With the switch off it's 14 of 32.
 - How to make the thrust without afterburner fall faster with the altitude. The formula is up to a quarter off for an F100, and an F-15 without afterburner is 16%
   too fast at 30,000 ft. With a drag that is right there it would be too slow near the sea.
 - How to tell ailerons that get heavy from others. A Spitfire rolls best at 200 mph and half as fast at 390, but `MXIPTROL` is for all speeds above the one where
@@ -321,11 +337,8 @@ Steps 3 to 6 may change what the types of step 2 can do. The table of the tests 
 - How high helicopters get. No blade stalls in thin air, so AH-1, AH-64 and UH-60 with the weights of the tests still climb 100 ft/min at 20,000 to 23,000 ft, and light ones get to 8 km and more. We have a source
   only for the V-107.
 - How a light aircraft gets through a thunderstorm. None of 36 PIPER_ARCHER, C172 or ECLIPSE that circled 800 m high for three minutes was lost in gusts of 10 m/s, but where
-  the air sinks faster than it climbs an ECLIPSE came down to 73 m. ARCHER and ECLIPSE still have `CRITAOAM` of the original files, -5 degrees. So gusts from above stall
-  them early, and who holds the stick forward and the rudder against a spin for too long stalls them upside down.
-- Whether ALPHAJET, AMX, HAWK, B-2, G4M, LANCASTER, SU-22 and SU-24 get out of a stall as they should. By their original numbers they fall slower than their controls need
-  (`MANESPD1`), hardly spin and take 6 to 18 seconds to fly again. Step 7 gives them numbers of ours.
-- How to keep all fighting pilots off a mountain. Of 224 aircraft in 44 fights at SMALL_MAP one A-10 flew into it, which came out of a dive right in front of a slope that is steeper
+  the air sinks faster than it climbs an ECLIPSE came down to 73 m. That was before ARCHER and ECLIPSE had numbers of ours.
+- How to keep all fighting pilots off a mountain. Of 224 aircraft in 44 fights at SMALL_MAP none flies into it now, but one A-10 did before the last change of the pilots, which came out of a dive right in front of a slope that is steeper
   than it can climb. With the switch off it's two.
 - How to land and take off with a B-29 in 10 m/s from the side. The pedals give 5 degrees of sideslip and the wind alone makes more, so computers are up to 30 m beside the middle of the runway then, which is 45 m wide. A Spitfire
   just stays on it with 22 m. With the switch off types with a tail wheel leave it by 76 to 243 m in half of that wind.
