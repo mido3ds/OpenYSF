@@ -152,7 +152,7 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 ## Tests
 - Unit: one suite is one `TEST_SUITE(test_something)` in `tests/unit/*.cpp` with `mu_test(condition)` checks. ctest runs
   every suite in its own process, and `open-ysf-tests <filter>` runs the ones that match. If one has exactly that name only this one runs, so
-  `test_spin` isn't all of `test_spin_*`, `ctest -R` knows no such exception. A suite may take 300 seconds, and all tests take about 9 minutes.
+  `test_spin` isn't all of `test_spin_*`, `ctest -R` knows no such exception. A suite may take 300 seconds, and all tests take 8 to 12 minutes.
 - **Realistic flight**: `TEST_SUITE` runs with it off, `TEST_SUITE_REALISTIC` with it on, and `TEST_SUITE_TWICE(name)` is two suites, `name` and `name_realistic`. `test_is_realistic` says which, `fixture_world_init()` gives it to the
   world, and who makes a `World` by himself has to do it. The harness of the end-to-end tests starts the game with `--realistic 0`, and the files of `E2E_TWICE` in CMakeLists.txt a second time with 1
   (`OPENYSF_REALISTIC=1`). A new test of flight, pilots or missions should run twice. `fixture_hold_pedals()` is a pilot who flies straight on in spite of his propeller.
