@@ -1,5 +1,7 @@
 """The game on a page, as it is in a browser build."""
+import gzip
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -147,6 +149,43 @@ class TestWeb(unittest.TestCase):
                 urllib.request.urlopen(urllib.request.Request(url, headers={"If-Modified-Since": since}))
             caught.exception.close()
             self.assertEqual(caught.exception.code, 304, "nobody loads the same file twice")
+
+    def test_server_sends_the_smallest_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            page, brotli, packed = (Path(directory, name) for name in ("page.js", "page.js.br", "page.js.gz"))
+            page.write_bytes(b"1" * 100)
+            brotli.write_bytes(b"brotli")  # the server doesn't look into it
+            packed.write_bytes(gzip.compress(page.read_bytes()))
+            server = web_serve.Server(("127.0.0.1", 0), lambda *args: web_serve.Handler(*args, directory=directory))
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def get(accepted):
+                request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/page.js", headers={"Accept-Encoding": accepted})
+                with urllib.request.urlopen(request) as reply:
+                    self.assertIn("javascript", reply.headers["Content-Type"])  # else no browser runs it
+                    self.assertEqual(reply.headers["Vary"], "Accept-Encoding")
+                    return reply.headers["Content-Encoding"], reply.headers["X-Uncompressed-Length"], reply.read()
+
+            self.assertEqual(get("gzip, deflate, br, zstd"), ("br", "100", brotli.read_bytes()))
+            self.assertEqual(get("gzip, deflate"), ("gzip", "100", packed.read_bytes()))  # over http
+            self.assertEqual(get("identity"), (None, None, page.read_bytes()))
+            os.utime(brotli, (0, 0))
+            self.assertEqual(get("gzip, br")[0], "gzip", "a file of the build before")
+
+    def test_progress_of_a_packed_download(self):
+        self.assertTrue(Path(os.environ["OPENYSF_WEB"]).with_name("open-ysf.wasm.br").is_file())
+        watch = """addEventListener("DOMContentLoaded", () => {
+            const message = document.getElementById("message");
+            globalThis.messages = [];
+            new MutationObserver(() => messages.push(message.textContent)).observe(message, { childList: true });
+        });"""
+        with harness.fixture_game(inject=watch) as game:
+            encoding = game.script("fetch('open-ysf.wasm').then(reply => reply.headers.get('Content-Encoding'))")
+            shown = [int(percent) for percent in re.findall(r"Loading (\d+) %", " ".join(game.script("messages")))]
+        self.assertEqual(encoding, "br")
+        self.assertEqual(max(shown), 100)
 
 
 SAVES = {"OPENYSF_CONFIG_DIR": "/config/openysf"}

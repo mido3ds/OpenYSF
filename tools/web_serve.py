@@ -7,12 +7,14 @@
 """
 import http.server
 import ipaddress
+import os
 import socket
 import socketserver
 import sys
 from pathlib import Path
 
 PAGE = "open-ysf.html"
+PACKED = (("br", ".br"), ("gzip", ".gz"))  # by tools/web_compress.js, the smallest first
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -23,13 +25,32 @@ class Server(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    packed = None  # encoding of the file that is sent, and the size that it has without it
 
     def do_GET(self):
         path, mark, query = self.path.partition("?")
         self.path = ("/" + PAGE if path == "/" else path) + mark + query
         super().do_GET()
 
+    def translate_path(self, path):
+        file = super().translate_path(path)
+        accepted = [encoding.strip() for encoding in self.headers.get("Accept-Encoding", "").split(",")]
+        for encoding, suffix in PACKED:
+            # an older one is of the build before
+            if encoding in accepted and os.path.isfile(file) and os.path.isfile(file + suffix) and os.path.getmtime(file + suffix) >= os.path.getmtime(file):
+                self.packed = encoding, os.path.getsize(file)
+                return file + suffix
+        return file
+
+    def guess_type(self, path):
+        return super().guess_type(os.path.splitext(path)[0] if self.packed else path)
+
     def end_headers(self):
+        if self.packed:
+            self.send_header("Content-Encoding", self.packed[0])
+            self.send_header("X-Uncompressed-Length", str(self.packed[1]))  # page.js shows how much of it has arrived
+            self.packed = None  # the next request may come by the same connection
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Cache-Control", "no-cache")  # ask each time if there is a newer one, else old scripts meet a new game after a build
         super().end_headers()
 

@@ -4,7 +4,6 @@
 
 A page has no stdin and no files. So it asks this server for the files of `assets`, and then again and again for the next command.
 """
-import http.server
 import json
 import os
 import queue
@@ -16,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests")]
 
+import web_serve  # noqa: E402
 from openysf_client import Game, GameError  # noqa: E402
 from web_run import Browser, Server  # noqa: E402
 
@@ -53,9 +53,7 @@ class WebGame(Game):
             raise
 
     def _handler(game):
-        class Handler(http.server.SimpleHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"  # keeps connections, a new one for each request uses up the ports of the computer
-
+        class Handler(web_serve.Handler):
             def __init__(self, *args):
                 super().__init__(*args, directory=game._page.parent)
 
@@ -76,17 +74,18 @@ class WebGame(Game):
                     self._send((game._assets / path.removeprefix("control/assets/")).read_bytes())
                 elif path == game._page.name and game._inject:
                     self._send((game._page.parent / path).read_bytes().replace(b"<head>", b"<head><script>" + game._inject.encode() + b"</script>"))
-                elif path in (game._cut, game._silent):
-                    content = (game._page.parent / path).read_bytes()
-                    self.send_response(200)
-                    self.send_header("Content-Length", str(len(content)))
-                    self.end_headers()
-                    self.wfile.write(content[:len(content) // 2])
-                    if path == game._silent:
-                        game._has_ended.wait()
-                    self.close_connection = True
                 else:
                     super().do_GET()
+
+            def copyfile(self, source, outputfile):
+                path = self.path.partition("?")[0].lstrip("/")
+                if path not in (game._cut, game._silent):
+                    return super().copyfile(source, outputfile)
+                content = source.read()
+                outputfile.write(content[:len(content) // 2])
+                if path == game._silent:
+                    game._has_ended.wait()
+                self.close_connection = True
 
             def do_POST(self):
                 content = self.rfile.read(int(self.headers["Content-Length"]))
@@ -97,9 +96,6 @@ class WebGame(Game):
                     if self.path == "/control/error":
                         game._replies.put(None)
                 self._send(b"")
-
-            def log_message(self, *_):
-                pass
 
         return Handler
 

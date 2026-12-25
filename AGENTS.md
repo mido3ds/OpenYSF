@@ -105,7 +105,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/gpu_webgl.cpp` | `gpu.h` by WebGL 2, in place of `gpu.cpp` in a browser build |
 | `src/web.{h,cpp}` | Between the game and the page: begins it when all shaders are ready, and what `page.js` and `touch.js` call |
 | `src/web/` | The page: `page.js` loads the game, saves, full screen, `?control` and `?fps`, `touch.js` the controls on a touch screen and the keyboard of a phone |
-| `tools/web_serve.py` | Serves the page to phones in the same network |
+| `tools/web_serve.py` | Serves the page to phones in the same network, packed as far as the browser can read it |
+| `tools/web_compress.js` | Packs the files of the page by Brotli and gzip, a step of the build |
 | `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
 | `src/memory.h` | `memory_reset_tmp()` and `arena_reset()`, which free, see Contracts |
 | `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |

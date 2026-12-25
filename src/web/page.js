@@ -57,7 +57,9 @@ async function download(name) {
 		if (!response.ok) {
 			throw new Error(`the server says ${response.status}`);
 		}
-		const state = downloads[name] = { loaded: 0, total: Number(response.headers.get("Content-Length")) };
+		// what arrives here is unpacked, and Content-Length is the size before that
+		const total = Number(response.headers.get("X-Uncompressed-Length") ?? response.headers.get("Content-Length"));
+		const state = downloads[name] = { loaded: 0, total };
 		const parts = [];
 		for (const reader = response.body.getReader();;) {
 			const { done, value } = await reader.read();

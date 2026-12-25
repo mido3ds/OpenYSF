@@ -241,13 +241,15 @@ if(EMSCRIPTEN)
 
 	find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 	set(PAGE_DIR ${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE})
+	set(WEB_COMPRESS ${CMAKE_CROSSCOMPILING_EMULATOR} ${CMAKE_CURRENT_SOURCE_DIR}/tools/web_compress.js) # by the node of Emscripten
 	file(GLOB_RECURSE USER_FILES CONFIGURE_DEPENDS ${OPENYSF_ASSETS_DIR}/*)
 	add_custom_command(
 		OUTPUT ${PAGE_DIR}/open-ysf.data ${PAGE_DIR}/open-ysf-assets.js
 		COMMAND ${Python3_EXECUTABLE} ${EMSCRIPTEN_ROOT_PATH}/tools/file_packager.py ${PAGE_DIR}/open-ysf.data
 			--preload ${OPENYSF_ASSETS_DIR}@/assets --exclude *.exe *.dll */document */plugin
 			--js-output=${PAGE_DIR}/open-ysf-assets.js --no-node --quiet
-		DEPENDS ${USER_FILES}
+		COMMAND ${WEB_COMPRESS} ${PAGE_DIR}/open-ysf.data ${PAGE_DIR}/open-ysf-assets.js
+		DEPENDS ${USER_FILES} tools/web_compress.js
 		VERBATIM
 	)
 	set(PAGE_FILES ${PAGE_DIR}/open-ysf.data)
@@ -256,12 +258,14 @@ if(EMSCRIPTEN)
 		add_custom_command(
 			OUTPUT ${PAGE_FILE_BUILT}
 			COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/src/web/${PAGE_FILE} ${PAGE_FILE_BUILT}
-			DEPENDS src/web/${PAGE_FILE}
+			COMMAND ${WEB_COMPRESS} ${PAGE_FILE_BUILT}
+			DEPENDS src/web/${PAGE_FILE} tools/web_compress.js
 		)
 		list(APPEND PAGE_FILES ${PAGE_FILE_BUILT})
 	endforeach()
 	add_custom_target(open-ysf-page-files DEPENDS ${PAGE_FILES})
 	add_dependencies(open-ysf open-ysf-page-files)
+	add_custom_command(TARGET open-ysf POST_BUILD COMMAND ${WEB_COMPRESS} ${PAGE_DIR}/open-ysf.js ${PAGE_DIR}/open-ysf.wasm VERBATIM)
 endif()
 
 # open-ysf-tests, run them by: ctest --test-dir build -j
