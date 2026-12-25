@@ -539,6 +539,15 @@ TEST_SUITE_REALISTIC(test_realism_supersonic) {
 		mu_test(dry > 0.8f && dry < 1.1f);
 	}
 
+	// drag by lift takes a part of the thrust at the peak too, and who has much of it still gets past
+	for (const float max_mach : {1.2f, 1.3f, 1.4f}) {
+		World world {};
+		auto& heavy = _flying_with(world, "aircraft/jet.dat", mu::str_tmpf("WEIGHCLN 21133lb\nWEIGFUEL 8000lb\nWINGAREA 37.18m^2\nTHRMILIT 10200lb\nTHRAFTBN 16000lb\n"
+			"REFVCRUS 510kt\nREFACRUS 35000ft\nREFTCRUS 0.95\nREFVLAND 164kt\nREFAOALD 14deg\nREFTHRLD 0.6\nCRITSPED 256m/s\nMAXSPEED {}m/s", max_mach * sound));
+		mu_test(_near(_top_speed(heavy, 11'000, 1, true) / sound, max_mach, 0.035f));
+		mu_test(_drag_less_thrust(heavy, 11'000, 1.1f * sound, 1, true) < 0);
+	}
+
 	// who can't reach it at all has waves too, else he would be faster than sound without his afterburner
 	World world {};
 	auto& weak = _flying_with(world, "aircraft/jet.dat", "CRITSPED 270m/s\nMAXSPEED 700m/s\nREFTCRUS 0.4\nREFTHRLD 0.3");

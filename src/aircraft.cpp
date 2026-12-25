@@ -76,10 +76,12 @@ static void _aircraft_fit_waves(Aircraft& self, float weight, float cruise_speed
 	const auto can_overcome = [&](float mach) { // as a drag coefficient
 		return aircraft_calc_thrust(self, 1, self.engine.thrust_abrn > 0, mach * sound, air_density) / dynamic_force(mach);
 	};
-	const float by_lift = self.cl_consts.slope > 0 ? cd.induced * squared(weight / dynamic_force(end) / self.cl_consts.slope) : 0;
-	const float end_cd = std::max(can_overcome(end) - by_lift, cd.zero); // or the engine is too weak for MAXSPEED
+	const auto by_lift = [&](float mach) {
+		return self.cl_consts.slope > 0 ? cd.induced * squared(weight / dynamic_force(mach) / self.cl_consts.slope) : 0;
+	};
+	const float end_cd = std::max(can_overcome(end) - by_lift(end), cd.zero); // or the engine is too weak for MAXSPEED
 	// and at the peak so much that a weak one gets past it
-	const float max_cd = std::min(end_cd * std::sqrt(end / to), (1 - std::min(end - to, 0.1f)) * can_overcome(to));
+	const float max_cd = std::min(end_cd * std::sqrt(end / to), (1 - std::min(end - to, 0.1f)) * can_overcome(to) - by_lift(to));
 
 	const auto reaches = [&](float mach) { return mach < to && cd.zero * squared(mach) < max_cd * squared(to); };
 	const float crit = speed_crit / cruise_sound;
