@@ -474,6 +474,39 @@ TEST_SUITE_REALISTIC(test_assets_flight_stall_realistic) {
 }
 
 // aircraft_load() ignores the ones that nothing can fly with, but these fly, helicopters too
+// Slow and heavy, with flaps and gear out, the stick alone doesn't stall who has a limiter either.
+TEST_SUITE_REALISTIC(test_assets_flight_limiter_holds) {
+	TEST_NEEDS_ASSETS();
+	mu::Vec<mu::Str> limited;
+	int stalls = 0;
+	_for_each_aircraft([&](World& world, Aircraft& self, const Reference& ref) {
+		const float crit = self.cl_consts.aoa_crit_pos;
+		if (self.maneuver.pitch_input_max >= crit) {
+			return;
+		}
+		limited.push_back(self.aircraft_template.short_name);
+		for (const float throttle : {0.0f, 0.4f}) {
+			_put_in_air(self, 3000, 1.1f * ref.landing_speed);
+			self.controls.flap = self.controls.gear = {1, 1};
+			self.controls.elevator = -1;
+			self.controls.throttle = self.engine.speed_percent = throttle;
+			float max_aoa = 0;
+			for (int i = 0; i < 450; i++) {
+				_advance(world, 0.1f);
+				max_aoa = std::max(max_aoa, aircraft_angle_of_attack(self));
+			}
+			fmt::print(stderr, "limiter {:24} throttle {:.1f} aoa {:5.1f}, critical {:4.1f}, {:5.1f} m/s\n", self.aircraft_template.short_name, throttle, max_aoa,
+				crit, aircraft_airspeed(self));
+			stalls += max_aoa >= crit;
+		}
+	});
+	mu_test(stalls == 0);
+	// the sources of their files say that the computers don't let them stall
+	for (const auto* name : {"AIRBUS320", "B-2_SPIRIT", "EUROFIGHTER_TYPHOON", "F-16C_FIGHTINGFALCON", "TORNADO"}) {
+		mu_test(std::find(limited.begin(), limited.end(), name) != limited.end());
+	}
+}
+
 TEST_SUITE_TWICE(test_assets_flight_reference_values_are_used) {
 	TEST_NEEDS_ASSETS();
 	struct Log : LogCounter {

@@ -29,3 +29,4 @@ CRITSPED  241m/s      # Fitted to tests/realism/airliners_and_heavies.txt
 MAXSPEED  242.1m/s    # Mach 0.82 at REFACRUS, the limit [1]
 REFLNRWY  3153ft      # 3,035 ft at 128,000 lb, and more by the weight here [6] page L 168/198
 MANESPD1  60kt        # below every stall, else the controls do nothing in one. The original file has 100 kt
+MANESPD2  80kt        # below every stall too, else its computers can't hold their limit there. The original file has 150 kt

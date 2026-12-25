@@ -21,8 +21,8 @@ REFTCRUS  0.6         # Fitted to tests/realism/european_and_soviet_jets.txt
 REFVLAND  187kt       # 175 kt indicated [6] page 3. The source has no weight, so it is taken for half of the fuel, and more with the full tank here
 REFAOALD  10deg       # [6] page 4, and [7] page 78 (pdf page 2)
 REFTHRLD  0.4         # Fitted to tests/realism/european_and_soviet_jets.txt
-CRITAOAP  18deg       # nobody published where it stalls. This is 3 degrees above the 15 that pilots may use when they land [6] page 4
-MXIPTAOA  21deg       # it has a limiter, but its angle is not published: 3 degrees above CRITAOAP as in the original file
+CRITAOAP  18deg       # nobody published where it stalls. This is 3 degrees above the limit below
+MXIPTAOA  15deg       # it has a limiter, but its angle is not published. This is what pilots may use when they land [6] page 4
 CLBYFLAP  0.4         # Fitted to tests/realism/european_and_soviet_jets.txt
 CLVARGEO  0.4         # Fitted to tests/realism/european_and_soviet_jets.txt
 CDVARGEO  0.05        # Fitted to tests/realism/european_and_soviet_jets.txt, the original 1.0 doubles the drag of a spread wing

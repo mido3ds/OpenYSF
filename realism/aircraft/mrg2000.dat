@@ -27,3 +27,5 @@ CLBYFLAP  0.05        # Fitted to tests/realism/european_and_soviet_jets.txt
 CRITSPED  319m/s      # Fitted to tests/realism/european_and_soviet_jets.txt
 MAXSPEED  649.2m/s    # Mach 2.2 at 11 km, where sound has 295.07 m/s [7]
 REFLNRWY  1320m       # 900 m from a threshold that it passes with 125 kt, and more with the speed here [4]
+MANESPD1  40kt        # those of the original F-16, or its computers can't hold their limit when it's slow. The original file has 80 and 100 kt
+MANESPD2  80kt        # the same

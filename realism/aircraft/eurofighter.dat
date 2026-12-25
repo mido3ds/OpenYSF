@@ -30,3 +30,5 @@ MXIPTROL  200deg      # "in excess of" [7]
 CRITSPED  295m/s      # Fitted to tests/realism/western_fighters.txt
 MAXSPEED  590.1m/s    # Mach 2 above 11 km, where sound has 295.07 m/s [3]
 REFLNRWY  500m        # weight not given, "all data presented is only indicative" [8]
+MANESPD1  40kt        # those of the original F-16, or its computers can't hold their limit when it's slow. The original file has 90 and 110 kt
+MANESPD2  80kt        # the same
