@@ -12,6 +12,9 @@ OpenYSF is a YS Flight Simulator clone in C++: a static library with all the cod
 ## Golden Rule: Assets Are Read-Only
 The `assets/` directory contains original YS Flight Simulator game files. **We must never modify these files.** All work is reverse-engineering: read the formats, parse the keys/values as they exist, and write code that interprets them correctly. We do NOT invent new DAT keys, FLD tokens, DNM blocks, or any other format terms — only implement support for what the actual files contain. If a key/value isn't in the shipped assets, we don't add it.
 
+**Our own assets are allowed**: textures, models and other files that we add go to `art/`, never to `assets/`, each with its author, source and license in `art/README.md`. They are our own work or free to pass on (like CC0), and nothing in them
+is copied from an original file. The simulation doesn't depend on them. The rules are in `docs/graphics.md`, "Our own assets".
+
 `realism/aircraft/*.dat` are our own files with corrected values, laid over the original ones. They have only keys that original files have too, each number has its source beside it, and nothing in them is copied from an original file.
 
 `maps/` has sceneries of our own, made by `tools/make_map.py` from free data of real places (`docs/maps.md`). They have only tokens that original files have too.

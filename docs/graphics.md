@@ -1,14 +1,15 @@
 # Graphics
 
 What the graphics of OpenYSF are, and why. The files of YSFLIGHT only have flat colors and a height every 300 to 2000 m, so
-everything else on these pages is made by code. Nothing is copied from YSFLIGHT, and no new key, token or file is invented.
+everything else on these pages is made by code so far. Pictures and models of our own may be added to it, see [Our own assets](#our-own-assets). Nothing is copied from YSFLIGHT,
+and its formats get no new key or token.
 
 ## Decisions
 
 | | |
 |---|---|
 | Look | Semi-realistic |
-| Source of detail | Code only: no texture files. A picture that a scenery brings (`TEXMAN`) wins over what code makes |
+| Source of detail | Code, and textures and models of our own where they look better or are less work. A picture that a scenery brings (`TEXMAN`) wins over both |
 | Interface | SDL_GPU of SDL 3: Metal on macOS, Vulkan on Linux and Windows. OpenGL is gone |
 | Speed | High runs at 60 pictures per second at 1920x1080 on a Mac mini M4, Low at 120 |
 | Slow computers | Quality levels of one renderer (low, medium, high). What is solid is the same on all of them |
@@ -20,16 +21,27 @@ everything else on these pages is made by code. Nothing is copied from YSFLIGHT,
 | Villages | Few and small, on flat farmland, with small roads and lit windows, not within 2 km of a runway, on small islands or in deserts. Solid like trees |
 | Hour | Any, chosen before the flight. It doesn't go on. Missions by `DAY` begin at noon and those by `NIGHT` at midnight |
 | Clouds | Volumes that one flies into, lit by the sun, with shadows on the ground |
-| Aircraft, ships, buildings | Shape and colors of the files, with materials by code: glossy paint, glass |
+| Aircraft, ships, buildings | Colors of the files, and their shape as the base: it may get rounder, and parts that they leave out, like the inside of a cockpit. Materials by code or by textures of our own |
 | Smoke, fire, trails | As before, with the new light |
 
-Not part of it: rain and snow, seasons, ray tracing, ships that move with the waves, texture packs, a time that goes on.
+Not part of it: rain and snow, seasons, ray tracing, ships that move with the waves, a time that goes on.
 
 ## Rules
 
 - What code invents follows only from the scenery: the same trees, houses, coasts and heights on every computer and quality level.
 - A mission of the original files must stay as winnable as it was.
+- What only changes the picture, like a rounder shape or a texture, changes nothing of the simulation: aircraft collide by the collision models of the files.
 - `.yfs` files only know day and night, so a mission that is saved loses its hour.
+
+## Our own assets
+
+Since 2026-12-26 the repository may have textures, models and other files of our own. Before that all detail had to be made by code.
+
+- They are in `art/`, never in `assets/`. That has the original files of the user, which are never changed and never committed.
+- `art/README.md` lists each file with who made it, where it's from and its license. It has to be our own work, or under a license that lets everybody pass it on, like CC0. Nothing is
+  copied or traced from an original file.
+- The game runs without any of them, with the picture that code makes, and a broken one logs a warning. Tests of the simulation don't need them.
+- A page in a browser downloads all of them, so each has to be worth its size there, and phones may leave out big ones.
 
 ## Mountains
 
