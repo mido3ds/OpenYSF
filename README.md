@@ -271,7 +271,7 @@ Both variables are optional: the default is the build of this repo, and the file
 - Multiplayer has its own protocol. OpenYSF and YSFLIGHT can't play with each other.
 - Replays have files of their own format, which YSFLIGHT can't read.
 - Instrument panels have a board behind their gauges where the files have none.
-- No refuelling in the air, no language but English, no pictures in the briefing of a mission, and no map to choose a start from.
+- No refuelling in the air, no language but English, and no pictures in the briefing of a mission.
 - Mountains have finer shapes than in the files, coasts are bent, and there are forests, fields and villages that no file has. They are the same for
   everybody, and who touches a tree or a house crashes.
 - Light, sky, clouds and shadows are made by code for any hour of the day. Some options of old graphics cards in `flight.cfg` do nothing.
