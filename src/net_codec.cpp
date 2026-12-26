@@ -191,6 +191,8 @@ void net_sync(NetStream& s, NetAircraftState& v) {
 	_sync_iff(s, v.iff);
 	net_sync(s, v.on_ground);
 	net_sync(s, v.smoke_on);
+	net_sync(s, v.broken);
+	v.broken &= AIRCRAFT_PARTS_ALL;
 	net_sync_enum(s, v.weapon, WeaponKind::NONE);
 	_sync_count(s, v.turrets, NET_TURRETS_MAX);
 	for (auto& turret : v.turrets) {

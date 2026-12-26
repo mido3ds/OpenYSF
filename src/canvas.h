@@ -12,6 +12,8 @@
 #include <mu/utils.h>
 
 #include "clouds.h"
+#include "corners.h"
+#include "glow.h"
 #include "gpu.h"
 #include "land_map.h"
 #include "math.h"
@@ -80,6 +82,15 @@ namespace canvas {
 		glm::vec3 translation, scale, color;
 	};
 
+	// What its surface shows beside its colors, see Paint in uniforms.h. Of an aircraft, a vehicle or a ship
+	struct Paint {
+		mu::Arr<glm::vec4, 8> soot;
+		mu::Arr<glm::vec4, 7> holes;
+		size_t soot_count, holes_count;
+		glm::vec3 eye;
+		float panel, dirt;
+	};
+
 	struct Mesh {
 		SDL_GPUBuffer* buf;
 		size_t buf_len;
@@ -93,7 +104,10 @@ namespace canvas {
 		float gradient_bottom_y = 0, gradient_top_y = 0;
 		glm::vec3 gradient_bottom_color {}, gradient_top_color {};
 
+		bool is_on_picture = false; // of list_cockpit: a panel in front of the cockpit, whose shadows aren't for it
 		bool is_land = false; // of list_land: grass, rock and so on, else somebody has built it
+		bool is_flame = false; // see glow.h
+		int paint = -1;       // in Canvas::meshes.list_paints, or none
 	};
 
 	// refined cells of a TerrMesh, see terrain.h
@@ -144,6 +158,7 @@ namespace canvas {
 		float distance; // to the camera
 		bool is_inside; // of the cockpit
 		float water_y = 1e6f; // see MeshLook in uniforms.h
+		bool is_flame = false;
 	};
 
 	// what the sun doesn't shine through
@@ -309,6 +324,7 @@ struct Canvas {
 		mu::Vec<canvas::Mesh> list_cockpit;
 		mu::Vec<canvas::Mesh> list_in_water; // one sees the water through them, so they need it to be there
 		mu::Vec<canvas::TransparentFace> list_transparent;
+		mu::Vec<canvas::Paint> list_paints;
 	} meshes;
 
 	struct {
@@ -318,6 +334,8 @@ struct Canvas {
 	} sprites;
 
 	CloudPictures clouds;
+	GlowPictures glow;
+	CornerPictures corners;
 
 	mu::Vec<canvas::Spot> list_spots; // only the first uniforms::SPOTS_MAX shine
 
@@ -331,6 +349,13 @@ struct Canvas {
 
 		mu::Vec<canvas::Shadow> list;
 	} shadows;
+
+	// what hides the sun inside of the cockpit, for the view that is drawn
+	struct {
+		GpuTexture texture; // of depths
+		glm::mat4 from_place; // see uniforms::Frame::cockpit_shadow
+		bool is_on;
+	} cockpit_shadow;
 
 	mu::Vec<canvas::Terrain> list_terrains;
 
@@ -406,12 +431,15 @@ glm::mat4 canvas_projection_view_model(const World& world, const glm::mat4& mode
 float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, const AABB& box);
 
 // What it consists of, and when it's drawn. VEHICLE is for ships too, BUILDING for all that stands, and HILL for what grass grows on
-enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, HILL, COCKPIT, SCENERY };
+// PANEL is in front of the cockpit, at the picture
+enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, HILL, COCKPIT, PANEL, SCENERY };
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
 // where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.
-// ground_y, water_y: around the camera, see MeshLook in uniforms.h
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f, float water_y = 1e6f);
+// ground_y, water_y: around the camera, see MeshLook in uniforms.h. paint: of canvas_add(), or none.
+// is_round: draw Mesh::round_buf
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f, float water_y = 1e6f,
+	int paint = -1, bool is_round = false);
 
 // Where the shadow of the box may be seen: a bit for each of Canvas::shadows.cascades, for canvas::Shadow. It may be far outside
 // of the picture itself. 0 if its shadow is too.
@@ -428,6 +456,12 @@ void canvas_shadows_place(World& world);
 GpuTexture sprites_texture_new();
 
 canvas::Atmosphere canvas_atmosphere(const World& world);
+
+// for all meshes of the same thing, returns which one it is
+inline int canvas_add(Canvas& self, canvas::Paint&& p) {
+	self.meshes.list_paints.push_back(std::move(p));
+	return self.meshes.list_paints.size() - 1;
+}
 
 inline void canvas_add(Canvas& self, canvas::Text&& t) {
 	self.text.list_world.push_back(std::move(t));

@@ -3,6 +3,7 @@
 #include <functional>
 
 #include <glm/common.hpp>
+#include <glm/gtc/type_precision.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
@@ -50,9 +51,11 @@ struct LandMap {
 		LandTriangle triangle;
 		bool is_land;   // or water, also a strip whose color changes from one to the other
 		glm::vec3 land; // how much of it is land at a, b and c, what is less than half between them is water
+		glm::u8vec4 color; // of the file, see LandLook
 	};
 	mu::Vec<Shape> shapes;
 	mu::Vec<LandTriangle> paved; // of all other pictures: runways, roads, and grass between them
+	mu::Vec<glm::u8vec4> paved_colors; // of each of them, a is 255 for what somebody has built
 
 	// Which of them may have a place in the files: those of its cell in a coarse grid over all of them, by their index and in their order.
 	// What is outside of the grid is like the cell at its edge.
@@ -91,6 +94,14 @@ glm::vec2 land_map_in_file(const LandMap& self, glm::vec2 at);
 
 // if one sees water at a place in the files. Not all of them say it by an area
 bool land_map_shows_water(const LandMap& self, glm::vec2 in_file);
+
+// The color that the pictures of the file have there, and if it's asphalt, concrete or paint and nothing that grows
+struct LandLook {
+	glm::vec3 color;
+	bool is_built;
+	bool is_known; // false: the file has no color of land there
+};
+LandLook land_map_look(const LandMap& self, glm::vec2 in_file);
 
 // LandMap::Cell::allowed at a place in the files, 0 to 1
 float land_map_allowed(const LandMap& self, glm::vec2 in_file);

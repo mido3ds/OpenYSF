@@ -22,7 +22,7 @@ struct Face {
 	glm::vec3 center, normal; // normal is zero if the face has no side that is the front
 	bool bright; // shines by itself, sun and night don't change its color
 	FaceTwin twin; // set by meshes_find_twins()
-	bool is_glass; // set by meshes_find_glass()
+	bool is_glass; // set by meshes_find_glass() and meshes_correct_glass()
 };
 
 // faces of a mesh that aren't opaque have to be drawn one by one
@@ -40,6 +40,7 @@ struct MeshVertex {
 	float one_sided;   // 1 if there is another face at the same place that is seen from behind, 0 otherwise
 	float layer;       // on how many bigger faces it lies, like a marking on a wing or a dial on a panel
 	float glass;       // 1 if it mirrors like a window
+	glm::vec3 at_rest; // where it is in the model when nothing is animated
 };
 
 // CLA: class of animation (aircraft or ground object or player controled ground vehicles)
@@ -265,10 +266,13 @@ struct Mesh {
 	mu::Vec<AnimationState> animation_states; // STA
 	AnimationState initial_state; // POS, should be kept const after init
 	glm::mat4 animation {1.0f};   // where the STAs put it now, relative to POS
+	glm::mat4 at_rest {1.0f};     // from its vertices to the model when nothing is animated, never changes
 
 	// set by mesh_load_to_gpu()
 	GpuBuf gpu_buf;
+	GpuBuf facade;              // of a building: its opaque faces again, with windows and doors. Set by facade_load_to_gpu()
 	size_t num_opaque_vertices; // they come first in gpu_buf
+	GpuBuf round_buf;           // the opaque ones again with more triangles where it's round, see round.h. Often empty
 	AABB bounds;                // of the vertices of this mesh, without its children
 	mu::Vec<TransparentFace> transparent_faces;
 	float wheel_radius; // metres, around the x axis through CNT, 0 if it isn't a wheel
@@ -288,6 +292,14 @@ void meshes_find_twins(mu::Vec<Mesh>& meshes);
 
 // set Face::is_glass
 void meshes_find_glass(mu::Vec<Mesh>& meshes);
+
+// The same for the few aircraft whose colors say something wrong. Only the picture knows about glass
+void meshes_correct_glass(mu::Vec<Mesh>& meshes, mu::StrView aircraft);
+
+// The opaque triangles, round ones if there are any
+inline GpuBuf mesh_opaque(const Mesh& self, bool is_round) {
+	return is_round && self.round_buf.len > 0 ? self.round_buf : GpuBuf { self.gpu_buf.handle, self.num_opaque_vertices };
+}
 
 // triangles of all faces, also sets num_opaque_vertices and transparent_faces
 mu::Vec<MeshVertex> mesh_vertices(Mesh& self);
@@ -316,6 +328,7 @@ AABB aabb_from_meshes(const mu::Vec<Mesh>& meshes);
 // DNM See https://ysflightsim.fandom.com/wiki/DynaModel_Files
 struct Model {
 	mu::Vec<Mesh> meshes;
+	bool has_round_bufs = false; // see round.h
 };
 
 Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name);

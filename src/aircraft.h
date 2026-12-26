@@ -8,6 +8,7 @@
 
 #include "math.h"
 #include "carrier.h"
+#include "cockpit.h"
 #include "collision_model.h"
 #include "damage.h"
 #include "instrument_panel.h"
@@ -15,6 +16,7 @@
 #include "effects.h"
 #include "helicopter.h"
 #include "model.h"
+#include "paint.h"
 #include "pilot.h"
 #include "propeller.h"
 #include "stp.h"
@@ -107,6 +109,7 @@ struct Aircraft {
 	AircraftTemplate aircraft_template;
 	Model model;
 	Model cockpit_model;
+	Cockpit cockpit; // what the model lacks
 	Model coarse_model; // drawn from far away, optional
 	DATMap dat;
 
@@ -312,6 +315,7 @@ struct Aircraft {
 	CarrierPull carrier_pull;
 
 	AircraftEffects effects; // only effects.cpp needs it
+	AircraftPaint paint;
 
 	StartInfo start; // where aircraft_set_start() put it last, to begin again from there
 };

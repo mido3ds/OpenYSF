@@ -236,10 +236,10 @@ TEST_SUITE(test_network_outcome_reaches_all) {
 	mu_test(!replay_start(party.server) && !replay_start(party.a));
 }
 
-// the server says where it was hit, and who flies it finds out what broke
+// the server says where it was hit, who flies it finds out what broke, and all others see that
 TEST_SUITE_REALISTIC(test_network_breaks_parts) {
 	TEST_NEEDS_SOCKETS();
-	Party party;
+	Party party(1);
 	_fly(party.a, {500, -1000, 0}, 0, 100);
 	party.run(1);
 	auto& hit = _seen(party.server, "Anna");
@@ -249,6 +249,21 @@ TEST_SUITE_REALISTIC(test_network_breaks_parts) {
 	const auto& own = _own(party.a);
 	mu_test(own.is_realistic && damage_broke(own.damage, AircraftPart::ELEVATOR) && std::popcount(own.damage.broken) == 1);
 	mu_test(aircraft_aoa_max(own) < own.maneuver.pitch_input_max);
+	mu_test(_seen(party.server, "Anna").damage.broken == own.damage.broken);
+	Party::init_world(party.b);
+	party.join(party.b, "Bob"); // too late to see the hit
+	party.run(0.5);
+	mu_test(_seen(party.b, "Anna").damage.broken == _own(party.a).damage.broken); // not `own`, Bob's aircraft has moved it
+	const auto holes = [](const World& world, const Aircraft& self) { return aircraft_paint(world, self).holes_count; };
+	mu_test(holes(party.a, _own(party.a)) == 2 && holes(party.b, _seen(party.b, "Anna")) == 2 && holes(party.server, _seen(party.server, "Anna")) == 2);
+
+	// a wreck has all of them, and the next aircraft none
+	aircraft_damage(party.server, &_seen(party.server, "Anna") - party.server.aircrafts.data(), 1000, DamageCause::WEAPON, tail);
+	party.run(0.5);
+	mu_test(holes(party.a, _own(party.a)) == 7 && holes(party.b, _seen(party.b, "Anna")) == 7);
+	party.a.events.respawn = true;
+	party.run(1);
+	mu_test(holes(party.a, _own(party.a)) == 0 && holes(party.b, _seen(party.b, "Anna")) == 0 && holes(party.server, _seen(party.server, "Anna")) == 0);
 }
 
 TEST_SUITE(test_network_server_decides_damage) {

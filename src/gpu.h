@@ -117,6 +117,7 @@ enum class GpuBlend {
 	ALPHA,
 	PREMULTIPLIED, // the color was multiplied by its alpha already
 	COVERAGE,      // alpha is how many samples of the pixel it covers, for leaves with holes
+	GLOW,          // leaves the color, alpha is how much it shines, see glow.h
 };
 
 // The greater depth is in front, see shaders/world.glsl.
@@ -163,7 +164,8 @@ struct GpuPass {
 	SDL_GPUTextureFormat color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 	int color_layer = 0; // of an array
 	SDL_GPUTexture* second_color; // gets what the shader writes to location 1, of the same format and size. May be null
-	SDL_GPUTexture* resolve; // gets the picture without its samples, and what has them is gone. Null keeps them
+	SDL_GPUTexture* resolve; // gets the picture without its samples, and what has them is gone unless keeps_samples. Null keeps them
+	bool keeps_samples = false; // for another pass that goes on
 	SDL_GPUTexture* depth;
 	bool keeps_depth = false; // for a shader that reads it later
 	int samples = 1;

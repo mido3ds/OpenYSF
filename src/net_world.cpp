@@ -31,6 +31,7 @@ NetAircraftState net_state_of(const World& world, const Aircraft& self) {
 		.iff = self.iff,
 		.on_ground = aircraft_on_ground(self),
 		.smoke_on = self.weapons.smoke_on,
+		.broken = self.damage.broken,
 		.weapon = self.weapons.selected,
 	};
 	for (const auto& turret : self.turrets) {
@@ -113,6 +114,7 @@ void net_aircraft_advance(World& world, Aircraft& self) {
 	self.controls = controls;
 	aircraft_controls_advance(self.controls, DT);
 	self.engine.speed_percent = state.engine_speed;
+	self.damage.broken = self.is_realistic ? state.broken : 0;
 	for (size_t i = 0; i < std::min(self.turrets.size(), state.turrets.size()); i++) {
 		self.turrets[i].command = state.turrets[i];
 		turret_advance(self.turrets[i], DT);

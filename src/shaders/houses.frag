@@ -24,6 +24,7 @@ float inside(vec2 p, vec2 middle, vec2 half_size, float texel) {
 void main() {
 	float random = fract(shape), index = floor(shape);
 	vec4 size = house_size(index);
+	float lit = 0.0; // see glow.h
 	vec3 n = normalize(normal), color, shine = vec3(0.0), dx = dFdx(at), dy = dFdy(at);
 	float texel = max(max(length(dx), length(dy)), 0.001), detail = 1.0 - smoothstep(0.15, 0.6, texel);
 	if (part == 1.0) {
@@ -56,10 +57,11 @@ void main() {
 				color = mix(color, mix(vec3(0.015), vec3(0.6), bars), opening);
 				shine = sky_light(mirrored) * fresnel * opening * (1.0 - bars);
 				float evening = smoothstep(-0.06, 0.06, frame.sun_dir.y), is_lit = step(own.x, 0.42);
-				shine += evening * is_lit * opening * (1.0 - bars) * mix(vec3(0.95, 0.55, 0.22), vec3(0.9, 0.75, 0.5), own.y) * (0.6 + 0.4 * own.y);
+				lit = evening * is_lit * opening * (1.0 - bars);
+				shine += lit * mix(vec3(0.95, 0.55, 0.22), vec3(0.9, 0.75, 0.5), own.y) * (0.6 + 0.4 * own.y);
 			}
 			color *= mix(0.75, 1.0, smoothstep(0.0, 0.8, at.y)); // dirt
 		}
 	}
-	out_color = vec4(shown(through_air(color * light_on(place, n, true) + shine, place)), 1.0);
+	out_color = vec4(shown(through_air(color * light_on(place, n, true) + shine, place)), 1.0 - WINDOW_GLOW * lit);
 }

@@ -7,6 +7,7 @@ constexpr glm::vec3 WHITE {1, 1, 1}, BLACK {0.05f, 0.05f, 0.05f}, GRAY {0.45f, 0
 constexpr glm::vec3 FLAME {1, 0.55f, 0.15f}, FLASH {1, 0.9f, 0.6f};
 constexpr glm::vec3 TRACER {1, 0.8f, 0.25f};
 constexpr glm::vec3 DUST {0.55f, 0.48f, 0.38f};
+constexpr glm::vec3 TYRE_SMOKE {0.8f, 0.82f, 0.86f};
 
 constexpr TrailStyle VAPOR_TRAIL  { .life = 1.5f, .radius = 0.08f, .growth = 0.25f, .steps = 2 };
 constexpr TrailStyle CONTRAIL     { .life = 40,   .radius = 0.6f,  .growth = 0.15f, .steps = 8 };
@@ -381,6 +382,144 @@ static void _aircraft_burn(World& world, Aircraft& self, uint32_t phase) {
 	}
 }
 
+///////////////////////////// near the ground /////////////////////////////
+
+// how big the puffs are: 1 for a fighter, 0.4 for a small plane, 2.5 for the biggest airliners
+static float _size_of(const Aircraft& self) {
+	return clamp(std::cbrt(aircraft_mass_total(self) / 15000), 0.4f, 2.5f);
+}
+
+// What lies on the ground there, as dust: its color, and as alpha how much of it flies up. Grass holds nearly all, asphalt has none.
+static glm::vec4 _dust_at(const World& world, const glm::vec3& position, const GroundSurface& ground) {
+	const auto look = scenery_look_at(world.scenery, position.x, position.z);
+	const bool is_grass = look.is_known && terrain_is_fertile(look.color);
+	const bool is_runway = ground.region == FieldID::RUNWAY || ground.region == FieldID::TAXIWAY; // some are brown, and some are of grass
+	if (ground.deck != -1 || look.is_built || (is_runway && !is_grass) || _is_water(ground)) {
+		return {};
+	}
+	if (!look.is_known) {
+		return {DUST, 1};
+	}
+	// files paint deserts in a bright yellow, but land_at() of land.glsl takes only a little of the color of a file too
+	const auto pale = glm::mix(glm::vec3(glm::dot(look.color, glm::vec3{0.3f, 0.6f, 0.1f})), look.color, 0.15f);
+	return is_grass ? glm::vec4{glm::mix(DUST, pale, 0.2f), 0.5f}
+		: glm::vec4{glm::min(1.25f * glm::mix(DUST, pale, 0.6f), 1.0f), 1};
+}
+
+// Tyres that touch the ground have to turn as fast as it goes by, and burn until they do. After that they only throw up what lies there.
+static void _aircraft_wheels(World& world, Aircraft& self, uint32_t phase) {
+	constexpr float NEAR = 0.3f;                   // m above the ground, wheels of others and those in replays are never exactly on it
+	constexpr float SPIN_UP = 300, SPIN_DOWN = 10; // m/s^2, on the ground and in the air
+	constexpr float SMOKES_FROM = 8;               // m/s slower than the ground, else each small bump would smoke
+	constexpr float DUST_FROM = 8, DUST_FULL = 35; // m/s
+	constexpr int DUST_STEPS = 2;
+
+	auto& effects = self.effects;
+	const bool knows_wheels = std::exchange(effects.knows_wheels, true);
+	const bool is_down = aircraft_on_ground(self) && self.controls.gear.actual > GEAR_CARRIES;
+	const float load = clamp(self.forces.ground / std::max(aircraft_mass_total(self) * GRAVITY, 1.0f), 0.0f, 4.0f); // how hard it came down
+	const float size = _size_of(self);
+	for (int i = 0; i < 3; i++) {
+		float& turns = effects.wheel_speeds[i];
+		const auto wheel = _in_world(self, self.landing_gear.wheels[i]);
+		const auto ground = is_down ? world_surface_at(world, wheel) : GroundSurface { .y = INFINITY };
+		if (ground.y - wheel.y > NEAR) {
+			turns = knows_wheels ? std::max(turns - SPIN_DOWN * (float) SIM_DT, 0.0f) : 0;
+			continue;
+		}
+		const auto velocity = self.velocity - (ground.deck == -1 ? glm::vec3{} : ground_obj_velocity_at(world.ground_objs[ground.deck], wheel));
+		const float speed = glm::length(velocity);
+		const float slip = knows_wheels ? speed - turns : 0;
+		turns = slip > 0 ? std::min(turns + SPIN_UP * (float) SIM_DT, speed) : speed;
+		if (speed < DUST_FROM) {
+			continue;
+		}
+
+		const float share = std::min(0.4f + 1.5f * self.landing_gear.loads[i], 1.0f); // the nose wheel is small
+		const auto place = glm::vec3{wheel.x, ground.y, wheel.z} - velocity * (float) SIM_DT * _random(world);
+		const auto up = [&] { return glm::vec3{_random(world, -1, 1), -_random(world, 0.3f, 1.5f), _random(world, -1, 1)} * size; };
+		const auto dust = _dust_at(world, wheel, ground);
+		if (dust.a == 0) {
+			if (slip > SMOKES_FROM) {
+				const float strength = share * std::min(slip / 60, 1.0f) * std::min(0.2f + 0.2f * load, 1.0f);
+				_add(world, Particle {
+					.life = _random(world, 1, 2.5f), .position = place - glm::vec3{0, 0.3f * size, 0},
+					.velocity = velocity * _random(world, 0.1f, 0.4f) + up(), .drag = 2.5f,
+					.radius = 0.5f * size, .growth = 1.6f * size,
+					.color = glm::vec4{TYRE_SMOKE, 0.9f * strength}, .picture = SPRITE_SMOKE,
+				}, 0.3f);
+			}
+		} else if ((world.effects.steps + phase + i) % DUST_STEPS == 0) {
+			const float strength = share * glm::smoothstep(DUST_FROM, DUST_FULL, speed) * std::min(0.6f + 0.4f * load, 1.5f);
+			_add(world, Particle {
+				.life = _random(world, 1.5f, 3.5f), .position = place - glm::vec3{0, 0.3f * size, 0},
+				.velocity = velocity * _random(world, 0.1f, 0.3f) + up() * 3.0f, .drag = 2,
+				.radius = 0.6f * size, .growth = 2 * size,
+				.color = glm::vec4{glm::vec3(dust), 0.9f * dust.a * strength}, .picture = SPRITE_SMOKE,
+			}, 0.3f);
+		}
+	}
+}
+
+// 0..1, how strong it blows down: a rotor that lifts, or nozzles that point there
+static float _blows_down(const Aircraft& self) {
+	if (self.rotor.exists) {
+		return aircraft_propeller_speed(self) * clamp(self.engine.speed_percent / self.rotor.hover_throttle, 0.0f, 1.0f);
+	}
+	const auto& dirs = self.engine.nozzle_dirs;
+	const auto dir = normalize_or_zero(glm::mix(dirs[0], dirs[1], self.controls.nozzle.actual));
+	return self.has.nozzle && dir.y < -0.7f ? self.engine.speed_percent : 0;
+}
+
+// The air below somebody who hovers flows away over the ground in a ring, and takes dust or water with it. Who flies fast over the sea tears up a trail.
+static void _aircraft_wash(World& world, Aircraft& self) {
+	constexpr float HOVER_SPEED = 20;                  // m/s, then the ring stays behind
+	constexpr float SPRAY_FROM = 50, SPRAY_FULL = 150; // m/s through the air
+	const float blows = _blows_down(self), speed = aircraft_airspeed(self);
+	if (self.translation.y < world.scenery.ground.top - 100 || (blows == 0 && speed < SPRAY_FROM)) {
+		return;
+	}
+	const auto ground = world_surface_at(world, self.translation);
+	const float height = ground.y - self.translation.y;
+	const bool is_water = _is_water(ground);
+
+	const float radius = clamp(self.collision_model.radius * 0.7f, 3.0f, 12.0f);
+	const float ring = blows * blows * (1 - glm::smoothstep(radius, 3.5f * radius, height))
+		* (1 - glm::smoothstep(0.5f * HOVER_SPEED, HOVER_SPEED, glm::length(glm::vec2(self.velocity.x, self.velocity.z))));
+	if (ring > 0.05f) {
+		const auto dust = is_water ? glm::vec4{WHITE, 0.6f} : _dust_at(world, self.translation, ground);
+		for (int i = 0; dust.a > 0 && i < 2; i++) {
+			const float angle = _random(world, 0, RADIANS_MAX);
+			const glm::vec3 out {std::cos(angle), 0, std::sin(angle)};
+			_add(world, Particle {
+				.life = _random(world, 1, 2.2f), .position = glm::vec3{self.translation.x, ground.y - 0.3f, self.translation.z} + out * radius * _random(world, 0.6f, 1),
+				.velocity = (out * _random(world, 8, 16) - glm::vec3{0, _random(world, 0.5f, 2), 0}) * std::sqrt(ring), .drag = 0.9f,
+				.radius = 0.12f * radius, .growth = 0.2f * radius,
+				.color = glm::vec4{glm::vec3(dust), 0.7f * dust.a * ring}, .picture = SPRITE_SMOKE,
+			}, 0.2f);
+		}
+	}
+
+	// A low curtain as wide as the wings, which rises behind them. shortcut: the same for a propeller and a jet
+	const float reach = 10 + self.half_span;
+	const float spray = is_water ? glm::smoothstep(SPRAY_FROM, SPRAY_FULL, speed) * (1 - glm::smoothstep(0.2f * reach, reach, height)) : 0;
+	if (spray > 0.02f) {
+		const float size = _size_of(self), span = std::max(self.half_span, 3.0f);
+		for (int i = 0; i < 4; i++) {
+			const auto across = self.orientation * glm::vec3{_random(world, -1, 1) * span, 0, 0};
+			const float begin = _random(world, 0.2f, 1); // no sharp one: the nearer to the aircraft the thinner
+			const auto place = self.translation + across - self.velocity * (3 * self.collision_model.radius * begin / speed + (float) SIM_DT * _random(world));
+			_add(world, Particle {
+				.life = _random(world, 1.2f, 3), .position = {place.x, ground.y, place.z},
+				.velocity = glm::vec3{0, -_random(world, 1, 6) * std::sqrt(size * spray), 0} + across * 1.3f + self.velocity * _random(world, 0.03f, 0.12f),
+				.drag = 1, .fall = 2.5f,
+				.radius = (i == 0 ? 1.2f : _random(world, 2.5f, 4)) * size, .growth = 2 * size, // wide enough to have no gaps between them
+				.color = glm::vec4{WHITE, (i == 0 ? 0.3f : _random(world, 0.1f, 0.2f)) * begin * spray}, .picture = SPRITE_SMOKE,
+			});
+		}
+	}
+}
+
 void aircraft_load_effects(Aircraft& self) {
 	self.effects = {};
 	auto& effects = self.effects;
@@ -540,6 +679,9 @@ void effects_clear(World& world) {
 	// serials go on, because aircraft know the ones of the ends of their trails
 	world.effects.particles.clear();
 	world.effects.trail_points.clear();
+	for (auto& aircraft : world.aircrafts) {
+		aircraft.effects.knows_wheels = false; // it may be somewhere else now
+	}
 }
 
 // rounds, flares and the fire of missiles, whoever has models of the others draws them
@@ -659,6 +801,10 @@ namespace sys {
 				_aircraft_smoke(world, aircraft);
 				_aircraft_contrails(world, aircraft);
 				_aircraft_vapor(world, aircraft);
+				if (world.settings.rendering.detail > 0) { // slow computers don't get more to draw than an original has
+					_aircraft_wheels(world, aircraft, i);
+					_aircraft_wash(world, aircraft);
+				}
 			}
 			_aircraft_burn(world, aircraft, i * 7);
 		}

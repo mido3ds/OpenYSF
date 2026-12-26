@@ -112,7 +112,7 @@ scenery (`GroundObj::scenery_index`), and those that came by other means from `G
 | `FLY` | client | x | This is my aircraft from now on: name, token, state. After each start and respawn |
 | `STOP_FLYING` | client | x | I have none |
 | `SELF_DAMAGE` | client | x | I crashed: points, cause |
-| `STATE` | both | | Time, place, speed, acceleration, turning, attitude, controls, team, selected weapon, where up to 8 turrets aim. 20 times a second |
+| `STATE` | both | | Time, place, speed, acceleration, turning, attitude, controls, team, broken parts, selected weapon, where up to 8 turrets aim. 20 times a second |
 | `SHOT` | both | x | Something was fired: kind, time, place, speed, target. Without R if it's a round of a gun |
 | `LOADOUT` | both | x | What hangs under an aircraft, for the eyes and the radar. Once a second if it changed |
 | `CHAT` | both | x | Name and text. The server fills in the name |

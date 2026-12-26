@@ -163,6 +163,70 @@ TEST_SUITE(test_canvas_glass) {
 	mu_test(!is_glass("0 0 98", 2) && !is_glass("90 160 200", 2) && !is_glass("255 0 0", 2)); // a roundel, light blue and red paint
 }
 
+TEST_SUITE(test_canvas_glass_exceptions) {
+	// a body, and three blue faces: a canopy, the nose and the tail. A canopy is above and ahead of the middle
+	const auto glass_of = [](const char* aircraft, const char* blue, float body) {
+		auto parser = parser_from_str(mu::str_format("SURF\nV 0 0 0\nV {0} 0 0\nV {0} 0 {0}\nV 0 0 {0}\nV 0 1 4\nV 0 1.5 4\nV 0 1 5\nV 0 0 8\nV 0 0.5 8\nV 0 0 9\nV 0 1 -8\nV 0 1.5 -8\nV 0 1 -7\n"
+			"F\nC 90 90 90\nN 0 0 0 0 1 0\nV 0 1 2 3\nE\nF\nC {1}\nN 0 0 0 1 0 0\nV 4 5 6\nE\nF\nC {1}\nN 0 0 0 1 0 0\nV 7 8 9\nE\nF\nC {1}\nN 0 0 0 1 0 0\nV 10 11 12\nE\nE\n", body, blue).c_str());
+		mu::Vec<Mesh> meshes;
+		meshes.push_back(_mesh_from_srf_str(parser, "test"));
+		meshes_find_glass(meshes);
+		meshes_correct_glass(meshes, aircraft);
+		mu_test(meshes[0].faces.size() == 4 && !meshes[0].faces[0].is_glass);
+		mu::Str glass;
+		for (int i = 1; i < 4; i++) {
+			glass += meshes[0].faces[i].is_glass ? "g" : "p";
+		}
+		return glass;
+	};
+	const char* blue = "0 0 255";
+	mu_test(glass_of("F-15C_EAGLE", blue, 10) == "ggg" && glass_of("F-15C_EAGLE", blue, 1) == "ppp"); // all others stay as they are
+	mu_test(glass_of("SU-27_FLANKER", blue, 10) == "gpp" && glass_of("SU-27_FLANKER", blue, 1) == "ppp");
+	mu_test(glass_of("F-16C_THUNDERBIRDS", blue, 10) == "gpp" && glass_of("F-16C_THUNDERBIRDS", blue, 1) == "gpp"); // painted blue
+	mu_test(glass_of("F-16C_THUNDERBIRDS", "255 0 0", 1) == "ppp");
+}
+
+// all original aircraft have a canopy or windows, and those that meshes_correct_glass() knows nothing else of glass
+TEST_SUITE(test_canvas_original_canopies) {
+	TEST_NEEDS_ASSETS();
+
+	int corrected = 0;
+	for (const auto& [name, tmpl] : aircraft_templates_from_dir(assets_path("aircraft"))) {
+		auto model = model_from_dnm_file(tmpl.dnm);
+		int faces = 0, changed = 0;
+		AABB box { glm::vec3(INFINITY), glm::vec3(-INFINITY) };
+		const auto count_glass = [&](int sign) {
+			faces = 0;
+			meshes_foreach(model.meshes, [&](Mesh& mesh) {
+				for (const auto& face : mesh.faces) {
+					if (face.is_glass) {
+						faces++;
+						changed += sign * (int) face.vertices_ids.size();
+						for (const auto vertex : face.vertices_ids) {
+							box.min = sign > 0 ? glm::min(box.min, mesh.vertices[vertex]) : box.min;
+							box.max = sign > 0 ? glm::max(box.max, mesh.vertices[vertex]) : box.max;
+						}
+					}
+				}
+				return true;
+			});
+		};
+		count_glass(-1);
+		meshes_correct_glass(model.meshes, name);
+		count_glass(1);
+		mu_test(faces > 0);
+		if (changed != 0) {
+			corrected++;
+			const auto size = box.max - box.min;
+			if (size.x > 1.7f || size.z > 5) {
+				fmt::print(stderr, "{}: glass from {} to {}\n", name, box.min, box.max);
+			}
+			mu_test(size.x <= 1.7f && size.z <= 5);
+		}
+	}
+	mu_test(corrected == 6); // the names are right
+}
+
 TEST_SUITE(test_canvas_mesh_transparent_faces) {
 	auto mesh = _mesh(
 		"SURF\nV 0 0 0\nV 3 0 0\nV 0 0 3\nV 0 9 0\n"

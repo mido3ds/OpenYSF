@@ -270,13 +270,32 @@ static void _near_make(LandMap& self) {
 	});
 }
 
+static bool _triangle_has(const LandTriangle& t, glm::vec2 at) {
+	return at.x >= std::min({t.a.x, t.b.x, t.c.x}) && at.x <= std::max({t.a.x, t.b.x, t.c.x}) && land_triangle_distance(t, at) == 0;
+}
+
+LandLook land_map_look(const LandMap& self, glm::vec2 in_file) {
+	if (self.version != 0) {
+		const auto cell = _near_cell(self, in_file);
+		const auto& near = self.near[cell.y * self.near_size + cell.x];
+		const auto paved = std::find_if(near.paved.rbegin(), near.paved.rend(), [&](uint32_t i) { return _triangle_has(self.paved[i], in_file); });
+		if (paved != near.paved.rend()) {
+			const auto color = self.paved_colors[*paved];
+			return {glm::vec3(color) / 255.0f, color.a != 0, true};
+		}
+		const auto shape = std::find_if(near.shapes.rbegin(), near.shapes.rend(), [&](uint32_t i) { return _triangle_has(self.shapes[i].triangle, in_file); });
+		if (shape != near.shapes.rend()) {
+			return {glm::vec3(self.shapes[*shape].color) / 255.0f, false, true};
+		}
+	}
+	return {glm::vec3(self.around.color), false, self.around.color.a != 0};
+}
+
 bool land_map_shows_water(const LandMap& self, glm::vec2 in_file) {
 	if (self.version == 0) {
 		return false;
 	}
-	const auto has = [&](const LandTriangle& t) {
-		return in_file.x >= std::min({t.a.x, t.b.x, t.c.x}) && in_file.x <= std::max({t.a.x, t.b.x, t.c.x}) && land_triangle_distance(t, in_file) == 0;
-	};
+	const auto has = [&](const LandTriangle& t) { return _triangle_has(t, in_file); };
 	const auto cell = _near_cell(self, in_file);
 	const auto& near = self.near[cell.y * self.near_size + cell.x];
 	if (std::any_of(near.paved.begin(), near.paved.end(), [&](uint32_t i) { return has(self.paved[i]); })) {
@@ -580,9 +599,10 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 						vertices.push_back(vertex);
 					}
 					const bool is_fertile = terrain_is_fertile(sides[1 - land_side].color.a == 1 ? 0.5f * (colors[0] + colors[1]) : colors[land_side]);
+					const glm::u8vec4 look {glm::clamp(glm::vec3(sides[land_side].color), 0.0f, 1.0f) * 255.0f, 0};
 					for (size_t i = 0; i < triangles.size(); i++) {
 						const auto share = [&](size_t corner) { return sides[SIDE[(i * 3 + corner) % 6]].color.a; };
-						self.shapes.push_back({triangles[i], is_land, {share(0), share(1), share(2)}});
+						self.shapes.push_back({triangles[i], is_land, {share(0), share(1), share(2)}, look});
 						land.push_back({triangles[i], is_fertile});
 					}
 				}
@@ -590,6 +610,8 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 					built.insert(built.end(), triangles.begin(), triangles.end());
 					if (!is_points) {
 						self.paved.insert(self.paved.end(), triangles.begin(), triangles.end());
+						const bool grows = primitive.is_land || terrain_is_fertile(primitive.color); // also a lawn that is too small for Primitive2D::is_land
+						self.paved_colors.resize(self.paved.size(), glm::u8vec4{glm::clamp(primitive.color, 0.0f, 1.0f) * 255.0f, grows ? 0 : 255});
 					}
 				}
 			}

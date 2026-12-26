@@ -10,6 +10,9 @@ const int CLOUD_LAYERS_MAX = 4; // that are drawn
 const float CLOUDS_PERIOD = 65536.0f; // metres, the sky repeats after that along x and z
 const int SHADOWS_MAX = 4; // cells of the shadow texture, two rows of two. The first ones are finer and nearer
 
+// The sun sees so much around the eye of the pilot (metres), in a picture of so many pixels
+const float COCKPIT_SHADOW_RADIUS = 2.0f, COCKPIT_SHADOW_SIZE = 2048.0f;
+
 // one for each view
 struct Frame {
 	mat4 projection_rotation; // from a place to clip space
@@ -48,6 +51,8 @@ struct Frame {
 	mat4 shadows[SHADOWS_MAX]; // from a place to -1..1 in x and y, and to its depth in z
 	vec4 shadows_texel;       // metres that a texel of each is wide
 	vec4 land_map[LAND_MAP_LEVELS]; // where the camera is from the middle of each level (x, z), how wide it is, in metres, and its layer in the pictures
+	mat4 cockpit_shadow;      // same as shadows, for the inside of the cockpit
+	vec4 corners_view;        // the view in the pictures of corners.h: its first pixel in the picture, 1 if there are some, and how wide a pixel of them is at 1 m
 };
 
 struct Placement {
@@ -60,11 +65,27 @@ struct MeshLook {
 	vec3 gradient_top_color;
 	float gradient_top_y; // same as the bottom without a gradient
 	float brightness;
-	float is_inside; // of the cockpit, its walls aren't there to throw a shadow
+	float is_inside; // of the cockpit, 2 if cockpit_shadow has it
 	float gloss;     // 1 is new paint, 0 is bare stone
 	float ground_y;  // around the camera, what stands there is dirty near it. Far below without a ground
 	float water_y;   // around the camera, surface of the water that it's in. Far below without one
 	float down_x, down_y, down_z; // of a cockpit, unit
+	float is_flame; // all of it shines, see glow.h
+	float _unused0, _unused1, _unused2;
+};
+
+const int SOOT_MAX = 8, HOLES_MAX = 7;
+
+// The surface of an aircraft, a vehicle or a ship, see paint.glsl. Places are in the model at rest: x to the right, y down, z to the nose
+struct Paint {
+	vec4 soot[SOOT_MAX]; // where smoke comes out, and how wide it is there
+	float soot_count;
+	float panel;         // metres, 0 for what has none
+	float dirt;          // that the air blows back, 1 for what flies
+	float holes_count;
+	vec4 holes[HOLES_MAX]; // where it was hit, and how far around that something is missing
+	vec3 eye;            // where the camera is in the model
+	float _unused0;
 };
 
 struct PictureColors {
@@ -168,5 +189,30 @@ struct SkyTables {
 	float haze;
 	float sun_up;   // sine of its elevation
 	float altitude; // kilometres
+	float _unused0;
+};
+
+// Windows and doors on the walls of buildings, see facade.cpp. uv of MeshVertex counts cells along the wall and up from the ground
+const float FACADE_CELL = 3.0f, FACADE_STOREY = 3.2f; // metres, how wide and how high a cell is
+const float FACADE_ROWS = 256.0f; // uv.y is the kind times that, and the storey, of which the lowest one is 1
+const int FACADE_WINDOWS = 1, FACADE_OFFICES = 2, FACADE_GLASS = 3, FACADE_HALL = 4, FACADE_ENTRANCE = 5, FACADE_GATE = 6;
+
+const float CORNERS_END = 1000.0f; // metres, farther away nobody sees that they are darker
+
+// see corners.h
+struct CornerLook {
+	vec2 first; // ray to the middle of the upper left pixel, in the axes of the view, where z is -1
+	vec2 step;  // from one pixel to the next
+	vec2 size;  // pixels of the view
+	vec2 _unused0;
+};
+
+const int GLOW_LEVELS = 4; // smaller versions of what shines, each half as big
+const float WINDOW_GLOW = 0.12f; // of a lamp, windows are big and many
+
+// see glow.h
+struct GlowLook {
+	vec2 picture_size; // pixels
+	float strength;
 	float _unused0;
 };

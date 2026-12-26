@@ -50,6 +50,12 @@ static const GpuPipeline PROGRAMS[] = {
 	{ .vertex = &shaders::TREES_VERT, .fragment = &shaders::TREES_FRAG },
 	{ .vertex = &shaders::HOUSES_VERT, .fragment = &shaders::HOUSES_FRAG },
 	{ .vertex = &shaders::SPRITES_VERT, .fragment = &shaders::SPRITES_FRAG },
+	{ .vertex = &shaders::SPRITES_VERT, .fragment = &shaders::SPRITES_GLOW_FRAG },
+	{ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::CORNERS_FRAG, .depth = GpuDepth::NONE },
+	{ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::CORNERS_SMOOTH_FRAG, .depth = GpuDepth::NONE },
+	{ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::GLOW_SOURCE_FRAG, .depth = GpuDepth::NONE },
+	{ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::GLOW_AROUND_FRAG, .depth = GpuDepth::NONE },
+	{ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::GLOW_OVER_FRAG, .depth = GpuDepth::NONE },
 	{ .vertex = &shaders::LIGHTS_VERT, .fragment = &shaders::LIGHTS_FRAG },
 	// on the ground or on a terrain, on the picture or in the world. The depth makes other programs of them where it's slow
 	{ .vertex = &shaders::PICTURES_VERT, .fragment = &shaders::PICTURES_FRAG, .depth = GpuDepth::NONE },

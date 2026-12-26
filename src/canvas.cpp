@@ -23,6 +23,7 @@ static constexpr bool _same_size(const GpuShader& shader, int slot) {
 }
 static_assert(_same_size<uniforms::Frame>(shaders::MESHES_FRAG, 0) && _same_size<uniforms::Placement>(shaders::MESHES_VERT, 1)
 	&& _same_size<uniforms::MeshLook>(shaders::MESHES_FRAG, 1) && _same_size<uniforms::Placement>(shaders::SHADOWS_VERT, 0)
+	&& _same_size<uniforms::Paint>(shaders::MESHES_FRAG, 2)
 	&& _same_size<uniforms::PictureColors>(shaders::PICTURES_VERT, 2) && _same_size<uniforms::PictureLook>(shaders::PICTURES_FRAG, 1)
 	&& _same_size<uniforms::LandMapLook>(shaders::LAND_MAP_FRAG, 0)
 	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2)
@@ -96,20 +97,30 @@ float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, 
 	return std::max(size.x * world.projection.aspect, size.y);
 }
 
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y, float water_y) {
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y, float water_y,
+	int paint, bool is_round) {
 	auto& meshes = world.canvas.meshes;
-	auto& list = water_y < 1e6f ? meshes.list_in_water : kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
+	const bool is_inside = kind == CanvasMeshKind::COCKPIT || kind == CanvasMeshKind::PANEL;
+	auto& list = water_y < 1e6f ? meshes.list_in_water : is_inside ? meshes.list_cockpit
 		: kind == CanvasMeshKind::HILL ? meshes.list_land : kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
+	const auto opaque = mesh_opaque(mesh, is_round);
 	list.push_back(canvas::Mesh {
-		.buf = mesh.gpu_buf.handle,
-		.buf_len = mesh.num_opaque_vertices,
+		.buf = opaque.handle,
+		.buf_len = opaque.len,
 		.model = around_camera,
 		.brightness = brightness,
 		.gloss = brightness < 1 ? 0.0f : kind == CanvasMeshKind::AIRCRAFT ? 1.0f : kind == CanvasMeshKind::VEHICLE ? 0.6f : 0.0f,
 		.ground_y = ground_y,
 		.water_y = water_y,
+		.is_on_picture = kind == CanvasMeshKind::PANEL,
 		.is_land = kind == CanvasMeshKind::HILL,
+		.is_flame = mesh.animation_type == AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT,
+		.paint = paint,
 	});
+	if (mesh.facade.len > 0 && world.settings.rendering.detail > 0) {
+		list.back().buf = mesh.facade.handle;
+		list.back().buf_len = mesh.facade.len;
+	}
 
 	for (const auto& face : mesh.transparent_faces) {
 		meshes.list_transparent.push_back(canvas::TransparentFace {
@@ -119,8 +130,9 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.model = around_camera,
 			.brightness = brightness,
 			.distance = (world.mats.projection_rotation * around_camera * glm::vec4{face.center, 1}).w,
-			.is_inside = kind == CanvasMeshKind::COCKPIT,
+			.is_inside = is_inside,
 			.water_y = water_y,
+			.is_flame = mesh.animation_type == AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT,
 		});
 	}
 
@@ -308,6 +320,11 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 
 ///////////////////////////// helpers /////////////////////////////
 
+// what one sees least of all that takes time, so only at Detail High
+static bool _has_corners(const World& world) {
+	return world.settings.rendering.detail > 1 && world.settings.rendering.lighting;
+}
+
 // for all that is drawn from now on, it stays until another view begins
 static void _frame_uniforms_set(World& world) {
 	const auto& atmosphere = world.canvas.atmosphere;
@@ -350,6 +367,10 @@ static void _frame_uniforms_set(World& world) {
 		const auto part = glm::vec2(cloud_pictures_view_size(target.view_size, world.settings.rendering.detail)) / glm::vec2(world.canvas.clouds.size);
 		frame.clouds_view = {target.view_corner, part / glm::vec2(target.view_size)};
 	}
+	if (_has_corners(world)) {
+		const auto& target = world.canvas.target;
+		frame.corners_view = {target.view_corner, 1, 2 * frame.view_scale.y / corner_pictures_view_size(target.view_size).y};
+	}
 	for (int i = 0; i < shadows.count; i++) {
 		frame.shadows[i] = shadows.cascades[i].from_place;
 		frame.shadows_texel[i] = shadows.cascades[i].texel;
@@ -358,6 +379,7 @@ static void _frame_uniforms_set(World& world) {
 		const auto& level = world.canvas.land.map.levels[i];
 		frame.land_map[i] = {world.camera.position.x - level.center.x, world.camera.position.z - level.center.y, level.size, (float) level.layer};
 	}
+	frame.cockpit_shadow = world.canvas.cockpit_shadow.from_place;
 	const auto& spots = world.canvas.list_spots;
 	const int count = std::min((int) spots.size(), uniforms::SPOTS_MAX);
 	for (int i = 0; i < count; i++) {
@@ -377,19 +399,19 @@ static GpuTexture _or_white(const World& world, const GpuTexture& texture) {
 	return texture.handle ? texture : world.canvas.white_texture;
 }
 
-// for shaders with world.glsl, which has five textures itself
+// for shaders with world.glsl, which has six textures itself. The last one is for meshes, which need one of depths there even if they don't read it
 static void _textures_use(World& world, GpuTexture a = {}) {
 	const auto& canvas = world.canvas;
 	const auto& clouds = canvas.clouds;
-	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow),
-		_or_white(world, a)});
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow), _or_white(world, canvas.corners.smooth),
+		_or_white(world, a), canvas.cockpit_shadow.is_on ? canvas.cockpit_shadow.texture : canvas.shadows.texture});
 }
 
 // for shaders with land.glsl, which has four more
 static void _land_textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}, GpuTexture c = {}, GpuTexture d = {}) {
 	const auto& canvas = world.canvas;
 	const auto& clouds = canvas.clouds;
-	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow),
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow), _or_white(world, canvas.corners.smooth),
 		canvas.land.colors, canvas.land.bumps, canvas.land.map.colors, canvas.land.map.shore,
 		_or_white(world, a), _or_white(world, b), _or_white(world, c), _or_white(world, d)});
 }
@@ -750,6 +772,78 @@ static void _shadows_draw(World& world) {
 	gpu_pass_end();
 }
 
+// Same for the inside of the cockpit, by a small picture around the eye of the pilot. It turns with the aircraft, so edges of shadows
+// don't crawl over the board.
+static void _cockpit_shadow_draw(World& world) {
+	auto& self = world.canvas.cockpit_shadow;
+	const auto& list = world.canvas.meshes.list_cockpit;
+	self.is_on = !list.empty() && world.settings.rendering.detail > 0 && world.canvas.shadows.count > 0 && camera_eye_in_cockpit(world.camera);
+	if (!self.is_on) {
+		return;
+	}
+	const int size = uniforms::COCKPIT_SHADOW_SIZE;
+	if (self.texture.handle == nullptr) {
+		self.texture = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT, .size = {size, size}, .filter = GpuFilter::COMPARE,
+			.repeats_x = false, .repeats_y = false, .is_target = true });
+	}
+	const auto axes = glm::mat3_cast(aircraft_pose_shown(world, *world.camera.aircraft).orientation);
+	const auto& to_sun = world.canvas.atmosphere.light_dir;
+	const auto right = glm::normalize(glm::cross(to_sun, std::abs(glm::dot(to_sun, axes[1])) < 0.99f ? axes[1] : axes[0]));
+	const float radius = uniforms::COCKPIT_SHADOW_RADIUS;
+	self.from_place = glm::transpose(glm::mat4 { {right / radius, 0}, {glm::cross(right, to_sun) / radius, 0}, {to_sun / (4 * radius), 0.5f}, {0, 0, 0, 1} });
+
+	gpu_pass_begin({ .depth = self.texture.handle, .keeps_depth = true, .clears_depth = true });
+	gpu_pipeline_use({ .vertex = &shaders::SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG, .clamps_depth = true });
+	for (const auto& mesh : list) {
+		if (!mesh.is_on_picture && mesh.buf_len > 0) {
+			gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::Placement { self.from_place * mesh.model });
+			gpu_draw(mesh.buf, 0, mesh.buf_len);
+		}
+	}
+	gpu_pass_end();
+}
+
+// Draws the depth of all that isn't transparent to a small picture, see corners.h. Flat ground has none, and the cockpit would only hide what is behind it
+static void _corners_depth_draw(World& world) {
+	const auto& canvas = world.canvas;
+	const auto& to_clip = world.mats.projection_rotation;
+	gpu_pass_begin({ .depth = canvas.corners.depth.handle, .keeps_depth = true, .clears_depth = true });
+	gpu_viewport_set({0, 0}, corner_pictures_view_size(canvas.target.view_size));
+	gpu_pipeline_use({ .vertex = &shaders::SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG });
+	for (const auto* list : {&canvas.meshes.list_land, &canvas.meshes.list_scenery, &canvas.meshes.list_regular}) {
+		for (const auto& mesh : *list) {
+			if (mesh.buf_len > 0) {
+				gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::Placement { to_clip * mesh.model });
+				gpu_draw(mesh.buf, 0, mesh.buf_len);
+			}
+		}
+	}
+	gpu_pipeline_use({ .vertex = &shaders::TERRAIN_SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG });
+	_terrains_draw(world, -1, [&](const canvas::Terrain& terrain, bool is_near) {
+		gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::Placement { to_clip * terrain.model });
+		gpu_uniforms_set(GpuStage::VERTEX, 1, terrain_look(*terrain.mesh, is_near));
+	});
+	const auto use_look = [&](const glm::vec3& place) {
+		gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::NatureLook {
+			.place = place, .right = glm::vec3(world.mats.view_inverse[0]), .end = canvas.nature.trees_end, .up = glm::vec3(world.mats.view_inverse[1]), .to_clip = to_clip,
+		});
+	};
+	if (!canvas.nature.list_houses.empty()) {
+		gpu_pipeline_use({ .vertex = &shaders::HOUSES_SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG });
+		_houses_draw(world, -1, use_look);
+	}
+	if (!canvas.nature.list_trees.empty()) {
+		gpu_pipeline_use({ .vertex = &shaders::TREES_SHADOWS_VERT, .fragment = &shaders::TREES_SHADOWS_FRAG });
+		gpu_textures_use({canvas.nature.leaves});
+		_trees_draw(world, -1, use_look);
+	}
+	gpu_pass_end();
+}
+
+static bool _has_glow(const World& world) {
+	return world.settings.rendering.detail > 0;
+}
+
 // what a view needs before anything of it is drawn, outside of a pass
 static void _view_begin(World& world, bool is_first) {
 	auto& canvas = world.canvas;
@@ -777,19 +871,28 @@ static void _view_begin(World& world, bool is_first) {
 		canvas.sky.altitude = NAN; // make it again for the next one
 	}
 	_shadows_draw(world);
+	_cockpit_shadow_draw(world);
+	if (_has_corners(world)) {
+		corner_pictures_update(canvas.corners, canvas.target.size);
+		_corners_depth_draw(world);
+	}
 	_frame_uniforms_set(world);
+	if (_has_corners(world)) {
+		corner_pictures_draw(canvas.corners, canvas.target.view_size, world.projection.center, {1 / world.mats.projection[0][0], 1 / world.mats.projection[1][1]});
+	}
 	if (atmosphere.clouds_count > 0) {
 		cloud_pictures_draw(canvas.clouds, canvas.target.view_size, world.settings.rendering.detail, canvas.sky.view, canvas.shadows.texture, canvas.white_texture);
 	}
 }
 
-// is_last: nothing else is drawn to it after this pass
-static void _target_pass_begin(World& world, bool is_first, bool is_last) {
+// is_last: nothing else is drawn to it after this pass, or only what is above the glow
+static void _target_pass_begin(World& world, bool is_first, bool is_last, bool glows_after) {
 	const auto& self = world.canvas.target;
 	const bool has_samples = self.samples > 1;
 	gpu_pass_begin({
 		.color = has_samples ? self.color.handle : self.picture.handle,
 		.resolve = has_samples && is_last ? self.picture.handle : nullptr,
+		.keeps_samples = glows_after,
 		.depth = self.depth.handle,
 		.samples = self.samples,
 		.clears_color = is_first,
@@ -824,7 +927,9 @@ namespace sys {
 		sky_tables_free(self.sky);
 		land_pictures_free(self.land.map);
 		cloud_pictures_free(self.clouds);
-		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.land.colors, &self.land.bumps, &self.nature.leaves, &self.text.texture, &self.sprites.texture}) {
+		glow_pictures_free(self.glow);
+		corner_pictures_free(self.corners);
+		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.cockpit_shadow.texture, &self.land.colors, &self.land.bumps, &self.nature.leaves, &self.text.texture, &self.sprites.texture}) {
 			gpu_texture_free(*texture);
 		}
 		for (auto& grid : self.land.grids) {
@@ -843,7 +948,7 @@ namespace sys {
 		if (!is_empty) {
 			_view_begin(world, true);
 		}
-		_target_pass_begin(world, true, is_empty || !sub_window_is_shown(world));
+		_target_pass_begin(world, true, is_empty || !sub_window_is_shown(world), !is_empty && _has_glow(world));
 	}
 
 	static void _lines_draw(const mu::Vec<LineVertex>& vertices, bool on_top) {
@@ -866,7 +971,7 @@ namespace sys {
 		self.view_size = size;
 		gpu_pass_end();
 		_view_begin(world, false);
-		_target_pass_begin(world, false, true); // forgets the depth of the big picture
+		_target_pass_begin(world, false, true, _has_glow(world)); // forgets the depth of the big picture
 
 		gpu_viewport_set(corner - BORDER, size + BORDER);
 		mu::Vec<LineVertex> border(mu::memory::tmp());
@@ -885,6 +990,20 @@ namespace sys {
 		self.view_corner = {0, 0};
 		self.view_size = self.size;
 		gpu_viewport_set({0, 0}, self.size);
+	}
+
+	void canvas_render_glow(World& world) {
+		DEF_SYSTEM
+
+		if (!_has_glow(world)) {
+			return;
+		}
+		constexpr float STRENGTH_DAY = 0.4f, STRENGTH_NIGHT = 1; // the eye gets used to light
+		const float night = glm::smoothstep(-0.06f, 0.06f, world.canvas.atmosphere.sun_dir.y); // as in facade.glsl
+		gpu_pass_end();
+		glow_pictures_draw(world.canvas.glow, world.canvas.target.picture, world.canvas.target.size, glm::mix(STRENGTH_DAY, STRENGTH_NIGHT, night));
+		_target_pass_begin(world, false, true, false);
+		glow_over(world.canvas.glow);
 	}
 
 	// Nothing but windows of ImGui comes after it, they are drawn to target.picture
@@ -938,6 +1057,7 @@ namespace sys {
 		self.meshes.list_regular     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_cockpit     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_in_water    = mu::Vec<canvas::Mesh>(&self.arena);
+		self.meshes.list_paints      = mu::Vec<canvas::Paint>(&self.arena);
 		self.meshes.list_transparent = mu::Vec<canvas::TransparentFace>(&self.arena);
 		self.shadows.list            = mu::Vec<canvas::Shadow>(&self.arena);
 		self.sprites.list            = mu::Vec<canvas::Sprite>(&self.arena);
@@ -974,13 +1094,22 @@ namespace sys {
 			.strength_min = environment_is_night(world.environment) ? LIGHT_MIN_STRENGTH_NIGHT : LIGHT_MIN_STRENGTH_DAY,
 		});
 
-		for (const auto& lights : self.list_lights) {
-			_placement_set(lights.model);
-			gpu_draw_instances({ lights.buf, 0 }, 6, lights.buf_len);
-		}
-		if (!self.list.empty()) {
-			_placement_set(glm::mat4(1));
-			gpu_draw_instances(gpu_stream(self.list.data(), self.list.size() * sizeof(self.list[0])), 6, self.list.size());
+		const auto on_gpu = self.list.empty() ? GpuSlice {} : gpu_stream(self.list.data(), self.list.size() * sizeof(self.list[0]));
+		for (const auto blend : {GpuBlend::ALPHA, GpuBlend::GLOW}) {
+			if (blend == GpuBlend::GLOW) {
+				if (!_has_glow(world)) {
+					break;
+				}
+				gpu_pipeline_use({ .vertex = &shaders::LIGHTS_VERT, .fragment = &shaders::LIGHTS_FRAG, .blend = blend, .depth = GpuDepth::TEST });
+			}
+			for (const auto& lights : self.list_lights) {
+				_placement_set(lights.model);
+				gpu_draw_instances({ lights.buf, 0 }, 6, lights.buf_len);
+			}
+			if (!self.list.empty()) {
+				_placement_set(glm::mat4(1));
+				gpu_draw_instances(on_gpu, 6, self.list.size());
+			}
 		}
 	}
 
@@ -1018,7 +1147,8 @@ namespace sys {
 		gpu_viewport_set(target.view_corner, target.view_size);
 	}
 
-	static void _mesh_look_set(const canvas::Mesh& mesh, bool is_inside = false) {
+	// is_inside: of the cockpit
+	static void _mesh_look_set(const World& world, const canvas::Mesh& mesh, bool is_inside) {
 		const auto down = normalize_or_zero(glm::vec3(mesh.model[1]));
 		gpu_uniforms_set(GpuStage::FRAGMENT, 1, uniforms::MeshLook {
 			.gradient_bottom_color = mesh.gradient_bottom_color,
@@ -1026,12 +1156,22 @@ namespace sys {
 			.gradient_top_color = mesh.gradient_top_color,
 			.gradient_top_y = mesh.gradient_top_y,
 			.brightness = mesh.brightness,
-			.is_inside = float(is_inside),
+			.is_inside = !is_inside ? 0.0f : world.canvas.cockpit_shadow.is_on && !mesh.is_on_picture ? 2.0f : 1.0f,
 			.gloss = mesh.gloss,
 			.ground_y = mesh.ground_y,
 			.water_y = mesh.water_y,
 			.down_x = down.x, .down_y = down.y, .down_z = down.z,
+			.is_flame = float(mesh.is_flame),
 		});
+	}
+
+	static void _paint_set(const World& world, int index) {
+		const auto paint = index == -1 ? canvas::Paint {} : world.canvas.meshes.list_paints[index];
+		uniforms::Paint look { .soot_count = float(paint.soot_count), .panel = paint.panel, .dirt = paint.dirt, .holes_count = float(paint.holes_count), .eye = paint.eye };
+		static_assert(sizeof(look.soot) == sizeof(paint.soot) && sizeof(look.holes) == sizeof(paint.holes));
+		std::copy(paint.soot.begin(), paint.soot.end(), look.soot);
+		std::copy(paint.holes.begin(), paint.holes.end(), look.holes);
+		gpu_uniforms_set(GpuStage::FRAGMENT, 2, look);
 	}
 
 	static void _meshes_draw(World& world, const mu::Vec<canvas::Mesh>& list, bool is_inside = false, GpuBlend blend = GpuBlend::NONE) {
@@ -1039,12 +1179,16 @@ namespace sys {
 			return;
 		}
 		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .blend = blend, .wireframe = world.settings.rendering.wireframe });
+		int paint = -2; // of the mesh before, they come one after the other
 		for (const auto& mesh : list) {
 			if (mesh.buf_len == 0) {
 				continue; // all of it is transparent
 			}
+			if (mesh.paint != paint) {
+				_paint_set(world, paint = mesh.paint);
+			}
 			_placement_set(mesh.model);
-			_mesh_look_set(mesh, is_inside);
+			_mesh_look_set(world, mesh, is_inside);
 			_textures_use(world, mesh.texture);
 			gpu_draw(mesh.buf, 0, mesh.buf_len);
 		}
@@ -1148,11 +1292,12 @@ namespace sys {
 
 	static void _transparent_faces_draw(World& world, const canvas::TransparentFace* const* faces, size_t count) {
 		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .depth = GpuDepth::TEST });
+		_paint_set(world, -1);
 		_textures_use(world);
 		for (size_t i = 0; i < count; i++) {
 			const auto& face = *faces[i];
 			_placement_set(face.model);
-			_mesh_look_set({ .model = face.model, .brightness = face.brightness, .water_y = face.water_y }, face.is_inside);
+			_mesh_look_set(world, { .model = face.model, .brightness = face.brightness, .water_y = face.water_y }, face.is_inside);
 			gpu_draw(face.buf, face.first, face.buf_len);
 		}
 	}
@@ -1162,6 +1307,26 @@ namespace sys {
 			.blend = GpuBlend::PREMULTIPLIED, .depth = GpuDepth::TEST });
 		_textures_use(world, world.canvas.sprites.texture);
 		gpu_draw(vertices, first, count);
+	}
+
+	// Again, but only how much they shine.
+	// shortcut: smoke in front of fire doesn't hide its glow, sort them again when one sees that
+	static void _transparent_glow_draw(World& world, const GpuSlice& sprites, size_t sprites_count) {
+		if (sprites_count > 0) {
+			gpu_pipeline_use({ .vertex = &shaders::SPRITES_VERT, .fragment = &shaders::SPRITES_GLOW_FRAG, .blend = GpuBlend::GLOW, .depth = GpuDepth::TEST });
+			_textures_use(world, world.canvas.sprites.texture);
+			gpu_draw(sprites, 0, sprites_count);
+		}
+		for (const auto& face : world.canvas.meshes.list_transparent) {
+			if (face.is_flame) {
+				gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .blend = GpuBlend::GLOW, .depth = GpuDepth::TEST });
+				_paint_set(world, -1);
+				_textures_use(world);
+				_placement_set(face.model);
+				_mesh_look_set(world, { .model = face.model, .water_y = face.water_y }, false);
+				gpu_draw(face.buf, face.first, face.buf_len);
+			}
+		}
 	}
 
 	// after all that isn't transparent, it doesn't hide what comes later
@@ -1221,6 +1386,9 @@ namespace sys {
 				_sprites_draw(world, on_gpu, num_vertices, count * 6);
 				num_vertices += count * 6;
 			}
+		}
+		if (_has_glow(world)) {
+			_transparent_glow_draw(world, on_gpu, num_vertices);
 		}
 	}
 

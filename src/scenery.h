@@ -76,6 +76,9 @@ struct GroundSurface {
 // is_refined: false for mountains as in the file, without their finer shape. That is much quicker, but only good for a map
 GroundSurface scenery_surface_at(const Scenery& self, float x, float z, bool is_refined = true);
 
+// What one sees of the ground there. Only for the picture, like the color of dust
+LandLook scenery_look_at(const Scenery& self, float x, float z);
+
 // Is a mountain between them? For whatever has to see its target. Neither trees nor houses hide anything.
 bool scenery_hides(const Scenery& self, const glm::vec3& from, const glm::vec3& to);
 

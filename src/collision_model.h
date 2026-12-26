@@ -5,6 +5,8 @@
 
 #include "math.h"
 
+struct Model;
+
 // The shape of an aircraft or a ground object for collisions, in its own coordinates.
 // Only the surface counts, because hangars, tunnels and bridges are open: what is inside without touching doesn't collide.
 struct CollisionModel {
@@ -20,6 +22,9 @@ CollisionModel collision_model_from_box(const AABB& box);
 
 // .srf or .dnm, has no vertices if the file is missing or malformed
 CollisionModel collision_model_from_file(mu::StrView path);
+
+// all faces of a model that isn't animated
+CollisionModel collision_model_from_model(const Model& model);
 
 // Does the surface of a touch the one of b while a moves from one place to another? It can't be too fast or too thin
 // to be seen. Give the same place twice if nothing moves.

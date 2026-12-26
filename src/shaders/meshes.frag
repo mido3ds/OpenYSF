@@ -1,5 +1,6 @@
 #include "world.glsl"
 #include "patterns.glsl"
+#include "facade.glsl"
 
 layout(location = 0) in vec3 place;
 layout(location = 1) in vec4 color;
@@ -8,10 +9,17 @@ layout(location = 3) in vec2 uv;
 layout(location = 4) in vec3 at;
 layout(location = 5) flat in float one_sided;
 layout(location = 6) flat in float glass;
+layout(location = 7) in vec3 at_rest;
+layout(location = 8) in vec3 normal_in_mesh;
 
 TEXTURE(0) sampler2D color_texture;
 
 UNIFORMS(1, MeshLook, look);
+UNIFORMS(2, Paint, paint);
+
+#include "paint.glsl"
+
+#include "cockpit.glsl"
 
 layout(location = 0) out vec4 out_color;
 
@@ -45,7 +53,12 @@ float seen_through_water() {
 }
 
 void main() {
-	if (color.a == 0.0 || (one_sided != 0.0 && !gl_FrontFacing)) {
+	// One discard here, before all that takes time: with one at the end or in a loop a GPU that draws in tiles calculates what is hidden too
+	bool is_hidden = color.a == 0.0 || (one_sided != 0.0 && !gl_FrontFacing);
+	if (color.a > 0.999 && dot(normal, normal) != 0.0) { // neither propellers that turn nor lamps
+		is_hidden = is_hidden || paint_is_torn();
+	}
+	if (is_hidden) {
 		discard;
 	}
 
@@ -58,7 +71,7 @@ void main() {
 	float seen = seen_through_water(); // all water is in the picture already, and has no depth
 
 	if (dot(normal, normal) == 0.0) {
-		out_color = vec4(shining_through_air(c.rgb * look.brightness, place), c.a * seen);
+		out_color = vec4(shining_through_air(c.rgb * look.brightness, place), c.a * seen * (1.0 - look.is_flame)); // see glow.h
 		return;
 	}
 	// everything is drawn from both sides
@@ -66,11 +79,11 @@ void main() {
 	if (look.is_inside != 0.0) {
 		// Files have black boards, but paint and plastic are never as black as that, and have a grain.
 		albedo = max(albedo, vec3(0.03)) * stains(0.08, 2);
-		// shortcut: a part of the sun everywhere, cockpits need walls and a roof to have shadows. The sky comes in from above, so it gets darker below the eye
+		// the sky comes in from above, so it gets darker below the eye
 		float below = dot(place, vec3(look.down_x, look.down_y, look.down_z)), open = 1.0 - 0.7 * smoothstep(-0.1, 1.0, below);
-		float sun = max(dot(facing, frame.light_dir), 0.0) * 0.35 * sun_through_clouds(place);
-		vec3 light = open * (mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * facing.y) + frame.sunlight * sun);
-		vec3 shine = c.a < 1.0 ? vec3(0.0) : open * mirrored_by(place, facing, sun, 0.6);
+		vec2 sun = cockpit_sun(place, facing, open, look.is_inside == 2.0);
+		vec3 light = open * mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * facing.y) + frame.sunlight * (sun.x + sun.y);
+		vec3 shine = c.a < 1.0 ? vec3(0.0) : open * mirrored_by(place, facing, sun.x, 0.6);
 		out_color = vec4(shown(through_air(albedo * light + shine, place)), c.a);
 		return;
 	}
@@ -87,9 +100,15 @@ void main() {
 	} else if (look.gloss < 1.0) {
 		albedo *= mix(stains(6.0, 4), 1.0, look.gloss) * mix(0.72, 1.0, smoothstep(0.0, 1.5, look.ground_y - place.y));
 	}
-	vec3 light = albedo * light_with(place, facing, sun);
+	paint_age(albedo, gloss);
+	paint_hurt(albedo, gloss);
+	Facade facade = facade_at(uv, albedo);
+	vec3 light = facade.wall * light_with(place, facing, sun);
 	if (gloss > 0.0) {
 		light += gloss * mirrored_by(place, facing, sun, glass != 0.0 ? 0.12 : mix(0.6, 0.3, gloss));
 	}
 	out_color = vec4(shown(through_air(light, place)), c.a * seen);
+	if (facade.opening > 0.0) {
+		out_color = facade_over(facade, out_color.rgb, place, facing, sun, look.brightness);
+	}
 }
