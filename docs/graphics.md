@@ -53,7 +53,8 @@ they say nothing. Elsewhere pictures and areas of a file may disagree, most in H
 
 ## Trees, fields and villages
 
-Two sums of smooth noise say what grows at a place: above one limit of the first there is forest, above one of the second there are fields.
+Two sums of smooth noise say what grows at a place: above one limit of the first there is forest, above one of the second there are fields,
+up to 1400 m above the sea.
 A grid (`LandMap::Cell`) keeps both away from all that somebody has built, from runways and the ways down to them, from roads and starts, and
 from land whose color is sand, rock or snow. The GPU makes the ground of it, and the simulation takes the same function for the trees.
 

@@ -350,6 +350,9 @@ namespace sys {
 		DEF_SYSTEM
 
 		world.scenery_templates = scenery_templates_from_dir(assets_path("scenery"));
+		for (const auto& [name, map] : scenery_templates_from_dir(maps_dir() + "/scenery")) {
+			world.scenery_templates.try_emplace(name, map); // one of the user with the same name stays
+		}
 		if (const auto* scenery_template = templates_default(world.scenery_templates, world.settings.default_scenery)) {
 			world.scenery = scenery_new(*scenery_template);
 		} else {

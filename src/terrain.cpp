@@ -216,6 +216,8 @@ void terrain_shape_make(TerrMesh& self, const mu::Vec<glm::vec2>& keep, const st
 	}
 
 	shape.cell_heights.resize(width * depth);
+	const size_t block_row = (width - 1) / shape.BLOCK + 1;
+	shape.block_heights.resize(block_row * ((depth - 1) / shape.BLOCK + 1), {INFINITY, -INFINITY});
 	for (int z = 0; z < depth; z++) {
 		for (int x = 0; x < width; x++) {
 			const auto cell = _cell(self, x, z);
@@ -227,7 +229,12 @@ void terrain_shape_make(TerrMesh& self, const mu::Vec<glm::vec2>& keep, const st
 				deep = std::max(deep, std::abs(node.w));
 			}
 			deep += std::max(cell.edges.x, cell.edges.y) + std::max(cell.edges.z, cell.edges.w) + cell.middle;
-			shape.cell_heights[z*width + x] = heights + glm::vec2{-1.8f, 1.8f} * deep;
+			heights += glm::vec2{-1.8f, 1.8f} * deep;
+			shape.cell_heights[z*width + x] = heights;
+			if (is_refined[z*width + x]) {
+				auto& block = shape.block_heights[z / shape.BLOCK * block_row + x / shape.BLOCK];
+				block = {std::min(block.x, heights.x), std::max(block.y, heights.y)};
+			}
 		}
 	}
 }
@@ -368,29 +375,40 @@ void terrain_prepare_render(World& world, const Field& field, TerrMesh& self, co
 	const size_t width = _blocks_x(self);
 	const float longest = std::max(self.scale.x, self.scale.y);
 
-	for (size_t z = 0; z < self.blocks.size(); z++) {
-		for (size_t x = 0; x < width; x++) {
-			if (!shape.is_refined[z*width + x]) {
+	const auto box_of = [&](size_t x, size_t z, size_t end_x, size_t end_z, const glm::vec2& heights) {
+		return AABB { {x * self.scale.x, -heights.y, z * self.scale.y}, {end_x * self.scale.x, -heights.x, end_z * self.scale.y} };
+	};
+
+	// of a big map most is out of sight, and to ask that for each cell takes milliseconds
+	const auto* block_heights = shape.block_heights.data();
+	for (size_t first_z = 0; first_z < self.blocks.size(); first_z += shape.BLOCK) {
+		for (size_t first_x = 0; first_x < width; first_x += shape.BLOCK) {
+			const size_t end_x = std::min(first_x + shape.BLOCK, width), end_z = std::min(first_z + shape.BLOCK, self.blocks.size());
+			const auto block = box_of(first_x, first_z, end_x, end_z, *block_heights++);
+			if (canvas_size_on_screen(world, around_camera, block) < TINY_MODEL_SIZE && canvas_shadow_cascades(world, around_camera, block) == 0) {
 				continue;
 			}
-			const auto heights = shape.cell_heights[z*width + x];
-			const AABB box {
-				{x * self.scale.x, -heights.y, z * self.scale.y},
-				{(x+1) * self.scale.x, -heights.x, (z+1) * self.scale.y},
-			};
-			const bool is_visible = canvas_size_on_screen(world, around_camera, box) >= TINY_MODEL_SIZE;
-			const int cascades = canvas_shadow_cascades(world, around_camera, box);
-			if (!is_visible && cascades == 0) {
-				continue;
+			for (size_t z = first_z; z < end_z; z++) {
+				for (size_t x = first_x; x < end_x; x++) {
+					if (!shape.is_refined[z*width + x]) {
+						continue;
+					}
+					const auto box = box_of(x, z, x+1, z+1, shape.cell_heights[z*width + x]);
+					const bool is_visible = canvas_size_on_screen(world, around_camera, box) >= TINY_MODEL_SIZE;
+					const int cascades = canvas_shadow_cascades(world, around_camera, box);
+					if (!is_visible && cascades == 0) {
+						continue;
+					}
+					const float distance = glm::distance(camera, glm::clamp(camera, box.min, box.max));
+					int quads = shape.quads;
+					while (quads > 2 && longest / quads * 2 < distance * width_max) {
+						quads /= 2;
+					}
+					out.chunks.push_back(canvas::Terrain::Chunk {
+						.cell = {x, z}, .distance = distance, .quads = (float) quads, .skirt = longest / quads * 0.5f, .is_visible = is_visible, .cascades = cascades,
+					});
+				}
 			}
-			const float distance = glm::distance(camera, glm::clamp(camera, box.min, box.max));
-			int quads = shape.quads;
-			while (quads > 2 && longest / quads * 2 < distance * width_max) {
-				quads /= 2;
-			}
-			out.chunks.push_back(canvas::Terrain::Chunk {
-				.cell = {x, z}, .distance = distance, .quads = (float) quads, .skirt = longest / quads * 0.5f, .is_visible = is_visible, .cascades = cascades,
-			});
 		}
 	}
 	std::stable_sort(out.chunks.begin(), out.chunks.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; }); // it hides the others

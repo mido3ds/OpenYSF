@@ -1,6 +1,7 @@
 # OpenYSF
 A [ysflight](https://ysflight.org/) clone, for learning and fun.
 It flies the aircraft, sceneries, ground objects and missions of ysflight, and add-ons in the same formats.
+It brings one scenery of its own, `NICE`, with the real coast and mountains around that city: [docs/maps.md](docs/maps.md).
 Aircraft fly [as the real ones do](#realistic-flight), as far as that is published and works with a keyboard and a mouse. Who doesn't want that turns it off, and has the simpler flight that
 the files of ysflight describe. All else is a game: where nobody knows how ysflight does something, it does what is simple and fun.
 [What is different](#what-is-different-from-ysflight) is listed below.

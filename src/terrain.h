@@ -25,6 +25,8 @@ struct TerrainShape {
 	mu::Vec<glm::vec4> edges;       // same, of the edge along x from there, of the one along z, and of the cell. See TerrainCell
 	mu::Vec<uint8_t> is_refined;    // [z*blocks+x]
 	mu::Vec<glm::vec2> cell_heights; // lowest and highest place of each cell, metres up
+	mu::Vec<glm::vec2> block_heights; // same, of all refined cells of each square of BLOCK cells
+	static constexpr size_t BLOCK = 16;
 
 	// made when it's drawn for the first time, see terrain_textures_make()
 	GpuTexture heights, normals, colors;

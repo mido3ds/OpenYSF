@@ -1,5 +1,7 @@
 #include "templates.h"
 
+#include <filesystem>
+
 #include "assets_dir.h"
 #include "parser.h"
 
@@ -63,12 +65,16 @@ mu::Map<mu::Str, AircraftTemplate> aircraft_templates_from_dir(mu::StrView dir_a
 }
 
 void _scenery_templates_from_lst_file(mu::StrView file_abs_path, mu::Map<mu::Str, SceneryTemplate>& map) {
+	// begins with scenery/, in the directory of the user or in maps/
+	const auto path = [root = std::filesystem::path(file_abs_path).parent_path().parent_path()](const mu::Vec<mu::Str>& words, size_t index) {
+		return index < words.size() && !words[index].empty() ? mu::Str((root / words[index]).generic_string()) : mu::Str();
+	};
 	_foreach_line(file_abs_path, 3, [&](const auto& words) {
 		map[words[0]] = SceneryTemplate {
 			.name = words[0],
-			.fld = _path(words, 1),
-			.stp = _path(words, 2),
-			.yfs = _path(words, 3),
+			.fld = path(words, 1),
+			.stp = path(words, 2),
+			.yfs = path(words, 3),
 			.is_airrace = words.size() > 4 && words[4] == "AIRRACE",
 		};
 	});

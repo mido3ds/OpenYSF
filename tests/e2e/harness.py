@@ -24,6 +24,7 @@ EXIT_SKIPPED = 77  # SKIP_RETURN_CODE in CMakeLists.txt
 REALISTIC = os.environ.get("OPENYSF_REALISTIC", "0")
 
 os.environ.pop("OPENYSF_CONFIG_DIR", None)  # the options of the user stay out of the tests, and what tests set out of them
+os.environ["OPENYSF_MAPS_DIR"] = os.devnull  # none, those of the repository belong to the original files
 
 
 def _game(args=(), env=None, **kwargs):
@@ -50,7 +51,7 @@ def original_game(args=(), **kwargs):
     """The game with the user's own YSFLIGHT files, skips the test without them.
     Keep these tests in files of their own (test_assets_*.py), so that ctest reports the file as skipped."""
     try:
-        return _game(args, **kwargs)
+        return _game(args, **{**kwargs, "env": {"OPENYSF_MAPS_DIR": "", **(kwargs.get("env") or {})}})
     except GameError as err:
         if "OpenYSF needs the data files of YSFLIGHT" in str(err):
             raise unittest.SkipTest("no YSFLIGHT files, set OPENYSF_ASSETS_DIR") from None
