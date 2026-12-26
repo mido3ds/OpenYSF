@@ -1,4 +1,6 @@
 #include <cstring>
+#include <numeric>
+#include <random>
 
 #include <SDL3/SDL.h>
 
@@ -84,6 +86,86 @@ TEST_SUITE(test_land_map_water_is_what_one_sees) {
 	field.ground_color = {0.5f, 0.5f, 0}; // a desert
 	land_map_make(scenery.land_map, {&field}, {}, [&](glm::vec2) { return field.default_area; });
 	mu_test(area_at(9000, 9000) == AreaKind::NOAREA && area_at(300, 300) == AreaKind::WATER);
+}
+
+// LandMap::near only saves time: the answer is the same as when all triangles are searched.
+TEST_SUITE(test_land_map_near_misses_nothing) {
+	std::mt19937 random {1};
+	const auto number = [&](float from, float to) { return from + (to - from) * (random() / 4294967296.0f); };
+	constexpr float STRANGE[] {NAN, INFINITY, -INFINITY, 1e8f, -1e8f, 1e30f, -3.4e38f, 0};
+	const auto strange = [&] { return STRANGE[random() % std::size(STRANGE)]; };
+
+	struct Kind { int count; float middle, area, size; int strange_every; }; // metres
+	size_t checked = 0, water = 0;
+	for (const auto& kind : {Kind {0, 0, 0, 0, 0}, {300, 0, 10e3, 2000, 0}, {300, 0, 10e3, 2000, 10}, {30, 0, 10e3, 5000, 1}, {200, 5e6, 1e6, 1e6, 0}, {200, 0, 5e6, 3e6, 20}}) {
+		Field field { .transformation = glm::mat4(1) };
+		Picture2D picture {};
+		for (int i = 0; i < kind.count; i++) {
+			const glm::vec2 a = kind.middle + glm::vec2(number(-kind.area, kind.area), number(-kind.area, kind.area));
+			const auto beside = [&] { return a + glm::vec2(number(-kind.size, kind.size), number(-kind.size, kind.size)); };
+			auto b = beside(), c = beside();
+			switch (random() % 4) { // many edges are along the axes, some triangles are thin or lines
+			case 0: b.y = a.y; break;
+			case 1: c.x = a.x; break;
+			case 2: c = glm::mix(a, b, number(-0.5f, 1.5f)); break;
+			}
+			auto vertices = mu::Vec<glm::vec2> {a, b, c};
+			if (kind.strange_every && i % kind.strange_every == 0) {
+				for (int k = random() % 3; k >= 0; k--) {
+					vertices[random() % 3][random() % 2] = strange();
+				}
+			}
+			const bool is_paved = i % 7 == 0;
+			picture.primitives.push_back(Primitive2D { .kind = Primitive2D::Kind::TRIANGLES,
+				.color = random() % 2 ? glm::vec3{0, 0.5f, 0} : glm::vec3{0, 0, 0.6f}, .is_land = !is_paved, .vertices = vertices });
+		}
+		field.pictures.push_back(picture);
+		LandMap map {};
+		land_map_make(map, {&field}, {}, [](glm::vec2) { return AreaKind::NOAREA; });
+
+		LandMap all = map; // each cell has all triangles
+		for (auto& near : all.near) {
+			near.shapes.resize(map.shapes.size());
+			std::iota(near.shapes.begin(), near.shapes.end(), 0);
+			near.paved.resize(map.paved.size());
+			std::iota(near.paved.begin(), near.paved.end(), 0);
+		}
+		int wrong = 0;
+		const auto check = [&](glm::vec2 at) {
+			const bool is_water = land_map_shows_water(map, at);
+			wrong += is_water != land_map_shows_water(all, at);
+			water += is_water;
+			checked++;
+		};
+		const auto check_around = [&](glm::vec2 at) { // the next numbers of a float too
+			for (const float x : {std::nextafter(at.x, -INFINITY), at.x, std::nextafter(at.x, INFINITY)}) {
+				for (const float y : {std::nextafter(at.y, -INFINITY), at.y, std::nextafter(at.y, INFINITY)}) {
+					check({x, y});
+				}
+			}
+		};
+		for (const auto& primitive : field.pictures[0].primitives) {
+			const auto& v = primitive.vertices;
+			for (int i = 0; i < 3; i++) {
+				check_around(v[i]);
+				check_around(glm::mix(v[i], v[(i+1) % 3], 0.5f));
+				check_around(glm::mix(v[i], v[(i+1) % 3], number(-0.1f, 1.1f)));
+			}
+			check((v[0] + v[1] + v[2]) / 3.0f);
+		}
+		for (int i = -1; i <= map.near_size + 1; i++) { // edges of cells
+			const auto edge = map.near_corner + float(i) * map.near_spacing;
+			check_around(edge);
+			check_around({edge.x, kind.middle + number(-kind.area, kind.area)});
+			check_around({kind.middle + number(-kind.area, kind.area), edge.y});
+		}
+		for (int i = 0; i < 5000; i++) {
+			check(kind.middle + 1.5f * glm::vec2(number(-kind.area, kind.area), number(-kind.area, kind.area)));
+			check({strange(), i % 2 ? strange() : number(-kind.area, kind.area)});
+		}
+		mu_test(wrong == 0);
+	}
+	mu_test(water > checked / 10 && water < checked * 9 / 10);
 }
 
 // What of the pictures of the files is land or water, and what is a picture on top of that.

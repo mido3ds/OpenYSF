@@ -394,6 +394,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   a start or a mountain, and little up to 700 m (`LandMap::Cell::bend`). What a mission places doesn't count (`Field::gobs_of_scenery`), others may not have it. `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
   C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file:
   what one sees as water is water (`land_map_shows_water()`), also where a file has no `DEFAREA` (NAHA_AIRPORT) or an `AREA LAND` that goes out to the sea (HAWAII).
+  It's asked in every step for everybody, so `LandMap::near` has the triangles around each place. `land_map_make()` makes it last, whoever changes `shapes` or `paved` after that has to make it again.
 - **Trees and villages** are in no file, and as solid as they look: aircraft and `World::vehicle` crash into them (`DamageCause::TREE`, `HOUSE`), weapons,
   gunners and cameras don't see them. They follow only from the scenery and `Nature::clearings`, never from settings, so they are the same for everybody
   in a network game. `nature_chunk()` makes the trees of a square when somebody asks. Whoever puts something on the ground doesn't have to care:

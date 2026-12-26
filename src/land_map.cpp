@@ -223,21 +223,74 @@ glm::vec2 land_map_in_file(const LandMap& self, glm::vec2 at) {
 	return strength == 0 ? at : at + terrain_coast_bend(at) * strength;
 }
 
+static glm::ivec2 _near_cell(const LandMap& self, glm::vec2 in_file) {
+	const auto p = (in_file - self.near_corner) / self.near_spacing;
+	const auto clamped = [&](float cell) { return int(std::min(std::max(0.0f, cell), self.near_size - 1.0f)); }; // 0 if it isn't a number
+	return {clamped(p.x), clamped(p.y)};
+}
+
+static void _near_make(LandMap& self) {
+	constexpr int CELLS_MAX = 64, INDICES_MAX = 1 << 26; // so many are there if each triangle is as big as the grid
+	const auto is_far = [](const LandTriangle& t) { // or not a number
+		const auto min = t.min(), max = t.max();
+		return !(min.x > -FAR && min.y > -FAR && max.x < FAR && max.y < FAR);
+	};
+	const auto foreach = [&](auto f) {
+		for (uint32_t i = 0; i < self.shapes.size(); i++) {
+			f(self.shapes[i].triangle, &LandMap::Near::shapes, i);
+		}
+		for (uint32_t i = 0; i < self.paved.size(); i++) {
+			f(self.paved[i], &LandMap::Near::paved, i);
+		}
+	};
+	glm::vec2 low {FAR}, high {-FAR};
+	foreach([&](const LandTriangle& t, auto, uint32_t) {
+		if (!is_far(t)) {
+			low = glm::min(low, t.min());
+			high = glm::max(high, t.max());
+		}
+	});
+	self.near_size = std::clamp<int>(std::sqrt(INDICES_MAX / (self.shapes.size() + self.paved.size() + 1)), 1, CELLS_MAX);
+	self.near_corner = low;
+	self.near_spacing = glm::max((high - low) / float(self.near_size), 1.0f);
+	self.near.resize(size_t(self.near_size) * self.near_size);
+	foreach([&](const LandTriangle& t, auto list, uint32_t index) {
+		glm::ivec2 first {0}, last {self.near_size - 1};
+		if (!is_far(t)) { // else its numbers are too big to tell where it is
+			// land_triangle_distance() may take what is a little beside it for inside, because of the rounding
+			const float margin = 1 + 1e-5f * (t.max().y - t.min().y);
+			first = _near_cell(self, t.min() - margin);
+			last = _near_cell(self, t.max() + margin);
+		}
+		for (int z = first.y; z <= last.y; z++) {
+			for (int x = first.x; x <= last.x; x++) {
+				(self.near[z * self.near_size + x].*list).push_back(index);
+			}
+		}
+	});
+}
+
 bool land_map_shows_water(const LandMap& self, glm::vec2 in_file) {
+	if (self.version == 0) {
+		return false;
+	}
 	const auto has = [&](const LandTriangle& t) {
 		return in_file.x >= std::min({t.a.x, t.b.x, t.c.x}) && in_file.x <= std::max({t.a.x, t.b.x, t.c.x}) && land_triangle_distance(t, in_file) == 0;
 	};
-	if (self.version == 0 || std::any_of(self.paved.begin(), self.paved.end(), has)) {
+	const auto cell = _near_cell(self, in_file);
+	const auto& near = self.near[cell.y * self.near_size + cell.x];
+	if (std::any_of(near.paved.begin(), near.paved.end(), [&](uint32_t i) { return has(self.paved[i]); })) {
 		return false;
 	}
-	const auto top = std::find_if(self.shapes.rbegin(), self.shapes.rend(), [&](const LandMap::Shape& shape) { return has(shape.triangle); });
-	if (top == self.shapes.rend()) {
+	const auto top = std::find_if(near.shapes.rbegin(), near.shapes.rend(), [&](uint32_t i) { return has(self.shapes[i].triangle); });
+	if (top == near.shapes.rend()) {
 		return self.around.color.a == 0;
 	}
+	const auto& shape = self.shapes[*top];
 	const auto cross = [](glm::vec2 p, glm::vec2 q) { return p.x * q.y - p.y * q.x; };
-	const auto a = top->triangle.a - in_file, b = top->triangle.b - in_file, c = top->triangle.c - in_file;
+	const auto a = shape.triangle.a - in_file, b = shape.triangle.b - in_file, c = shape.triangle.c - in_file;
 	const glm::vec3 parts {cross(b, c), cross(c, a), cross(a, b)}; // of each corner, all together are the area
-	return glm::dot(parts, top->land) / (parts.x + parts.y + parts.z) < 0.5f;
+	return glm::dot(parts, shape.land) / (parts.x + parts.y + parts.z) < 0.5f;
 }
 
 float land_map_allowed(const LandMap& self, glm::vec2 in_file) {
@@ -603,6 +656,7 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 	_cells_make(self, stays, clear, land, terrain_is_fertile(fields.empty() ? glm::vec3{} : fields[0]->ground_color));
 	vertices.insert(vertices.end(), mountains.begin(), mountains.end());
 	self.triangles = gpu_buf_new(vertices);
+	_near_make(self);
 }
 
 void land_map_free(LandMap& self) {

@@ -54,6 +54,15 @@ struct LandMap {
 	mu::Vec<Shape> shapes;
 	mu::Vec<LandTriangle> paved; // of all other pictures: runways, roads, and grass between them
 
+	// Which of them may have a place in the files: those of its cell in a coarse grid over all of them, by their index and in their order.
+	// What is outside of the grid is like the cell at its edge.
+	struct Near {
+		mu::Vec<uint32_t> shapes, paved;
+	};
+	mu::Vec<Near> near;
+	int near_size; // cells along each side
+	glm::vec2 near_corner, near_spacing;
+
 	// Triangles in the world, the last one is on top: land of the pictures at sea level, and what of the terrains is above the sea.
 	struct Vertex {
 		glm::vec2 position;
