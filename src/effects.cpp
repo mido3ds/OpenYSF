@@ -507,14 +507,14 @@ static void _aircraft_wash(World& world, Aircraft& self) {
 		const float size = _size_of(self), span = std::max(self.half_span, 3.0f);
 		for (int i = 0; i < 4; i++) {
 			const auto across = self.orientation * glm::vec3{_random(world, -1, 1) * span, 0, 0};
-			const float behind = self.collision_model.radius * _random(world, 0.5f, 3); // no sharp begin
-			const auto place = self.translation + across - self.velocity * (behind / speed + (float) SIM_DT * _random(world));
+			const float begin = _random(world, 0.2f, 1); // no sharp one: the nearer to the aircraft the thinner
+			const auto place = self.translation + across - self.velocity * (3 * self.collision_model.radius * begin / speed + (float) SIM_DT * _random(world));
 			_add(world, Particle {
 				.life = _random(world, 1.2f, 3), .position = {place.x, ground.y, place.z},
 				.velocity = glm::vec3{0, -_random(world, 1, 6) * std::sqrt(size * spray), 0} + across * 1.3f + self.velocity * _random(world, 0.03f, 0.12f),
 				.drag = 1, .fall = 2.5f,
-				.radius = _random(world, 0.6f, 2) * size, .growth = 2 * size,
-				.color = glm::vec4{WHITE, _random(world, 0.08f, 0.32f) * spray}, .picture = SPRITE_SMOKE,
+				.radius = (i == 0 ? 1.2f : _random(world, 2.5f, 4)) * size, .growth = 2 * size, // wide enough to have no gaps between them
+				.color = glm::vec4{WHITE, (i == 0 ? 0.3f : _random(world, 0.1f, 0.2f)) * begin * spray}, .picture = SPRITE_SMOKE,
 			});
 		}
 	}
