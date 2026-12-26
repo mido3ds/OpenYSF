@@ -326,6 +326,57 @@ class Rendering(unittest.TestCase):
         self.eye_at(game, 500)
         return game
 
+    def test_ground_covers_nothing(self):
+        # flat land has no depth, so one sees what reaches below it, and paint on the ground doesn't cover it either
+        def picture(name, color, left, right, altitude):
+            return (f'PCK "{name}.pc2" 9\nPict2\nPLG\nCOL {color}\nVER {left} -50\nVER {right} -50\nVER {right} 90\nVER {left} 90\nENDO\nENDPICT\n\n\n',
+                    f'PC2\nFIL "{name}.pc2"\nPOS 0 {altitude} 0 0 0 0\nID 0\nEND\n')
+
+        # the stage is a picture above the ground, with no terrain below it
+        pictures = zip(picture("stage", "255 0 0", 4, 50, 1), picture("road", "90 90 90", -50, 50, 0))
+        (self.assets / "scenery/field.fld").write_text(
+            "FIELD\nGND 0 128 0\nDEFAREA LAND\n" + "".join("".join(texts) for texts in pictures) + "ENDF\n")
+        self.add_ground_object("SIGN", srf([quad(RED, bright=True)]))
+        game = self.game()
+        self.eye_at(game, 3)
+        game.command("spawn-ground", "SIGN", 0, 0, 20)
+        game.step()
+        for samples in (0, 4):
+            game.set("settings.antialiasing", samples)
+            pixels = self.pixels(game)
+            below = [pixels[y * WIDTH + WIDTH // 2] for y in range(HEIGHT // 2 + 25, HEIGHT // 2 + 50)]  # 1.0 to 4.2 m
+            self.assertTrue(all(near(pixel, RED) for pixel in below), below)
+            r, g, b = pixels[-WIDTH // 2]
+            self.assertLess(max(r, g, b) - min(r, g, b), 40, "the road is gray")
+            r, g, b = pixels[(HEIGHT // 2 + 25) * WIDTH + WIDTH // 2 + 70]
+            self.assertGreater(r, 2 * max(g, b), "the stage is red")
+
+    def test_water_covers_a_wreck(self):
+        game = self.sea()
+        game.set("settings.collision", False)  # of the eye, which falls too
+        game.command("spawn", "TEST_PLANE")
+        game.set("aircraft.1.position", 0, -5, 30)
+        game.set("aircraft.1.velocity", 0, 0, 0)
+        game.command("damage", 1, 10000)
+
+        def contrast():  # of the wreck to the water around it, and how bright that is
+            self.eye_at(game, 15)
+            game.set("aircraft.0.attitude", 0, -25, 0)
+            game.step()
+            pictures = []
+            for visible in (True, False):
+                game.set("aircraft.1.visible", visible)
+                pictures.append(self.pixels(game))
+            return max((abs(brightness([a]) - brightness([b])), brightness([b])) for a, b in zip(*pictures))
+
+        for _ in range(10):
+            self.eye_at(game, 15)
+            game.step(30)
+        self.assertGreater(game.state()["aircraft"][1]["position"][1], 1)
+        game.set("aircraft.1.position", 0, 15, 30)  # deeper than it sinks, so there is more water than wreck
+        seen, water = contrast()
+        self.assertTrue(2 < seen < water / 3, (seen, water))
+
     def test_water_mirrors_the_sun(self):
         game = self.sea()
         game.set("settings.light_dir", 0, -0.7, 0.7)  # in the north

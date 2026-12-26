@@ -104,6 +104,7 @@ namespace canvas {
 
 		struct Chunk { // a cell
 			glm::vec2 cell; // x, z
+			float distance; // to the camera
 			float quads;    // along each side, a power of 2
 			float skirt;    // metres
 			bool is_visible;
@@ -117,6 +118,7 @@ namespace canvas {
 		SDL_GPUBuffer* buf;        // Nature::Tree
 		size_t count_round, count; // the first ones have round crowns
 		glm::vec3 place;           // of the corner, around the camera
+		float distance;            // to the camera
 		int level;                 // 0 is the finest, see NATURE_LEVELS
 		bool is_visible;
 		int cascades;              // see Shadow
@@ -299,10 +301,11 @@ struct Canvas {
 	GpuTexture white_texture; // for what has no texture, a shader always needs one
 
 	struct {
-		mu::Vec<canvas::Mesh> list_land;    // faces of terrains, drawn first
+		mu::Vec<canvas::Mesh> list_land;    // faces of terrains
 		mu::Vec<canvas::Mesh> list_scenery;
 		mu::Vec<canvas::Mesh> list_regular;
 		mu::Vec<canvas::Mesh> list_cockpit;
+		mu::Vec<canvas::Mesh> list_in_water; // one sees the water through them, so they need it to be there
 		mu::Vec<canvas::TransparentFace> list_transparent;
 	} meshes;
 

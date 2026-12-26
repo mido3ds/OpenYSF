@@ -98,7 +98,7 @@ float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, 
 
 void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y, float water_y) {
 	auto& meshes = world.canvas.meshes;
-	auto& list = kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
+	auto& list = water_y < 1e6f ? meshes.list_in_water : kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
 		: kind == CanvasMeshKind::HILL ? meshes.list_land : kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
 	list.push_back(canvas::Mesh {
 		.buf = mesh.gpu_buf.handle,
@@ -638,7 +638,7 @@ static void _terrains_draw(World& world, int cascade, F use_look) {
 	for (const auto& terrain : world.canvas.list_terrains) {
 		mu::Vec<Instance> instances(mu::memory::tmp());
 		bool is_ready = false;
-		for (size_t level = 0; level < grids.size(); level++) {
+		for (size_t level = grids.size(); level-- > 0;) { // the finest is the nearest
 			instances.clear();
 			for (const auto& chunk : terrain.chunks) {
 				if (chunk.quads == float(1 << level) && (cascade < 0 ? chunk.is_visible : bool(chunk.cascades & (1 << cascade)))) {
@@ -911,6 +911,7 @@ namespace sys {
 		self.meshes.list_scenery     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_regular     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_cockpit     = mu::Vec<canvas::Mesh>(&self.arena);
+		self.meshes.list_in_water    = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_transparent = mu::Vec<canvas::TransparentFace>(&self.arena);
 		self.shadows.list            = mu::Vec<canvas::Shadow>(&self.arena);
 		self.sprites.list            = mu::Vec<canvas::Sprite>(&self.arena);
@@ -957,7 +958,7 @@ namespace sys {
 		}
 	}
 
-	static void _gnd_pictures_draw(World& world, bool on_terrain) {
+	static void _gnd_pictures_draw(World& world, bool on_terrain, GpuDepth depth) {
 		for (const auto& gnd_pic : world.canvas.gnd_pics.list) {
 			if (gnd_pic.on_terrain != on_terrain) {
 				continue;
@@ -967,7 +968,7 @@ namespace sys {
 			// The primitives of a picture lie on each other, the last one wins.
 			for (const auto& primitive : gnd_pic.list_primitives) {
 				gpu_pipeline_use({ .vertex = &shaders::PICTURES_VERT, .fragment = &shaders::PICTURES_FRAG, .primitive = primitive.type,
-					.depth = on_terrain ? GpuDepth::TEST : GpuDepth::NONE });
+					.depth = depth });
 				gpu_uniforms_set(GpuStage::VERTEX, 2, uniforms::PictureColors { {
 					glm::vec4(primitive.color, 1), glm::vec4(primitive.gradient_enabled ? primitive.gradient_color2 : primitive.color, 1),
 				} });
@@ -984,7 +985,11 @@ namespace sys {
 	void canvas_render_gnd_pictures(World& world) {
 		DEF_SYSTEM
 
-		_gnd_pictures_draw(world, false);
+		const auto& target = world.canvas.target;
+		gpu_viewport_set(target.view_corner, target.view_size, true);
+		_gnd_pictures_draw(world, false, GpuDepth::BEHIND);
+		_gnd_pictures_draw(world, true, GpuDepth::BEHIND); // what of them has no terrain below it, the ground has covered that
+		gpu_viewport_set(target.view_corner, target.view_size);
 	}
 
 	static void _mesh_look_set(const canvas::Mesh& mesh, bool is_inside = false) {
@@ -1003,11 +1008,11 @@ namespace sys {
 		});
 	}
 
-	static void _meshes_draw(World& world, const mu::Vec<canvas::Mesh>& list, bool is_inside = false) {
+	static void _meshes_draw(World& world, const mu::Vec<canvas::Mesh>& list, bool is_inside = false, GpuBlend blend = GpuBlend::NONE) {
 		if (list.empty()) {
 			return;
 		}
-		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .wireframe = world.settings.rendering.wireframe });
+		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .blend = blend, .wireframe = world.settings.rendering.wireframe });
 		for (const auto& mesh : list) {
 			if (mesh.buf_len == 0) {
 				continue; // all of it is transparent
@@ -1033,7 +1038,7 @@ namespace sys {
 		};
 		const bool wireframe = world.settings.rendering.wireframe;
 		if (!world.canvas.list_terrains.empty()) {
-			gpu_pipeline_use({ .vertex = &shaders::TERRAIN_VERT, .fragment = &shaders::TERRAIN_FRAG, .wireframe = wireframe });
+			gpu_pipeline_use({ .vertex = &shaders::TERRAIN_VERT, .fragment = &shaders::TERRAIN_FRAG, .blend = GpuBlend::NONE, .wireframe = wireframe });
 			_terrains_draw(world, -1, [&](const canvas::Terrain& terrain) {
 				const auto& mesh = *terrain.mesh;
 				_placement_set(terrain.model);
@@ -1045,7 +1050,7 @@ namespace sys {
 		if (world.canvas.meshes.list_land.empty()) {
 			return;
 		}
-		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::LAND_FRAG, .wireframe = wireframe });
+		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::LAND_FRAG, .blend = GpuBlend::NONE, .wireframe = wireframe });
 		for (const auto& mesh : world.canvas.meshes.list_land) {
 			if (mesh.buf_len == 0) {
 				continue; // all of it is refined
@@ -1064,7 +1069,7 @@ namespace sys {
 
 		_land_draw(world);
 		_meshes_draw(world, world.canvas.meshes.list_scenery);
-		_gnd_pictures_draw(world, true);
+		_gnd_pictures_draw(world, true, GpuDepth::TEST);
 	}
 
 	void canvas_render_nature(World& world) {
@@ -1080,7 +1085,7 @@ namespace sys {
 		};
 		const bool wireframe = world.settings.rendering.wireframe;
 		if (!self.list_houses.empty()) {
-			gpu_pipeline_use({ .vertex = &shaders::HOUSES_VERT, .fragment = &shaders::HOUSES_FRAG, .wireframe = wireframe });
+			gpu_pipeline_use({ .vertex = &shaders::HOUSES_VERT, .fragment = &shaders::HOUSES_FRAG, .blend = GpuBlend::NONE, .wireframe = wireframe });
 			_textures_use(world);
 			_houses_draw(world, -1, use_look);
 		}
@@ -1095,7 +1100,18 @@ namespace sys {
 		DEF_SYSTEM
 
 		_meshes_draw(world, world.canvas.meshes.list_regular);
+	}
+
+	void canvas_render_cockpit(World& world) {
+		DEF_SYSTEM
+
 		_meshes_draw(world, world.canvas.meshes.list_cockpit, true);
+	}
+
+	void canvas_render_in_water(World& world) {
+		DEF_SYSTEM
+
+		_meshes_draw(world, world.canvas.meshes.list_in_water, false, GpuBlend::ALPHA);
 	}
 
 	static void _transparent_faces_draw(World& world, const canvas::TransparentFace* const* faces, size_t count) {
@@ -1347,9 +1363,12 @@ namespace sys {
 	void canvas_render_ground(World& world) {
 		DEF_SYSTEM
 
-		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::GROUND_FRAG, .depth = GpuDepth::NONE });
+		const auto& target = world.canvas.target;
+		gpu_viewport_set(target.view_corner, target.view_size, true);
+		gpu_pipeline_use({ .vertex = &shaders::RAYS_VERT, .fragment = &shaders::GROUND_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::BEHIND });
 		_land_textures_use(world);
 		gpu_draw_nothing(3);
+		gpu_viewport_set(target.view_corner, target.view_size);
 	}
 
 } // namespace sys

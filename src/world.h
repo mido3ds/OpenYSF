@@ -544,6 +544,8 @@ namespace sys {
 	void canvas_render_scenery(World& world);
 	void canvas_render_nature(World& world);
 	void canvas_render_meshes(World& world);
+	void canvas_render_cockpit(World& world);
+	void canvas_render_in_water(World& world);
 	void canvas_render_transparent(World& world);
 	void canvas_render_axes(World& world);
 	void canvas_render_text(World& world);
