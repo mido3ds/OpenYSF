@@ -108,16 +108,17 @@ namespace sys {
 			if (const auto* eye = camera_eye_in_cockpit(world.camera); eye && &aircraft == world.camera.aircraft) {
 				// Cockpits have the same coordinates as COCKPITP and the rest of the aircraft. The camera is at the eye.
 				const auto cockpit = rotation * glm::translate(glm::identity<glm::mat4>(), -*eye);
+				if (!aircraft.cockpit.is_made) {
+					cockpit_make(aircraft);
+				}
+				// first, because they hide much of the walls and the floor
+				for (const auto& part : aircraft.cockpit.parts) {
+					canvas_add_mesh(world, part.mesh, cockpit * cockpit_part_place(part, aircraft.controls), CanvasMeshKind::COCKPIT);
+				}
 				meshes_foreach(aircraft.cockpit_model.meshes, [&](const Mesh& mesh) {
 					canvas_add_mesh(world, mesh, cockpit * mesh.transformation, CanvasMeshKind::COCKPIT);
 					return true;
 				});
-				if (!aircraft.cockpit.is_made) {
-					cockpit_make(aircraft);
-				}
-				for (const auto& part : aircraft.cockpit.parts) {
-					canvas_add_mesh(world, part.mesh, cockpit * cockpit_part_place(part, aircraft.controls), CanvasMeshKind::COCKPIT);
-				}
 			} else if (size > TINY_MODEL_SIZE) {
 				const bool in_water = aircraft.damage.destroyed && aircraft.crash.wreck == Wreck::IN_WATER;
 				const float water_y = in_water

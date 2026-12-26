@@ -117,6 +117,10 @@ So the pilot sees as much of the runway, the target and the gauges as before. A 
 
 Stick, pedals and throttle move as the controls do, whoever flies.
 
+The sun comes in through the canopy, and only what the cockpit consists of hides it: a depth picture of the cockpit alone, 4 m wide around the eye of the pilot, so a texel is 2 mm. It turns with the aircraft, or edges of shadows would crawl over
+the board. Some of the sun comes from everywhere, because lit walls and the canopy scatter it, or switches in the shadow would be black. The gauges shine by themselves in all that. At Detail Low there is no such picture, and a third of the sun
+is everywhere.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before

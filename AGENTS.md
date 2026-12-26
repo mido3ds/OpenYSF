@@ -107,6 +107,7 @@ is copied from an original file. The simulation doesn't depend on them. The rule
 | `src/shaders/land.glsl`, `land_texture.frag`, `patterns.glsl` | What the ground consists of, and the pictures of it, all by code |
 | `src/land_map.{h,cpp}`, `src/shaders/land_map*` | Sea and flat land seen from above, with bent coasts, for the simulation and the picture |
 | `src/shaders/water.glsl` | How seas, lakes and rivers look |
+| `src/shaders/cockpit.glsl` | Sun and shadows inside of a cockpit |
 | `src/nature.{h,cpp}`, `src/shaders/nature.h` | Where trees, fields and villages are, who touches them, and clearings, for the simulation and the picture |
 | `src/nature_render.cpp`, `src/shaders/trees*`, `houses*`, `leaves_texture.frag` | Their shapes, and which of them are drawn |
 | `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
@@ -539,7 +540,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   are those of a clear sky, `sun_through_clouds()` and `ambient_at()` say what of them arrives at a place.
 - **Shadows**: `canvas_shadows_place()` puts four squares of growing size around the camera, seen from the sun. What throws a shadow is added
   with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself, but not when its shadow can't be in the picture either.
-  `light_on()` reads them, for everything but the inside of the cockpit.
+  `light_on()` reads them, for everything but the inside of the cockpit. That has a picture of its own, `Canvas::cockpit_shadow`, from Detail Medium on: all of `list_cockpit` throws shadows there but a panel that lies on
+  the picture (`CanvasMeshKind::PANEL`), and only `cockpit.glsl` reads it.
 - **Effects**: `effects_update` is the last system of a step. It reads what happened, `World::damage_events` and
   `World::weapon_events` with the time of this step, and what is there: `World::projectiles`, `AircraftWeapons::smoke_on`, damage,
   forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their
@@ -919,6 +921,7 @@ canvas_rendering_begin
   terrain_textures_make         once, and new pages of the windows of big terrains
   land_pictures_update          squares of the land map that the camera has come to
   _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
+  _cockpit_shadow_draw          same for the cockpit alone, when one sees it
   cloud_pictures_draw           clouds and their distances, to small pictures of their own
   begin a pass to Canvas::target, which has several samples of each pixel, and clear it
                                 what hides much comes first
@@ -962,6 +965,7 @@ Canvas {
   clouds     { CloudPictures: shape, shadow on the ground, what the camera sees }
 
   meshes:   { list_land, list_scenery, list_regular, list_cockpit, list_in_water, list_transparent }
+  cockpit_shadow { depth of the cockpit alone, seen from the sun }
   land:     { pictures of land_texture.frag, triangles of the cells of terrains, LandPictures }
   list_terrains (Terrain[])                                   // refined cells
   nature:   { leaves, shapes, list_trees, list_houses }       // squares of trees and villages
@@ -1135,7 +1139,8 @@ src/gpu.h:
   later.
 - What code adds to cockpits is guessed, from pictures of real ones. 9 of the 88 original ones have no room for a stick, 12 none for a throttle and 24 none for pedals, most because of a sloped wall where the legs would be. The F-16 has its stick in the
   middle, and the B-2 and TU-160 have yokes. That of CONCORDE takes a tenth of a second to make.
-- How boards, hoods and rims of instrument panels look is guessed, and so is how dark it gets below the eye in a cockpit. Nothing there throws a shadow.
+- How boards, hoods and rims of instrument panels look is guessed, and so is how dark it gets below the eye in a cockpit and how much of the sun is scattered there. Gauges throw no
+  shadow, and nothing outside of the cockpit throws one into it: no wing, no hangar, no mountain.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.
 - In a browser the debug windows are of no use on a phone.

@@ -13,6 +13,8 @@ TEXTURE(0) sampler2D color_texture;
 
 UNIFORMS(1, MeshLook, look);
 
+#include "cockpit.glsl"
+
 layout(location = 0) out vec4 out_color;
 
 // Spots and streaks of old concrete, stone and paint, 1 on average. Smaller ones than a pixel vanish. biggest: metres.
@@ -66,11 +68,11 @@ void main() {
 	if (look.is_inside != 0.0) {
 		// Files have black boards, but paint and plastic are never as black as that, and have a grain.
 		albedo = max(albedo, vec3(0.03)) * stains(0.08, 2);
-		// shortcut: a part of the sun everywhere, cockpits need walls and a roof to have shadows. The sky comes in from above, so it gets darker below the eye
+		// the sky comes in from above, so it gets darker below the eye
 		float below = dot(place, vec3(look.down_x, look.down_y, look.down_z)), open = 1.0 - 0.7 * smoothstep(-0.1, 1.0, below);
-		float sun = max(dot(facing, frame.light_dir), 0.0) * 0.35 * sun_through_clouds(place);
-		vec3 light = open * (mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * facing.y) + frame.sunlight * sun);
-		vec3 shine = c.a < 1.0 ? vec3(0.0) : open * mirrored_by(place, facing, sun, 0.6);
+		vec2 sun = cockpit_sun(place, facing, open, look.is_inside == 2.0);
+		vec3 light = open * mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * facing.y) + frame.sunlight * (sun.x + sun.y);
+		vec3 shine = c.a < 1.0 ? vec3(0.0) : open * mirrored_by(place, facing, sun.x, 0.6);
 		out_color = vec4(shown(through_air(albedo * light + shine, place)), c.a);
 		return;
 	}

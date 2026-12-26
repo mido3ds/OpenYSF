@@ -799,7 +799,8 @@ static glm::mat4 _place(World& world, const Aircraft& aircraft) {
 
 void instrument_panel_board_prepare_render(World& world) {
 	if (hud_shown(world).panel && !world.camera.aircraft->panel.board.vertices.empty()) {
-		canvas_add_mesh(world, world.camera.aircraft->panel.board, _place(world, *world.camera.aircraft), CanvasMeshKind::COCKPIT);
+		const auto& panel = world.camera.aircraft->panel;
+		canvas_add_mesh(world, panel.board, _place(world, *world.camera.aircraft), panel.in_aircraft ? CanvasMeshKind::COCKPIT : CanvasMeshKind::PANEL);
 	}
 }
 

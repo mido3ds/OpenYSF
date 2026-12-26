@@ -92,6 +92,16 @@ TEST_SUITE(test_cockpit_only_from_inside) {
 	plane.controls.elevator = plane.controls.aileron = plane.controls.rudder = plane.controls.throttle = 1;
 	count(CameraMode::Cockpit);
 	mu_test(stick() != before);
+
+	// the board hides the sun from the rest of the cockpit, but not when it's only on the picture
+	for (const bool in_aircraft : {true, false}) {
+		auto& list = world.canvas.meshes.list_cockpit;
+		list.clear();
+		plane.panel.in_aircraft = in_aircraft;
+		instrument_panel_board_prepare_render(world);
+		mu_test(list.size() == 1 && list[0].is_on_picture == !in_aircraft);
+	}
+
 	plane.should_be_loaded = true;
 	sim_load(world);
 	mu_test(!world.aircrafts[0].cockpit.is_made && world.aircrafts[0].cockpit.parts.empty());
