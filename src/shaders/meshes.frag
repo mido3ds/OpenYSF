@@ -50,7 +50,12 @@ float seen_through_water() {
 }
 
 void main() {
-	if (color.a == 0.0 || (one_sided != 0.0 && !gl_FrontFacing)) {
+	// One discard here, before all that takes time: with one at the end or in a loop a GPU that draws in tiles calculates what is hidden too
+	bool is_hidden = color.a == 0.0 || (one_sided != 0.0 && !gl_FrontFacing);
+	if (color.a == 1.0 && dot(normal, normal) != 0.0) { // neither propellers that turn nor lamps
+		is_hidden = is_hidden || paint_is_torn();
+	}
+	if (is_hidden) {
 		discard;
 	}
 

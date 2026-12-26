@@ -553,7 +553,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **GPU**: only `gpu.h` talks to SDL_GPU. A pipeline is described where it's used, `gpu_pipeline_use()` keeps those that were made.
   What is drawn once and stays (`_view_begin`) needs a `gpu_frame_split()` after it. Vertices of one frame go by `gpu_stream()`, and nobody waits for the GPU but `gpu_wait()`. Without a device buffers and textures are empty, and
   the simulation runs. A debug build panics at any mistake that SDL finds. Nothing is culled but the back of refined terrains (`GpuPipeline::culls_back`), some shipped models are open. A shader
-  always gets a texture, `Canvas::white_texture` if there is none.
+  always gets a texture, `Canvas::white_texture` if there is none. A fragment shader has one `discard`, before all that takes time and in no loop, or the GPU calculates what is hidden too.
 - **WebGL**: `gpu.h` means the same in both files: the first row of a picture is the upper one, depth goes from 0 to 1. `tools/shaders` changes the GLSL for that. Nothing in a frame may ask
   WebGL for something (`getParameter`, `getError`), the page stands still until the GPU has caught up, and sound cracks. All corners of a triangle have the same `flat` values, and
   the first corner gives them. Shaders that belong together are in `PROGRAMS` of `web.cpp`, else the first picture with them comes late and a test fails.
@@ -1121,7 +1121,7 @@ src/gpu.h:
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
 - Which part a hit breaks, how much is left of it, and which landing is called soft or hard is guessed. Nothing repairs a part but a new aircraft. The holes that one sees are always at the same place
   for each part, on the same side, and not where the hit was. The shadow has no holes, and ground objects have none either.
-- Only aircraft get rounder, not their cockpits and weapons, and nothing on the ground. Straight lines on something round may get a little wavy (paint of two F-15DJ, above the windows of the B747, the frame of the HAWK), and the canopy of the SU-22 has a small dent. To make one round takes up to 18 ms (CONCORDE), once, when it comes near.
+- Only aircraft get rounder, not their cockpits and weapons, and nothing on the ground. Straight lines on something round may get a little wavy (paint of two F-15DJ, above the windows of the B747, the frame of the HAWK), and the canopy of the SU-22 has a small dent. To make one round takes up to 12 ms (CONCORDE), once, when it comes near.
 - How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out. Houses, trees and
   clouds hide nobody from a missile, only the ground does.
