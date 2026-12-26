@@ -110,6 +110,9 @@ is copied from an original file. The simulation doesn't depend on them. The rule
 | `src/shaders/cockpit.glsl` | Sun and shadows inside of a cockpit |
 | `src/nature.{h,cpp}`, `src/shaders/nature.h` | Where trees, fields and villages are, who touches them, and clearings, for the simulation and the picture |
 | `src/nature_render.cpp`, `src/shaders/trees*`, `houses*`, `leaves_texture.frag` | Their shapes, and which of them are drawn |
+| `src/facade.{h,cpp}`, `src/shaders/facade.glsl` | Windows, doors and gates on the walls of buildings, only for the picture |
+| `src/corners.{h,cpp}`, `src/shaders/corners*` | How much less light of the sky comes to corners, below wings and to the foot of walls |
+| `src/glow.{h,cpp}`, `src/shaders/glow_*`, `sprites_glow.frag` | Light around what shines |
 | `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
 | `src/sprites.cpp` | Pictures of smoke and fire (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
@@ -443,6 +446,12 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. A ground object that is
   a big green shape (`GroundObj::is_hill`) is drawn as land, and one that is a tree gets the color of our trees. `Face::is_glass` is guessed
   by the color, see `meshes_find_glass()`, and `meshes_correct_glass()` has the names of the aircraft where that is wrong. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
+- **Windows**: `facade_is_building()` decides by the shape and the `.dat` which ground objects get some, never by the name. `Mesh::facade` is what `canvas_add_mesh()` draws in place of `Mesh::gpu_buf` unless
+  Detail is Low: the same faces, and rectangles whose `MeshVertex::uv` counts cells (`FACADE_*` in `uniforms.h`). All other models leave `uv` at 0. The coarse model of a building has no windows and is drawn only at Low.
+- **Corners**: `open_in_corner()` of `world.glsl` takes them off the light of the sky for all that asks `light_with()` or `light_on()`. Whatever else is drawn that isn't transparent
+  has to be in `_corners_depth_draw()` too, or it hides nothing from what is near it, and has no corners itself.
+- **Glow**: the alpha of the picture is 1 minus how much a pixel shines, so a shader that draws something solid writes 1. What shines writes less (`Facade`, `houses.frag`, the sun, `MeshLook::is_flame`), or is
+  drawn a second time by `GpuBlend::GLOW` if it's transparent. `canvas_render_glow()` comes after both views, whatever must stay sharp is drawn after that.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
   moon, whatever `GNDSPECULAR` and `SPEC` of the file say. It has no depth, and is drawn only where nothing else is, so what is below its surface shows as if it lay on
   it. Only a wreck is as faint there as `seen_through_water()` of `meshes.frag` says: `canvas_add_mesh()` gets its `water_y`, and draws it after the water.
@@ -924,6 +933,7 @@ canvas_rendering_begin
   land_pictures_update          squares of the land map that the camera has come to
   _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
   _cockpit_shadow_draw          same for the cockpit alone, when one sees it
+  _corners_depth_draw           depth of all but the cockpit, to a small picture, and corner_pictures_draw what is dark by that. Not at Detail Low
   cloud_pictures_draw           clouds and their distances, to small pictures of their own
   begin a pass to Canvas::target, which has several samples of each pixel, and clear it
                                 what hides much comes first
@@ -937,6 +947,7 @@ canvas_rendering_begin
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
   → canvas_render_transparent    transparent faces and sprites (smoke, fire), the farthest first
   → canvas_render_axes, _lines, _text       debug gizmos, force vectors and their labels
+  → canvas_render_glow           light around what shines, in a pass of its own between two of the picture. Not at Detail Low
   → canvas_render_hud_geoms, _hud_text      HUD, [0,1] coordinates
 canvas_resolve                end of the pass, target.picture has one color for each pixel now
   → imgui_rendering_begin/end    debug UI
@@ -1096,7 +1107,7 @@ src/gpu.h:
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
 - How much forest there is, how high trees are, and all of the villages is invented.
 - Water, villages and bent coasts are only at sea level, so lakes in the mountains of our maps are land. What else maps lack is at the end of `docs/maps.md`.
-- Lamps and transparent faces throw no shadows. What is glass, how much paint shines and how dirty buildings are is guessed.
+- Lamps and transparent faces throw no shadows. What is glass, how much paint shines, how dirty buildings are, and all of their windows and doors is guessed.
 - How big clouds are and how they look is guessed, files only have their altitudes. One sees through them only as a whole: what is behind some of a cloud and
   in front of the rest is hidden by a share that follows from the mean distance.
 - How effects look (sizes, times, colors) is guessed, the files only say where smoke and vapor come from. Smoke doesn't touch the

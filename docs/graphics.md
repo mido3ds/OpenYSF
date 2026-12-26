@@ -130,6 +130,43 @@ The sun comes in through the canopy, and only what the cockpit consists of hides
 the board. Some of the sun comes from everywhere, because lit walls and the canopy scatter it, or switches in the shadow would be black. The gauges shine by themselves in all that. At Detail Low there is no such picture, and a third of the sun
 is everywhere.
 
+## Windows and doors
+
+Most buildings of YSFLIGHT are plain blocks. `src/facade.cpp` finds their walls when they are loaded and puts cells of 3 x 3.2 m on them, `facade.glsl` draws
+a window, a door or a part of a gate in each. That is off at Detail Low.
+
+- A building is one mesh that can't move or shoot, has at most 60 points of `STRENGTH`, few faces, and walls that stand upright. So bridges, rocks, ships, radars,
+  cooling towers, targets with a cross and shelters have none. No list of names is needed for the 108 objects of YSFLIGHT.
+- A cell is used only if all of it lies on the wall, nothing stands before it, and there are 2.5 m of room behind it. So no window is cut by a corner or
+  a roof, and rows are level on all walls, because they count from the ground.
+- Dark or blue faces of the file are its own windows. If it has some the rest of the wall stays as it is, and big ones get frames and floors. One that is
+  wider than 8 m, higher than 6 m and begins at the ground is the gate of a hangar, which gets sliding panels, and the walls one row of windows high up.
+- Blocks above 50 m have offices with windows side by side, all others have single ones. A third of them is lit by night.
+- How much of a pixel is glass is calculated and not sampled, so nothing flickers from far away. Glass, wall and lamps are mixed as the eye sees them, as the
+  samples of an edge are, so a building doesn't get brighter where its windows are too small to see.
+
+## Glow
+
+The eye sees light around the sun, fire, flames of afterburners, lamps, and a little around windows that are lit by night. That is off at Detail Low, and takes
+half a millisecond at 1920x1080 at the others.
+
+- What shines says so in the alpha channel of the picture, which nobody else needs. A threshold would take white clouds, snow and walls in the sun for lamps,
+  because the colors of the picture are those for the eye already.
+- `src/glow.cpp` makes a smaller picture of only that, spreads it, and adds it before the HUD is drawn, which stays sharp.
+- By day it's less than half as strong as by night. How strong and how wide it is, is guessed.
+
+## Corners
+
+Less light of the sky comes to the ground below a parked aircraft, to the foot of a wall, below wings and between fins (ambient occlusion). That is off at Detail Low,
+and takes 0.2 to 0.9 milliseconds at 1920x1080 at the others.
+
+- `canvas.cpp` draws the depth of all that isn't transparent once more, to a picture half as wide and high. The depth of the big picture has several samples for each pixel, and neither
+  SDL_GPU nor WebGL lets a shader read that.
+- `corners.frag` looks at 11 places around each pixel, up to 3 to 12 m away. Only what is that near counts, so nothing has a dark edge in front of the sky or the land behind it.
+- The shaders take it off the light of the sky alone, before the air and the clouds are put in front. So it's strongest in the shade and below clouds, and doesn't show in fog.
+- What isn't in that picture, like glass, leaves and the inside of a cockpit, keeps all of its light.
+- It only knows what is in the picture: an aircraft hides less of the ground when one sees it from right above. How dark corners get is guessed.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before

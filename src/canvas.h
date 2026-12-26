@@ -12,6 +12,8 @@
 #include <mu/utils.h>
 
 #include "clouds.h"
+#include "corners.h"
+#include "glow.h"
 #include "gpu.h"
 #include "land_map.h"
 #include "math.h"
@@ -95,6 +97,7 @@ namespace canvas {
 
 		bool is_on_picture = false; // of list_cockpit: a panel in front of the cockpit, whose shadows aren't for it
 		bool is_land = false; // of list_land: grass, rock and so on, else somebody has built it
+		bool is_flame = false; // see glow.h
 	};
 
 	// refined cells of a TerrMesh, see terrain.h
@@ -145,6 +148,7 @@ namespace canvas {
 		float distance; // to the camera
 		bool is_inside; // of the cockpit
 		float water_y = 1e6f; // see MeshLook in uniforms.h
+		bool is_flame = false;
 	};
 
 	// what the sun doesn't shine through
@@ -319,6 +323,8 @@ struct Canvas {
 	} sprites;
 
 	CloudPictures clouds;
+	GlowPictures glow;
+	CornerPictures corners;
 
 	mu::Vec<canvas::Spot> list_spots; // only the first uniforms::SPOTS_MAX shine
 

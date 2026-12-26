@@ -1,3 +1,4 @@
+#include "facade.h"
 #include "world.h"
 
 GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, const glm::mat4& transformation) {
@@ -73,6 +74,9 @@ void ground_obj_load(GroundObj& self) {
 	const bool is_tree = !datmap_get_bool(self.dat, "GAMEOBJE", true); // nothing else has it
 	self.model = _model_load(paths.main, is_tree);
 	self.is_hill = !is_tree && _is_hill(self.model);
+	if (gpu_exists() && !self.is_hill && facade_is_building(self.model, self.dat)) {
+		facade_load_to_gpu(self.model.meshes[0]);
+	}
 	self.coarse_model = {}; // it may have been another object with it
 	if (!paths.coarse_srf.empty() && paths.coarse_srf != paths.main) {
 		self.coarse_model = _model_load(paths.coarse_srf, is_tree);
@@ -373,7 +377,8 @@ namespace sys {
 			const auto kind = gro.is_painted || !gro.turrets.empty() ? CanvasMeshKind::VEHICLE
 				: gro.is_hill && !gro.damage.destroyed ? CanvasMeshKind::HILL : CanvasMeshKind::BUILDING;
 			// the coarse one isn't placed by the simulation
-			const bool coarse = canvas_model_is_coarse(world, size, shadow) && !gro.coarse_model.meshes.empty();
+			const bool has_facade = world.settings.rendering.detail > 0 && !gro.model.meshes.empty() && gro.model.meshes[0].facade.len > 0; // the coarse one has no windows
+			const bool coarse = canvas_model_is_coarse(world, size, shadow) && !gro.coarse_model.meshes.empty() && !has_facade;
 			const auto moved = gro.damage.destroyed
 				? placed * glm::inverse(rotation) * glm::translate(-gro.translation)
 				: glm::translate(translation - gro.translation - world.camera.position);

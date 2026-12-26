@@ -268,6 +268,7 @@ struct Mesh {
 
 	// set by mesh_load_to_gpu()
 	GpuBuf gpu_buf;
+	GpuBuf facade;              // of a building: its opaque faces again, with windows and doors. Set by facade_load_to_gpu()
 	size_t num_opaque_vertices; // they come first in gpu_buf
 	AABB bounds;                // of the vertices of this mesh, without its children
 	mu::Vec<TransparentFace> transparent_faces;

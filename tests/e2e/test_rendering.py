@@ -211,6 +211,118 @@ class Rendering(unittest.TestCase):
         left, _, right = halves(detail=0)
         self.assertAlmostEqual(left, right, delta=6)
 
+    def test_buildings_have_windows(self):
+        corners = [(-30, 0, 0), (30, 0, 0), (30, 0, 30), (-30, 0, 30)]
+        block = [face([a, b, (b[0], 24, b[2]), (a[0], 24, a[2])], (200, 200, 200)) for a, b in zip(corners, corners[1:] + corners[:1])]
+        self.add_ground_object("HOUSE", srf(block))
+        self.add_ground_object("TRUCK", srf(block), "MAXSPEED 40km/h\n")
+        share = {}
+        for name in ("HOUSE", "TRUCK"):
+            for detail in (0, 2):
+                game = self.game()
+                game.set("settings.detail", detail)
+                self.eye_at(game, 12)
+                game.command("spawn-ground", name, 0, 0, 40)
+                game.step()
+                for hour in (12, 24):
+                    game.set("environment.hour", hour)
+                    pixels = self.pixels(game)
+                    wall = [sum(pixels[y * WIDTH + x]) / 3 for y in range(40, 80) for x in range(50, 110)]
+                    middle = sorted(wall)[len(wall) * 3 // 4 if hour == 12 else len(wall) // 4]
+                    share[name, detail, hour] = sum(abs(p - middle) > 40 for p in wall) / len(wall)
+        self.assertTrue(0.1 < share["HOUSE", 2, 12] < 0.5, f"dark windows by day, {share}")
+        self.assertTrue(0.03 < share["HOUSE", 2, 24] < 0.3, f"some are lit by night, {share}")
+        for (name, detail, _), part in share.items():
+            if name == "TRUCK" or detail == 0:
+                self.assertEqual(part, 0, share)
+
+    def test_what_shines_glows(self):
+        """in front of the sky, at Detail High compared with Low"""
+        flame = srf([quad((255, 60, 30), half=0.2, bright=True)])
+        body = srf([quad((20, 20, 20), half=0.6, z=1)])
+        (self.assets / "aircraft/flame.dnm").write_text(dnm([("body", 0, body, []), ("flame", 2, flame, [])]))
+        dat = (self.assets / "aircraft/plane.dat").read_text().replace("TEST_PLANE", "FLAME")
+        (self.assets / "aircraft/flame.dat").write_text(dat)
+        (self.assets / "aircraft/aircraft_e2e.lst").write_text("aircraft/flame.dat aircraft/flame.dnm aircraft/tetra.srf aircraft/tetra.srf\n")
+        self.add_ground_object("LAMP", srf([quad(WHITE, half=0.1, bright=True)], lamps=[0]))
+        self.add_ground_object("WALL", srf([quad(WHITE, half=3)]))
+        self.add_ground_object("SIGN", srf([quad(WHITE, half=3, bright=True)]))
+
+        def glow(game, light):
+            """how much brighter light() makes the sky beside it, at High. It doesn't at Low, that is how to know what is beside it"""
+            pictures = []
+            for is_there in (False, True):
+                if is_there:
+                    light()
+                for detail in (0, 2):
+                    game.set("settings.detail", detail)
+                    pictures.append(self.pixels(game)[:WIDTH * HEIGHT // 2])
+            beside = [(high, high_lit) for low, high, low_lit, high_lit in zip(*pictures) if low == low_lit]
+            self.assertTrue(WIDTH * HEIGHT / 20 < len(beside) < WIDTH * HEIGHT / 2, "something is in the picture, but not everywhere")
+            return brightness([lit for _, lit in beside]) - brightness([dark for dark, _ in beside])
+
+        def spawn(name):
+            return lambda: (game.command("spawn-ground", name, 0, -1002, 20), game.step())
+
+        def flame(burner, distance=8):
+            game.command("spawn", "FLAME")
+            for path, value in (("throttle", 1), ("afterburner", burner), ("position", (0, -1002, distance)), ("velocity", (0, 0, 0))):
+                game.set(f"aircraft.1.{path}", *(value if isinstance(value, tuple) else (value,)))
+            game.step()
+
+        for name, hour, light, is_glowing in (
+                ("lamp by night", 24, spawn("LAMP"), True), ("lamp by day", 12, spawn("LAMP"), True), ("flame", 24, lambda: flame(1), True),
+                ("fire", 24, lambda: (flame(0, distance=150), game.command("damage", 1, 1000), game.step(5)), True), ("no flame", 24, lambda: flame(0), False),
+                ("white wall", 12, spawn("WALL"), False), ("sign", 24, spawn("SIGN"), False), ("HUD", 24, lambda: (game.set("aircraft.0.visible", 1), game.set("settings.hud", 1)), False)):
+            with self.subTest(name):
+                game = self.look_at(environment__hour=hour)
+                found = glow(game, light)
+                if is_glowing:
+                    self.assertTrue(0.05 < found < 10, found)
+                else:
+                    self.assertAlmostEqual(found, 0, delta=0.01)
+
+    def test_corners_are_darker(self):
+        """at Detail High the ground at the foot of a wall gets less light of the sky, but nothing behind what hangs in the air does"""
+        self.add_ground_object("WALL", srf([quad((200, 200, 200), half=3)]))
+        changed = {}
+        for name, altitude, distance in (("standing", 3, 25), ("hanging", 11, 15)):
+            for detail in (0, 2):
+                game = self.game()
+                for path, value in (("settings.detail", detail), ("settings.shadows", 0), ("settings.antialiasing", 1)):
+                    game.set(path, value)
+                self.eye_at(game, 12)
+                game.set("aircraft.0.attitude", 0, -20, 0)
+                game.step()
+                without = self.pixels(game)
+                game.command("spawn-ground", "WALL", 0, -altitude, distance)
+                game.step()
+                pixels = self.pixels(game)
+                rows = [brightness(pixels[i + 70:i + 90]) / brightness(without[i + 70:i + 90]) for i in range(0, WIDTH * HEIGHT, WIDTH)]
+                foot = max(i for i, row in enumerate(rows) if row > 1.2) + 1
+                changed[name, detail] = max(rows[foot:foot + 3]), min(rows[foot:foot + 3]), min(rows[foot + 20:])
+        for (name, detail), (most, least, far) in changed.items():
+            if name == "standing" and detail == 2:
+                self.assertLess(most, 0.95, changed)
+                self.assertGreater(least, 0.7, changed)
+            else:
+                self.assertAlmostEqual(least, 1, delta=0.005, msg=changed)
+            self.assertAlmostEqual(far, 1, delta=0.005, msg=changed)
+
+    def test_the_sun_glows(self):
+        game = self.look_at(environment__hour=12)
+        game.set("aircraft.0.attitude", 180, 60, 0)
+        game.step()
+        near_by, far = [y * WIDTH + x for x in range(70, 90) for y in range(50, 70)], [y * WIDTH + x for x in range(10) for y in range(10)]
+        found = []
+        for detail in (0, 2):
+            game.set("settings.detail", detail)
+            pixels = self.pixels(game)
+            found.append([brightness([pixels[i] for i in area]) for area in (near_by, far)])
+        low, high = found
+        self.assertTrue(4 < high[0] - low[0] < 20, found)
+        self.assertLess(high[1] - low[1], 2, found)
+
     def test_night_and_bright_faces(self):
         self.add_ground_object("WALL", srf([quad((200, 100, 50))]))
         self.add_ground_object("LAMP", srf([quad((200, 100, 50), bright=True)]))

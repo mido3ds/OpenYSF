@@ -1,5 +1,6 @@
 #include "world.glsl"
 #include "patterns.glsl"
+#include "facade.glsl"
 
 layout(location = 0) in vec3 place;
 layout(location = 1) in vec4 color;
@@ -60,7 +61,7 @@ void main() {
 	float seen = seen_through_water(); // all water is in the picture already, and has no depth
 
 	if (dot(normal, normal) == 0.0) {
-		out_color = vec4(shining_through_air(c.rgb * look.brightness, place), c.a * seen);
+		out_color = vec4(shining_through_air(c.rgb * look.brightness, place), c.a * seen * (1.0 - look.is_flame)); // see glow.h
 		return;
 	}
 	// everything is drawn from both sides
@@ -89,9 +90,13 @@ void main() {
 	} else if (look.gloss < 1.0) {
 		albedo *= mix(stains(6.0, 4), 1.0, look.gloss) * mix(0.72, 1.0, smoothstep(0.0, 1.5, look.ground_y - place.y));
 	}
-	vec3 light = albedo * light_with(place, facing, sun);
+	Facade facade = facade_at(uv, albedo);
+	vec3 light = facade.wall * light_with(place, facing, sun);
 	if (gloss > 0.0) {
 		light += gloss * mirrored_by(place, facing, sun, glass != 0.0 ? 0.12 : mix(0.6, 0.3, gloss));
 	}
 	out_color = vec4(shown(through_air(light, place)), c.a * seen);
+	if (facade.opening > 0.0) {
+		out_color = facade_over(facade, out_color.rgb, place, facing, sun, look.brightness);
+	}
 }
