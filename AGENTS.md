@@ -1,5 +1,5 @@
 # OpenYSF Agent Knowledge Base
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## Project Overview
 OpenYSF is a YS Flight Simulator clone in C++: a static library with all the code (`src/`), a thin game executable and a test executable.
@@ -63,12 +63,13 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/shell.{h,cpp}` | The menus around a flight (`World::shell`): main menu, pause, result, files, network, from screen to screen, quick configuration |
 | `src/shell_flight.cpp` | Screens to create flights and to refuel |
 | `src/shell_options.cpp` | Screens of the options and of keys and joysticks, what the user reads for each function of `ctlassign.cfg` |
+| `src/shell_map.cpp` | Screen of the map: where one is and can land, or where one can begin |
 | `src/shell_ui.{h,cpp}` | The widgets of all these screens, their look and letters |
 | `src/shell_hooks.{h,cpp}` | What the menus ask of missions, game modes, replays and the network, nothing else connects them |
 | `src/flight_setup.{h,cpp}` | `FlightSetup`: what the user chooses before a flight, `flight_setup_begin` makes a world of it |
 | `src/config.{h,cpp}` | The directory of the user: `settings.cfg`, and what `flight.cfg` and `option.cfg` say to somebody who has none yet |
 | `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race |
-| `src/race.{h,cpp}` | Course, gates, laps and times of the race sceneries |
+| `src/race.{h,cpp}` | Course, gates, laps and times of the race sceneries, and the arrow beside the HUD that shows a way (`way_arrow_draw`) |
 | `src/lesson.{h,cpp}` | The first flight of a beginner, a game mode: its steps, the rings, and what the message says now |
 | `src/vehicle.{h,cpp}` | `World::vehicle`: a ground object that the user drives and aims, its view and HUD |
 | `src/supply.{h,cpp}` | Who gets fuel and weapons where, the menu of HOME asks how much |
@@ -79,6 +80,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/mission.{h,cpp}` | `Mission`: read and write `.yfs` files, knows nothing of the world |
 | `src/mission_run.cpp` | `World::mission`: place all of a mission, its crews, events, controller and goals, and make one of the flight as it is now |
 | `src/flight_result.{h,cpp}` | `World::flight_result`: how the flight ended, kills and score of missions and game modes |
+| `src/records.{h,cpp}` | `World::records`: best scores, laps and landings of the user, `records.cfg` |
+| `src/landing.{h,cpp}` | `World::landing`: how the player came down, and what he is told about it |
 | `src/replay.{h,cpp}` | `World::replay`: records every flight in memory and shows it again |
 | `src/replay_file.cpp` | `replay_save`, `replay_open`: `.replay` files, a format of our own |
 | `src/network.{h,cpp}` | Multiplayer: the interface for all others, options, chat, names on the picture. Read `docs/network.md` first |
@@ -233,7 +236,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `key press` counts as held for one frame. `joystick` moves a virtual joystick or game controller of SDL, real ones are
   ignored when the game is headless or controlled.
 - `damage <index> <points>` damages an aircraft, `respawn <index>` begins again with a new one at its last start. `state` has
-  `damage` of each aircraft: `taken`, `strength`, `destroyed` and `cause`.
+  `damage` of each aircraft: `taken`, `strength`, `destroyed`, `broken` (names of its broken parts) and `cause`.
 - `set settings.realistic_flight 0` counts from the next `load-scenery` on, `realistic` of `state` is what this flight has. The first flight has begun before that, `--realistic 0` is for it.
   `state` has `buffet` (0 to 1, how much the air shakes it) and `propeller_speed` (parts of the full one) of each aircraft. `set settings.buffet_shake 0` keeps the picture still.
 - `set wind` is the wind of the free air, 600 m above the ground and higher. In a realistic flight there is less of it below, with gusts, also when `environment.turbulence` is 0.
@@ -304,13 +307,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   later. `flight_score()` has the points for kills of both. Only kills of enemies count. A mission without goals is won when no enemy is
   left, and with `CANCONTI TRUE` who lost his aircraft gets another one. Without that any mission is lost with it,
   `mission_may_respawn(world)` knows.
+- **Records**: `record_offer(world, name, value)` keeps what is better than before, and tells if it has beaten something. `FlightResult::record` is the name that a flight is kept under, who begins a mode or a mission sets it with the result.
+  Only `config_load()` opens the file, so a test that doesn't call it can't write to the user's own.
+- **Landing**: only for the player who flies himself. It begins with the first touch after he was 10 m high, and is told 2 seconds after the last one. Nothing else reads it, a mission or a mode judges by its own rules.
 - **Replay**: `replay_record` is the last system of a step. A replay puts the recorded state in the real aircraft and ground
   objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
   visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. What isn't in
   the world anymore is added for the replay and removed after it, so indices of the end don't change. In a recording things are named
   by their ids. There is none while others play with this computer, their time goes on. The recording grows with the flight until
   `Replay::bytes_max`, a test that measures memory sets `replay.megabytes`.
-  A file has all of it, by `_sync_*()` of `src/replay_file.cpp` that both write and read, with the numbers of `net_codec.h`. New state goes there too, and changes `REPLAY_VERSION`. Files come from others, so whatever is
+  A file has all of it, by `_sync_*()` of `src/replay_file.cpp` that both write and read, with the numbers of `net_codec.h`. New state goes there too, and changes `REPLAY_VERSION`. Files from `REPLAY_VERSION_OLDEST` on are still read, so change what a number means only if the old ones stay right. Files come from others, so whatever is
   read is checked, and `memory_max` ends what grows too big. Behind a replay of a file is no flight (`Replay::is_of_file`), so it ends in the main menu. What the one who looks at it doesn't have, like an aircraft, is left out.
 - **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
   Places bank with the leader, ask `pilot_formation_offset()` where one is.
@@ -360,6 +366,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   a screen have the same label. It changes `Shell::setup` or the settings at once, but what loads or ends a flight it puts to
   `Shell::request`, and `shell_update()` does that between two frames. Screens have no rules, they ask by `shell_hooks.h`.
   `Shell::error` stays on the screen until the next request or another screen.
+- **Map** (`ui_map()`): a `UiMap` is what is seen from above, all places in the world, and the widget only draws it and finds the mark that was tapped. `shell_map.cpp` asks `scenery_surface_at` for each cell, 2000 in a frame. One list of ImGui may have no more than
+  65536 corners in a browser. It shows others only when `radar_sees()` them. Scripts tap by `menu set Map "<x> <y>"`, from 0 0 in the north west to 1 1.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
   one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. One that is about what the user sees, like `buffet_shake`, is his own in a network game too and doesn't
   belong into `NetEnvironment`. Nothing is ever written to the assets directory. What
@@ -420,6 +428,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   wreck landed), and effects and sounds read that after each `sim_advance`. A destroyed aircraft stays in `World::aircrafts`,
   `aircraft_wreck_advance` moves it in place of the physics, and `aircraft_respawn` replaces it, loaded and on its wheels, so a
   frame may come before the next step. `Events::respawn` (Enter) does that to a destroyed player, also in a pause.
+- **Broken parts**: in a realistic flight `aircraft_damage` breaks one `AircraftPart` for each quarter of the damage, the one nearest to the hit (`PARTS` in `src/damage.cpp`), a hard landing the gear first. `Damage::broken` has them, and
+  whoever flies or shows something asks `damage_broke(damage, part)`. Without the switch it stays 0. Pilots don't ask, they take `aircraft_aoa_max()` and never `maneuver.pitch_input_max` for what the stick reaches, `aircraft_turning()` for how fast it
+  rolls, and what they command to flaps and gear goes through `aircraft_controls_limit()`. In a network game each computer finds the parts by itself from where the hit was, and only the one that flies the aircraft needs them.
 - **Wrecks**: `crash.wreck` says how far one is, and only `damage.cpp` moves it on. What is hit in the air `FLIES` on, burning, until it touches something. At the
   first touch of land, a tree, a house or a ground object it stops, nothing slides or bounces. In the air it then `FALLS` straight down (`aircraft_wreck_stop()`),
   to the ground beside a building, or to the roof if that is below its middle (`_roof_below()`). There it `LIES`, and falls over in place. In water it is `IN_WATER`
@@ -436,6 +447,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   random, and nothing may depend on the value of an id, so the same fight ends in the same way. What ground objects fire doesn't hurt
   their own team, what aircraft fire does. `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the
   way in one step.
+- **Enemy**: `radar_nearest_enemy()` is whom the arrow points to, by the same `radar_sees()` as the radar, but a missile that comes at the player goes first. Messages stay left of the arrow, `notes_right` in `src/hud.cpp`.
 - **Messages**: `message_show(world, text)` is the only way to tell the player something: a line for some seconds, whatever he looks
   at, and `notice.wav`.
 - **Navigation**: the ground object is the station: `VORRANGE`, `NDBRANGE` and `DISTMESR` of its `.dat`, `ILS` of its `.acp`. Bearings
@@ -594,6 +606,8 @@ struct World {
   Vehicle vehicle                          // that the user drives in place of an aircraft
   Network network                          // multiplayer
   FlightResult flight_result
+  Records records                          // best scores, laps and landings of all flights
+  Landing landing                          // of the player
   Replay replay                            // recording of this flight
   Shell shell                              // menus around the flight
   Settings                                 // fullscreen, fps limit, rendering options
@@ -726,6 +740,7 @@ sim_advance(dt)         0..n steps of SIM_DT (1/60 s), each one:
   ground_objs_update      move ships and vehicles, and who stands on them
   models_handle_collision who touched whom to World::collisions, or a tree or a house, damage
   aircrafts_handle_crashes damage by the ground
+  landing_update          how the player came down
   projectiles_update      missiles, rounds and bombs fly and hit
   weapons_update          lock on, fire what the triggers want
   mode_update             rules of the game mode: waves, gates, who has won
@@ -1045,6 +1060,7 @@ src/gpu.h:
   stall and pull-up warnings come are guessed.
 - `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
+- Which part a hit breaks, how much is left of it, and which landing is called soft or hard is guessed. Nothing repairs a part but a new aircraft, and broken ones look like before.
 - How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
   mountains.
@@ -1066,4 +1082,4 @@ src/gpu.h:
 - `grep -rn shortcut: src` lists the other approximations.
 - In a browser the debug windows are of no use on a phone.
   The first visit compiles the shaders for some seconds.
-- The menus have one language, and no map to choose a start position from.
+- The menus have one language.

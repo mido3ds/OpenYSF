@@ -4,12 +4,17 @@
 
 #include "shell_hooks.h"
 
+constexpr ModeKind KINDS[] { // in the order of FlightMode
+	ModeKind::FREE_FLIGHT, ModeKind::AIR_COMBAT, ModeKind::ENDURANCE, ModeKind::INTERCEPT, ModeKind::CLOSE_AIR_SUPPORT,
+	ModeKind::GROUND_TO_AIR, ModeKind::RACE, ModeKind::LESSON,
+};
+static_assert(std::size(KINDS) == (int) FlightMode::COUNT);
+
+mu::Str hook_mode_record(const World& world, const FlightSetup& setup) {
+	return record_text(world, record_of_mode(KINDS[(int) setup.mode], setup.scenery));
+}
+
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
-	constexpr ModeKind KINDS[] { // in the order of FlightMode
-		ModeKind::FREE_FLIGHT, ModeKind::AIR_COMBAT, ModeKind::ENDURANCE, ModeKind::INTERCEPT, ModeKind::CLOSE_AIR_SUPPORT,
-		ModeKind::GROUND_TO_AIR, ModeKind::RACE, ModeKind::LESSON,
-	};
-	static_assert(std::size(KINDS) == (int) FlightMode::COUNT);
 	auto error = mode_start(world, ModeSettings {
 		.kind = KINDS[(int) setup.mode],
 		.scenery = setup.scenery,

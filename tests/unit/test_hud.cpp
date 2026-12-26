@@ -259,8 +259,18 @@ TEST_SUITE(test_hud_nothing_overlaps) {
 		const auto a_max = a.p + a.right * (a.text.size() * STROKE_FONT_ADVANCE - 0.3f) + a.up, b_max = b.p + b.right * (b.text.size() * STROKE_FONT_ADVANCE - 0.3f) + b.up;
 		return a.p.x < b_max.x && b.p.x < a_max.x && a.p.y < b_max.y && b.p.y < a_max.y;
 	};
-	for (const bool busy : {false, true}) {
-		if (busy) {
+	// 0: nothing goes on, 1: a race and all the warnings, 2: the same in a fight
+	for (const int trouble : {0, 1, 2}) {
+		const bool busy = trouble > 0;
+		if (trouble == 2) {
+			world.mode = {};
+			world.projectiles.clear();
+			aircraft_add(world, world.aircraft_templates["TEST_PLANE"]); // `plane` is gone from here on
+			sim_load(world);
+			world.aircrafts.back().iff = 1;
+			world.aircrafts.back().translation = {0, -1500, -40 * NAUTICAL_MILE};
+		}
+		if (trouble == 1) {
 			plane.damage.taken = plane.damage.strength / 2;
 			world.instruments.stall = world.instruments.pull_up = true;
 			world.projectiles.push_back(Projectile { .kind = WeaponKind::AIM9, .position = {0, -1000, -2000}, .target = plane.id });
@@ -290,7 +300,8 @@ TEST_SUITE(test_hud_nothing_overlaps) {
 					}
 				}
 				if (busy) {
-					mu_test(_shows(world, "STALL") && _shows(world, "PAUSED") && _shows(world, "Press Escape again to quit") && _shows(world, "5.0 KM"));
+					mu_test(_shows(world, "STALL") && _shows(world, "PAUSED") && _shows(world, "Press Escape again to quit"));
+					mu_test(_shows(world, trouble == 1 ? "5.0 KM" : "ENEMY 40NM"));
 					mu_test(simple || _shows(world, "RA 653"));
 					mu_test(texts.end() != std::find_if(texts.begin(), texts.end(), [](const auto& text) { return text.text.starts_with("5: INTERCEPT"); })); // the last
 					mu_test(_find(world, "PAUSED")->p.y < _find(world, "STALL")->p.y);
@@ -426,6 +437,78 @@ TEST_SUITE(test_hud_target) {
 	world.aircrafts[1].translation = plane.translation - glm::vec3{0, 0, 1000};
 	_draw(world);
 	mu_test(!_shows(world, "TEST_PLANE"));
+}
+
+// The way to the nearest enemy, and to a missile before that, whatever the player looks at. No lock and no radar picture needed.
+TEST_SUITE(test_hud_enemy_arrow) {
+	World world {};
+	_plane(world);
+	for (int i = 0; i < 2; i++) {
+		aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
+	}
+	sim_load(world);
+	auto &plane = world.aircrafts[0], &enemy = world.aircrafts[1], &other = world.aircrafts[2];
+	const auto place = [&](Aircraft& self, const glm::vec3& way) { self.translation = plane.translation + way * NAUTICAL_MILE; };
+	const auto points_to = [&](glm::vec2 dir) { // x to the right, y ahead
+		const float aspect = world.projection.aspect;
+		for (const auto& line : world.canvas.hud_geoms.list_lines) {
+			if (glm::distance((line.p0 + line.p1) / 2.0f, 0.5f + glm::vec2{0.6f / aspect, 0.7f} / 2.0f) < 0.001f) {
+				return glm::distance(glm::normalize((line.p1 - line.p0) * glm::vec2{aspect, 1}), dir) < 0.02f;
+			}
+		}
+		return false;
+	};
+	const auto lines = [&] { return world.canvas.hud_geoms.list_lines.size(); };
+	place(enemy, {0, 0, 4});
+	place(other, {0, 0, -3});
+
+	_draw(world);
+	mu_test(!_shows(world, "ENEMY 4.0NM") && !_shows(world, "ENEMY 3.0NM")); // both are friends
+	const auto without = lines();
+	enemy.iff = 1;
+	_draw(world);
+	mu_test(_shows(world, "ENEMY 4.0NM") && points_to({0, 1}));
+	const auto with_mark = lines();
+	mu_test(with_mark > without);
+	place(enemy, {0, 0, -4}); // behind him there is nothing to mark
+	_draw(world);
+	mu_test(_shows(world, "ENEMY 4.0NM") && points_to({0, -1}) && lines() + 4 == with_mark);
+
+	for (const auto mode : {CameraMode::Chase, CameraMode::Orbit, CameraMode::Tower}) {
+		world.camera.mode = mode;
+		_draw(world);
+		mu_test(_shows(world, "ENEMY 4.0NM"));
+	}
+	world.camera.mode = CameraMode::Cockpit;
+
+	other.iff = 2; // nearer
+	_draw(world);
+	mu_test(_shows(world, "ENEMY 3.0NM"));
+	other.is_traffic = true;
+	_draw(world);
+	mu_test(_shows(world, "ENEMY 4.0NM"));
+	other.is_traffic = false;
+	other.damage.destroyed = true;
+	_draw(world);
+	mu_test(_shows(world, "ENEMY 4.0NM"));
+
+	// a missile comes first, in the color of warnings
+	world.projectiles.push_back(Projectile { .kind = WeaponKind::AIM9, .position = plane.translation - glm::vec3{2 * NAUTICAL_MILE, 0, 0}, .target = plane.id });
+	_draw(world);
+	mu_test(!_shows(world, "ENEMY 4.0NM"));
+	mu_assert(_shows(world, "2.0NM"));
+	mu_test(points_to({-1, 0}) && glm::vec3(_find(world, "2.0NM")->color) == glm::vec3(1, 0.2f, 0.2f));
+	world.projectiles.clear();
+
+	// nobody knows of one that the radar doesn't see
+	place(enemy, {0, 0, 60});
+	_draw(world);
+	mu_test(!_shows(world, "ENEMY 60NM"));
+
+	place(enemy, {0, 0, 4});
+	world.settings.hud.enabled = false;
+	_draw(world);
+	mu_test(!_shows(world, "ENEMY 4.0NM"));
 }
 
 TEST_SUITE(test_hud_ils) {

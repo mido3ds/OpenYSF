@@ -193,8 +193,17 @@ float aircraft_calc_thrust(const Aircraft& self, float throttle, bool afterburne
 	return throttle * force * air_density / air_density_at(0);
 }
 
+// shortcut: how much a damaged aircraft has left is guessed, so that most still come home
+constexpr float DAMAGED_ENGINE = 0.6f, DAMAGED_ELEVATOR = 0.7f, DAMAGED_AILERONS = 0.4f;
+constexpr float LEAK_SECONDS = 300; // until a third of the fuel is left
+
+float aircraft_aoa_max(const Aircraft& self) {
+	const float all = self.maneuver.pitch_input_max;
+	return damage_broke(self.damage, AircraftPart::ELEVATOR) ? DAMAGED_ELEVATOR * all : all;
+}
+
 float aircraft_stall_speed(const Aircraft& self, float air_density) {
-	const float aoa = std::min(self.cl_consts.aoa_crit_pos, self.maneuver.pitch_input_max);
+	const float aoa = std::min(self.cl_consts.aoa_crit_pos, aircraft_aoa_max(self));
 	const float lift_coeff = aircraft_calc_lift_coeff(self, aoa);
 	return lift_coeff > 0 ? std::sqrt(2 * aircraft_mass_total(self) * GRAVITY / (air_density * self.wing_area * lift_coeff)) : 0;
 }
@@ -218,7 +227,7 @@ static float _stick_range(const Aircraft& self, bool up) {
 	// critical angle from one half of the wing, see _wing_halves().
 	constexpr float PUSH_MAX = 0.7f; // of the critical angle
 	const float down = -self.cl_consts.aoa_crit_neg * (self.is_realistic ? PUSH_MAX : 1);
-	return up ? self.maneuver.pitch_input_max : std::min(self.maneuver.pitch_input_max, down);
+	return up ? aircraft_aoa_max(self) : std::min(aircraft_aoa_max(self), down);
 }
 
 float aircraft_stick_aoa(const Aircraft& self, float stick_back) {
@@ -226,7 +235,7 @@ float aircraft_stick_aoa(const Aircraft& self, float stick_back) {
 }
 
 float aircraft_trim_aoa_max(const Aircraft& self) {
-	const float stick = self.maneuver.pitch_input_max;
+	const float stick = aircraft_aoa_max(self);
 	return TRIM_MAX * (self.is_realistic ? std::min(stick, self.cl_consts.aoa_crit_pos) : stick);
 }
 
@@ -354,7 +363,12 @@ static void _engine_advance(Aircraft& self, float air_density) {
 	}
 	self.engine.cutoff = self.mass.fuel <= 0;
 
-	const float target = self.engine.cutoff ? 0.0f : self.controls.throttle;
+	if (damage_broke(self.damage, AircraftPart::FUEL_TANK)) {
+		self.mass.fuel *= 1 - DT / LEAK_SECONDS;
+	}
+
+	const float power = damage_broke(self.damage, AircraftPart::ENGINE) ? DAMAGED_ENGINE : 1;
+	const float target = self.engine.cutoff ? 0.0f : power * self.controls.throttle;
 	const float max_step = _engine_step(self);
 	self.engine.speed_percent += clamp(target - self.engine.speed_percent, -max_step, max_step);
 
@@ -727,6 +741,9 @@ AircraftTurning aircraft_turning(const Aircraft& self) {
 	const float allowed = self.crash.load_max / LOAD_BREAKS * self.forces.weight;
 	if (allowed > 0) { // the forces of the last step
 		out.roll_rate *= std::sqrt(clamp(lift_max / allowed, 0.0f, 1.0f));
+	}
+	if (damage_broke(self.damage, AircraftPart::AILERONS)) {
+		out.roll_rate *= DAMAGED_AILERONS;
 	}
 	return out;
 }

@@ -617,6 +617,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 			_put(out, "taken", aircraft.damage.taken);
 			_put(out, "strength", aircraft.damage.strength);
 			_put(out, "destroyed", aircraft.damage.destroyed);
+			_put(out, "broken", damage_parts_text(aircraft.damage));
 			_put(out, "cause", damage_cause_name(aircraft.damage.cause)); // of the last damage
 		out += '}';
 		_put(out, "visible", aircraft.visible);

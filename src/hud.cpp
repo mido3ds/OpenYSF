@@ -482,6 +482,38 @@ static void _warnings(const HudPen& pen, std::initializer_list<const char*> name
 	}
 }
 
+// Where the player has to look first, in any view: at the missile that comes, else at the nearest enemy. False if there is neither.
+// The letters of the HUD name the locked one, so only others get a mark.
+static bool _enemy_arrow(World& world, const HudPen& pen, const Aircraft& aircraft) {
+	const auto miles = [&](const glm::vec3& pos) {
+		const float distance = glm::distance(pos, aircraft.translation) / NAUTICAL_MILE;
+		return distance < 9.95f ? mu::str_tmpf("{:.1f}NM", distance) : mu::str_tmpf("{:.0f}NM", distance); // short enough for the place beside the radar
+	};
+	if (const int missile = aircraft_missile_incoming(world, aircraft); missile != -1) {
+		const auto& pos = world.projectiles[missile].position;
+		way_arrow_draw(world, _warning(pen), pos, miles(pos));
+		return true;
+	}
+	const auto enemy = radar_nearest_enemy(world, aircraft);
+	glm::vec3 pos, velocity;
+	if (enemy == 0 || !world_target_at(world, enemy, pos, velocity)) {
+		return false;
+	}
+	way_arrow_draw(world, pen, pos, mu::str_tmpf("ENEMY {}", miles(pos)));
+	if (enemy != aircraft.weapons.locked_target) {
+		constexpr float SIZE = 0.018f; // of the distance, so it looks the same from anywhere
+		const auto way = pos - world.camera.position;
+		const auto right = normalize_or_zero(glm::cross(world.camera.front, world.camera.up));
+		const float half = SIZE * glm::length(way) / world.projection.magnification;
+		const auto mark = hud_pen_in_world(world, pen.color, way, right * half, world.camera.up * half);
+		constexpr glm::vec2 CORNERS[] {{0, 1}, {1, 0}, {0, -1}, {-1, 0}, {0, 1}};
+		for (int i = 0; i < 4; i++) {
+			pen_line(mark, CORNERS[i], CORNERS[i + 1]);
+		}
+	}
+	return true;
+}
+
 constexpr float MENU_TOP = 0.42f, MENU_TEXT = 0.05f, MENU_ROW = MENU_TEXT * 1.6f;
 
 float hud_menu_bottom(const World& world) {
@@ -540,8 +572,9 @@ static void _notes(World& world, float left, float right) {
 
 	constexpr float DAMAGE_TEXT = 0.045f;
 	if (const auto* aircraft = world.camera.aircraft; aircraft && world.settings.hud.enabled && aircraft->visible && aircraft->damage.taken > 0) {
+		const auto parts = damage_parts_text(aircraft->damage);
 		line(_warning(pen), mu::str_tmpf("DMG {:0.0f}% {}", std::min(100 * aircraft->damage.taken / aircraft->damage.strength, 100.0f),
-			damage_cause_name(aircraft->damage.cause)), 0.88f, DAMAGE_TEXT);
+			parts.empty() || aircraft->damage.destroyed ? damage_cause_name(aircraft->damage.cause) : parts), 0.88f, DAMAGE_TEXT);
 	}
 
 	constexpr float TOP = 0.855f, BOTTOM = WARNINGS_Y + 1.5f * WARNINGS_TEXT, ROW = 1.45f, SIZES[] {0.045f, 0.038f, 0.032f};
@@ -623,8 +656,7 @@ namespace sys {
 
 			_nav_gauges(on_picture, world, shown, shown.panel && !shown.hud ? -0.05f : -0.84f);
 			radar_draw(on_picture, world, aircraft, weapons.radar_mode, {1.02f, 0.74f}, 0.22f);
-			const auto kind = world.mode.settings.kind;
-			notes_right = world.mode.is_running && (kind == ModeKind::RACE || kind == ModeKind::LESSON) ? 0.45f : 0.78f; // or left of the arrow to the gate
+			notes_right = 0.78f;
 
 			_warnings(_warning(on_picture), {
 				instruments.stall ? "STALL" : nullptr,
@@ -632,6 +664,13 @@ namespace sys {
 				instruments.pull_up ? "PULL UP" : nullptr,
 				aircraft_missile_incoming(world, aircraft) != -1 ? "MISSILE" : nullptr,
 			});
+		}
+
+		// the way to a gate is at the same place, mode_draw() shows it
+		const auto kind = world.mode.settings.kind;
+		const bool has_gates = world.mode.is_running && (kind == ModeKind::RACE || kind == ModeKind::LESSON);
+		if (has_gates || (world.settings.hud.enabled && aircraft.visible && !aircraft.damage.destroyed && _enemy_arrow(world, on_picture, aircraft))) {
+			notes_right = 0.37f;
 		}
 
 		// The mouse is the stick, but nobody sees the cursor. In the middle of the picture is the middle of the stick.

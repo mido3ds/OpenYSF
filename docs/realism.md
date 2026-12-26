@@ -24,7 +24,7 @@ type, and general formulas for what the air does. "Realistic flight" in the opti
 | Proof | Tests compare each type with published numbers, within 10% |
 | Delivery | One pull request, all types in it |
 
-Not part of it: weapons and damage, smarter computer pilots, air traffic control, engine failures, icing, thermals, computer pilots in
+Not part of it: weapons, smarter computer pilots, air traffic control, engine failures that nobody has shot at, icing, thermals, computer pilots in
 helicopters.
 
 ## Rules
@@ -388,6 +388,8 @@ All of this is measured. What is off by more than 10% is printed by `test_assets
 - **Stall**: the angle of a TORNADO and a B-2, how badly each aircraft is rigged, what damps the roll beside the wings, how much the fin holds in a spin, what a sideslip does to the half behind the fuselage, and from where on the buffet begins.
 - **Propellers**: how strong they pull for their torque, to which side, and which part of it lowers a wing.
 - **Wind**: how far it turns near the ground, how high up and how steep it follows a slope, and how rough it is behind one.
+- **Damage**: which part of an aircraft fails is the one nearest to the hit, by places that are the same for all types. A damaged engine has 60% of its power, the elevator 70% of its angle, the ailerons 40% of their rate, and a tank loses two
+  thirds in 5 minutes. With engine, elevator and ailerons damaged at once 13 of 14 types still landed on 3.2 km by themselves, a CONCORDE rolled 1 km too far.
 - **Helicopters and the Harrier**: how much energy is in a rotor (2.5 seconds of a hover), how fast the nose turns when the tail rotor gets too slow, how much of the power the blades take (0.2, which fits the manuals of all four), when a vortex
   ring is complete (1.1 times the air of a hover), how a tandem gets fresh air, how a helicopter leans and brakes, and what a Harrier keeps in reserve (3% of its thrust).
 - `grep -rn shortcut: src` has these numbers and why each is what it is.

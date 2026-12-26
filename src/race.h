@@ -51,7 +51,7 @@ mu::Str race_status_text(const Race& self);
 
 // To show the player where to fly: a ring in the world, and an arrow beside the HUD with the distance.
 void way_ring_draw(World& world, const HudPen& pen, const glm::vec3& pos, float radius);
-void way_arrow_draw(World& world, const HudPen& pen, const glm::vec3& pos);
+void way_arrow_draw(World& world, const HudPen& pen, const glm::vec3& pos, mu::StrView label);
 
 // both for the next gate of the player
 void race_draw(World& world, const Race& self, const HudPen& pen);

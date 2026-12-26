@@ -98,6 +98,7 @@ static void _sim_step(World& world) {
 	sys::ground_objs_update(world);
 	sys::models_handle_collision(world);
 	sys::aircrafts_handle_crashes(world);
+	sys::landing_update(world);
 	sys::projectiles_update(world);
 	sys::weapons_update(world);
 	sys::mode_update(world); // after all that damages

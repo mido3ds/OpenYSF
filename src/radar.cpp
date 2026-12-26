@@ -3,6 +3,41 @@
 #include "hud_pen.h"
 #include "world.h"
 
+bool radar_sees(const World& world, const Aircraft& self, const Aircraft& other) {
+	if (&other == &self || other.damage.destroyed || !other.visible) {
+		return false;
+	}
+	// What comes back from the target gets weaker with the fourth power of the distance.
+	// shortcut: the farthest that the radar sees is its longest range, YSFLIGHT may have more for big aircraft
+	constexpr float RANGE_MAX = RADAR_RANGES[std::size(RADAR_RANGES) - 1];
+	const float distance = glm::distance(other.translation, self.translation) / NAUTICAL_MILE;
+	return distance <= RANGE_MAX * std::pow(aircraft_radar_cross_section(other), 0.25f) && aircraft_on_radar(world, self.translation, other);
+}
+
+ObjectId radar_nearest_enemy(const World& world, const Aircraft& self) {
+	ObjectId nearest = 0;
+	float nearest_distance = INFINITY;
+	const auto look_at = [&](ObjectId id, const glm::vec3& pos) {
+		if (const float distance = glm::distance(pos, self.translation); distance < nearest_distance) {
+			nearest = id;
+			nearest_distance = distance;
+		}
+	};
+	for (const auto& other : world.aircrafts) {
+		if (other.iff != self.iff && !other.is_traffic && radar_sees(world, self, other)) {
+			look_at(other.id, other.translation);
+		}
+	}
+	if (world.mode.is_running) {
+		for (const auto& opponent : world.mode.opponents) {
+			if (const int i = world_find_ground_obj(world, opponent.id); i != -1 && !world.ground_objs[i].damage.destroyed) {
+				look_at(opponent.id, world.ground_objs[i].translation);
+			}
+		}
+	}
+	return nearest;
+}
+
 mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, float range) {
 	mu::Vec<RadarContact> out(mu::memory::tmp());
 	const float heading = glm::radians(attitude_from_orientation(self.orientation).heading);
@@ -21,18 +56,9 @@ mu::Vec<RadarContact> radar_contacts(const World& world, const Aircraft& self, f
 	};
 
 	for (const auto& other : world.aircrafts) {
-		if (&other == &self || other.damage.destroyed || !other.visible) {
-			continue;
+		if (radar_sees(world, self, other)) {
+			add(other.translation, glm::length(other.velocity) > 1 ? other.velocity : aircraft_angles(other).front, true, other.iff);
 		}
-		const float distance = glm::distance(other.translation, self.translation) / NAUTICAL_MILE;
-
-		// What comes back from the target gets weaker with the fourth power of the distance.
-		// shortcut: the farthest that the radar sees is its longest range, YSFLIGHT may have more for big aircraft
-		constexpr float RANGE_MAX = RADAR_RANGES[std::size(RADAR_RANGES) - 1];
-		if (distance > RANGE_MAX * std::pow(aircraft_radar_cross_section(other), 0.25f) || !aircraft_on_radar(world, self.translation, other)) {
-			continue;
-		}
-		add(other.translation, glm::length(other.velocity) > 1 ? other.velocity : aircraft_angles(other).front, true, other.iff);
 	}
 	for (const auto& obj : world.ground_objs) {
 		if (!obj.damage.destroyed && obj.visible) {

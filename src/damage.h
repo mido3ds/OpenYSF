@@ -35,13 +35,30 @@ enum class Wreck : uint8_t {
 	IN_WATER, // goes down until all of it is under the surface
 };
 
+// What fails in an aircraft before it's destroyed, in a realistic flight only. Bits of Damage::broken.
+enum class AircraftPart : uint8_t {
+	ENGINE    = 1 << 0, // less power, no afterburner
+	FUEL_TANK = 1 << 1, // leaks
+	ELEVATOR  = 1 << 2, // pulls less
+	AILERONS  = 1 << 3, // roll slower
+	FLAPS     = 1 << 4, // stay where they are
+	GEAR      = 1 << 5, // goes down, but not up again
+};
+constexpr uint8_t AIRCRAFT_PARTS_ALL = (1 << 6) - 1;
+
 // what an aircraft or a ground object went through
 struct Damage {
 	float strength = 10; // STRENGTH of .dat, that much damage destroys it. Most aircraft have 10.
 	float taken;
 	bool destroyed;
+	uint8_t broken;      // see AircraftPart
 	DamageCause cause;  // of the last damage
 };
+
+inline bool damage_broke(const Damage& self, AircraftPart part) { return self.broken & (uint8_t) part; }
+
+// "ENGINE  FLAPS", empty if all works
+mu::Str damage_parts_text(const Damage& self);
 
 enum class DamageEventKind {
 	HIT,          // took damage and goes on

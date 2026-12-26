@@ -24,6 +24,7 @@ struct FlightResult {
 		int aircraft, ground_objs;
 	} kills;        // of the player
 	double time;    // simulated seconds until the outcome, or until now
+	mu::Str record; // what the best of all these flights is kept as, see records.h. Empty if there is nothing to compare
 };
 
 // points for the kills

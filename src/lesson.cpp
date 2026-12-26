@@ -303,5 +303,5 @@ void lesson_draw(World& world, const Lesson& self, const HudPen& pen) {
 	if (self.step != LessonStep::LAND) {
 		way_ring_draw(world, pen, target, RING_RADIUS);
 	}
-	way_arrow_draw(world, pen, target);
+	way_arrow_draw(world, pen, target, mu::str_tmpf("{:.1f} KM", glm::distance(target, world.camera.position) / 1000));
 }

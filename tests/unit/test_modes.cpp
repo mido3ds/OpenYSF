@@ -350,6 +350,7 @@ TEST_SUITE_TWICE(test_mode_race) {
 	mu_test(lap > 24000 / 200 && lap < 24000 / 60 && std::abs(race.racers[0].time - lap - race.racers[0].last_lap) < 0.5f * lap);
 	mu_test(world.flight_result.reason.starts_with("2 LAPS IN "));
 	mu_test(race.racers[1].passed > 5); // the computer knows the way too
+	mu_test(record_text(world, world.flight_result.record) == race_time_text(lap)); // and is no competition for that
 }
 
 TEST_SUITE_TWICE(test_race_gate) {

@@ -127,7 +127,8 @@ void race_update(World& world, Race& self) {
 			racer.lap_begin = world.sim.time;
 			racer.finished = racer.passed == count * self.laps;
 			if (is_player) {
-				message_show(world, mu::str_tmpf("LAP {}: {}", racer.passed / count, race_time_text(racer.last_lap)));
+				const bool is_best = record_offer(world, world.flight_result.record, racer.last_lap);
+				message_show(world, mu::str_tmpf("LAP {}: {}{}", racer.passed / count, race_time_text(racer.last_lap), is_best ? ", YOUR BEST" : ""));
 			}
 		}
 		racer.passed++;
@@ -168,13 +169,12 @@ void way_ring_draw(World& world, const HudPen& pen, const glm::vec3& pos, float 
 	pen_arc(ring, {0, 0}, 1);
 }
 
-void way_arrow_draw(World& world, const HudPen& pen, const glm::vec3& pos) {
-	const auto way = pos - world.camera.position;
+void way_arrow_draw(World& world, const HudPen& pen, const glm::vec3& pos, mu::StrView label) {
 	// as on a compass, up is ahead
 	constexpr glm::vec2 CENTER {0.6f, 0.7f}; // between the bank scale and the radar
 	constexpr float RADIUS = 0.05f;
-	pen_pointer(pen, CENTER, RADIUS, heading_of(way) - heading_of(world.camera.front));
-	pen_text(pen, mu::str_tmpf("{:.1f} KM", glm::length(way) / 1000), {CENTER.x, CENTER.y - 0.11f}, 0.04f, PenAlign::CENTER);
+	pen_pointer(pen, CENTER, RADIUS, heading_of(pos - world.camera.position) - heading_of(world.camera.front));
+	pen_text(pen, label, {CENTER.x, CENTER.y - 0.11f}, 0.04f, PenAlign::CENTER);
 }
 
 void race_draw(World& world, const Race& self, const HudPen& pen) {
@@ -186,5 +186,5 @@ void race_draw(World& world, const Race& self, const HudPen& pen) {
 	const auto pos = gate.pos + glm::vec3{0, -GATE_HEIGHT, 0};
 	constexpr float SIZE = 0.3f; // of the radius, so it's something to aim at
 	way_ring_draw(world, pen, pos, gate.radius * SIZE);
-	way_arrow_draw(world, pen, pos);
+	way_arrow_draw(world, pen, pos, mu::str_tmpf("{:.1f} KM", glm::distance(pos, world.camera.position) / 1000));
 }

@@ -12,7 +12,8 @@
 #include "net_codec.h"
 
 constexpr uint32_t REPLAY_MAGIC = 0x5253594F; // "OYSR"
-constexpr uint16_t REPLAY_VERSION = 1;        // add 1 when anything in this file changes its meaning, older files can't be read then
+constexpr uint16_t REPLAY_VERSION = 2;        // add 1 when anything in this file changes its meaning
+constexpr uint16_t REPLAY_VERSION_OLDEST = 1; // that is still read. 2 has Damage::broken, in a number that was 0 or 1 before
 
 constexpr size_t FILE_TEXT_MAX = 200;
 constexpr float NUMBER_MAX = 1e9f;
@@ -76,7 +77,11 @@ struct ReplayWords {
 ///////////////////////////// members /////////////////////////////
 
 static void _members(ReplayWords& s, Damage& v) {
-	s(v.strength); s(v.taken); s(v.destroyed); s.choice(v.cause, DamageCause::WEAPON);
+	s(v.strength); s(v.taken);
+	const auto state = s.next(v.destroyed | v.broken << 1);
+	v.destroyed = state & 1;
+	v.broken = (state >> 1) & AIRCRAFT_PARTS_ALL;
+	s.choice(v.cause, DamageCause::WEAPON);
 }
 
 static void _members(ReplayWords& s, ReplayTurret (&v)[REPLAY_TURRETS_MAX]) {
@@ -362,7 +367,7 @@ static void _sync_header(ReplayStream& s, ReplayHeader& self) {
 	uint16_t version = REPLAY_VERSION;
 	net_sync(s.bytes, magic);
 	net_sync(s.bytes, version);
-	s.bytes.failed |= magic != REPLAY_MAGIC || version != REPLAY_VERSION;
+	s.bytes.failed |= magic != REPLAY_MAGIC || version < REPLAY_VERSION_OLDEST || version > REPLAY_VERSION;
 	net_sync(s.bytes, self.scenery, FILE_TEXT_MAX);
 	net_sync(s.bytes, self.is_realistic);
 }

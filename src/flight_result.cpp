@@ -17,7 +17,8 @@ void flight_finish(World& world, FlightOutcome outcome, const mu::Str& reason) {
 	constexpr double SECONDS = 20;
 	const auto headline = success ? "WELL DONE" : "MISSION FAILED";
 	net_message_show(world, reason.empty() ? mu::Str(headline) : mu::str_format("{}: {}", headline, reason), SECONDS);
-	net_message_show(world, mu::str_tmpf("SCORE {}   AIRCRAFT {}   GROUND {}   TIME {}", result.score, result.kills.aircraft, result.kills.ground_objs,
+	const bool is_best = result.record.starts_with("score ") && result.score > 0 && record_offer(world, result.record, result.score);
+	net_message_show(world, mu::str_tmpf("SCORE {}{}   AIRCRAFT {}   GROUND {}   TIME {}", result.score, is_best ? ", YOUR BEST" : "", result.kills.aircraft, result.kills.ground_objs,
 		race_time_text(result.time)), SECONDS);
 	mu::log_info("the flight ends: {} {}", flight_outcome_name(outcome), reason);
 }

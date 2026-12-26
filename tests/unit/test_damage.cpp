@@ -1,3 +1,4 @@
+#include <bit>
 #include <limits>
 
 #include "tests/fixtures.h"
@@ -546,4 +547,95 @@ TEST_SUITE(test_wreck_flies_on) {
 	}
 	mu_test(glm::distance(plane.translation, position) < 0.5f && glm::distance(plane.velocity, velocity) < 0.1f);
 	mu_test(plane.translation.z > 400 && plane.translation.x > 50);
+}
+
+static int _parts_broken(const Damage& self) { return std::popcount(self.broken); }
+
+TEST_SUITE(test_damage_breaks_nothing_without_realism) {
+	World world {};
+	auto& plane = _plane(world);
+	aircraft_damage(world, 0, 19, DamageCause::WEAPON, plane.translation);
+	mu_test(!plane.damage.destroyed && plane.damage.broken == 0 && damage_parts_text(plane.damage).empty());
+}
+
+TEST_SUITE_REALISTIC(test_damage_breaks_parts) {
+	World world {};
+	auto& plane = _plane(world);
+	world.camera.aircraft = &plane;
+	const auto hit = [&](float damage, glm::vec3 place, DamageCause cause = DamageCause::WEAPON) { // place: parts of the size, y is down
+		const auto& box = plane.initial_aabb;
+		const auto local = (box.min + box.max) / 2.0f + place * (box.max - box.min) / 2.0f;
+		aircraft_damage(world, 0, damage, cause, glm::vec3(aircraft_transformation(plane) * glm::vec4(local, 1)));
+	};
+	const auto repair = [&] {
+		plane.damage = {.strength = 20};
+		world.instruments.messages.clear();
+	};
+	const struct { glm::vec3 place; AircraftPart part; } PLACES[] {
+		{{0, 0, -0.55f}, AircraftPart::ENGINE}, {{0, 0, -1}, AircraftPart::ELEVATOR}, {{1, 0, -0.1f}, AircraftPart::AILERONS},
+		{{-1, 0, -0.1f}, AircraftPart::AILERONS}, {{0, 0, 0.1f}, AircraftPart::FUEL_TANK}, {{0, 0, 1}, AircraftPart::GEAR},
+	};
+	plane.orientation = glm::quat_cast(transformation_matrix({}, {1, 0.3f, 2})); // however it flies
+	for (const auto& [place, part] : PLACES) {
+		repair();
+		hit(4.9f, place);
+		mu_test(plane.damage.broken == 0);
+		hit(0.2f, place);
+		mu_test(plane.damage.broken == (uint8_t) part);
+		mu_test(world.instruments.messages.size() == 1);
+		hit(4, place);
+		mu_test(_parts_broken(plane.damage) == 1);
+		hit(1, place);
+		mu_test(_parts_broken(plane.damage) == 2 && damage_broke(plane.damage, part));
+	}
+	repair();
+	hit(6, {0, 0, -1}, DamageCause::HARD_LANDING);
+	mu_test(plane.damage.broken == (uint8_t) AircraftPart::GEAR && damage_parts_text(plane.damage) == "GEAR");
+	hit(12, {0, 0, -1}); // much at once
+	mu_test(_parts_broken(plane.damage) == 3 && !plane.damage.destroyed);
+
+	// another one is a new aircraft
+	aircraft_set_start(plane, {.position = {0, -1, 0}});
+	mu_test(plane.damage.broken == 0 && plane.damage.taken == 0 && plane.damage.strength == 20);
+}
+
+TEST_SUITE_REALISTIC(test_damaged_parts_do_less) {
+	World world {};
+	auto& plane = _plane(world);
+	const auto broken = [&plane](AircraftPart part) { plane.damage.broken = (uint8_t) part; };
+	const float aoa_max = aircraft_aoa_max(plane), roll_rate = aircraft_turning(plane).roll_rate, stall_speed = aircraft_stall_speed(plane, 1.2f);
+	broken(AircraftPart::ELEVATOR);
+	mu_test(aircraft_aoa_max(plane) < 0.8f * aoa_max && aircraft_stick_aoa(plane, 1) == aircraft_aoa_max(plane));
+	mu_test(aircraft_stall_speed(plane, 1.2f) >= stall_speed);
+	mu_test(aircraft_turning(plane).roll_rate == roll_rate);
+	broken(AircraftPart::AILERONS);
+	mu_test(aircraft_turning(plane).roll_rate <= 0.5f * roll_rate && aircraft_aoa_max(plane) == aoa_max);
+
+	// some seconds high up, with all levers moved
+	const auto fly = [&](AircraftPart part, float gear) {
+		plane.damage = {.strength = 20, .broken = (uint8_t) part};
+		plane.translation = {0, -3000, 0};
+		plane.velocity = {0, 0, 150};
+		plane.orientation = {1, 0, 0, 0};
+		plane.forces.ground = 0; // of the step before
+		plane.mass.fuel = 1000;
+		plane.controls.throttle = plane.engine.speed_percent = 1;
+		plane.controls.gear = {1 - gear, gear};
+		plane.controls.flap = {1, 0};
+		sim_advance(world, 10);
+		mu_test(!plane.damage.destroyed);
+	};
+	fly({}, 1);
+	const float burnt = 1000 - plane.mass.fuel;
+	mu_test(plane.engine.speed_percent == 1 && plane.controls.flap.actual == 1 && plane.controls.gear.actual == 0);
+	fly(AircraftPart::ENGINE, 1);
+	mu_test(plane.engine.speed_percent > 0.5f && plane.engine.speed_percent < 0.7f && plane.controls.throttle == 1);
+	fly(AircraftPart::FUEL_TANK, 1);
+	mu_test(1000 - plane.mass.fuel > burnt + 20 && plane.mass.fuel > 900);
+	fly(AircraftPart::FLAPS, 1);
+	mu_test(plane.controls.flap.actual == 0);
+	fly(AircraftPart::GEAR, 1);
+	mu_test(plane.controls.gear.actual == 1);
+	fly(AircraftPart::GEAR, 0);
+	mu_test(plane.controls.gear.actual == 1); // it goes down
 }

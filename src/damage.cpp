@@ -3,6 +3,7 @@
 #include <float.h>
 
 #include <algorithm>
+#include <bit>
 #include <span>
 #include <tuple>
 
@@ -176,6 +177,75 @@ static bool _damage_add(World& world, Damage& self, DamageEvent event) {
 	return self.destroyed;
 }
 
+struct PartInfo {
+	AircraftPart part;
+	const char* name;
+	const char* message;
+	glm::vec2 place; // how far from the middle to the side and to the nose, parts of the size
+};
+
+// shortcut: guessed, no file says where an aircraft has its parts, change when somebody misses the engines of a bomber
+static const PartInfo PARTS[] {
+	{AircraftPart::ENGINE,    "ENGINE",    "ENGINE DAMAGED, IT HAS LESS POWER",           {0, -0.6f}}, // a propeller is at the nose
+	{AircraftPart::FUEL_TANK, "FUEL LEAK", "THE FUEL TANK LEAKS",                         {0.1f, 0.1f}},
+	{AircraftPart::ELEVATOR,  "ELEVATOR",  "ELEVATOR DAMAGED, IT PULLS LESS",             {0.1f, -0.9f}},
+	{AircraftPart::AILERONS,  "AILERONS",  "AILERONS DAMAGED, IT ROLLS SLOWLY",           {0.8f, -0.2f}},
+	{AircraftPart::FLAPS,     "FLAPS",     "FLAPS DAMAGED, THEY ARE STUCK",               {0.4f, -0.3f}},
+	{AircraftPart::GEAR,      "GEAR",      "GEAR DAMAGED, IT STAYS DOWN", {0.15f, 0.4f}},
+};
+
+mu::Str damage_parts_text(const Damage& self) {
+	mu::Str out;
+	for (const auto& info : PARTS) {
+		if (damage_broke(self, info.part)) {
+			out += out.empty() ? "" : "  ";
+			out += info.name;
+		}
+	}
+	return out;
+}
+
+static bool _has_part(const Aircraft& self, AircraftPart part) {
+	switch (part) {
+	case AircraftPart::FUEL_TANK: return self.mass.fuel > 0;
+	case AircraftPart::FLAPS:     return self.cl_consts.by_flap != 0 && !self.rotor.exists;
+	case AircraftPart::GEAR:      return self.has.retractable_gear;
+	default:                      return !self.rotor.exists; // shortcut: nothing holds a helicopter that has lost any of these
+	}
+}
+
+// Each quarter of the damage that it can take breaks one more, the one next to where it was hit last.
+static void _parts_break(World& world, int index, DamageCause cause, const glm::vec3& position) {
+	auto& self = world.aircrafts[index];
+	auto& damage = self.damage;
+	const auto& box = self.initial_aabb;
+	const auto local = glm::vec3(glm::inverse(aircraft_transformation(self)) * glm::vec4(position, 1));
+	const auto from_middle = (local - (box.min + box.max) / 2.0f) / glm::max((box.max - box.min) / 2.0f, 0.1f);
+	const glm::vec2 hit {std::abs(from_middle.x), from_middle.z};
+	const auto distance = [&](const PartInfo& info) {
+		if (cause == DamageCause::HARD_LANDING && info.part == AircraftPart::GEAR) {
+			return -1.0f;
+		}
+		const bool is_at_nose = info.part == AircraftPart::ENGINE && (self.engine.propeller_power > 0 || !self.engine.propellers.empty());
+		return glm::distance(hit, is_at_nose ? glm::vec2{0, 0.9f} : info.place);
+	};
+	for (int left = int(4 * damage.taken / damage.strength) - std::popcount(damage.broken); left > 0; left--) {
+		const PartInfo* nearest = nullptr;
+		for (const auto& info : PARTS) {
+			if (!damage_broke(damage, info.part) && _has_part(self, info.part) && (!nearest || distance(info) < distance(*nearest))) {
+				nearest = &info;
+			}
+		}
+		if (!nearest) {
+			return;
+		}
+		damage.broken |= (uint8_t) nearest->part;
+		if (index == player_index(world)) {
+			message_show(world, nearest->message);
+		}
+	}
+}
+
 void aircraft_damage(World& world, int index, float damage, DamageCause cause, const glm::vec3& position, ObjectId attacker) {
 	if (!net_may_damage(world, true, index, cause)) {
 		return;
@@ -185,6 +255,9 @@ void aircraft_damage(World& world, int index, float damage, DamageCause cause, c
 		.cause = cause, .is_aircraft = true, .index = index, .position = position, .velocity = self.velocity, .damage = damage,
 		.attacker = attacker, .target = self.id,
 	});
+	if (self.is_realistic && !self.damage.destroyed) {
+		_parts_break(world, index, cause, position);
+	}
 	if (destroyed) {
 		mu::log_info("'{}' is destroyed, cause: {}", self.aircraft_template.short_name, damage_cause_name(cause));
 		self.controls.throttle = self.engine.speed_percent = 0;

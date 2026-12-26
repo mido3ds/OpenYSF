@@ -19,7 +19,7 @@
 // control.cpp and the tests call them by the names in SCREENS
 enum class ShellScreen {
 	NONE, // the flight
-	MAIN, MODES, NEW_FLIGHT, AIR_COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, AIR_RACE, OPEN, SAVE, OPTIONS, CONTROLS, NETWORK,
+	MAIN, MODES, NEW_FLIGHT, AIR_COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, AIR_RACE, OPEN, SAVE, MAP, OPTIONS, CONTROLS, NETWORK,
 	PAUSE, SUPPLY, PLAYERS, RESULT, // in a flight
 	COUNT
 };
@@ -37,6 +37,7 @@ struct ShellCapture {
 struct Shell {
 	bool enabled;         // The menus have the Escape key. Not in controlled games, until a script opens one.
 	ShellScreen screen, came_from;
+	ShellScreen map_of;   // where one chooses the start on MAP, NONE if it's for something else. came_from is where that one leads back to
 	bool in_flight;       // of the user, else what flies is only there to look at
 	ShellRequest request;
 	mu::Str error;        // what went wrong, until something else is done
@@ -59,6 +60,10 @@ struct Shell {
 	mu::Vec<mu::Str> starts;
 	mu::Vec<mu::Str> vehicles, drivable; // that shoot, and that drive. Empty until they are needed
 	FlightLoadout supply;
+
+	UiMap map;            // as it was drawn last
+	int map_range[2] {0, 2}; // how much of the field the user wants to see, before and in a flight
+	int map_loads;        // Scenery::loads that it shows
 
 	mu::Str file_name;    // to save or to open
 	mu::Vec<mu::Str> files;
@@ -120,6 +125,7 @@ void shell_draw_flight_setup(World& world);
 void shell_draw_start(World& world); // only the start position
 void shell_draw_mode_setup(World& world);
 void shell_draw_supply(World& world);
+void shell_draw_map(World& world); // shell_map.cpp
 void shell_draw_options(World& world);
 void shell_draw_controls(World& world);
 

@@ -186,6 +186,7 @@ void mode_judge_combat(World& world, const mu::Vec<ObjectId>& opponents) {
 		self.opponents.push_back({ .id = id });
 		self.enemy_iff = world.aircrafts[world_find_aircraft(world, id)].iff;
 	}
+	world.flight_result.record = record_of_mode(self.settings.kind, self.settings.scenery);
 	_silence_ground(world);
 }
 
@@ -796,7 +797,7 @@ namespace sys {
 			return;
 		}
 		self.should_be_placed = false;
-		world.flight_result = {};
+		world.flight_result = {.record = record_of_mode(self.settings.kind, world.scenery.scenery_template.name)};
 		world.instruments.messages.clear();
 		_place_all(world);
 	}

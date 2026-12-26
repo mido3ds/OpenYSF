@@ -360,6 +360,9 @@ float aircraft_no_lift_aoa(const Aircraft& self);
 
 float aircraft_calc_lift_coeff(const Aircraft& self, float angle_of_attack);
 
+// degrees of angle of attack that the stick reaches (MXIPTAOA), less with a damaged elevator
+float aircraft_aoa_max(const Aircraft& self);
+
 // m/s through the air, slower than that the wings can't carry the aircraft with the weight and the flaps that it has now
 float aircraft_stall_speed(const Aircraft& self, float air_density);
 

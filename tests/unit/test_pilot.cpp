@@ -319,6 +319,25 @@ TEST_SUITE_TWICE(test_pilot_avoids_terrain) {
 }
 
 // "Land at a proximity airport."
+// each part alone, and most of them together
+TEST_SUITE_REALISTIC(test_pilot_lands_damaged) {
+	const int PARTS[] {1, 2, 4, 8, 16, 32, 1 | 4 | 8, 4 | 16 | 32};
+	for (const int broken : PARTS) {
+		World world {};
+		airfield_world_init(world);
+		auto& plane = world.aircrafts[0];
+		airfield_put_in_air(plane, {3000, -900, -6000}, 90, 130);
+		plane.damage.broken = broken;
+		pilot_command(plane, {.task = PilotTask::LAND});
+		for (int secs = 0; secs < 900 && plane.pilot.order.task != PilotTask::NONE; secs++) {
+			sim_advance(world, 1);
+		}
+		mu::log_info("with {} damaged it comes to {:.0f} {:.0f}, damage {}", damage_parts_text(plane.damage), plane.translation.x, plane.translation.z, plane.damage.taken);
+		mu_test(plane.pilot.order.task == PilotTask::NONE && !plane.damage.destroyed && plane.damage.taken == 0);
+		mu_test(std::abs(plane.translation.x) < 10 && plane.translation.z < 1600);
+	}
+}
+
 TEST_SUITE_TWICE(test_pilot_lands) {
 	World world {};
 	airfield_world_init(world);

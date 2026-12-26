@@ -409,6 +409,7 @@ TEST_SUITE_TWICE(test_replay_file) {
 	world.scenery_templates["TEST"].name = world.scenery.scenery_template.name = "TEST";
 	const auto moments = _fly(world, 3);
 	aircraft_damage(world, 1, 1000, DamageCause::WEAPON, world.aircrafts[1].translation);
+	world.aircrafts[0].damage.broken = (uint8_t) AircraftPart::ENGINE | (uint8_t) AircraftPart::GEAR;
 	sim_advance(world, 2);
 	const size_t events = world.replay.damage_events.size();
 	mu_test(events > 0 && replay_save(world, file.path).empty());
@@ -444,6 +445,7 @@ TEST_SUITE_TWICE(test_replay_file) {
 	mu_test(bullets > 5 && !other.aircrafts[1].damage.destroyed);
 	sim_advance(other, 3);
 	mu_test(other.replay.speed == 0 && other.aircrafts[1].damage.destroyed);
+	mu_test(!other.aircrafts[0].damage.destroyed && damage_parts_text(other.aircrafts[0].damage) == "ENGINE  GEAR");
 
 	// there is no flight behind it
 	replay_stop(other);
@@ -451,6 +453,20 @@ TEST_SUITE_TWICE(test_replay_file) {
 	mu_test(other.aircrafts.empty() && other.ground_objs.empty() && other.camera.aircraft == nullptr && !other.replay.is_on);
 	mu_test(replay_open(other, file.path).empty()); // and it can be seen again
 	replay_stop(other);
+
+	// the first version is still read, one that comes after this isn't
+	auto content = config_read_file(file.path);
+	auto& version = content[4]; // after REPLAY_MAGIC
+	mu_test(version == 2);
+	version = 1;
+	config_write_file(file.path, content);
+	mu_test(replay_open(other, file.path).empty());
+	replay_stop(other);
+	version = 3;
+	config_write_file(file.path, content);
+	mu_test(!replay_open(other, file.path).empty());
+	version = 2;
+	config_write_file(file.path, content);
 
 	other.scenery_templates.clear();
 	mu_test(replay_open(other, file.path).find("TEST") != mu::Str::npos);

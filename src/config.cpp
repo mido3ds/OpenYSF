@@ -335,6 +335,7 @@ void config_load(World& world) {
 #endif
 	const auto path = config_path(world, "settings.cfg");
 	settings_from_str(world.settings, config_read_file(path), path);
+	records_load(world);
 }
 
 mu::Str config_save(World& world) {

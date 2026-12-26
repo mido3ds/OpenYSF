@@ -68,8 +68,14 @@ static void _draw_general(World& world) {
 	if (ui_list(self.ui, "Field", setup.scenery, shell_scenery_names(world), LIST_HEIGHT)) {
 		_field_changed(self);
 	}
+	if (const auto best = hook_mode_record(world, setup); !best.empty()) {
+		ui_label(self.ui, "Your best score", best);
+	}
 	ui_gap(self.ui);
 	shell_draw_start(world);
+	if (ui_button(self.ui, "Choose it on a map")) {
+		shell_open(world, ShellScreen::MAP);
+	}
 	ui_label(self.ui, "Your aircraft", setup.player.aircraft);
 	if (setup.mode == FlightMode::COMBAT) {
 		ui_toggle(self.ui, "Use missiles", setup.missiles);
@@ -261,6 +267,9 @@ void shell_draw_mode_setup(World& world) {
 	}
 	if (ui_choice(ui, "Field", setup.scenery, fields)) {
 		_field_changed(self);
+	}
+	if (const auto best = hook_mode_record(world, setup); !best.empty()) {
+		ui_label(ui, mode == FlightMode::RACE ? "Your best lap" : "Your best score", best);
 	}
 	if (mode == FlightMode::GROUND_TO_AIR) {
 		if (self.vehicles.empty()) {

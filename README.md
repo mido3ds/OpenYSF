@@ -123,6 +123,14 @@ A game controller works like a joystick: left stick, right trigger for the throt
 Not in YSFLIGHT: Enter after a crash, the camera that circles around the wreck until then, and Shift+F2 for what F2 does there when it's pressed again. F11 toggles full screen, Shift+F11 the debug windows, and the mouse is free for these as long as the key left of 1 is held.
 The last three only if `ctlassign.cfg` gives them no function.
 
+# In a flight
+- **Where is the enemy?** An arrow beside the HUD, in every view, points to the nearest one that your radar sees and says how far away it is. Up is ahead. A missile that comes at you has the arrow for itself, in red.
+- **Where am I?** "Map" in the menu of Escape shows you, the runways and who is around you, and which runway is the best to land on from there. Before a flight "Choose it on a map" shows all places to start from: click or tap on one, and once more where several are above each other.
+- **How was that landing?** You read it two seconds after the wheels have touched: how soft, how fast you sank, and if you bounced.
+- **Your best** score of each game mode, field and mission, lap of each race and landing of each aircraft is kept. You read it on the page of the mode, and when you beat it.
+- **Damage** takes something away before it destroys the aircraft: the engine has less power, the tank leaks, elevator or ailerons do less, flaps are stuck, or the landing gear doesn't fold anymore. It depends on where you were hit, and red letters
+  at the top say what it is. Enemies have the same, so who trails smoke may be on the way home. Only with [realistic flight](#realistic-flight).
+
 # Realistic flight
 "Realistic flight" in the options, page "Game", is on until you turn it off. It counts from the next flight on, also in missions and game modes. In a flight with others the one of the server counts for all.
 
@@ -142,7 +150,7 @@ Computer pilots have the same physics as you. Many numbers are measured against 
 isn't as in reality. The corrected numbers and their sources are in [realism/aircraft](realism/aircraft/README.md), and the files of YSFLIGHT are never changed.
 
 # Your files
-Options, keys and flights that you save are in a directory of your own, never in that of YSFLIGHT:
+Options, keys, your best results and flights that you save are in a directory of your own, never in that of YSFLIGHT:
 - Windows: `%LOCALAPPDATA%\openysf`
 - macOS and Linux: `$XDG_CONFIG_HOME/openysf` or `~/.config/openysf`
 

@@ -26,7 +26,7 @@ class Crash(unittest.TestCase):
         return self.plane(index)["damage"]
 
     def test_damage_command(self):
-        whole = {"taken": 0, "strength": 10, "destroyed": False, "cause": "none"}
+        whole = {"taken": 0, "strength": 10, "destroyed": False, "broken": "", "cause": "none"}
         self.assertEqual(self.plane()["damage"], whole)
 
         self.game.command("damage", 0, 4)

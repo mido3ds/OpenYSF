@@ -48,6 +48,24 @@ TEST_SUITE_TWICE(test_assets_pilot_lands) {
 	}
 }
 
+// Whoever survives a fight comes home, with weak engines, elevator and ailerons too.
+TEST_SUITE_REALISTIC(test_assets_pilot_lands_damaged) {
+	TEST_NEEDS_ASSETS()
+
+	for (const auto* name : {"CESSNA_172R", "B747", "F-15C_EAGLE", "F-104_STARFIGHTER", "G4M_TYPE1BOMBER", "P-51_MUSTANG"}) {
+		World world {};
+		_init(world);
+		auto& self = world.aircrafts[airfield_add_plane(world, 0, {200, -700, -16'000}, 0, 150, name)];
+		self.damage.broken = (uint8_t) AircraftPart::ENGINE | (uint8_t) AircraftPart::ELEVATOR | (uint8_t) AircraftPart::AILERONS;
+		pilot_command(self, {.task = PilotTask::LAND, .name = "TEST_ILS"});
+		for (int i = 0; i < 1500 && self.pilot.phase != PilotPhase::TAXI_IN; i++) {
+			sim_advance(world, 1);
+		}
+		mu::log_info("'{}' stops at {} {} damage {}", name, self.translation.z, self.translation.x, self.damage.taken);
+		mu_test(self.pilot.phase == PilotPhase::TAXI_IN && self.damage.taken == 0 && std::abs(self.translation.x) < 15);
+	}
+}
+
 // At its landing speed a P-51 needs almost all of its power. Whoever takes off slower than that flies, but never climbs. The nose
 // of the last two points down as long as they stand on their wheels.
 TEST_SUITE_TWICE(test_assets_pilot_climbs_after_take_off) {

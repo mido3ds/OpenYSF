@@ -157,6 +157,9 @@ void mission_change_scenery(World& world) {
 		return;
 	}
 	const auto& mission = self.data;
+	if (const auto name = std::filesystem::path(mission.file_path).stem().string(); !name.empty()) {
+		world.flight_result.record = mu::str_format("score mission {}", name);
+	}
 	for (Field* field : field_list_recursively(world.scenery.root_fld, mu::memory::tmp())) {
 		if (!mission.has_scenery_ground_objs) {
 			field->gobs.clear();

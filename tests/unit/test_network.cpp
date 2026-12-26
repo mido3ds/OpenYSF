@@ -1,3 +1,4 @@
+#include <bit>
 #include <random>
 
 #include "src/memory.h"
@@ -233,6 +234,21 @@ TEST_SUITE(test_network_outcome_reaches_all) {
 
 	// the clocks of all go on
 	mu_test(!replay_start(party.server) && !replay_start(party.a));
+}
+
+// the server says where it was hit, and who flies it finds out what broke
+TEST_SUITE_REALISTIC(test_network_breaks_parts) {
+	TEST_NEEDS_SOCKETS();
+	Party party;
+	_fly(party.a, {500, -1000, 0}, 0, 100);
+	party.run(1);
+	auto& hit = _seen(party.server, "Anna");
+	const auto tail = glm::vec3(aircraft_transformation(hit) * glm::vec4(0, 0, hit.initial_aabb.min.z, 1));
+	aircraft_damage(party.server, &hit - party.server.aircrafts.data(), 0.3f * hit.damage.strength, DamageCause::WEAPON, tail);
+	party.run(0.5);
+	const auto& own = _own(party.a);
+	mu_test(own.is_realistic && damage_broke(own.damage, AircraftPart::ELEVATOR) && std::popcount(own.damage.broken) == 1);
+	mu_test(aircraft_aoa_max(own) < own.maneuver.pitch_input_max);
 }
 
 TEST_SUITE(test_network_server_decides_damage) {

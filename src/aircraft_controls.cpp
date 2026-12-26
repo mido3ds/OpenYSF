@@ -63,6 +63,10 @@ void aircraft_controls_limit(Aircraft& self) {
 	if (!self.has.nozzle)                                      { lock(controls.nozzle); }
 	if (!self.has.reverser)                                    { lock(controls.reverser); }
 	if (!self.has.bomb_bay)                                    { lock(controls.bomb_bay); }
+
+	if (damage_broke(self.damage, AircraftPart::ENGINE)) { controls.afterburner = false; }
+	if (damage_broke(self.damage, AircraftPart::FLAPS))  { lock(controls.flap); }
+	if (damage_broke(self.damage, AircraftPart::GEAR))   { controls.gear.command = std::max(controls.gear.command, controls.gear.actual); }
 }
 
 // A stick or a pedal. The mouse moves it and leaves it there, a joystick is where it is, and keys move it until they are

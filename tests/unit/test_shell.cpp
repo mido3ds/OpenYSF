@@ -305,6 +305,84 @@ TEST_SUITE(test_shell_begins_game_modes) {
 	}
 }
 
+TEST_SUITE(test_shell_map) {
+	ShellTest test;
+	auto& world = test.world;
+	_add_base(world);
+	auto& map = world.shell.map;
+	auto& start = world.shell.setup.player.start;
+	// as a finger on that place of the world would do it
+	const auto tap = [&](glm::vec2 at) {
+		const auto part = (glm::vec2{at.x - map.center.x, map.center.y - at.y} / map.metres + glm::vec2(map.cells) / 2.0f) / glm::vec2(map.cells);
+		return test.act("Map", mu::str_format("{} {}", part.x, part.y));
+	};
+	const auto count = [&](auto is_counted) { return std::count_if(map.marks.begin(), map.marks.end(), is_counted); };
+
+	shell_begin(world);
+	test.frame();
+	test.act("Create new flight");
+	test.act("Air combat");
+	test.frame();
+	mu_test(test.act("Field", "TEST_ISLAND").empty());
+	mu_test(world.scenery.scenery_template.name == "TEST_FIELD"); // that is what one sees behind the menu
+	mu_test(test.act("Choose it on a map").empty());
+	mu_test(test.screen() == ShellScreen::MAP);
+	for (int i = 0; i < 60; i++) {
+		sim_load(world);
+		test.frame();
+	}
+	mu_test(world.scenery.scenery_template.name == "TEST_ISLAND");
+	mu_test((int) map.colors.size() == map.cells.x * map.cells.y); // all of it is drawn after a second
+	mu_test(std::set(map.colors.begin(), map.colors.end()).size() >= 2); // land and water
+	mu_test(count([](const auto& mark) { return mark.can_be_chosen; }) == (int) world.scenery.start_infos.size());
+	mu_test(count([](const auto& mark) { return !mark.can_be_chosen && !mark.is_arrow; }) > 0); // runways
+	mu_test(count([](const auto& mark) { return mark.is_arrow; }) == 0); // who flies beside the menu isn't the user
+
+	// two starts are at the same place, one above the other
+	mu_test(tap({0, -1500}).empty() && start == "RUNWAY");
+	mu_test(tap({0, -1500}).empty() && start == "AIR");
+	mu_test(tap({0, -1500}).empty() && start == "RUNWAY");
+	test.frame();
+	mu_test(test.widget("Start position")->value == "RUNWAY");
+	mu_test(tap({-9000, 15}).empty() && start == "CARRIER");
+	mu_test(tap({-9000, -1e6}).empty() && start == "CARRIER"); // nothing is there
+	for (const char* wrong : {"", "1", "RUNWAY", "nan nan", "1e30 -1e30"}) {
+		test.act("Map", wrong);
+		mu_test(start == "CARRIER");
+	}
+	mu_test(!test.act("Map", "RUNWAY").empty());
+
+	// closer, around what is chosen
+	mu_test(test.act("Show", "5 miles").empty());
+	test.frame();
+	mu_test(glm::distance(map.center, {-9000, 15}) < 100);
+	mu_test(std::abs(map.metres * map.cells.y - 5 * NAUTICAL_MILE) < 1);
+
+	// back to where he came from, and from there as before
+	test.escape();
+	mu_test(test.screen() == ShellScreen::AIR_COMBAT && start == "CARRIER");
+	test.escape();
+	mu_test(test.screen() == ShellScreen::MODES);
+
+	// in a flight it shows where he is, and nobody can choose anything
+	test.act("Free flight");
+	test.frame();
+	test.act("Field", "TEST_BASE");
+	test.act("Start position", "RUNWAY");
+	mu_test(test.act("Fly").empty());
+	mu_test(world.camera.aircraft->start.name == "RUNWAY");
+	test.escape();
+	mu_test(test.act("Map").empty());
+	test.frame();
+	mu_test(count([](const auto& mark) { return mark.is_arrow; }) == 1);
+	const auto me = std::find_if(map.marks.begin(), map.marks.end(), [](const auto& mark) { return mark.is_arrow; });
+	mu_test(glm::distance(me->at, {0, -1500}) < 5 && me->to.y > me->at.y); // to the north
+	mu_test(test.widget("Runway to land on") && !test.widget("Start position"));
+	mu_test(tap({0, -1500}).empty() && world.shell.setup.player.start == "RUNWAY");
+	test.escape();
+	mu_test(test.screen() == ShellScreen::PAUSE);
+}
+
 TEST_SUITE(test_shell_begins_first_flight) {
 	ShellTest test;
 	auto& world = test.world;
@@ -356,7 +434,8 @@ TEST_SUITE(test_shell_air_combat_is_judged) {
 	_run(world, 6);
 	mu_test(test.screen() == ShellScreen::RESULT);
 	test.frame();
-	mu_test(test.widget("Result")->value == "SUCCESS" && test.widget("Air kills")->value == "2" && test.widget("Score")->value == "700");
+	mu_test(test.widget("Result")->value == "SUCCESS" && test.widget("Kills")->value == "2 in the air, 0 on the ground"
+		&& test.widget("Score")->value == "700, your best");
 }
 
 TEST_SUITE(test_shell_saves_and_opens_flights) {
@@ -503,18 +582,22 @@ TEST_SUITE(test_shell_result_fits) {
 	auto& world = test.world;
 	shell_begin(world);
 	test.act("Fly now");
-	world.flight_result = {.outcome = FlightOutcome::FAILURE, .reason = "THE BASE STANDS, BUT YOU STOPPED NOBODY AND THEN SOME MORE WORDS", .time = 65};
+	world.flight_result = {.outcome = FlightOutcome::FAILURE, .reason = "THE BASE STANDS, BUT YOU STOPPED NOBODY AND THEN SOME MORE WORDS", .time = 65,
+		.record = "score intercept TEST_FIELD"};
+	record_offer(world, world.flight_result.record, 700);
 	aircraft_damage(world, 0, 1e6f, DamageCause::GROUND, {});
 	test.escape();
 	test.escape();
 	mu_test(test.screen() == ShellScreen::RESULT);
 	test.act("Replay");
 	world.shell.error = "There is no recording of this flight";
+	world.landing.text = "far too hard, 1234 ft/min, 3 bounces, not on a runway";
 	for (const auto size : {glm::ivec2{1080, 720}, {800, 600}, {1920, 1080}, {640, 480}}) {
 		world.headless_size = size;
 		for (int i = 0; i < 3; i++) {
 			test.frame();
 		}
+		mu_test(test.widget("Score")->value == "0, your best 700" && test.widget("Landing"));
 		mu_test(test.widget("Reason") && !test.widget("Save flight")->enabled); // of a wreck
 		for (const auto* window : GImGui->Windows) {
 			mu_test(!window->Active || window->ScrollMax.y == 0);
@@ -673,8 +756,7 @@ TEST_SUITE(test_shell_result_opens_by_itself) {
 	mu_test(test.widget("Result")->value == "SUCCESS");
 	mu_test(test.widget("Reason")->value == "ALL GOALS");
 	mu_test(test.widget("Time")->value == "1:05");
-	mu_test(test.widget("Air kills")->value == "2");
-	mu_test(test.widget("Ground kills")->value == "1");
+	mu_test(test.widget("Kills")->value == "2 in the air, 1 on the ground");
 	mu_test(test.widget("Score")->value == "300");
 
 	mu_test(test.act("Go on flying").empty());

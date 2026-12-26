@@ -20,6 +20,8 @@
 #include "aircraft.h"
 #include "effects.h"
 #include "flight_result.h"
+#include "records.h"
+#include "landing.h"
 #include "instruments.h"
 #include "mission.h"
 #include "replay.h"
@@ -310,6 +312,8 @@ struct World {
 	Vehicle vehicle; // that the user drives in place of an aircraft
 	Replay replay; // the recording of this flight, and how it is shown again
 	FlightResult flight_result;
+	Records records; // of all flights
+	Landing landing; // of the player
 
 	mu::Vec<Collision> collisions; // of the last simulation step
 	Effects effects;

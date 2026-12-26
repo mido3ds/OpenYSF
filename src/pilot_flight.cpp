@@ -65,7 +65,7 @@ void pilot_steer(Aircraft& self, const FlightState& state, const glm::vec3& acce
 	const float dynamic = 0.5f * state.air_density * state.airspeed * state.airspeed * self.wing_area;
 	const float lift_at_0 = dynamic * aircraft_calc_lift_coeff(self, 0);
 	const float lift_by_degree = dynamic * aircraft_calc_lift_coeff(self, 1) - lift_at_0 + glm::radians(1.0f) * self.forces.thrust;
-	const float aoa_max = maneuver.pitch_input_max;
+	const float aoa_max = aircraft_aoa_max(self);
 	const float aoa_min = aircraft_stick_aoa(self, -1);
 	float stick_back = 0;
 	if (lift_by_degree > 0 && aoa_max > 0) {

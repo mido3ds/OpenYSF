@@ -152,9 +152,9 @@ static float _stick_on_ground(const Aircraft& self, const FlightState& state, fl
 	if (self.is_realistic) {
 		constexpr float NOSE_DOWN = -5; // degrees
 		const auto& wheels = self.landing_gear.wheels;
-		aoa = wheels[2].z > wheels[0].z ? NOSE_DOWN : clamp(aircraft_level_aoa(self, state.air_density, share - 1), 0.0f, self.maneuver.pitch_input_max);
+		aoa = wheels[2].z > wheels[0].z ? NOSE_DOWN : clamp(aircraft_level_aoa(self, state.air_density, share - 1), 0.0f, aircraft_aoa_max(self));
 	}
-	return clamp(-aoa / std::max(self.maneuver.pitch_input_max, 1.0f) - self.controls.trim, -1.0f, 1.0f);
+	return clamp(-aoa / std::max(aircraft_aoa_max(self), 1.0f) - self.controls.trim, -1.0f, 1.0f);
 }
 
 // turn the wheels so that it rolls through the target, by a part of a circle
@@ -490,7 +490,7 @@ static void _take_off(World& world, int index, const FlightState& state) {
 			controls.rudder = clamp(-self.forces.propeller_pull, -1.0f, 1.0f);
 			// what is enough in the air doesn't lift a nose that points down on its wheels
 			constexpr float NOSE_UP = 10; // degrees, no tail touches the ground there
-			controls.elevator = std::min(controls.elevator, clamp(-NOSE_UP / std::max(self.maneuver.pitch_input_max, NOSE_UP) - controls.trim, -1.0f, 1.0f));
+			controls.elevator = std::min(controls.elevator, clamp(-NOSE_UP / std::max(aircraft_aoa_max(self), NOSE_UP) - controls.trim, -1.0f, 1.0f));
 		}
 		return;
 	}

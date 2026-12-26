@@ -92,6 +92,7 @@ static void _draw_pause(World& world) {
 	if (ui_button(self.ui, "Refuel and reload", hook_supply(world).why_not.empty())) {
 		shell_open(world, ShellScreen::SUPPLY);
 	}
+	_button_to(world, "Map", ShellScreen::MAP);
 	_button_to_save(world);
 #ifndef __EMSCRIPTEN__
 	_button_to(world, "Players", ShellScreen::PLAYERS);
@@ -119,14 +120,21 @@ static void _draw_result(World& world) {
 	const int aircraft_kills = judged || !player ? result.kills.aircraft : player->weapons.kills.aircraft;
 	const int ground_kills = judged || !player ? result.kills.ground_objs : player->weapons.kills.ground_objs;
 	const int seconds = judged ? result.time : world.sim.time - self.begin_time;
-	ui_label(ui, "Time", mu::str_tmpf("{}:{:02}", seconds / 60, seconds % 60));
-	ui_label(ui, "Air kills", mu::str_tmpf("{}", aircraft_kills));
-	ui_label(ui, "Ground kills", mu::str_tmpf("{}", ground_kills));
+	// in the same row, or it's too much for a small window
+	const auto best = record_text(world, result.record);
+	const bool is_race = result.record.starts_with("lap ");
+	ui_label(ui, "Time", mu::str_tmpf("{}:{:02}{}{}", seconds / 60, seconds % 60, is_race && !best.empty() ? ", your best lap " : "", is_race ? best : ""));
+	ui_label(ui, "Kills", mu::str_tmpf("{} in the air, {} on the ground", aircraft_kills, ground_kills));
 	if (judged) {
-		ui_label(ui, "Score", mu::str_tmpf("{}", result.score));
+		ui_label(ui, "Score", is_race || best.empty() ? mu::str_tmpf("{}", result.score)
+			: best == mu::str_tmpf("{}", result.score) ? mu::str_tmpf("{}, your best", best) : mu::str_tmpf("{}, your best {}", result.score, best));
+	}
+	if (!world.landing.text.empty()) {
+		ui_label(ui, "Landing", world.landing.text);
 	}
 	if (player) {
-		ui_label(ui, "Aircraft", player->damage.destroyed ? mu::str_tmpf("lost: {}", damage_cause_name(player->damage.cause)) : "in one piece");
+		ui_label(ui, "Aircraft", player->damage.destroyed ? mu::str_tmpf("lost: {}", damage_cause_name(player->damage.cause))
+			: player->damage.broken ? mu::str_tmpf("damaged: {}", damage_parts_text(player->damage)) : "in one piece");
 	}
 	ui_gap(ui);
 	_button_for(self, "Main menu", ShellRequest::MAIN_MENU);
@@ -334,6 +342,7 @@ static const ScreenInfo SCREENS[] = {
 	{"air-race",          "Air race",              shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"open",              "Open flight",           _draw_open, {0, 0}, LEFT, true},
 	{"save",              "Save flight",           _draw_save, {0, 0}, LEFT, true},
+	{"map",               "Map",                   shell_draw_map, {0, 0}, {0.7f, 1}, true},
 	{"options",           "Options",               shell_draw_options, {0, 0}, LEFT, true},
 	{"controls",          "Keys and joysticks",    shell_draw_controls, {0, 0}, LEFT, true},
 	{"network",           "Network play",          _draw_network, {0, 0}, LEFT, true},
@@ -431,6 +440,14 @@ static void _prepare(World& world, ShellScreen screen) {
 	case ShellScreen::OPTIONS:
 		quick_settings_end(world);
 		break;
+	case ShellScreen::MAP:
+		if (const auto it = world.scenery_templates.find(self.setup.scenery); !self.in_flight && it != world.scenery_templates.end()
+			&& it->first != world.scenery.scenery_template.name) {
+			world.scenery.scenery_template = it->second; // what flies beside the menu does it there from now on
+			world.scenery.should_be_loaded = true;
+			self.demo_is_there = false;
+		}
+		break;
 	default: break;
 	}
 	if (was_race && self.setup.mode != FlightMode::RACE) { // its field has little for the others
@@ -457,7 +474,12 @@ void shell_open(World& world, ShellScreen screen) {
 		world.network.chat.is_open = false; // it would take the keys
 	}
 	input_release_all(world);
-	if (!_is_root(screen) && !_is_root(self.screen)) {
+	const auto map_of = std::exchange(self.map_of, ShellScreen::NONE);
+	if (screen == ShellScreen::MAP && (self.screen == ShellScreen::NEW_FLIGHT || self.screen == ShellScreen::AIR_COMBAT)) {
+		self.map_of = self.screen;
+	} else if (map_of != ShellScreen::NONE && screen == map_of) {
+		// came_from is still the one of that screen
+	} else if (!_is_root(screen) && !_is_root(self.screen)) {
 		self.came_from = self.in_flight ? ShellScreen::PAUSE : ShellScreen::MAIN;
 	} else if (_is_root(self.screen)) {
 		self.came_from = self.screen;
@@ -493,7 +515,7 @@ void shell_back(World& world) {
 			hook_flight_end(world);
 		}
 		const auto error = self.screen == ShellScreen::OPTIONS ? config_save(world) : mu::Str();
-		shell_open(world, self.came_from);
+		shell_open(world, self.map_of != ShellScreen::NONE ? self.map_of : self.came_from);
 		if (!error.empty()) {
 			mu::log_error("{}", error);
 			self.error = error;

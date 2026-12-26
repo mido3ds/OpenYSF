@@ -739,9 +739,7 @@ void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {
 	self.deck_velocity = {};
 	self.carrier_pull = {};
 	self.has_start = true;
-	self.damage.taken = 0;
-	self.damage.destroyed = false;
-	self.damage.cause = DamageCause::NONE;
+	self.damage = {.strength = self.damage.strength};
 	self.crash.wreck = Wreck::FLIES;
 
 	self.translation = start_info.position;
@@ -812,6 +810,7 @@ namespace sys {
 				if (goes_on) {
 					self.damage.taken = damage.taken;
 					self.damage.destroyed = damage.destroyed;
+					self.damage.broken = self.is_realistic ? damage.broken : 0;
 					self.damage.cause = damage.cause;
 					self.crash.wreck = wreck;
 					self.pilot.fuel_capacity = 0; // he reads the numbers again
