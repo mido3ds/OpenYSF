@@ -319,6 +319,64 @@ TEST_SUITE(test_weapons_missile_loses_target) {
 	}
 }
 
+// The ridge of the airfield is 600 m high at x=16000.
+TEST_SUITE(test_weapons_see_no_target_behind_a_hill) {
+	World world {};
+	weapons_world_init(world);
+	world.scenery.scenery_template.fld = fixture_path("pilots/airfield.fld");
+	world.scenery.should_be_loaded = true;
+	sim_load(world);
+	world.aircrafts.clear();
+	world.ground_objs.clear();
+	const auto above = [&world](float x, float height) { return glm::vec3{x, scenery_surface_at(world.scenery, x, 0).y - height, 0}; };
+	mu_test(above(16000, 0).y < -590);
+
+	mu_test(scenery_hides(world.scenery, above(14500, 50), above(17500, 50)) && scenery_hides(world.scenery, above(17500, 50), above(14500, 50)));
+	mu_test(!scenery_hides(world.scenery, above(14500, 50), above(17500, 600)));
+	mu_test(!scenery_hides(world.scenery, above(14500, 0), above(15800, 100))); // up the slope
+	mu_test(!scenery_hides(world.scenery, {0, 0, 0}, {11000, 0, 0}));         // on flat land
+	mu_test(!scenery_hides(world.scenery, {0, -10, 0}, {0, -10, 0}));
+	mu_test(!scenery_hides(world.scenery, {0, 0, 0}, {1e12f, 0, NAN}) && !scenery_hides(world.scenery, {0, 0, 0}, {1e12f, 0, 0})); // and ends
+
+	weapons_add(world, "fighter.dat", above(14500, 50), 0, 100, 90);
+	weapons_add(world, "fighter.dat", above(17500, 50), 1, 100, 90);
+	weapons_add(world, "fighter.dat", above(17500, 600), 2, 100, 90);
+	aircraft_select_weapon(world.aircrafts[0], AIM9);
+	const auto locked = [&] {
+		sys::weapons_update(world);
+		return world_find_aircraft(world, world.aircrafts[0].weapons.locked_target);
+	};
+	mu_test(locked() == 2); // although the other one is nearer to the nose
+	const auto above_ridge = world.aircrafts[2].translation;
+	world.aircrafts[2].translation = above(17500, 80);
+	mu_test(locked() == -1);
+
+	// it's lost when the target dives behind the ridge
+	world.aircrafts[2].translation = above_ridge;
+	mu_test(locked() == 2 && aircraft_fire_weapon(world, 0, AIM9));
+	weapons_run(world, 0.5f);
+	mu_test(world.projectiles[0].target == world.aircrafts[2].id);
+	world.aircrafts[2].translation.y = above(17500, 80).y;
+	weapons_run(world, 0.1f);
+	mu_test(world.projectiles[0].target == 0);
+
+	// and gunners don't shoot at the mountain
+	world.aircrafts.pop_back();
+	world.aircrafts.pop_back();
+	weapons_add(world, "fighter.dat", above(16700, 60), 1, 0);
+	auto& aaa = weapons_add_ground(world, "aaa.dat", above(15000, 0));
+	const float range = aaa.turrets[0].weapon.range;
+	mu_test(glm::distance(aaa.translation, world.aircrafts[1].translation) < range);
+	const auto is_aiming = [&] {
+		weapons_run(world, 1.1f); // they look once a second
+		return aaa.turrets[0].weapon.target == world.aircrafts[1].id;
+	};
+	aaa.spawn.iff = 0;
+	mu_test(!is_aiming());
+	world.aircrafts[1].translation = above(16700, 600);
+	mu_test(is_aiming());
+}
+
 // 90 degrees each second at 1000 m/s is a circle of 650 m
 TEST_SUITE(test_weapons_missile_turn_limit) {
 	World world {};

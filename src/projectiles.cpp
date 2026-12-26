@@ -35,7 +35,7 @@ static void _turn_to(Projectile& self, const glm::vec3& direction, float angle_m
 	}
 }
 
-static bool _sees(const Projectile& self, const glm::vec3& position) {
+static bool _is_in_view(const Projectile& self, const glm::vec3& position) {
 	const auto way = position - self.position;
 	return glm::dot(self.orientation * glm::vec3{0, 0, 1}, way) >= std::cos(self.seeker_angle) * glm::length(way);
 }
@@ -53,7 +53,7 @@ static void _seeker_update(const World& world, Projectile& self) {
 		float distance = std::min(FLARE_DISTANCE, exists ? glm::distance(self.position, position) : INFINITY);
 		ObjectId flare = 0;
 		for (const auto& other : world.projectiles) {
-			if (other.kind == WeaponKind::FLR && self.target != 0 && _sees(self, other.position)) {
+			if (other.kind == WeaponKind::FLR && self.target != 0 && _is_in_view(self, other.position)) {
 				if (const float d = glm::distance(self.position, other.position); d < distance) {
 					distance = d;
 					flare = other.id;
@@ -66,7 +66,7 @@ static void _seeker_update(const World& world, Projectile& self) {
 		}
 	}
 
-	const bool sees_it = exists && self.target == self.wanted && _sees(self, position);
+	const bool sees_it = exists && self.target == self.wanted && _is_in_view(self, position) && !scenery_hides(world.scenery, self.position, position);
 	const auto shooter_sees_it = [&] {
 		const int shooter = world_find_aircraft(world, self.shooter);
 		return shooter != -1 && world.aircrafts[shooter].weapons.locked_target == self.wanted;

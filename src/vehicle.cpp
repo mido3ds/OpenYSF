@@ -209,7 +209,7 @@ static ObjectId _find_target(const World& world, const GroundObj& self, const Tu
 	const auto look_at = [&](ObjectId id, int iff, const glm::vec3& pos) {
 		const auto way = pos - self.translation;
 		const float near = glm::dot(normalize_or_zero(way), aim);
-		if (iff != self.spawn.iff && near > best && glm::length(way) < turret.weapon.range) {
+		if (iff != self.spawn.iff && near > best && glm::length(way) < turret.weapon.range && !scenery_hides(world.scenery, self.translation, pos)) {
 			best = near;
 			found = id;
 		}

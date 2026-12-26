@@ -1,3 +1,6 @@
+#include <filesystem>
+#include <fstream>
+
 #include "tests/fixtures.h"
 #include "tests/test.h"
 
@@ -402,6 +405,45 @@ TEST_SUITE(test_canvas_coarse_models) {
 	mu_test(world.aircrafts[1].coarse_model.meshes.empty());
 	mu_test(world.ground_objs[0].coarse_model.meshes.empty());
 	mu_test(count(1000) == (std::pair<size_t, size_t> { 2, 1 }));
+	world.text_overlay_list.clear();
+}
+
+// Hills with a tunnel are ground objects of the files, with big faces in the brightest green, and so are trees.
+TEST_SUITE(test_canvas_green_ground_objects) {
+	const auto dir = std::filesystem::temp_directory_path() / mu::str_tmpf("openysf-test-canvas-{}", test_unique_number()).c_str();
+	std::filesystem::create_directories(dir);
+	const auto write = [&](const char* name, int width, const char* color) {
+		std::ofstream(dir / name) << fmt::format("SURF\nV 0 0 0\nV {0} 0 0\nV {0} 0 {0}\nV 0 0 {0}\nF\nC {1}\nN 0 0 0 0 1 0\nV 0 1 2 3\nE\nE\n", width, color);
+		return mu::Str((dir / name).string());
+	};
+	World world {};
+	fixture_world_init(world);
+	auto& ground_obj_template = world.ground_obj_templates["TEST_TANK"];
+	std::ofstream(dir / "none.dat") << "IDENTIFY NONE\n";
+	std::ofstream(dir / "tree.dat") << "IDENTIFY TREE\nGAMEOBJE FALSE\n";
+	ground_obj_template.dat = (dir / "none.dat").string();
+	sim_load(world);
+	_world_init(world);
+
+	const auto color = [&](const mu::Str& model, const char* dat, bool is_land) {
+		auto& self = world.ground_objs[0];
+		self.ground_obj_template.main = model;
+		self.ground_obj_template.dat = (dir / dat).string();
+		self.should_be_loaded = true;
+		sim_load(world);
+		self.translation = {0, 0, 300};
+		world.canvas.meshes.list_regular.clear();
+		world.canvas.meshes.list_land.clear();
+		sys::ground_objs_prepare_render(world);
+		mu_test(world.canvas.meshes.list_land.size() == is_land);
+		mu_test(world.canvas.meshes.list_regular.size() == !is_land);
+		return self.model.meshes[0].faces[0].color;
+	};
+	color(write("hill.srf", 200, "0 128 0"), "none.dat", true);
+	color(write("hut.srf", 20, "0 128 0"), "none.dat", false);
+	color(write("hall.srf", 200, "128 128 128"), "none.dat", false);
+	mu_test(color(write("wood.srf", 200, "0 255 0"), "tree.dat", false).g < 0.5f);
+	std::filesystem::remove_all(dir);
 	world.text_overlay_list.clear();
 }
 

@@ -86,7 +86,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/replay_file.cpp` | `replay_save`, `replay_open`: `.replay` files, a format of our own |
 | `src/network.{h,cpp}` | Multiplayer: the interface for all others, options, chat, names on the picture. Read `docs/network.md` first |
 | `src/net_server.cpp`, `src/net_client.cpp`, `src/net_world.cpp` | Both sides, and what is between messages and the world |
-| `src/net_codec.{h,cpp}`, `src/net_channel.{h,cpp}`, `src/net_socket.{h,cpp}` | Messages as bytes, reliable messages, UDP sockets |
+| `src/net_codec.{h,cpp}`, `src/net_channel.{h,cpp}`, `src/net_socket.{h,cpp}` | Messages as bytes, reliable messages, UDP sockets, or in a browser the WebSocket of `page.js` |
 | `src/net_launch.{h,cpp}` | `--host`, `--join`, `--dedicated` |
 | `src/weapons.{h,cpp}` | What each weapon is like (`weapon_spec`), lock on, aim, fire, the keys |
 | `src/loadout.cpp` | What aircraft and ground objects carry: `HRDPOINT`, `LOADWEPN`, `INIT*`, turrets, `AAA`, `SAM` and cannons |
@@ -111,7 +111,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/gpu_webgl.cpp` | `gpu.h` by WebGL 2, in place of `gpu.cpp` in a browser build |
 | `src/web.{h,cpp}` | Between the game and the page: begins it when all shaders are ready, and what `page.js` and `touch.js` call |
 | `src/web/` | The page: `page.js` loads the game, saves, full screen, `?control` and `?fps`, `touch.js` the controls on a touch screen and the keyboard of a phone |
-| `tools/web_serve.py` | Serves the page to phones in the same network, packed as far as the browser can read it |
+| `tools/web_serve.py` | Serves the page to phones in the same network, packed as far as the browser can read it. With `--game` it begins a dedicated server, and passes on packets between it and the pages |
 | `tools/web_compress.js` | Packs the files of the page by Brotli and gzip, a step of the build |
 | `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
 | `src/memory.h` | `memory_reset_tmp()` and `arena_reset()`, which free, see Contracts |
@@ -217,7 +217,7 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 - `mu_assert()` does nothing in a Release build, but it does in tests.
 - `ctest --test-dir build-web -j3` runs the suites that a browser build can have: most in node, those with pictures (`tests/web_run.py`) and some e2e files in a hidden Chrome.
   `OPENYSF_WEB=$PWD/build-web/bin/Release/open-ysf.html python3 tests/e2e/test_rendering.py` runs an e2e file there, by `tests/e2e/web_game.py`. With `OPENYSF_DEPTH=slow` it
-  draws as browsers without `EXT_clip_control`. `test_web.py` has what only a page has: touch, saves, full screen, lost graphics.
+  draws as browsers without `EXT_clip_control`. `test_web.py` has what only a page has: touch, saves, full screen, lost graphics, others to fly with. `test_web_serve.py` needs neither a browser nor a game.
   A page has `realism/` in it (`--embed-file` in CMakeLists.txt), and `?realistic=0` is `--realistic 0` for tests.
 - Hidden Chrome refuses full screen and has no real fingers, so tests of these replace what the browser does. Try both on a phone after a change.
 - Never commit an original file, or a part or a screenshot of one.
@@ -366,8 +366,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   a screen have the same label. It changes `Shell::setup` or the settings at once, but what loads or ends a flight it puts to
   `Shell::request`, and `shell_update()` does that between two frames. Screens have no rules, they ask by `shell_hooks.h`.
   `Shell::error` stays on the screen until the next request or another screen.
-- **Map** (`ui_map()`): a `UiMap` is what is seen from above, all places in the world, and the widget only draws it and finds the mark that was tapped. `shell_map.cpp` asks `scenery_surface_at` for each cell, 2000 in a frame. One list of ImGui may have no more than
-  65536 corners in a browser. It shows others only when `radar_sees()` them. Scripts tap by `menu set Map "<x> <y>"`, from 0 0 in the north west to 1 1.
+- **Map** (`src/shell_map.cpp`) is a screen too. Its land is made by `scenery_surface_at()`, for some milliseconds in each frame and coarse at first, so it shows what the simulation knows and needs no GPU. All else are lines and letters above it.
+  It shows others only when `radar_sees()` them, and no starts of enemies. One picks a start by a click, and by the next click another one at the same place (`map_start_at()`). Scripts and keys use "Start position" above it.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
   one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. One that is about what the user sees, like `buffet_shake`, is his own in a network game too and doesn't
   belong into `NetEnvironment`. Nothing is ever written to the assets directory. What
@@ -383,6 +383,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Ground**: `scenery_surface_at(scenery, x, z)` gives height, normal, area (land or water) and region (runway,
   taxiway or airport). Nothing else may assume a flat ground at y=0. Aircraft use `world_surface_at(world, pos)`, which adds the
   decks of ships, bridges and islands (`CARRIER` in the `.dat`).
+  `scenery_hides(scenery, from, to)` tells if ground is between two places. Whoever aims or seeks asks it: locks, missiles, gunners and `World::vehicle`. The radar doesn't, it's a map of all that flies.
 - **Mountains** are finer than in the file: `terrain_height()` of `src/shaders/terrain.h` is the only place that knows their shape, C++ and
   GLSL both compile it. Heights at the corners of a cell stay as in the file. Cells that are flat, small (`TERRAIN_CELL_MIN`), have a
   hole, or that something of the scenery stands on (`_collect_kept`) stay as in the file at all. Missions don't count for that, because
@@ -399,16 +400,18 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `sys::nature_update` clears the place of each new ground object and its path, `aircrafts_park` the way ahead of an aircraft. Anything else that needs room calls `nature_clear()`,
   and the network tells all others, so nobody hits a tree that somebody else doesn't see.
   `growth_at()` of `src/shaders/nature.h` is the only place that knows where forests and fields are, C++ and GLSL both compile it.
+  What has to be open around airports, runways and starts is made by `_open_land_add()` of `src/land_map.cpp`, with bent edges, so no forest ends in a straight line.
 - **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
   flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example
   grass that lies on a runway, is still a picture on top, unless it's so big that it's rather the land around it (`built_max` in `land_map_make()`). A color is water by `is_water()` of `terrain.h`.
-- **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. `Face::is_glass` is guessed
+- **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. A ground object that is
+  a big green shape (`GroundObj::is_hill`) is drawn as land, and one that is a tree gets the color of our trees. `Face::is_glass` is guessed
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
   moon, whatever `GNDSPECULAR` and `SPEC` of the file say. It's in the picture before all else and has no depth, so what is below its surface is drawn over
   it, as faint as `seen_through_water()` of `meshes.frag` says. Whoever draws such a thing gives `canvas_add_mesh()` its `water_y`, only wrecks do.
 - **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
-  sand, rock and snow. Pictures of files, and what `Primitive2D::is_land` is false for (roads, runways, paint), stay as they are.
+  sand, rock and snow. Pictures of files, and what `Primitive2D::is_land` or `TerrMesh::is_land` is false for (roads, runways, paint, buildings made of small cells), stay as they are.
   Its patterns repeat after a power of two of metres up to 16384, else they jump when `Frame::tile_origin` does.
 - **Pictures**: `Picture2D`s lie flat on the ground, or on a terrain of the same height. They cover each other in the order of
   the file, and have no depth of their own, see `_pictures_prepare_render` before moving them.
@@ -510,7 +513,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **WebGL**: `gpu.h` means the same in both files: the first row of a picture is the upper one, depth goes from 0 to 1. `tools/shaders` changes the GLSL for that. Nothing in a frame may ask
   WebGL for something (`getParameter`, `getError`), the page stands still until the GPU has caught up, and sound cracks. All corners of a triangle have the same `flat` values, and
   the first corner gives them. Shaders that belong together are in `PROGRAMS` of `web.cpp`, else the first picture with them comes late and a test fails.
-- **Page**: the browser calls the game for each picture, so nothing may wait or loop until something happens. There are no threads, sockets or `--dedicated`. `game_free()` never runs, so what has to be
+- **Page**: the browser calls the game for each picture, so nothing may wait or loop until something happens. There are no threads and no `--dedicated`. A page only joins the server that it's from (`CAN_HOST` in `src/shell.cpp`), see `docs/network.md`. `game_free()` never runs, so what has to be
   kept is saved before, by `web_hidden()` too. `/config` is what the browser keeps, all other files are only in memory.
   Two pages may be open at once: `saves_load()` only deletes what this one has seen.
   "Download" and "Upload" of the screen "Open flight" (`web_file_download()`, `web_file_upload()`) are the only way for a file out of the browser and into it. An upload never replaces a file.
@@ -1062,10 +1065,11 @@ src/gpu.h:
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
 - Which part a hit breaks, how much is left of it, and which landing is called soft or hard is guessed. Nothing repairs a part but a new aircraft, and broken ones look like before.
 - How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
-- Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out, and missiles see through
-  mountains.
+- Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out. Houses, trees and
+  clouds hide nobody from a missile, only the ground does.
 - Pilots don't see ground objects in their way when they taxi. How careful those of helicopters are (climb, speeds, 60 m above the ground) is guessed. With realistic flight off their B-29, G4M and
   LANCASTER roll for 48, 48 and 36 seconds until they take off, and a full B-29 stays parked where the runway is too short for it. With it on it's 35, 48 and 18 seconds, and all take off from 3 km.
+- Who plays by a page is known to the server only by the name that he chose. All pages have the same address there.
 - Multiplayer is only tested on one computer and with simulated loss and latency, and the Winsock part of `src/net_socket.cpp` was never compiled.
   What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.

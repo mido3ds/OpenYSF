@@ -93,7 +93,11 @@ SupplyOffer hook_supply(const World& world) {
 
 NetworkForm hook_network_form() {
 	const auto options = net_options_from_cfg(assets_path("config/network.cfg"));
+#ifdef __EMSCRIPTEN__
+	return {.user_name = options.name, .host = "page"}; // whatever it is, a page has only one server
+#else
 	return {.user_name = options.name, .host = options.host, .port = options.port};
+#endif
 }
 
 static NetOptions _options(const NetworkForm& form) {

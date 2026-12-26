@@ -5,7 +5,7 @@
 
 #include <mu/utils.h>
 
-// UDP sockets of POSIX and Winsock that never block.
+// UDP sockets of POSIX and Winsock that never block. In a browser a WebSocket to the server of the page takes their place.
 // shortcut: IPv4 only, add AF_INET6 when somebody can't play without it
 
 struct NetAddress {

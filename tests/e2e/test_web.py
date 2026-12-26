@@ -451,7 +451,7 @@ class TestPage(unittest.TestCase):
         self.assertIn("the mouse is free", game.log())
 
     def test_menus(self):
-        not_here = {"Network play", "Players", "Exit", "Remember the window", "Limit the frame rate", "Frames in a second"}
+        not_here = {"Players", "Exit", "Remember the window", "Limit the frame rate", "Frames in a second"}
         with harness.fixture_game() as game:
             seen = set()
             game.command("spawn", "TEST_PLANE")
@@ -461,7 +461,7 @@ class TestPage(unittest.TestCase):
                 seen |= set(widgets(game))
             for tab in ("Screen", "Graphics"):
                 seen |= set(self.options(game, tab))
-            self.assertTrue({"Fly now", "Resume", "Full screen", "Resolution"} <= seen)
+            self.assertTrue({"Fly now", "Network play", "Resume", "Full screen", "Resolution"} <= seen)
             self.assertFalse(not_here & seen)
 
 
@@ -829,6 +829,70 @@ class TestTouch(unittest.TestCase):
         self.game.script("document.querySelector('#keyboard').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), 0")
         self.wait()
         self.assertFalse(self.game.script("document.activeElement === document.querySelector('#keyboard')"))
+
+    @unittest.skipUnless(os.path.exists(harness.EXE), "no game of the desktop to play with")
+    def test_flies_and_chats_with_others(self):
+        flight = web_serve.Handler.flight = web_serve.Flight(harness.EXE, ["--assets", harness.FIXTURES, "--scenery", "TEST_FIELD_TURNED"])
+        self.addCleanup(flight.end)
+        self.addCleanup(setattr, web_serve.Handler, "flight", None)
+        self.begin("TEST_PLANE")
+        net = lambda game: game.command("net", "status")["network"]
+        self.assertFalse(self.game.script("(tap('#more_button'), is_seen('#chat'))"), "there is nobody to write to")
+        self.game.command("menu", "open", "network")
+        labels = [widget["label"] for widget in self.game.command("menu")["widgets"]]
+        self.assertIn("Join", labels)
+        self.assertFalse({"Host", "Port", "Address of the server", "Field"} & set(labels), labels)
+        self.game.command("menu", "set", "Your name", "Anna")
+        self.game.command("menu", "set", "Aircraft", "TEST_PLANE")
+        self.game.command("menu", "press", "Join")
+
+        other = harness.Game(assets=harness.FIXTURES, size=(320, 240))
+        self.addCleanup(other.close)
+        games = [self.game, other]
+
+        def wait(done):
+            for _ in range(300):  # the server goes on by its own clock
+                if done():
+                    return
+                for game in games:
+                    game.step(2)
+                time.sleep(1 / 30)
+            self.fail([net(game) for game in games] + [self.game.command("menu")])
+
+        wait(lambda: net(self.game)["role"] == "client" and net(self.game)["players"])
+        other.command("net", "join", f"127.0.0.1:{flight._port}", "name=Bob")
+        wait(lambda: all(len(game.state()["aircraft"]) == 2 for game in games))
+        self.assertEqual({player["name"] for player in net(other)["players"]} - {"Server"}, {"Anna", "Bob"})
+        self.assertEqual(self.game.state()["scenery"]["name"], "TEST_FIELD_TURNED")
+
+        # both see each other fly
+        for game, x in zip(games, (0, 300)):
+            game.set("aircraft.0.position", x, -800, 0)
+            game.set("aircraft.0.velocity", 0, 0, 80)
+        seen = lambda game: next(aircraft["position"] for aircraft in game.state()["aircraft"] if aircraft["is_remote"])
+        wait(lambda: seen(self.game)[1] < -500 and abs(seen(self.game)[0] - 300) < 100)
+        wait(lambda: seen(other)[1] < -500 and abs(seen(other)[0]) < 100)
+
+        # by the keyboard of the phone
+        self.wait()
+        self.do("is_seen('#more') || tap('#more_button')")
+        self.assertTrue(self.game.script("is_seen('#chat')"))
+        self.do("tap('#chat')")
+        self.wait()
+        self.do("finger('down', '#canvas'), finger('up', '#canvas')")
+        self.assertTrue(self.game.script("document.activeElement === document.querySelector('#keyboard')"))
+        for code in ("field.value += 'hello bop'", "field.value = field.value.slice(0, -1) + 'b'"):
+            self.do(f"(() => {{ const field = document.querySelector('#keyboard'); {code}; field.dispatchEvent(new InputEvent('input')); }})()")
+        self.assertEqual(net(self.game)["chat_line"], "hello bob")
+        self.do("document.querySelector('#keyboard').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))")
+        wait(lambda: "Anna: hello bob" in net(other)["chat"])
+        other.command("net", "chat", "hello Anna")
+        wait(lambda: "Bob: hello Anna" in net(self.game)["chat"])
+
+        self.game.command("net", "leave")
+        wait(lambda: len(other.state()["aircraft"]) == 1)
+        self.wait()
+        self.assertFalse(self.game.script("is_seen('#chat')"))
 
 
 if __name__ == "__main__":

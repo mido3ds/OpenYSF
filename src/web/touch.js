@@ -72,7 +72,7 @@ for (const one of root.querySelectorAll("[data-function]")) {
 	const name = one.dataset.function;
 	button_follow(one, () => button(name, true), () => {
 		button(name, false);
-		if (name.startsWith("OPEN")) {
+		if (name.startsWith("OPEN") || name === "INFLTMESSAGE") {
 			shows_more = false;
 		}
 	});
@@ -178,6 +178,7 @@ function update() {
 	};
 	show("more", shows_more && flies);
 	show("more_button", flies);
+	show("chat", state.plays);
 	show("stick", flies);
 	show("throttle", flies);
 	show("buttons", flies && !shows_more && !has_numbers);

@@ -308,79 +308,121 @@ TEST_SUITE(test_shell_begins_game_modes) {
 TEST_SUITE(test_shell_map) {
 	ShellTest test;
 	auto& world = test.world;
-	_add_base(world);
-	auto& map = world.shell.map;
-	auto& start = world.shell.setup.player.start;
-	// as a finger on that place of the world would do it
-	const auto tap = [&](glm::vec2 at) {
-		const auto part = (glm::vec2{at.x - map.center.x, map.center.y - at.y} / map.metres + glm::vec2(map.cells) / 2.0f) / glm::vec2(map.cells);
-		return test.act("Map", mu::str_format("{} {}", part.x, part.y));
+	auto& shell = world.shell;
+	const auto& map = shell.map;
+	auto& io = ImGui::GetIO();
+	world.scenery.start_infos.push_back({.name = "WEST", .position = {-5000, 0, 1000}});
+	world.scenery.start_infos.push_back({.name = "EAST", .position = {5000, 0, -1000}});
+	world.scenery.start_infos.push_back({.name = "ABOVE_EAST", .position = {5000, -900, -1000}});
+	world.scenery.start_infos.push_back({.name = "ENEMY", .position = {5000, 0, -1000}, .iff = 1});
+	const auto at_east = [&](float radius, mu::StrView chosen) { return map_start_at(world.scenery.start_infos, {4900, -900}, radius, chosen); };
+	mu_test(at_east(200, "")->name == "EAST" && at_east(200, "WEST")->name == "EAST");
+	mu_test(at_east(200, "EAST")->name == "ABOVE_EAST" && at_east(200, "ABOVE_EAST")->name == "EAST"); // one after the other, but never the enemy's
+	mu_test(at_east(100, "") == nullptr);
+	mu_test(map_start_at({}, {0, 0}, INFINITY, "") == nullptr);
+
+	const auto point = [&](glm::vec2 pos) { // of the window
+		const auto from_middle = (pos - map.center) / map.scale;
+		return map.corner + map.seen / map.scale / 2.0f + glm::vec2{from_middle.x, -from_middle.y};
 	};
-	const auto count = [&](auto is_counted) { return std::count_if(map.marks.begin(), map.marks.end(), is_counted); };
-
-	shell_begin(world);
-	test.frame();
-	test.act("Create new flight");
-	test.act("Air combat");
-	test.frame();
-	mu_test(test.act("Field", "TEST_ISLAND").empty());
-	mu_test(world.scenery.scenery_template.name == "TEST_FIELD"); // that is what one sees behind the menu
-	mu_test(test.act("Choose it on a map").empty());
-	mu_test(test.screen() == ShellScreen::MAP);
-	for (int i = 0; i < 60; i++) {
-		sim_load(world);
+	const auto drag = [&](glm::vec2 from, glm::vec2 to) {
+		io.AddMousePosEvent(from.x, from.y);
 		test.frame();
-	}
-	mu_test(world.scenery.scenery_template.name == "TEST_ISLAND");
-	mu_test((int) map.colors.size() == map.cells.x * map.cells.y); // all of it is drawn after a second
-	mu_test(std::set(map.colors.begin(), map.colors.end()).size() >= 2); // land and water
-	mu_test(count([](const auto& mark) { return mark.can_be_chosen; }) == (int) world.scenery.start_infos.size());
-	mu_test(count([](const auto& mark) { return !mark.can_be_chosen && !mark.is_arrow; }) > 0); // runways
-	mu_test(count([](const auto& mark) { return mark.is_arrow; }) == 0); // who flies beside the menu isn't the user
+		io.AddMouseButtonEvent(0, true);
+		test.frame();
+		for (int i = 1; i <= 10; i++) {
+			const auto pos = glm::mix(from, to, i / 10.0f);
+			io.AddMousePosEvent(pos.x, pos.y);
+			test.frame();
+		}
+		io.AddMouseButtonEvent(0, false);
+		test.frame();
+	};
 
-	// two starts are at the same place, one above the other
-	mu_test(tap({0, -1500}).empty() && start == "RUNWAY");
-	mu_test(tap({0, -1500}).empty() && start == "AIR");
-	mu_test(tap({0, -1500}).empty() && start == "RUNWAY");
-	test.frame();
-	mu_test(test.widget("Start position")->value == "RUNWAY");
-	mu_test(tap({-9000, 15}).empty() && start == "CARRIER");
-	mu_test(tap({-9000, -1e6}).empty() && start == "CARRIER"); // nothing is there
-	for (const char* wrong : {"", "1", "RUNWAY", "nan nan", "1e30 -1e30"}) {
-		test.act("Map", wrong);
-		mu_test(start == "CARRIER");
-	}
-	mu_test(!test.act("Map", "RUNWAY").empty());
-
-	// closer, around what is chosen
-	mu_test(test.act("Show", "5 miles").empty());
-	test.frame();
-	mu_test(glm::distance(map.center, {-9000, 15}) < 100);
-	mu_test(std::abs(map.metres * map.cells.y - 5 * NAUTICAL_MILE) < 1);
-
-	// back to where he came from, and from there as before
-	test.escape();
-	mu_test(test.screen() == ShellScreen::AIR_COMBAT && start == "CARRIER");
-	test.escape();
-	mu_test(test.screen() == ShellScreen::MODES);
-
-	// in a flight it shows where he is, and nobody can choose anything
-	test.act("Free flight");
-	test.frame();
-	test.act("Field", "TEST_BASE");
-	test.act("Start position", "RUNWAY");
-	mu_test(test.act("Fly").empty());
-	mu_test(world.camera.aircraft->start.name == "RUNWAY");
-	test.escape();
+	// before a flight: a click on a start chooses it
+	shell_open(world, ShellScreen::MODES);
+	shell_open(world, ShellScreen::NEW_FLIGHT);
 	mu_test(test.act("Map").empty());
 	test.frame();
-	mu_test(count([](const auto& mark) { return mark.is_arrow; }) == 1);
-	const auto me = std::find_if(map.marks.begin(), map.marks.end(), [](const auto& mark) { return mark.is_arrow; });
-	mu_test(glm::distance(me->at, {0, -1500}) < 5 && me->to.y > me->at.y); // to the north
-	mu_test(test.widget("Runway to land on") && !test.widget("Start position"));
-	mu_test(tap({0, -1500}).empty() && world.shell.setup.player.start == "RUNWAY");
+	mu_test(test.screen() == ShellScreen::MAP);
+	for (const auto& start : world.scenery.start_infos) { // all are to be seen
+		const auto away = glm::abs(glm::vec2{start.position.x, start.position.z} - map.center);
+		mu_test(away.x < map.seen.x / 2 && away.y < map.seen.y / 2);
+	}
+	const auto east = point({5000, -1000}), west = point({-5000, 1000});
+	mu_test(east.x > west.x && east.y > west.y); // north is up
+	drag(east, east);
+	mu_test(shell.setup.player.start == "EAST");
+	drag(east, east);
+	mu_test(shell.setup.player.start == "ABOVE_EAST");
+	drag(west, west + glm::vec2{2, -1}); // nobody holds it quite still
+	mu_test(shell.setup.player.start == "WEST");
+
+	// what is below the mouse goes with it, and chooses nothing
+	const auto center = map.center;
+	drag(east, east - glm::vec2{100, 50});
+	mu_test(shell.setup.player.start == "WEST");
+	mu_test(glm::distance(map.center, center + glm::vec2{100, -50} * map.scale) < 1);
+	mu_test(glm::distance(point({5000, -1000}), east - glm::vec2{100, 50}) < 0.1f);
+
+	// the wheel brings it nearer, and it stays there
+	const float scale = map.scale;
+	const auto below = point({5000, -1000});
+	io.AddMousePosEvent(below.x, below.y);
+	io.AddMouseWheelEvent(0, 1);
+	test.frame(); // the mouse, then the wheel
+	test.frame();
+	mu_test(map.scale < scale && glm::distance(point({5000, -1000}), below) < 1); // ImGui rounds the place of the mouse
+	mu_test(test.act("Zoom out").empty());
+	for (int i = 0; i < 100; i++) {
+		mu_test(test.act("Zoom out").empty() && std::isfinite(map.scale) && map.seen.x < 3e6f);
+	}
+	for (int i = 0; i < 100; i++) {
+		mu_test(test.act("Zoom in").empty() && map.scale > 0);
+	}
+
+	// the picture of the land is there after some frames, and as fine as it gets
+	for (int i = 0; i < 10000 && map.step > 0; i++) {
+		test.frame();
+	}
+	mu_test(map.step == 0 && map.shown.pixel > 0 && map.shown.pixel == map.next.pixel);
+
+	mu_test(test.act("Back").empty());
+	mu_test(test.screen() == ShellScreen::NEW_FLIGHT && shell.setup.player.start == "WEST");
 	test.escape();
-	mu_test(test.screen() == ShellScreen::PAUSE);
+	mu_test(test.screen() == ShellScreen::MODES); // as if nobody had seen a map
+
+	// another field is loaded to be seen
+	_add_base(world);
+	shell_open(world, ShellScreen::NEW_FLIGHT);
+	shell.setup.scenery = "TEST_BASE";
+	mu_test(test.act("Map").empty());
+	test.frame();
+	sim_load(world);
+	test.frame();
+	mu_test(world.scenery.scenery_template.name == "TEST_BASE" && map.seen.x > 0);
+	test.frame();
+	mu_test(world.camera.aircraft != nullptr); // what flies behind the menu is there again
+
+	// in a flight it's about where the user is
+	shell.request = ShellRequest::FLY;
+	test.frame();
+	test.frame();
+	mu_test(!shell_is_open(shell) && shell.in_flight);
+	world.camera.aircraft->translation = {3000, -100, 4000};
+	shell_open(world, ShellScreen::PAUSE);
+	mu_test(test.act("Map").empty());
+	test.frame();
+	mu_test(map.center == (glm::vec2{3000, 4000}) && test.widget("Start position") == nullptr);
+	mu_test(test.widget("Runway to land on") != nullptr);
+	world.camera.aircraft->translation.x += 100; // it isn't paused when others play too
+	test.frame();
+	mu_test(map.center == (glm::vec2{3100, 4000}));
+	world.camera.aircraft->translation.x -= 100;
+	test.frame();
+	drag(point({3000, 4000}), point({3000, 4000}));
+	test.escape();
+	mu_test(test.screen() == ShellScreen::PAUSE && shell.in_flight);
 }
 
 TEST_SUITE(test_shell_begins_first_flight) {

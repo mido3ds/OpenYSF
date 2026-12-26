@@ -347,16 +347,52 @@ static void _terrain_add(mu::Vec<LandMap::Vertex>& out, const TerrMesh& mesh, co
 	}
 }
 
+// Open land inside of four corners, in their order around it. Like coasts its edges are bent, but only away from it: nobody cuts a forest
+// along a ruler.
+static void _open_land_add(mu::Vec<LandTriangle>& out, const glm::mat4& m, const mu::Arr<glm::vec2, 4>& corners) {
+	constexpr float STEP = 50, BEND = 150, WIDEST = 1e5, FARTHEST = 1e7; // metres
+	constexpr float SHORTER = 3.5f; // bays than those of coasts, which would look straight along a runway
+	out.push_back({_on_map(m, corners[0]), _on_map(m, corners[1]), _on_map(m, corners[2])});
+	out.push_back({_on_map(m, corners[0]), _on_map(m, corners[2]), _on_map(m, corners[3])});
+	const auto middle = (corners[0] + corners[1] + corners[2] + corners[3]) / 4.0f;
+	if (!(glm::length(_on_map(m, middle)) < FARTHEST)) { // files may have any number
+		return;
+	}
+	glm::vec2 first {}, last {};
+	for (int side = 0; side < 4; side++) {
+		const auto from = corners[side], to = corners[(side+1) % 4];
+		const float length = glm::distance(from, to);
+		if (!(length > 0 && length < WIDEST)) {
+			return;
+		}
+		auto away = glm::vec2{to.y - from.y, from.x - to.x} / length;
+		away = glm::dot(away, from - middle) < 0 ? -away : away;
+		const int steps = std::ceil(length / STEP);
+		for (int i = 0; i <= steps; i++) {
+			const auto at = glm::mix(from, to, i / float(steps));
+			const float bend = glm::clamp(terrain_coast_bend(_on_map(m, at) * SHORTER).x, -BEND, BEND);
+			const auto edge = _on_map(m, at + away * (BEND + bend));
+			if (side == 0 && i == 0) {
+				first = edge;
+			} else { // at i = 0 it's around the corner
+				const auto before = _on_map(m, glm::mix(from, to, std::max(i - 1, 0) / float(steps)));
+				out.push_back({before, last, edge});
+				out.push_back({before, edge, _on_map(m, at)});
+			}
+			last = edge;
+		}
+	}
+	out.push_back({_on_map(m, corners[0]), last, first});
+}
+
 // where nobody may have a tree in the way: beside a runway, and where aircraft come down or climb out
 static void _runway_add(mu::Vec<LandTriangle>& out, const FieldRegion& region, const glm::mat4& m) {
 	constexpr float BESIDE = 100, FAR = 4000, WIDER = 0.1f; // metres, and metres on each side for each metre away from it
 	const auto min = region.min - BESIDE, max = region.max + BESIDE, size = region.max - region.min;
-	_add_box(out, m, min, max);
+	_open_land_add(out, m, {min, {max.x, min.y}, max, {min.x, max.y}});
 	const auto add = [&](glm::vec2 a, glm::vec2 b, glm::vec2 away) {
 		const auto wider = glm::normalize(b - a) * FAR * WIDER;
-		const auto p = _on_map(m, a), q = _on_map(m, b), r = _on_map(m, b + away * FAR + wider), s = _on_map(m, a + away * FAR - wider);
-		out.push_back({p, q, r});
-		out.push_back({p, r, s});
+		_open_land_add(out, m, {a, b, b + away * FAR + wider, a + away * FAR - wider});
 	};
 	if (size.y >= size.x) {
 		add(min, {max.x, min.y}, {0, -1});
@@ -493,7 +529,13 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 		}
 		for (const auto& region : field->regions) {
 			const auto m = field->transformation * region.transformation;
-			_add_box(built, m, region.min, region.max);
+			if (region.id == FieldID::AIRPORT_AREA) {
+				const auto &min = region.min, &max = region.max;
+				_add_box(stays, m, min, max);
+				_open_land_add(clear, m, {min, {max.x, min.y}, max, {min.x, max.y}});
+			} else {
+				_add_box(built, m, region.min, region.max);
+			}
 			if (region.id == FieldID::RUNWAY) {
 				_runway_add(clear, region, m);
 			}
@@ -550,7 +592,9 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 		if (start.speed == 0) {
 			// on the ground, and it takes off to the front
 			constexpr float AROUND = 200, FAR = 3000;
-			_add_box(clear, transformation_matrix(start.position, {start.attitude.x, 0, 0}), {-AROUND, -AROUND}, {AROUND, FAR});
+			_open_land_add(clear, transformation_matrix(start.position, {start.attitude.x, 0, 0}), {{
+				glm::vec2{-AROUND, -AROUND}, {AROUND, -AROUND}, {AROUND, FAR}, {-AROUND, FAR},
+			}});
 		}
 	}
 

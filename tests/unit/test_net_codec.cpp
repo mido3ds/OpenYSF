@@ -295,10 +295,10 @@ TEST_SUITE(test_net_addresses) {
 #ifdef __EMSCRIPTEN__
 TEST_SUITE(test_net_browser) {
 	NetSocket socket;
-	mu_test(net_socket_open(socket, {NET_IP_LOOPBACK, 0}) == "a browser can't play with others" && socket.handle == -1);
-	bool found = true;
+	mu_test(net_socket_open(socket, {NET_IP_LOOPBACK, 0}) == "this page has no server to play at" && socket.handle == -1); // here is no page.js
+	bool found = false;
 	uint32_t ip;
-	mu_test(net_lookup_done(*net_lookup_start("example.org"), found, ip) && !found);
+	mu_test(net_lookup_done(*net_lookup_start("page"), found, ip) && found); // nobody looks for names
 }
 #endif
 

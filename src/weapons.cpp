@@ -126,7 +126,6 @@ static float _lock_range_factor(const Aircraft& self) {
 }
 
 // what the seeker of the selected weapon sees, the nearest to the nose
-// shortcut: it sees through mountains, test the way when somebody hides behind one
 static ObjectId _seek(const World& world, const Aircraft& self) {
 	if (self.weapons.selected == WeaponKind::NONE) {
 		return 0;
@@ -146,7 +145,7 @@ static ObjectId _seek(const World& world, const Aircraft& self) {
 		if (along <= 0 || distance2 > range * range) {
 			return;
 		}
-		if (const float cos = along / std::sqrt(distance2); cos > found_cos) {
+		if (const float cos = along / std::sqrt(distance2); cos > found_cos && !scenery_hides(world.scenery, self.translation, position)) {
 			found = id;
 			found_cos = cos;
 		}

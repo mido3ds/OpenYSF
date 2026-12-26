@@ -400,8 +400,8 @@ glm::mat4 canvas_projection_view_model(const World& world, const glm::mat4& mode
 // Above 1 if the camera is next to it. around_camera: see canvas_around_camera()
 float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, const AABB& box);
 
-// What it consists of, and when it's drawn. VEHICLE is for ships too, and BUILDING for all that stands
-enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, COCKPIT, SCENERY };
+// What it consists of, and when it's drawn. VEHICLE is for ships too, BUILDING for all that stands, and HILL for what grass grows on
+enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, HILL, COCKPIT, SCENERY };
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
 // where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.

@@ -14,6 +14,13 @@
 
 static void _prepare(World& world, ShellScreen screen);
 
+// nobody could reach a page, it only joins the game of the server that it's from
+#ifdef __EMSCRIPTEN__
+	constexpr bool CAN_HOST = false;
+#else
+	constexpr bool CAN_HOST = true;
+#endif
+
 ///////////////////////////// screens /////////////////////////////
 
 static void _error_draw(Shell& self) {
@@ -55,12 +62,10 @@ static void _draw_main(World& world) {
 	_button_for(self, "First flight, step by step", ShellRequest::LESSON);
 	_button_to(world, "Create new flight", ShellScreen::MODES);
 	_button_to(world, "Open flight", ShellScreen::OPEN);
-#ifndef __EMSCRIPTEN__ // a page has no sockets, and one closes it to exit
 	_button_to(world, "Network play", ShellScreen::NETWORK);
-#endif
 	_button_to(world, "Options", ShellScreen::OPTIONS);
 	_button_to(world, "Keys and joysticks", ShellScreen::CONTROLS);
-#ifndef __EMSCRIPTEN__
+#ifndef __EMSCRIPTEN__ // one closes a page to exit
 	_button_for(self, "Exit", ShellRequest::QUIT);
 #endif
 	ImGui::PopStyleVar();
@@ -94,9 +99,9 @@ static void _draw_pause(World& world) {
 	}
 	_button_to(world, "Map", ShellScreen::MAP);
 	_button_to_save(world);
-#ifndef __EMSCRIPTEN__
-	_button_to(world, "Players", ShellScreen::PLAYERS);
-#endif
+	if (CAN_HOST || hook_network_state(world).plays) {
+		_button_to(world, "Players", ShellScreen::PLAYERS);
+	}
 	_button_to(world, "Options", ShellScreen::OPTIONS);
 	_button_to(world, "Keys and joysticks", ShellScreen::CONTROLS);
 	_button_for(self, "End flight", ShellRequest::END_FLIGHT);
@@ -261,26 +266,36 @@ static void _draw_network(World& world) {
 	auto& form = self.network;
 	_error_draw(self);
 	ui_text(self.ui, "Your name", form.user_name, USER_NAME_MAX);
-	ui_number(self.ui, "Port", form.port, 1, 65535, "%d");
+	if (CAN_HOST) {
+		ui_number(self.ui, "Port", form.port, 1, 65535, "%d");
+	}
 	if (ui_choice(self.ui, "Aircraft", self.setup.player.aircraft, shell_aircraft_names(world))) {
 		self.setup.player.loadout = {};
 	}
 	ui_choice(self.ui, "Team", form.team, {"The usual one", "1", "2", "3", "4"});
-	if (ui_choice(self.ui, "Field", self.setup.scenery, shell_scenery_names(world))) {
-		self.setup.player.start.clear();
+	if (CAN_HOST) {
+		if (ui_choice(self.ui, "Field", self.setup.scenery, shell_scenery_names(world))) {
+			self.setup.player.start.clear();
+		}
+		shell_draw_start(world);
+		ui_heading(self.ui, "Join a game");
+		ui_note(self.ui, "The server chooses the field. If it's this one you begin at your start position.");
+		ui_text(self.ui, "Address of the server", form.host, 200);
+	} else {
+		ui_gap(self.ui);
+		ui_note(self.ui, "Everybody who opens this page can join, sees your name, and can write to you. "
+			"To write to all: More, then Chat on a touch screen, or the key of the chat, F12 if you haven't changed it.");
 	}
-	shell_draw_start(world);
-	ui_heading(self.ui, "Join a game");
-	ui_note(self.ui, "The server chooses the field. If it's this one you begin at your start position.");
-	ui_text(self.ui, "Address of the server", form.host, 200);
 	_button_for(self, "Join", ShellRequest::JOIN, !self.is_joining && !form.host.empty() && !form.user_name.empty(), 160);
 	if (self.is_joining) {
 		ui_note(self.ui, "Waiting for the server");
 	}
-	ui_heading(self.ui, "Host a game");
-	ui_toggle(self.ui, "Others can join", form.others_can_join);
-	ui_note(self.ui, WHO_CAN_JOIN);
-	_button_for(self, "Host", ShellRequest::HOST, !self.is_joining && !form.user_name.empty(), 160);
+	if (CAN_HOST) {
+		ui_heading(self.ui, "Host a game");
+		ui_toggle(self.ui, "Others can join", form.others_can_join);
+		ui_note(self.ui, WHO_CAN_JOIN);
+		_button_for(self, "Host", ShellRequest::HOST, !self.is_joining && !form.user_name.empty(), 160);
+	}
 	ui_footer(self.ui);
 	if (ui_button(self.ui, "Back", true, 160)) {
 		shell_back(world);
@@ -342,7 +357,7 @@ static const ScreenInfo SCREENS[] = {
 	{"air-race",          "Air race",              shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"open",              "Open flight",           _draw_open, {0, 0}, LEFT, true},
 	{"save",              "Save flight",           _draw_save, {0, 0}, LEFT, true},
-	{"map",               "Map",                   shell_draw_map, {0, 0}, {0.7f, 1}, true},
+	{"map",               "Map",                   shell_draw_map, {0, 0}, {1, 1}, true},
 	{"options",           "Options",               shell_draw_options, {0, 0}, LEFT, true},
 	{"controls",          "Keys and joysticks",    shell_draw_controls, {0, 0}, LEFT, true},
 	{"network",           "Network play",          _draw_network, {0, 0}, LEFT, true},
@@ -441,6 +456,7 @@ static void _prepare(World& world, ShellScreen screen) {
 		quick_settings_end(world);
 		break;
 	case ShellScreen::MAP:
+		self.map.scale = 0;
 		if (const auto it = world.scenery_templates.find(self.setup.scenery); !self.in_flight && it != world.scenery_templates.end()
 			&& it->first != world.scenery.scenery_template.name) {
 			world.scenery.scenery_template = it->second; // what flies beside the menu does it there from now on
@@ -474,12 +490,11 @@ void shell_open(World& world, ShellScreen screen) {
 		world.network.chat.is_open = false; // it would take the keys
 	}
 	input_release_all(world);
-	const auto map_of = std::exchange(self.map_of, ShellScreen::NONE);
-	if (screen == ShellScreen::MAP && (self.screen == ShellScreen::NEW_FLIGHT || self.screen == ShellScreen::AIR_COMBAT)) {
-		self.map_of = self.screen;
-	} else if (map_of != ShellScreen::NONE && screen == map_of) {
-		// came_from is still the one of that screen
-	} else if (!_is_root(screen) && !_is_root(self.screen)) {
+	if (screen == ShellScreen::MAP) {
+		self.map.opened_from = shell_is_open(self) ? self.screen : self.in_flight ? ShellScreen::PAUSE : ShellScreen::MAIN;
+		self.map.came_from = self.came_from;
+	}
+	if (!_is_root(screen) && !_is_root(self.screen)) {
 		self.came_from = self.in_flight ? ShellScreen::PAUSE : ShellScreen::MAIN;
 	} else if (_is_root(self.screen)) {
 		self.came_from = self.screen;
@@ -509,13 +524,17 @@ void shell_back(World& world) {
 	case ShellScreen::PAUSE:  self.request = ShellRequest::END_FLIGHT; break;
 	case ShellScreen::RESULT: self.request = ShellRequest::MAIN_MENU; break;
 	case ShellScreen::SUPPLY: self.request = ShellRequest::RESUME; break;
+	case ShellScreen::MAP:
+		shell_open(world, self.map.opened_from);
+		self.came_from = self.map.came_from;
+		break;
 	default:
 		if (self.is_joining) {
 			self.is_joining = false;
 			hook_flight_end(world);
 		}
 		const auto error = self.screen == ShellScreen::OPTIONS ? config_save(world) : mu::Str();
-		shell_open(world, self.map_of != ShellScreen::NONE ? self.map_of : self.came_from);
+		shell_open(world, self.came_from);
 		if (!error.empty()) {
 			mu::log_error("{}", error);
 			self.error = error;

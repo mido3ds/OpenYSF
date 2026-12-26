@@ -160,6 +160,9 @@ mu::Str net_host(World& world, const NetOptions& options) {
 	auto& self = world.network;
 	net_leave(world);
 	replay_stop(world); // the others don't wait
+#ifdef __EMSCRIPTEN__
+	return "a browser can't host a game"; // nobody could reach it
+#endif
 
 	NetAddress address { .port = options.port };
 	if (!net_ip_parse(options.bind, address.ip)) {

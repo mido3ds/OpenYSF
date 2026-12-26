@@ -261,6 +261,49 @@ float scenery_raised_at(const Scenery& self, const glm::vec3& pos) {
 	return std::abs(pos.y - in_file) < std::abs(pos.y - refined) ? refined - in_file : 0;
 }
 
+// The highest terrain there, if it's not below y, they may overlap.
+// shortcut: a terrain that has a pitch or a bank is solid as if it was level, intersect its triangles with
+// the vertical line when a field has one, no original does
+static bool _terrain_at(const SceneryGround& self, float x, float z, float& y, glm::vec3& normal) {
+	bool found = false;
+	for (const auto& terrain : self.terrains) {
+		if (!_box_has(terrain.bounds.min, terrain.bounds.max, {x, z})) {
+			continue;
+		}
+		const auto p = terrain.inverse * glm::vec4{x, 0, z, 1};
+		float height;
+		glm::vec3 n;
+		if (terr_mesh_surface_at(*terrain.mesh, {p.x, p.z}, height, n) && height + terrain.transformation[3].y <= y) {
+			y = height + terrain.transformation[3].y;
+			normal = glm::mat3(terrain.transformation) * n;
+			found = true;
+		}
+	}
+	return found;
+}
+
+bool scenery_hides(const Scenery& self, const glm::vec3& from, const glm::vec3& to) {
+	constexpr float STEP_MIN = 30;  // metres, also how far from both ends it begins, because they may stand on the ground
+	constexpr float MARGIN = 5;     // metres, one sees over what is only a little higher
+	constexpr float FARTHEST = 1e6; // metres, no weapon gets there, and much farther away a float doesn't grow by a step anymore
+	const float length = glm::distance(from, to);
+	if ((from.y < self.ground.top && to.y < self.ground.top) || !(length < FARTHEST)) {
+		return false;
+	}
+	// shortcut: a rock that is steeper than 45 degrees and thin may be missed from high above, take smaller steps when somebody hides there
+	for (float at = STEP_MIN; at < length - STEP_MIN;) {
+		const auto p = glm::mix(from, to, at / length);
+		float y = 0;
+		glm::vec3 normal;
+		_terrain_at(self.ground, p.x, p.z, y, normal);
+		if (p.y > y + MARGIN) {
+			return true;
+		}
+		at += std::max(y - p.y, STEP_MIN);
+	}
+	return false;
+}
+
 GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 	GroundSurface out {
 		.y = 0,
@@ -295,24 +338,8 @@ GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 		out.area = AreaKind::WATER;
 	}
 
-	// the highest one, they may overlap
-	// shortcut: a terrain that has a pitch or a bank is solid as if it was level, intersect its triangles with
-	// the vertical line when a field has one, no original does
-	for (const auto& terrain : self.ground.terrains) {
-		if (!_box_has(terrain.bounds.min, terrain.bounds.max, {x, z})) {
-			continue;
-		}
-		const auto p = terrain.inverse * glm::vec4{x, 0, z, 1};
-		float y;
-		glm::vec3 normal;
-		if (terr_mesh_surface_at(*terrain.mesh, {p.x, p.z}, y, normal)) {
-			y += terrain.transformation[3].y;
-			if (y <= out.y) {
-				out.y = y;
-				out.normal = glm::mat3(terrain.transformation) * normal;
-				out.area = AreaKind::LAND;
-			}
-		}
+	if (_terrain_at(self.ground, x, z, out.y, out.normal)) {
+		out.area = AreaKind::LAND;
 	}
 	return out;
 }
@@ -503,7 +530,7 @@ namespace sys {
 					.buf = terr_mesh.gpu_buf.handle,
 					.buf_len = terr_mesh.gpu_buf.len,
 					.model = around_camera,
-					.is_land = std::min(terr_mesh.scale.x, terr_mesh.scale.y) >= TERRAIN_CELL_MIN,
+					.is_land = terr_mesh.is_land,
 				};
 				if (terr_mesh.gradient.enabled) {
 					mesh.gradient_bottom_y = terr_mesh.gradient.bottom_y;

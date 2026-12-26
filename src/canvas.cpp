@@ -99,7 +99,7 @@ float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, 
 void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y, float water_y) {
 	auto& meshes = world.canvas.meshes;
 	auto& list = kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
-		: kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
+		: kind == CanvasMeshKind::HILL ? meshes.list_land : kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
 	list.push_back(canvas::Mesh {
 		.buf = mesh.gpu_buf.handle,
 		.buf_len = mesh.num_opaque_vertices,
@@ -108,6 +108,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 		.gloss = brightness < 1 ? 0.0f : kind == CanvasMeshKind::AIRCRAFT ? 1.0f : kind == CanvasMeshKind::VEHICLE ? 0.6f : 0.0f,
 		.ground_y = ground_y,
 		.water_y = water_y,
+		.is_land = kind == CanvasMeshKind::HILL,
 	});
 
 	for (const auto& face : mesh.transparent_faces) {

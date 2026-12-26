@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 
 #include <mu/utils.h>
@@ -10,6 +11,8 @@
 #include "settings.h"
 #include "shell_hooks.h"
 #include "shell_ui.h"
+
+struct ImTextureData;
 
 // The menus around a flight: main menu, creating flights, options, pause, result. They have no rules of any game.
 //
@@ -34,10 +37,26 @@ struct ShellCapture {
 	float axes_before[INPUT_JOYSTICKS][16];
 };
 
+// the screen MAP
+struct ShellMap {
+	ShellScreen opened_from, came_from; // Shell::came_from of that screen
+	glm::vec2 center;     // of what one sees, world x and z
+	glm::vec2 user;       // where he was in the last frame of a flight, center goes with him
+	float scale;          // metres for each point of the window, 0 -> to be chosen
+	glm::vec2 seen;       // metres
+	glm::vec2 corner;     // left and upper one, points of the window
+
+	// The picture of the land takes longer than a frame, so the one of before is shown until the next one is good enough.
+	struct Land { glm::vec2 center; float pixel; int loads; }; // metres of a pixel, 0 -> none. Scenery::loads
+	Land shown, next;
+	int step, row;        // of `next`: pixels from one that is known to the other, 0 -> all are there
+	mu::Vec<uint32_t> pixels;
+	std::shared_ptr<ImTextureData> picture; // null until it's needed
+};
+
 struct Shell {
 	bool enabled;         // The menus have the Escape key. Not in controlled games, until a script opens one.
 	ShellScreen screen, came_from;
-	ShellScreen map_of;   // where one chooses the start on MAP, NONE if it's for something else. came_from is where that one leads back to
 	bool in_flight;       // of the user, else what flies is only there to look at
 	ShellRequest request;
 	mu::Str error;        // what went wrong, until something else is done
@@ -60,10 +79,7 @@ struct Shell {
 	mu::Vec<mu::Str> starts;
 	mu::Vec<mu::Str> vehicles, drivable; // that shoot, and that drive. Empty until they are needed
 	FlightLoadout supply;
-
-	UiMap map;            // as it was drawn last
-	int map_range[2] {0, 2}; // how much of the field the user wants to see, before and in a flight
-	int map_loads;        // Scenery::loads that it shows
+	ShellMap map;
 
 	mu::Str file_name;    // to save or to open
 	mu::Vec<mu::Str> files;
@@ -122,7 +138,8 @@ void quick_settings_end(World& world); // back to the ones that the user has cho
 ///////////////////////////// for its own files /////////////////////////////
 
 void shell_draw_flight_setup(World& world);
-void shell_draw_start(World& world); // only the start position
+void shell_draw_start(World& world); // only the start position, and the way to the map
+void shell_draw_start_choice(World& world);
 void shell_draw_mode_setup(World& world);
 void shell_draw_supply(World& world);
 void shell_draw_map(World& world); // shell_map.cpp
@@ -131,6 +148,9 @@ void shell_draw_controls(World& world);
 
 // what the user reads for a function of ctlassign.cfg, null if it has no label
 const char* control_function_label(mu::StrView name, bool is_axis);
+
+// The nearest one that is for the user, null if none is within radius. If `chosen` is there, the next one at the same place. at: world x and z
+const StartInfo* map_start_at(const mu::Vec<StartInfo>& starts, glm::vec2 at, float radius, mu::StrView chosen);
 
 mu::Vec<mu::Str> shell_aircraft_names(const World& world);
 mu::Vec<mu::Str> shell_scenery_names(const World& world);

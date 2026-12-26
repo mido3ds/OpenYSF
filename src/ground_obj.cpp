@@ -11,8 +11,36 @@ GroundObj ground_obj_new(GroundObjTemplate ground_obj_template, const glm::mat4&
 	};
 }
 
-static Model _model_load(const mu::Str& path) {
+// Hills with a tunnel or a cave, and hangars under the grass, are nothing but big green faces.
+static bool _is_hill(const Model& model) {
+	constexpr float AREA_MIN = 10e3f, SHARE_MIN = 0.7f; // m^2. The rest are the black holes. The tower of ATSUGI_AIRBASE is green too, but small
+	float green = 0, all = 0;
+	meshes_foreach(model.meshes, [&](const Mesh& mesh) {
+		for (const auto& face : mesh.faces) {
+			glm::vec3 normal {};
+			for (size_t i = 2; i < face.vertices_ids.size(); i++) {
+				const auto& first = mesh.vertices[face.vertices_ids[0]];
+				normal += glm::cross(mesh.vertices[face.vertices_ids[i-1]] - first, mesh.vertices[face.vertices_ids[i]] - first);
+			}
+			all += glm::length(normal) / 2;
+			green += terrain_is_green(face.color) ? glm::length(normal) / 2 : 0;
+		}
+		return true;
+	});
+	return green > AREA_MIN && green > SHARE_MIN * all;
+}
+
+static Model _model_load(const mu::Str& path, bool is_tree) {
 	auto model = path.ends_with(".srf") ? model_from_srf_file(path) : model_from_dnm_file(path);
+	if (is_tree) { // files have them in the brightest green, next to ours they would shine
+		constexpr glm::vec3 LEAVES {0.22f, 0.30f, 0.15f};
+		meshes_foreach(model.meshes, [&](Mesh& mesh) {
+			for (auto& face : mesh.faces) {
+				face.color = terrain_is_green(face.color) ? glm::vec4(LEAVES, face.color.a) : face.color;
+			}
+			return true;
+		});
+	}
 	for (auto& mesh : model.meshes) {
 		mesh_load_to_gpu(mesh);
 	}
@@ -41,15 +69,16 @@ static void _motion_load(GroundObj& self) {
 
 void ground_obj_load(GroundObj& self) {
 	const auto& paths = self.ground_obj_template;
-	self.model = _model_load(paths.main);
+	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
+	const bool is_tree = !datmap_get_bool(self.dat, "GAMEOBJE", true); // nothing else has it
+	self.model = _model_load(paths.main, is_tree);
+	self.is_hill = !is_tree && _is_hill(self.model);
 	self.coarse_model = {}; // it may have been another object with it
 	if (!paths.coarse_srf.empty() && paths.coarse_srf != paths.main) {
-		self.coarse_model = _model_load(paths.coarse_srf);
+		self.coarse_model = _model_load(paths.coarse_srf, is_tree);
 	}
 
 	self.current_aabb = self.initial_aabb = aabb_from_meshes(self.model.meshes);
-
-	self.dat = datmap_from_dat_file(self.ground_obj_template.dat);
 
 	ground_obj_load_crash(self);
 	ground_obj_load_weapons(self);
@@ -341,7 +370,8 @@ namespace sys {
 				continue;
 			}
 
-			const auto kind = gro.is_painted || !gro.turrets.empty() ? CanvasMeshKind::VEHICLE : CanvasMeshKind::BUILDING;
+			const auto kind = gro.is_painted || !gro.turrets.empty() ? CanvasMeshKind::VEHICLE
+				: gro.is_hill && !gro.damage.destroyed ? CanvasMeshKind::HILL : CanvasMeshKind::BUILDING;
 			// the coarse one isn't placed by the simulation
 			const bool coarse = canvas_model_is_coarse(world, size, shadow) && !gro.coarse_model.meshes.empty();
 			const auto moved = gro.damage.destroyed

@@ -54,6 +54,9 @@ float terrain_is_water(const glm::vec3& color);
 // if anything green grows on land with this color of a file
 bool terrain_is_fertile(const glm::vec3& color);
 
+// fertile, and not black, which most things that somebody has built have somewhere
+bool terrain_is_green(const glm::vec3& color);
+
 // average color of the faces around each node of the file
 mu::Vec<glm::vec4> terrain_node_colors(const TerrMesh& self);
 

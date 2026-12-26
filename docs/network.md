@@ -24,6 +24,23 @@ open-ysf --dedicated --bind 0.0.0.0 --scenery SMALL_MAP    # no window, no playe
   `MLTCONNLMT` (players from the same address), `SHWUSRNAME` (distance to see names), `DEFIFFSRVR`, `DEFIFFCLNT`, `WELCOMEMSG` with
   the lines of `netwelcomemsg.txt`. The other keys do nothing yet.
 
+### In a browser
+```sh
+python3 tools/web_serve.py --game build/bin/Debug/open-ysf --scenery HAWAII     # what is behind the game are options of the dedicated server
+```
+All who open the page can then join the same flight by "Network play". A page can't host, and can't join any other server.
+- Browsers have no UDP. `page.js` opens a WebSocket to `/play` of the server that the page is from, each message is one packet. For each of them
+  `web_serve.py` has a UDP socket to the dedicated server, which listens on 127.0.0.1 only. So the game itself doesn't know that a player is in a browser.
+- It begins with the first visitor and ends a minute after the last one. A new build of the game counts from its next start on, and has to have the
+  `NET_VERSION` of the page.
+- A WebSocket waits for what got lost. So both ends throw away what can't leave now, or a slow connection would show others where they were
+  long ago. What is important is sent again by the game anyway.
+- `web_serve.py` lets 16 visitors in at once, and only from its own page (`Origin`). It hangs up on anything but whole messages of up to 1200 bytes, after
+  30 s of silence, and ignores more than 300 packets a second.
+- For the server all of them have the same address, so `MLTCONNLMT` has to be 0 there, as it is in the original file, and there is no way to
+  send away one of them for good.
+- A page that nobody looks at stands still. After 20 s it's out of the game.
+
 ## Who decides what
 | What | Who |
 |------|-----|
@@ -139,12 +156,13 @@ Everything that arrives may come from an attacker.
 | File | What |
 |------|------|
 | `src/net_codec.{h,cpp}` | Messages as bytes |
-| `src/net_socket.{h,cpp}` | Sockets, names of computers, and a bad network for tests |
+| `src/net_socket.{h,cpp}` | Sockets, names of computers, and a bad network for tests. In a browser `net_*()` of `src/web/page.js` |
 | `src/net_channel.{h,cpp}` | Reliable messages over packets that get lost |
 | `src/network.{h,cpp}` | The interface for all others, options, chat, names on the picture |
 | `src/net_server.cpp`, `src/net_client.cpp` | Both sides |
 | `src/net_world.cpp` | Between messages and the world |
 | `src/net_launch.{h,cpp}` | Command line and dedicated server |
+| `tools/web_serve.py` | Between the WebSockets of pages and the dedicated server |
 
 `sys::network_receive` runs at the start of each simulation step, so what others say happens in that step like anything else.
 `sys::network_update` runs after each `sim_advance`, and tells the others what is new in the world, whoever changed it.

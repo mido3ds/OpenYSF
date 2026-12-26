@@ -26,17 +26,20 @@
 	static void _close(intptr_t handle) { close((int) handle); }
 	static int _last_error() { return errno; }
 #endif
+#ifdef __EMSCRIPTEN__
+	#include <emscripten.h>
+#endif
 
+#ifndef __EMSCRIPTEN__
 static bool _system_init() {
 #ifdef OS_WINDOWS
 	static const bool ok = [] { WSADATA data; return WSAStartup(MAKEWORD(2, 2), &data) == 0; }(); // until the program ends
 	return ok;
-#elif defined(__EMSCRIPTEN__)
-	return false; // it only pretends to have sockets, and can't look for names in another thread
 #else
 	return true;
 #endif
 }
+#endif
 
 static sockaddr_in _to_sockaddr(const NetAddress& self) {
 	sockaddr_in out {};
@@ -79,13 +82,44 @@ bool net_host_parse(mu::StrView str, mu::Str& host, uint16_t& port) {
 	return !host.empty() && host.size() < 256; // the longest name that DNS allows
 }
 
+#ifdef __EMSCRIPTEN__
+
+// Browsers have no UDP. page.js sends each packet to whoever the page is from, and tools/web_serve.py passes it on to the only server that a
+// page can play at. So nobody looks at addresses, all that arrives is from there.
+
+static NetAddress server_of_page;
+
+mu::Str net_socket_open(NetSocket& self, const NetAddress&) {
+	self.handle = EM_ASM_INT({ return Module.net_open?.() ? 1 : -1; });
+	return self.handle == -1 ? "this page has no server to play at" : "";
+}
+
+void net_socket_close(NetSocket& self) {
+	if (self.handle != -1) {
+		EM_ASM({ Module.net_close(); });
+		self.handle = -1;
+	}
+}
+
+uint16_t net_socket_port(const NetSocket&) {
+	return 0;
+}
+
+void net_socket_send(const NetSocket&, const NetAddress& to, const uint8_t* data, size_t size) {
+	server_of_page = to;
+	EM_ASM({ Module.net_send($0, $1); }, data, size);
+}
+
+size_t net_socket_receive(const NetSocket&, NetAddress& from, uint8_t* data, size_t size) {
+	from = server_of_page;
+	return EM_ASM_INT({ return Module.net_receive($0, $1); }, data, size);
+}
+
+#else
+
 mu::Str net_socket_open(NetSocket& self, const NetAddress& address) {
 	if (!_system_init()) {
-#ifdef __EMSCRIPTEN__
-		return "a browser can't play with others";
-#else
 		return "this computer has no network";
-#endif
 	}
 	const auto handle = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 #ifdef OS_WINDOWS
@@ -151,6 +185,8 @@ size_t net_socket_receive(const NetSocket& self, NetAddress& from, uint8_t* data
 	return 0;
 }
 
+#endif
+
 ///////////////////////////// names /////////////////////////////
 
 struct NetLookup {
@@ -166,6 +202,10 @@ std::shared_ptr<NetLookup> net_lookup_start(const mu::Str& host) {
 		self->done = true;
 		return self;
 	}
+#ifdef __EMSCRIPTEN__
+	self->ip = NET_IP_LOOPBACK; // see server_of_page
+	self->found = self->done = true;
+#else
 	if (!_system_init()) {
 		self->done = true;
 		return self;
@@ -186,6 +226,7 @@ std::shared_ptr<NetLookup> net_lookup_start(const mu::Str& host) {
 		}
 		self->done = true;
 	}).detach();
+#endif
 	return self;
 }
 

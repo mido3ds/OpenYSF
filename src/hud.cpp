@@ -383,7 +383,7 @@ static float _standard_hud(const Hud& self, const WeaponsShown& weapons) {
 	// devices
 	constexpr float RADIO_ALTITUDE_MAX = 2500; // ft, radio altimeters don't measure more
 	if (data.radio_altitude < RADIO_ALTITUDE_MAX) {
-		pen_text(pen, mu::str_tmpf("RA {:.0f}", data.radio_altitude), {1.24f, 0.474f}, TEXT, PenAlign::RIGHT); // panels are below the tape, warnings above it
+		pen_text(pen, mu::str_tmpf("RA {:.0f}", data.radio_altitude), {1.24f, 0.49f}, TEXT, PenAlign::RIGHT); // panels are below the tape, the radar above it
 	}
 	if (!_is_on_panel(self, GaugeKind::GEAR)) {
 		pen_text(pen, mu::str_tmpf("GEAR {}", _device_state(controls.gear, "DOWN", "UP")), {0.54f, -0.52f}, TEXT);

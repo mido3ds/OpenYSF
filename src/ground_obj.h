@@ -64,6 +64,7 @@ struct GroundObj {
 	mu::Vec<Turret> turrets; // and guns, cannon and launchers
 	bool can_be_target = true; // GAMEOBJE of .dat, trees aren't
 	bool is_painted;   // it can move by its .dat, also if it doesn't. Else it's a building, or a gun with `turrets`
+	bool is_hill;      // it looks like the land around it
 	bool is_combatant; // tank or warship. Guns on the ground shoot at no others, but for GROUND_OBJ_TARGETS_ANY
 	glm::vec3 aim_at;        // in it, where to shoot at
 	struct {

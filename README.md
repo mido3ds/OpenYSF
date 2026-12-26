@@ -57,7 +57,9 @@ your YSFLIGHT files with it. Never put the page where others find it, these file
 - Options, keys and saved flights stay in that browser. Safari forgets them after a week without a visit, unless the page is on the home screen.
 - Too slow? Add `?fps` to the address to see what the script and the graphics card need for a picture, and try "Resolution" and "Detail" in the options.
 - Saved flights and replays are in the browser too. "Open flight" has "Download" and "Upload", to give them to others.
-- There is no multiplayer. Escape gives the mouse back and pauses, because the browser wants it that way.
+- `python3 tools/web_serve.py --game build/bin/Debug/open-ysf` lets all who open the page fly together, by "Network play" in the main menu. They can write to each other, and nobody checks
+  who they are. Build the game and the page from the same version.
+- Escape gives the mouse back and pauses, because the browser wants it that way.
 
 # First flight
 "First flight, step by step" in the main menu is for who has never flown. It begins on a long runway of HAWAII in a CESSNA_172R, without wind. One line at a time says what to do next, and by which of your keys
@@ -125,7 +127,7 @@ The last three only if `ctlassign.cfg` gives them no function.
 
 # In a flight
 - **Where is the enemy?** An arrow beside the HUD, in every view, points to the nearest one that your radar sees and says how far away it is. Up is ahead. A missile that comes at you has the arrow for itself, in red.
-- **Where am I?** "Map" in the menu of Escape shows you, the runways and who is around you, and which runway is the best to land on from there. Before a flight "Choose it on a map" shows all places to start from: click or tap on one, and once more where several are above each other.
+- **Where am I?** "Map" in the menu of Escape shows you, the runways and whom your radar sees, and which runway is the best to land on from there. Before a flight "Map" below the start position shows all places to start from: click or tap on one, and once more where several are above each other. Drag it to look around, the wheel and "Zoom in" bring it nearer.
 - **How was that landing?** You read it two seconds after the wheels have touched: how soft, how fast you sank, and if you bounced.
 - **Your best** score of each game mode, field and mission, lap of each race and landing of each aircraft is kept. You read it on the page of the mode, and when you beat it.
 - **Damage** takes something away before it destroys the aircraft: the engine has less power, the tank leaks, elevator or ailerons do less, flaps are stuck, or the landing gear doesn't fold anymore. It depends on where you were hit, and red letters

@@ -53,9 +53,16 @@ static mu::Vec<mu::Str> _vehicle_names(const World& world, bool (*is_wanted)(con
 	return names;
 }
 
-void shell_draw_start(World& world) {
+void shell_draw_start_choice(World& world) {
 	auto& self = world.shell;
 	_choice_or(self.ui, "Start position", self.setup.player.start, "The first one", _starts(world));
+}
+
+void shell_draw_start(World& world) {
+	shell_draw_start_choice(world);
+	if (ui_button(world.shell.ui, "Map", !world.shell.is_joining)) {
+		shell_open(world, ShellScreen::MAP);
+	}
 }
 
 ///////////////////////////// tabs /////////////////////////////
@@ -73,9 +80,6 @@ static void _draw_general(World& world) {
 	}
 	ui_gap(self.ui);
 	shell_draw_start(world);
-	if (ui_button(self.ui, "Choose it on a map")) {
-		shell_open(world, ShellScreen::MAP);
-	}
 	ui_label(self.ui, "Your aircraft", setup.player.aircraft);
 	if (setup.mode == FlightMode::COMBAT) {
 		ui_toggle(self.ui, "Use missiles", setup.missiles);

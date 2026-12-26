@@ -2,7 +2,6 @@
 
 #include <mu/utils.h>
 #include <glm/vec2.hpp>
-#include <glm/vec4.hpp>
 
 struct ImFont;
 struct World;
@@ -10,8 +9,8 @@ struct World;
 // Widgets of the menus: one look, usable by mouse, keyboard and game controller, and scripts see and press them by their labels.
 // Two widgets of a screen never have the same label.
 
-enum class ShellWidgetKind { BUTTON, TAB, TOGGLE, NUMBER, CHOICE, LIST, TEXT, LABEL, MAP }; // SHELL_WIDGET_KINDS has their names
-constexpr const char* SHELL_WIDGET_KINDS[] {"button", "tab", "toggle", "number", "choice", "list", "text", "label", "map"};
+enum class ShellWidgetKind { BUTTON, TAB, TOGGLE, NUMBER, CHOICE, LIST, TEXT, LABEL }; // SHELL_WIDGET_KINDS has their names
+constexpr const char* SHELL_WIDGET_KINDS[] {"button", "tab", "toggle", "number", "choice", "list", "text", "label"};
 
 struct ShellWidget {
 	ShellWidgetKind kind;
@@ -72,27 +71,6 @@ bool ui_text(ShellUi& self, mu::StrView label, mu::Str& value, int length_max);
 // One of many names, with a field to search in them. height: units, 0 -> all that is left of the panel
 bool ui_list(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::Str>& names, float height);
 bool ui_matches(mu::StrView name, mu::StrView search); // has all words of it, in any case
-
-// Something seen from above, north is up. All places are X,Z in the world.
-struct UiMap {
-	glm::vec2 center;
-	float metres;             // that a cell is wide
-	glm::ivec2 cells;         // see ui_map_cells()
-	mu::Vec<uint32_t> colors; // ImU32 of the cells from the north west on, the rest stays dark until it's there
-
-	struct Mark {
-		glm::vec2 at, to; // a line, a point if they are the same, or an arrow at the first one
-		glm::vec4 color;
-		mu::Str label;    // the first ones are shown, as long as there is place for them
-		bool is_arrow, can_be_chosen;
-	};
-	mu::Vec<Mark> marks;
-};
-glm::ivec2 ui_map_cells(const ShellUi& self); // for all that is left of the panel
-
-// A click chooses the label of a mark, and the next click there another one that is at the same place. The keyboard skips it, so a screen
-// needs an ui_choice() too. Scripts click by "<x> <y>", from 0 0 in the north west to 1 1.
-bool ui_map(ShellUi& self, mu::StrView label, const UiMap& map, mu::Str& chosen);
 
 // a function with its key, true if the user wants another one. The second one is the button at the end of that row.
 bool ui_binding(ShellUi& self, mu::StrView label, const char* keys, bool enabled = true);

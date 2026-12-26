@@ -20,6 +20,10 @@ void main() {
 		float part = (at.y - look.gradient_bottom_y) / (look.gradient_top_y - look.gradient_bottom_y);
 		c = mix(look.gradient_bottom_color, look.gradient_top_color, clamp(part, 0.0, 1.0));
 	}
+	if (dot(normal, normal) == 0.0) { // the holes of hills
+		out_color = vec4(shining_through_air(c, place), 1.0);
+		return;
+	}
 	vec3 dx = dFdx(place), dy = dFdy(place), facing = normalize(gl_FrontFacing ? normal : -normal), light;
 	if (look.has_picture != 0.0) {
 		light = linear(c * texture(picture, uv).rgb) * light_on(place, facing, true);

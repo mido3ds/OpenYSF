@@ -302,6 +302,38 @@ Module.file_upload = directory => {
 	input.click();
 };
 
+///////////////////////////// others in the same flight /////////////////////////////
+
+// The packets of net_socket.cpp, each one is a message to and from tools/web_serve.py. A late one holds back all that are behind it, so what can't
+// leave soon is thrown away, as by UDP: the game sends again what is important.
+let net = null; // { socket, packets }
+
+Module.net_open = () => {
+	const PACKETS_MAX = 4096; // nobody takes them while the page is hidden
+	const packets = [], socket = new WebSocket(new URL("play", location.href.replace(/^http/, "ws")));
+	socket.binaryType = "arraybuffer";
+	socket.onmessage = ({ data }) => packets.length < PACKETS_MAX && packets.push(new Uint8Array(data));
+	net = { socket, packets };
+	return true;
+};
+Module.net_close = () => { // what was sent before still arrives
+	net.socket.close();
+	net = null;
+};
+Module.net_send = (address, size) => {
+	const WAITING_MAX = 16_000; // bytes
+	if (net.socket.readyState === WebSocket.OPEN && net.socket.bufferedAmount < WAITING_MAX) {
+		net.socket.send(HEAPU8.slice(address, address + size));
+	}
+};
+Module.net_receive = (address, size) => {
+	const packet = net.packets.shift()?.subarray(0, size);
+	if (packet) {
+		HEAPU8.set(packet, address);
+	}
+	return packet?.length ?? 0;
+};
+
 ///////////////////////////// sound /////////////////////////////
 
 // The browser plays and adds up the voices of the game in a thread of its own. So they come at once, and go on while a picture takes long.

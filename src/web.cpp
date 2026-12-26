@@ -211,6 +211,14 @@ extern "C" {
 
 	// Deletes some letters in the field of a menu, and types others. ImGui spreads it over as many frames as it needs.
 	EMSCRIPTEN_KEEPALIVE void web_type(int deleted, const char* text) {
+		if (auto& chat = world->network.chat; chat.is_open) {
+			chat.line.resize(chat.line.size() - std::min<size_t>(deleted, chat.line.size()));
+			SDL_Event event {};
+			event.type = SDL_EVENT_TEXT_INPUT;
+			event.text.text = text;
+			net_chat_event(*world, event);
+			return;
+		}
 		auto& io = ImGui::GetIO();
 		for (int i = 0; i < deleted; i++) {
 			io.AddKeyEvent(ImGuiKey_Backspace, true);
@@ -234,13 +242,14 @@ extern "C" {
 			}
 		}
 		out = mu::str_format(
-			R"({{"flying":{},"typing":{},"digits":"{}","turns":{},"view":"{}","replay":{},"destroyed":{},"throttle":{},"afterburner":{},"has_afterburner":{}}})",
-			!shell_is_open(world->shell), ImGui::GetIO().WantTextInput, digits,
+			R"({{"flying":{},"typing":{},"digits":"{}","turns":{},"view":"{}","replay":{},"destroyed":{},"throttle":{},"afterburner":{},"has_afterburner":{},"plays":{}}})",
+			!shell_is_open(world->shell), ImGui::GetIO().WantTextInput || world->network.chat.is_open, digits,
 			instruments.menu_is_open && instruments.current != NavSource::ADF,
 			mode == CameraMode::Cockpit ? "cockpit" : mode == CameraMode::Chase ? "chase" : "",
 			world->replay.is_on, aircraft && aircraft->damage.destroyed && mission_may_respawn(*world),
 			aircraft ? aircraft->controls.throttle : world->vehicle.throttle,
-			aircraft && aircraft->controls.afterburner, aircraft && aircraft->engine.thrust_abrn > 0
+			aircraft && aircraft->controls.afterburner, aircraft && aircraft->engine.thrust_abrn > 0,
+			hook_network_state(*world).plays
 		);
 		return out.c_str();
 	}

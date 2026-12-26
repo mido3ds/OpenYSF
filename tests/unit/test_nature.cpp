@@ -69,6 +69,18 @@ TEST_SUITE(test_nature_forests) {
 	const auto ahead = start.position + 1500.0f * glm::vec3(transformation_matrix({}, start.attitude)[2]);
 	mu_test(_trees_count(world, glm::vec2(ahead.x, ahead.z) - 150.0f, glm::vec2(ahead.x, ahead.z) + 150.0f) == 0); // and ahead of it
 
+	// the edges of what stays open aren't straight, and nowhere nearer than that
+	float nearest = INFINITY, farthest = 0;
+	for (int i = 0; i <= 40; i++) {
+		float x = 0;
+		while (x < 1000 && land_map_allowed(world.scenery.land_map, {i % 2 == 0 ? x : -x, i * 50 - 1000}) < 0.5f) {
+			x += 10;
+		}
+		nearest = std::min(nearest, x);
+		farthest = std::max(farthest, x);
+	}
+	mu_test(nearest > 130 && farthest > nearest + 100 && farthest < 600);
+
 	// they stand on land, away from the water
 	_trees_foreach(world, {-14000, -14000}, {14000, 14000}, [&](const glm::vec3& at, const Nature::Tree&) {
 		mu_test(at.y == 0 && scenery_surface_at(world.scenery, at.x, at.z).area == AreaKind::LAND);

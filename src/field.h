@@ -40,9 +40,10 @@ struct TerrMesh {
 
 	TerrainShape shape;
 
-	// Both are set by terr_mesh_load_to_gpu(). Faces that aren't refined, and the walls
+	// All are set by terr_mesh_load_to_gpu(). Faces that aren't refined, and the walls
 	GpuBuf gpu_buf;
 	AABB bounds;
+	bool is_land; // and not something that somebody has built
 
 	mu::Str tex_name;
 

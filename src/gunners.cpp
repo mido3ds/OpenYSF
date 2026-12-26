@@ -28,7 +28,7 @@ static ObjectId _find_target(const World& world, const TurretWeapon& weapon, con
 		if (distance < best && other.id != owner && other.iff != iff && other.visible && !other.damage.destroyed
 			&& (_is_flying(world, other) ? weapon.anti_air : weapon.anti_ground)
 			// a seeker needs to see it, a gunner has eyes
-			&& (weapon.kind == WeaponKind::GUN || aircraft_on_radar(world, from, other))) {
+			&& (weapon.kind == WeaponKind::GUN || aircraft_on_radar(world, from, other)) && !scenery_hides(world.scenery, from, other.translation)) {
 			best = distance;
 			found = other.id;
 		}
@@ -37,7 +37,7 @@ static ObjectId _find_target(const World& world, const TurretWeapon& weapon, con
 		for (const auto& other : world.ground_objs) {
 			const float distance = glm::distance(other.translation, from);
 			if (distance < best && other.id != owner && other.spawn.iff != iff && other.visible && !other.damage.destroyed && other.can_be_target
-				&& (other.is_combatant || !only_combatants)) {
+				&& (other.is_combatant || !only_combatants) && !scenery_hides(world.scenery, from, other.translation)) {
 				best = distance;
 				found = other.id;
 			}

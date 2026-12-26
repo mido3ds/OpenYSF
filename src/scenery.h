@@ -75,6 +75,9 @@ struct GroundSurface {
 // Costs up to 30 microseconds in a debug build, and never fails: y is 0 where there is no terrain.
 GroundSurface scenery_surface_at(const Scenery& self, float x, float z);
 
+// Is a mountain between them? For whatever has to see its target. Neither trees nor houses hide anything.
+bool scenery_hides(const Scenery& self, const glm::vec3& from, const glm::vec3& to);
+
 // How much lower (+y) the ground is there than in the files, or 0 if pos doesn't stand on the ground of the files. For missions, who
 // know nothing of the finer mountains.
 float scenery_raised_at(const Scenery& self, const glm::vec3& pos);

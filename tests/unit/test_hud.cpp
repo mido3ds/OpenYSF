@@ -257,8 +257,10 @@ TEST_SUITE(test_hud_nothing_overlaps) {
 	const auto is_number = [](const mu::Str& text) { return text.find_first_not_of("0123456789-+.%MG") == mu::Str::npos; };
 	const auto overlap = [](const auto& a, const auto& b) {
 		const auto a_max = a.p + a.right * (a.text.size() * STROKE_FONT_ADVANCE - 0.3f) + a.up, b_max = b.p + b.right * (b.text.size() * STROKE_FONT_ADVANCE - 0.3f) + b.up;
-		return a.p.x < b_max.x && b.p.x < a_max.x && a.p.y < b_max.y && b.p.y < a_max.y;
+		const float gap = 0.2f * std::min(a.up.y, b.up.y); // or they look like one
+		return a.p.x < b_max.x && b.p.x < a_max.x && a.p.y < b_max.y + gap && b.p.y < a_max.y + gap;
 	};
+	plane.translation.y = -200; // low enough for the radio altitude
 	// 0: nothing goes on, 1: a race and all the warnings, 2: the same in a fight
 	for (const int trouble : {0, 1, 2}) {
 		const bool busy = trouble > 0;
@@ -278,7 +280,6 @@ TEST_SUITE(test_hud_nothing_overlaps) {
 				message_show(world, mu::str_tmpf("{}: INTERCEPT THE BOMBERS THAT COME FROM THE NORTH BEFORE THEY REACH THE CITY, THEN LAND", i));
 			}
 			world.sim.paused = world.input.quit_armed = true;
-			plane.translation.y = -200;
 			world.mode.is_running = true;
 			world.mode.settings.kind = ModeKind::RACE;
 			world.mode.race = { .gates {{{0, 0, 5000}, 50}, {{5000, 0, 0}, 50}}, .laps = 2, .racers {{ .id = plane.id }} };

@@ -60,6 +60,7 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 	// Colors of the land pass into each other from node to node, but not those of small cells, which somebody has built.
 	const bool is_smooth = std::min(self.scale.x, self.scale.y) >= TERRAIN_CELL_MIN;
 	const auto colors = is_smooth ? terrain_node_colors(self) : mu::Vec<glm::vec4>();
+	self.is_land = is_smooth || (self.tex_name.empty() && !self.gradient.enabled);
 	const size_t row = self.blocks.empty() ? 1 : self.blocks[0].size() + 1;
 	// block: the one that it's a face of, or none
 	const auto push_triangle = [&](const mu::Arr<glm::vec3, 3>& triangle, const glm::vec4& color, const glm::vec<2, size_t>* block = nullptr) {
@@ -81,6 +82,7 @@ void terr_mesh_load_to_gpu(TerrMesh& self) {
 		for (size_t x = 0; x < self.blocks[z].size(); x++) {
 			for (int face = 0; face < 2; face++) {
 				const auto& color = self.blocks[z][x].faces_color[face];
+				self.is_land = self.is_land && (is_smooth || color.a == 0 || terrain_is_green(color)); // a small hill of grass
 				if (color.a != 0 && !terrain_is_refined(self, x, z)) {
 					const glm::vec<2, size_t> block(x, z);
 					push_triangle(_terr_mesh_triangle(self, x, z, face), color, &block);

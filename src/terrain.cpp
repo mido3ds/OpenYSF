@@ -276,6 +276,10 @@ bool terrain_is_fertile(const glm::vec3& color) {
 	return shape::is_fertile(color) > 0.5f && shape::is_water(color) <= 0.5f; // turquoise is both
 }
 
+bool terrain_is_green(const glm::vec3& color) {
+	return color.g > 0.1f && terrain_is_fertile(color);
+}
+
 mu::Vec<glm::vec4> terrain_node_colors(const TerrMesh& self) {
 	const size_t width = _blocks_x(self), depth = self.blocks.size();
 	mu::Vec<glm::vec4> colors((width+1) * (depth+1), glm::vec4{0, 0, 0, 0});
