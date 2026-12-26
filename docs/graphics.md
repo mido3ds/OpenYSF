@@ -108,8 +108,9 @@ sun by the model of Cook and Torrance. Black faces are rubber and mirror nothing
 rain on their walls, and dirt where they stand on the ground.
 
 No file has a word for glass. Blue faces are glass if all of that blue is less than a fifth of the model, and if they aren't a stripe along most of it. That is
-right for nearly all canopies and windows, while the Blue Angels and the stripes of airliners stay painted. Wrong are the nose of the SU-27, a fin of the
-MIG-23 and small markings of some others, and the canopies of F-16C_THUNDERBIRDS and F-15DJ_EAGLE_SOTOAO are paint, because so much of these is blue.
+right for nearly all canopies and windows, while the Blue Angels and the stripes of airliners stay painted. All types were looked at from the side and from
+above, and six were wrong: the canopies of F-16C_THUNDERBIRDS and F-15DJ_EAGLE_SOTOAO were paint, because so much of these is blue, and the nose of the SU-27, a fin of
+the MIG-23, a stripe on the engines of the T-400 and the stars of the P-51 were glass. `meshes_correct_glass()` has their names, and where their canopy is.
 
 Edges are soft where the file says so (`R` of a vertex), also between two faces that have vertices of their own at the same place, because there one saw
 the seam between two colors. A model that never uses `R` gets soft edges where its faces meet at less than 28 degrees.

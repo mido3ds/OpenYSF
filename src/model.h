@@ -22,7 +22,7 @@ struct Face {
 	glm::vec3 center, normal; // normal is zero if the face has no side that is the front
 	bool bright; // shines by itself, sun and night don't change its color
 	FaceTwin twin; // set by meshes_find_twins()
-	bool is_glass; // set by meshes_find_glass()
+	bool is_glass; // set by meshes_find_glass() and meshes_correct_glass()
 };
 
 // faces of a mesh that aren't opaque have to be drawn one by one
@@ -288,6 +288,9 @@ void meshes_find_twins(mu::Vec<Mesh>& meshes);
 
 // set Face::is_glass
 void meshes_find_glass(mu::Vec<Mesh>& meshes);
+
+// The same for the few aircraft whose colors say something wrong. Only the picture knows about glass
+void meshes_correct_glass(mu::Vec<Mesh>& meshes, mu::StrView aircraft);
 
 // triangles of all faces, also sets num_opaque_vertices and transparent_faces
 mu::Vec<MeshVertex> mesh_vertices(Mesh& self);

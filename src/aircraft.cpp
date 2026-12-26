@@ -487,6 +487,7 @@ static void _aircraft_load_controls(Aircraft& self) {
 void aircraft_load(Aircraft& self, bool is_realistic) {
 	self.is_realistic = is_realistic;
 	self.model = model_from_dnm_file(self.aircraft_template.dnm);
+	meshes_correct_glass(self.model.meshes, self.aircraft_template.short_name);
 
 	for (auto& mesh : self.model.meshes) {
 		mesh_load_to_gpu(mesh);
@@ -502,6 +503,7 @@ void aircraft_load(Aircraft& self, bool is_realistic) {
 	if (!self.aircraft_template.coarse.empty()) {
 		const auto& coarse = self.aircraft_template.coarse;
 		self.coarse_model = coarse.ends_with(".srf") ? model_from_srf_file(coarse) : model_from_dnm_file(coarse);
+		meshes_correct_glass(self.coarse_model.meshes, self.aircraft_template.short_name);
 		for (auto& mesh : self.coarse_model.meshes) {
 			mesh_load_to_gpu(mesh);
 		}

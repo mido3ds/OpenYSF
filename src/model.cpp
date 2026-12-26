@@ -556,11 +556,14 @@ static void _stripes_arent_glass(Mesh& mesh, float model_length) {
 	}
 }
 
+static bool _is_blue(const glm::vec4& c) {
+	return c.a == 1 && c.b > 0.505f && c.r <= 0.55f * c.b && c.g <= 0.55f * c.b;
+}
+
 // Files have no word for glass, but nearly all aircraft have blue canopies and windows. The roundels of the RAF are darker, and where much
-// of an aircraft is blue it's paint. shortcut: other small blue things count too, like the nose of the SU-27. Make a list of names when that is ever wrong
+// of an aircraft is blue it's paint. shortcut: other small blue things count too, meshes_correct_glass() has the aircraft where one sees that
 void meshes_find_glass(mu::Vec<Mesh>& meshes) {
 	constexpr float SHARE_MAX = 0.2f; // of the area of the model
-	const auto is_blue = [](const glm::vec4& c) { return c.a == 1 && c.b > 0.505f && c.r <= 0.55f * c.b && c.g <= 0.55f * c.b; };
 	const auto area_of = [](const Mesh& mesh, const Face& face) {
 		float area = 0;
 		for (size_t i = 0; i+2 < face.vertices_ids.size(); i += 3) {
@@ -588,7 +591,7 @@ void meshes_find_glass(mu::Vec<Mesh>& meshes) {
 		for (const auto& face : mesh.faces) {
 			const float area = area_of(mesh, face);
 			all += area;
-			if (is_blue(face.color)) {
+			if (_is_blue(face.color)) {
 				auto blue = blue_of(face.color);
 				blue = blue == blues.end() ? blues.insert(blue, Blue { face.color }) : blue;
 				blue->area += area;
@@ -598,12 +601,44 @@ void meshes_find_glass(mu::Vec<Mesh>& meshes) {
 	});
 	meshes_foreach(meshes, [&](Mesh& mesh) {
 		for (auto& face : mesh.faces) {
-			const auto blue = is_blue(face.color) ? blue_of(face.color) : blues.end();
+			const auto blue = _is_blue(face.color) ? blue_of(face.color) : blues.end();
 			face.is_glass = blue != blues.end() && blue->area < SHARE_MAX * all;
 		}
 		_stripes_arent_glass(mesh, length);
 		return true;
 	});
+}
+
+void meshes_correct_glass(mu::Vec<Mesh>& meshes, mu::StrView aircraft) {
+	// All types were looked at from both sides and above, these are the wrong ones. Only what reaches so high and is so far ahead is glass, in metres
+	static constexpr struct {
+		mu::StrView aircraft;
+		float above, ahead;
+		bool is_painted_blue; // so much that its canopy counted as paint too
+	} CANOPIES[] {
+		{ "F-15DJ_EAGLE_SOTOAO", 1.2f, 1.9f, true },
+		{ "F-16C_THUNDERBIRDS", 0.8f, 0.9f, true },
+		{ "MIG-23_FLOGGER", 0.5f, 4, false }, // not the fin below the tail
+		{ "P-51_MUSTANG", 0.8f, -0.8f, false }, // not the stars
+		{ "SU-27_FLANKER", 1.25f, 2.9f, false }, // not the nose
+		{ "T-400", 0.8f, 2, false }, // not the engines
+	};
+	for (const auto& canopy : CANOPIES) {
+		if (canopy.aircraft != aircraft) {
+			continue;
+		}
+		meshes_foreach(meshes, [&canopy](Mesh& mesh) {
+			for (auto& face : mesh.faces) {
+				float top = INFINITY, back = INFINITY; // y is down
+				for (const auto vertex : face.vertices_ids) {
+					top = std::min(top, mesh.vertices[vertex].y);
+					back = std::min(back, mesh.vertices[vertex].z);
+				}
+				face.is_glass = (face.is_glass || (canopy.is_painted_blue && _is_blue(face.color))) && top < -canopy.above && back > canopy.ahead;
+			}
+			return true;
+		});
+	}
 }
 
 void _model_adjust_after_loading(Model& self) {
