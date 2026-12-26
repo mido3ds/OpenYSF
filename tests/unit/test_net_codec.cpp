@@ -32,7 +32,7 @@ static NetAircraftState _state() {
 	NetAircraftState state {
 		.id = 7, .time = 123.5, .position = {1000.25f, -300, 5}, .velocity = {10, -20, 200}, .acceleration = {1, 2, 3},
 		.angular_velocity = {0.1f, 0, -0.5f}, .orientation = glm::angleAxis(1.0f, glm::vec3{0, 1, 0}),
-		.engine_speed = 0.8f, .iff = 2, .smoke_on = true, .weapon = WeaponKind::AIM9,
+		.engine_speed = 0.8f, .iff = 2, .smoke_on = true, .broken = (uint8_t) AircraftPart::GEAR, .weapon = WeaponKind::AIM9,
 	};
 	state.controls.gear.command = 1;
 	state.controls.elevator = -0.5f;
@@ -49,7 +49,7 @@ TEST_SUITE(test_net_codec_round_trip) {
 	mu_test(glm::distance(state.angular_velocity, {0.1f, 0, -0.5f}) < 0.01f);
 	mu_test(std::abs(glm::dot(state.orientation, _state().orientation)) > 0.9999f);
 	mu_test(state.controls.gear.command == 1 && std::abs(state.controls.elevator + 0.5f) < 0.01f);
-	mu_test(state.iff == 2 && state.smoke_on && !state.on_ground && state.weapon == WeaponKind::AIM9);
+	mu_test(state.iff == 2 && state.smoke_on && !state.on_ground && state.broken == (uint8_t) AircraftPart::GEAR && state.weapon == WeaponKind::AIM9);
 	mu_test(state.turrets.size() == 2 && glm::distance(state.turrets[1], {-3, 1}) < 0.001f);
 
 	const auto aircraft = _read<NetAircraft>(_write(NetAircraft { .id = 3, .player = 2, .token = 9, .name = "F-1", .damage_taken = 4, .state = _state() }), failed);
@@ -123,7 +123,7 @@ TEST_SUITE(test_net_codec_refuses_nonsense) {
 static bool _is_sane(const NetAircraftState& state) {
 	const auto finite = [](const glm::vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
 	return finite(state.position) && finite(state.velocity) && finite(state.acceleration) && finite(state.angular_velocity)
-		&& state.turrets.size() <= NET_TURRETS_MAX && std::isfinite(state.time) && std::abs(glm::length(state.orientation) - 1) < 0.01f && state.weapon <= WeaponKind::NONE;
+		&& state.turrets.size() <= NET_TURRETS_MAX && std::isfinite(state.time) && std::abs(glm::length(state.orientation) - 1) < 0.01f && state.weapon <= WeaponKind::NONE && state.broken <= AIRCRAFT_PARTS_ALL;
 }
 
 TEST_SUITE(test_net_codec_fuzz) {

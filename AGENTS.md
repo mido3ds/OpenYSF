@@ -42,7 +42,7 @@ is copied from an original file. The simulation doesn't depend on them. The rule
 | `src/sounds.cpp` | All sounds of the world: loops of aircraft, and what the event lists say |
 | `src/vibration.{h,cpp}` | `World::vibration`: what the user feels in the hands, by the motors of a joystick or by a phone |
 | `src/aircraft_render.cpp` | Push aircraft to the canvas |
-| `src/paint.{h,cpp}`, `src/shaders/paint.glsl` | Surface of aircraft, vehicles and ships: panels, dirt, soot |
+| `src/paint.{h,cpp}`, `src/shaders/paint.glsl` | Surface of aircraft, vehicles and ships: panels, dirt, soot, and the holes of damage |
 | `src/hud.{h,cpp}` | Which view has a HUD or a panel (`hud_shown`), standard and simple HUD, messages, menu, black-out |
 | `src/hud_pen.{h,cpp}`, `src/stroke_font.h` | Lines, filled shapes and letters on the picture, on the glass of the HUD or on a panel |
 | `src/instrument_panel.{h,cpp}` | `INSTPANL`: `.ist` files, all the gauges, and a board behind them where the cockpit has none |
@@ -443,7 +443,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   a big green shape (`GroundObj::is_hill`) is drawn as land, and one that is a tree gets the color of our trees. `Face::is_glass` is guessed
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Paint**: `canvas::Paint` is what a surface shows beside its colors. One for a whole aircraft goes to `canvas_add()`, and each mesh gets what that returns. Places in it are in the model at rest (`MeshVertex::at_rest`), so
-  whatever is painted there moves with its mesh. `aircraft_load_paint()` finds them, and nothing of the simulation reads them.
+  whatever is painted there moves with its mesh. `aircraft_load_paint()` finds them, and nothing of the simulation reads them. Holes follow from `Damage` alone, so everybody and a replay has the same,
+  and a new aircraft none.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
   moon, whatever `GNDSPECULAR` and `SPEC` of the file say. It has no depth, and is drawn only where nothing else is, so what is below its surface shows as if it lay on
   it. Only a wreck is as faint there as `seen_through_water()` of `meshes.frag` says: `canvas_add_mesh()` gets its `water_y`, and draws it after the water.
@@ -470,7 +471,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   frame may come before the next step. `Events::respawn` (Enter) does that to a destroyed player, also in a pause.
 - **Broken parts**: in a realistic flight `aircraft_damage` breaks one `AircraftPart` for each quarter of the damage, the one nearest to the hit (`PARTS` in `src/damage.cpp`), a hard landing the gear first. `Damage::broken` has them, and
   whoever flies or shows something asks `damage_broke(damage, part)`. Without the switch it stays 0. Pilots don't ask, they take `aircraft_aoa_max()` and never `maneuver.pitch_input_max` for what the stick reaches, `aircraft_turning()` for how fast it
-  rolls, and what they command to flaps and gear goes through `aircraft_controls_limit()`. In a network game each computer finds the parts by itself from where the hit was, and only the one that flies the aircraft needs them.
+  rolls, and what they command to flaps and gear goes through `aircraft_controls_limit()`. In a network game the computer that flies the aircraft finds the parts from where the hit was, and tells all others by `NetAircraftState::broken`.
 - **Wrecks**: `crash.wreck` says how far one is, and only `damage.cpp` moves it on. What is hit in the air `FLIES` on, burning, until it touches something. At the
   first touch of land, a tree, a house or a ground object it stops, nothing slides or bounces. In the air it then `FALLS` straight down (`aircraft_wreck_stop()`),
   to the ground beside a building, or to the roof if that is below its middle (`_roof_below()`). There it `LIES`, and falls over in place. In water it is `IN_WATER`
@@ -1115,7 +1116,8 @@ src/gpu.h:
   stall and pull-up warnings come are guessed.
 - `CAMERADLY` (F8 view with a delay) of `flight.cfg` isn't there. What the menu of the sub window has, when the gear horn and
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
-- Which part a hit breaks, how much is left of it, and which landing is called soft or hard is guessed. Nothing repairs a part but a new aircraft, and broken ones look like before.
+- Which part a hit breaks, how much is left of it, and which landing is called soft or hard is guessed. Nothing repairs a part but a new aircraft. The holes that one sees are always at the same place
+  for each part, on the same side, and not where the hit was. The shadow has no holes, and ground objects have none either.
 - How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out. Houses, trees and
   clouds hide nobody from a missile, only the ground does.

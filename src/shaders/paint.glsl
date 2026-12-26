@@ -22,6 +22,12 @@ float paint_line(float at, vec3 panel, float along, float pixel) {
 	return clamp((0.5 * (shown_width + pixel) - away) / pixel, 0.0, 1.0) * width / shown_width;
 }
 
+float paint_noise(vec3 at, int seed) {
+	float layer = floor(at.z);
+	vec2 step_aside = vec2(37.0, 17.0);
+	return mix(noise(at.xy + layer * step_aside, PAINT_PERIOD, seed), noise(at.xy + (layer + 1.0) * step_aside, PAINT_PERIOD, seed), smoothstep(0.0, 1.0, at.z - layer));
+}
+
 void paint_age(inout vec3 albedo, inout float gloss) {
 	if (paint.panel == 0.0) {
 		return;
@@ -59,4 +65,38 @@ void paint_age(inout vec3 albedo, inout float gloss) {
 	albedo = mix(albedo, albedo * vec3(0.62, 0.58, 0.52), 0.45 * dirt);
 	albedo = mix(albedo, vec3(0.012), soot);
 	gloss *= (1.0 - 0.4 * dirt) * (1.0 - soot);
+}
+
+// Where it was hit something is torn away, around that the metal is bare, and the air has drawn soot back over the paint
+void paint_hurt(inout vec3 albedo, inout float gloss) {
+	const mat3 ASKEW = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6); // or the squares of the noise lie along the wing
+	for (int i = 0; i < int(paint.holes_count); i++) {
+		float size = paint.holes[i].w;
+		vec3 way = (at_rest - paint.holes[i].xyz) / size;
+		if (max(abs(way.x), abs(way.y)) > 2.5 || way.z > 2.5 || way.z < -7.0) {
+			continue;
+		}
+		float texel = max(length(dFdx(at_rest)), length(dFdy(at_rest))) / size;
+		vec3 at = ASKEW * way + 2048.0;
+		float rough = (paint_noise(at * 2.3, 10 + i) - 0.5) * (1.0 - smoothstep(0.1, 0.5, texel));
+		float fine = (paint_noise(at * 9.0, 20 + i) - 0.5) * (1.0 - smoothstep(0.03, 0.12, texel));
+		float torn = length(way) + 0.8 * rough + 0.35 * fine; // up to 0.6 nothing is left
+		if (torn < 0.6 || (fine > 0.3 && torn < 1.2)) {
+			discard;
+		}
+		float back = max(-way.z, 0.0);
+		float soot = 1.0 - smoothstep(0.6, 2.0, length(vec3(way.xy / (1.0 + 0.15 * back), way.z < 0.0 ? 0.3 * back : way.z)) + 0.6 * rough + 0.5 * fine);
+		albedo = mix(albedo, vec3(0.015), 0.92 * soot);
+		gloss *= 1.0 - soot;
+		float bare = (1.0 - smoothstep(0.65, 0.95, torn)) * smoothstep(-0.25, 0.05, fine);
+		albedo = mix(albedo, vec3(0.3) * look.brightness, bare);
+		gloss = look.brightness < 1.0 ? 0.0 : max(gloss, bare); // that of a wreck is burnt too
+		// Through the hole one sees the inside of the other wall, which is dark. The faces of many wings look the wrong way, so that alone doesn't tell.
+		vec3 look = normalize(at_rest - paint.eye);
+		float behind = dot(way, look), aside = length(way - behind * look);
+		if (!gl_FrontFacing && aside < min(0.5 * behind, 1.2)) {
+			albedo = vec3(0.02);
+			gloss = 0.0;
+		}
+	}
 }

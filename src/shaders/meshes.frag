@@ -93,6 +93,7 @@ void main() {
 		albedo *= mix(stains(6.0, 4), 1.0, look.gloss) * mix(0.72, 1.0, smoothstep(0.0, 1.5, look.ground_y - place.y));
 	}
 	paint_age(albedo, gloss);
+	paint_hurt(albedo, gloss);
 	vec3 light = albedo * light_with(place, facing, sun);
 	if (gloss > 0.0) {
 		light += gloss * mirrored_by(place, facing, sun, glass != 0.0 ? 0.12 : mix(0.6, 0.3, gloss));

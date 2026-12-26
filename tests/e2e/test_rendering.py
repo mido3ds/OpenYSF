@@ -181,6 +181,42 @@ class Rendering(unittest.TestCase):
         (plain, _), (far, _) = shades(80, 0), shades(80, 2)
         self.assertLess(abs(far - plain), 5, "they fade before they flicker")
 
+    def test_damage(self):
+        dat = (self.assets / "aircraft/plane.dat").read_text()
+        plates = srf([quad((220, 220, 220)), quad((220, 220, 220), half=1, z=10)])
+        (self.assets / "aircraft/plate.dnm").write_text(dnm([("plates", 0, plates, [])]))
+        (self.assets / "aircraft/plate.dat").write_text(dat.replace("IDENTIFY TEST_PLANE", "IDENTIFY PLATE"))
+        with open(self.assets / "aircraft/aircraft.lst", "a") as out:
+            out.write("aircraft/plate.dat aircraft/plate.dnm aircraft/tetra.srf aircraft/tetra.srf\n")
+        for detail in 0, 2:
+            game = self.game()
+            game.set("settings.detail", detail)
+            index = game.command("spawn", "PLATE")["index"]
+
+            def picture():
+                self.eye_at(game, 1000)
+                game.set(f"aircraft.{index}.position", 0, -1000, 14)
+                game.set(f"aircraft.{index}.attitude", 0, 0, 0)
+                game.step()
+                return self.pixels(game)
+
+            clean = picture()
+            game.set(f"aircraft.{index}.visible", False)
+            behind = picture()
+            game.set(f"aircraft.{index}.visible", True)
+            game.set(f"aircraft.{index}.position", 5000, -1000, 0)  # the smoke of the hit stays there
+            game.command("damage", index, 0.9 * game.state()["aircraft"][index]["damage"]["strength"])
+            game.step(2)
+            hurt = picture()
+            differs = [i for i, color in enumerate(hurt) if i % WIDTH < WIDTH // 2 and not near(color, clean[i], 25)]  # its smoke is at the right
+            self.assertTrue(100 < len(differs) < len(clean) / 8, f"{len(differs)} pixels, and not all of it")
+            self.assertTrue(any(near(hurt[i], behind[i]) and not near(clean[i], behind[i], 60) for i in differs), "one sees through a hole")
+            self.assertTrue(any(max(hurt[i]) < max(clean[i]) / 2 for i in differs), "soot around it")
+            game.command("respawn", index)
+            game.step()
+            self.assertFalse([i for i, color in enumerate(picture()) if not near(color, clean[i], 25)], "a new one is clean")
+            game.close()
+
     def test_glass(self):
         body = quad((90, 90, 90), half=40, z=30)
         self.add_ground_object("GLASS", srf([quad((0, 0, 255)), body]), "MAXSPEED 40km/h\n")

@@ -104,6 +104,12 @@ bigger or smaller than the next and of another shade. Because they are planes in
 air draws dirt out to streaks. Soot lies behind the exhausts and at the muzzles of guns: flames (`CLA` 2) begin where an engine ends, without any it's what is black and looks back, and
 piston engines have it behind the propeller. What is smaller than a pixel fades to its average. Vehicles and ships only get plates, and weapons nothing.
 
+Damage tears holes into an aircraft, at every level of Detail: bare metal around them, soot that the air has drawn back, and the dark inside behind them. The first hits leave a scar behind the
+nose, and each part that breaks (`Damage::broken`) has its place: the outer end of the rear edge of ailerons, elevator and flaps, so that a piece is missing there, the wing root for the tank, the
+end of an engine, the bay of the gear. All of them get wider with the damage. The places are always the same, on the same side, and
+not where the hit was, because `Damage` doesn't know that. Without realistic flight no part breaks, so there ailerons, engine and elevator open one after the other, with each quarter of the
+damage. A wreck has all of them.
+
 No file has a word for glass. Blue faces are glass if all of that blue is less than a fifth of the model, and if they aren't a stripe along most of it. That is
 right for nearly all canopies and windows, while the Blue Angels and the stripes of airliners stay painted. Wrong are the nose of the SU-27, a fin of the
 MIG-23 and small markings of some others, and the canopies of F-16C_THUNDERBIRDS and F-15DJ_EAGLE_SOTOAO are paint, because so much of these is blue.

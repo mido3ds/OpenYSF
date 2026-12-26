@@ -83,7 +83,9 @@ namespace canvas {
 	// What its surface shows beside its colors, see Paint in uniforms.h. Of an aircraft, a vehicle or a ship
 	struct Paint {
 		mu::Arr<glm::vec4, 8> soot;
-		size_t soot_count;
+		mu::Arr<glm::vec4, 7> holes;
+		size_t soot_count, holes_count;
+		glm::vec3 eye;
 		float panel, dirt;
 	};
 

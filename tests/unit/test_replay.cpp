@@ -87,6 +87,51 @@ TEST_SUITE(test_replay_shows_the_same_flight) {
 	mu_test(world.replay.speed == 0 && _is_same(_moment_of(world), moments.back())); // waits at the end
 }
 
+// holes are where they were, and nobody has any before he is hit or after he got a new aircraft
+TEST_SUITE_TWICE(test_replay_of_damage) {
+	World world {};
+	_flight_init(world);
+	const auto holes = [&world] {
+		size_t count = 0;
+		for (const auto& aircraft : world.aircrafts) {
+			count += aircraft.visible ? aircraft_paint(world, aircraft).holes_count : 0;
+		}
+		return count;
+	};
+	mu::Vec<size_t> flight;
+	const auto fly = [&] {
+		for (int i = 0; i < 60; i++) {
+			sim_advance(world, SIM_DT);
+			flight.push_back(holes());
+		}
+	};
+	const auto hit = [&world](float part) { aircraft_damage(world, 1, part * world.aircrafts[1].damage.strength, DamageCause::WEAPON, world.aircrafts[1].translation); };
+	fly(); hit(0.3f); fly(); hit(0.3f); fly(); hit(1); fly();
+	aircraft_respawn(world, 1);
+	fly();
+	mu_test(flight[59] == 0 && flight[119] == 2 && flight[179] == 3 && flight[239] == 7 && flight[299] == 0);
+
+	mu_test(replay_start(world));
+	mu_test(holes() == 0);
+	constexpr int RECORDED = 3; // steps
+	for (int i = 1; i + RECORDED < (int) flight.size(); i++) {
+		sim_advance(world, SIM_DT);
+		const auto now = holes();
+		mu_test(std::any_of(flight.begin() + std::max(i - RECORDED, 0), flight.begin() + i + RECORDED + 1, [now](size_t then) { return then == now; }));
+	}
+	replay_command(world, ReplayCommand::TO_BEGIN);
+	sim_advance(world, SIM_DT);
+	mu_test(holes() == 0);
+	replay_command(world, ReplayCommand::PLAY);
+	sim_advance(world, 3.5);
+	mu_test(holes() == 7);
+	replay_command(world, ReplayCommand::REWIND);
+	sim_advance(world, 1);
+	mu_test(holes() < 7);
+	replay_stop(world);
+	mu_test(holes() == 0);
+}
+
 // the view shakes in a replay as it did in the flight
 TEST_SUITE_REALISTIC(test_replay_of_a_buffet) {
 	World world {};

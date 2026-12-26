@@ -1,6 +1,8 @@
 #include "tests/fixtures.h"
 #include "tests/test.h"
 
+#include <bit>
+
 // what the surface of an aircraft shows beside its colors, the picture of it is in tests/e2e/test_rendering.py
 
 // meshes: animation class, POS and the faces: a square of that half size around x, y, z that looks back, y up as in files
@@ -103,4 +105,54 @@ TEST_SUITE(test_paint_by_detail) {
 	world.settings.rendering.detail = 0;
 	paint = aircraft_paint(world, plane);
 	mu_test(paint.panel == 0 && paint.dirt == 0 && paint.soot_count == 0);
+}
+
+// where it was hit, and all numbers of the flight stay as they are
+TEST_SUITE_TWICE(test_paint_damage) {
+	World world {};
+	fixture_world_init(world);
+	sim_advance(world, SIM_DT);
+	auto& plane = world.aircrafts[0];
+	plane.damage.strength = 20;
+	world.settings.rendering.detail = 0; // everybody has to see it
+	const auto holes = [&] { return aircraft_paint(world, plane).holes_count; };
+	mu_test(holes() == 0);
+
+	const auto box = plane.initial_aabb;
+	for (const auto& hole : plane.paint.holes) {
+		const auto place = glm::vec3(hole);
+		mu_test(hole.w > 0 && glm::all(glm::greaterThanEqual(place, box.min - 0.01f)) && glm::all(glm::lessThanEqual(place, box.max + 0.01f)));
+	}
+	aircraft_damage(world, 0, 1, DamageCause::WEAPON, plane.translation);
+	mu_test(holes() == 1); // a scar, nothing is broken
+	const float scar = aircraft_paint(world, plane).holes[0].w;
+	for (size_t quarter = 1; quarter < 4; quarter++) {
+		aircraft_damage(world, 0, 5, DamageCause::WEAPON, plane.translation);
+		mu_test(holes() == 1 + quarter);
+	}
+	mu_test(aircraft_paint(world, plane).holes[0].w > scar);
+	mu_test(plane.is_realistic == (plane.damage.broken != 0));
+	aircraft_damage(world, 0, 5, DamageCause::WEAPON, plane.translation);
+	mu_test(plane.damage.destroyed && holes() == 7); // all of them, so none has moved
+
+	aircraft_respawn(world, 0);
+	mu_test(holes() == 0);
+
+	// at once, so nothing broke before
+	aircraft_damage(world, 0, 100, DamageCause::WEAPON, world.aircrafts[0].translation);
+	mu_test(world.aircrafts[0].damage.broken == 0 && holes() == 7);
+}
+
+TEST_SUITE(test_paint_holes_are_at_the_parts) {
+	const mu::Vec<Square> body {{{0, 0, 5}, 1, 200}, {{0, 0, -5}, 1, 200}, {{8, 0, 0}, 1, 200}, {{-8, 0, 0}, 1, 200}};
+	const auto at = [](const Aircraft& self, AircraftPart part) { return glm::vec3(self.paint.holes[std::countr_zero((uint8_t) part)]); };
+
+	// class 0 is the gear, but the body has it too in most files and never moves
+	auto plane = _aircraft({{255, {}, body}, {7, {}, {{{-6, 0, -1}, 0.5f, 200}, {{6, 0, -1}, 0.5f, 200}}}, {0, {}, {{{0, -9, 1}, 1, 200}}}});
+	aircraft_load_paint(plane);
+	mu_test(almost_equal(at(plane, AircraftPart::AILERONS).z, -1.0f) && at(plane, AircraftPart::AILERONS).x > 6);
+	mu_test(almost_equal(at(plane, AircraftPart::ELEVATOR).z, -5.0f)); // no part of its own
+	for (const auto& hole : plane.paint.holes) {
+		mu_test(hole.y < 5); // not at the wheel, y is down
+	}
 }

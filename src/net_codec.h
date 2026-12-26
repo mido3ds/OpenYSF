@@ -17,7 +17,7 @@
 // ranges below, enums that exist and printable text.
 
 constexpr uint32_t NET_MAGIC = 0x4653594F; // "OYSF", at the start of each packet
-constexpr uint16_t NET_VERSION = 8;        // add 1 when anything in this file changes its meaning, or where trees and villages are
+constexpr uint16_t NET_VERSION = 9;        // add 1 when anything in this file changes its meaning, or where trees and villages are
 
 constexpr size_t NET_PACKET_MAX  = 1200; // bytes, fits in the MTU of all usual networks
 constexpr size_t NET_MESSAGE_MAX = 1000; // bytes of one message
@@ -128,6 +128,7 @@ struct NetAircraftState {
 	float engine_speed;
 	int iff;
 	bool on_ground, smoke_on;
+	uint8_t broken; // Damage::broken, for who sees it
 	WeaponKind weapon = WeaponKind::NONE; // that is selected
 	mu::Vec<glm::vec2> turrets; // Turret::actual
 };

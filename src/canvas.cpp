@@ -1040,9 +1040,10 @@ namespace sys {
 
 	static void _paint_set(const World& world, int index) {
 		const auto paint = index == -1 ? canvas::Paint {} : world.canvas.meshes.list_paints[index];
-		uniforms::Paint look { .soot_count = float(paint.soot_count), .panel = paint.panel, .dirt = paint.dirt };
-		static_assert(sizeof(look.soot) == sizeof(paint.soot));
+		uniforms::Paint look { .soot_count = float(paint.soot_count), .panel = paint.panel, .dirt = paint.dirt, .holes_count = float(paint.holes_count), .eye = paint.eye };
+		static_assert(sizeof(look.soot) == sizeof(paint.soot) && sizeof(look.holes) == sizeof(paint.holes));
 		std::copy(paint.soot.begin(), paint.soot.end(), look.soot);
+		std::copy(paint.holes.begin(), paint.holes.end(), look.holes);
 		gpu_uniforms_set(GpuStage::FRAGMENT, 2, look);
 	}
 
