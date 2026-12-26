@@ -50,9 +50,9 @@ void terrain_shape_make(TerrMesh& self, const mu::Vec<glm::vec2>& keep, const st
 	shape = {};
 	const int width = _blocks_x(self), depth = self.blocks.size(), row = width + 1;
 	const float shortest = std::min(self.scale.x, self.scale.y), longest = std::max(self.scale.x, self.scale.y);
-	constexpr int TEXTURE_MAX = 8192;
+	constexpr int CELLS_MAX = TEXTURE_SIDE_MAX - 1; // along each side, a picture has a pixel for each node
 	constexpr float WIDEST = 1e7; // metres, beyond that floats have no place for what is finer
-	if (width == 0 || !(shortest >= TERRAIN_CELL_MIN) || std::max(width, depth) >= TEXTURE_MAX || !(longest * std::max(width, depth) <= WIDEST)) {
+	if (width == 0 || !(shortest >= TERRAIN_CELL_MIN) || std::max(width, depth) > CELLS_MAX || !(longest * std::max(width, depth) <= WIDEST)) {
 		return;
 	}
 
@@ -211,13 +211,20 @@ void terrain_shape_make(TerrMesh& self, const mu::Vec<glm::vec2>& keep, const st
 	}
 	// 16 for the width of the first gullies, the last ones are 8 times as narrow
 	shape.quads = std::bit_ceil((unsigned) std::clamp(longest * 16 / shape.wave, 4.0f, 128.0f));
-	while (shape.quads > 1 && std::max(width, depth) * shape.quads >= TEXTURE_MAX) {
+	constexpr float TEXELS_MAX = 4e6, NARROWEST = 25; // of the pictures of all of it, and metres, or a window wouldn't reach far
+	shape.quads_far = shape.quads;
+	const auto is_too_big = [&](int quads) {
+		return std::max(width, depth) * quads >= TEXTURE_SIDE_MAX || (float) (width * quads + 1) * (depth * quads + 1) > TEXELS_MAX;
+	};
+	while (shape.quads_far > 1 && is_too_big(shape.quads_far)) {
+		shape.quads_far /= 2;
+	}
+	while (shape.quads_far < shape.quads && longest / shape.quads < NARROWEST) {
 		shape.quads /= 2;
 	}
 
 	shape.cell_heights.resize(width * depth);
-	const size_t block_row = (width - 1) / shape.BLOCK + 1;
-	shape.block_heights.resize(block_row * ((depth - 1) / shape.BLOCK + 1), {INFINITY, -INFINITY});
+	auto& cells = shape.squares.emplace_back(TerrainShape::Squares { (size_t) width }).list;
 	for (int z = 0; z < depth; z++) {
 		for (int x = 0; x < width; x++) {
 			const auto cell = _cell(self, x, z);
@@ -231,11 +238,28 @@ void terrain_shape_make(TerrMesh& self, const mu::Vec<glm::vec2>& keep, const st
 			deep += std::max(cell.edges.x, cell.edges.y) + std::max(cell.edges.z, cell.edges.w) + cell.middle;
 			heights += glm::vec2{-1.8f, 1.8f} * deep;
 			shape.cell_heights[z*width + x] = heights;
-			if (is_refined[z*width + x]) {
-				auto& block = shape.block_heights[z / shape.BLOCK * block_row + x / shape.BLOCK];
-				block = {std::min(block.x, heights.x), std::max(block.y, heights.y)};
+			const bool is_there = is_refined[z*width + x];
+			cells.push_back({ is_there ? heights : glm::vec2{INFINITY, -INFINITY}, is_there });
+		}
+	}
+	while (shape.squares.back().list.size() > 1) {
+		const auto& from = shape.squares.back();
+		const size_t from_depth = from.list.size() / from.width;
+		TerrainShape::Squares next { (from.width + 1) / 2 };
+		for (size_t z = 0; z < from_depth; z += 2) {
+			for (size_t x = 0; x < from.width; x += 2) {
+				TerrainShape::Square square { {INFINITY, -INFINITY}, x + 1 < from.width && z + 1 < from_depth };
+				for (size_t i = 0; i < 4; i++) {
+					if (const size_t at_x = x + i % 2, at_z = z + i / 2; at_x < from.width && at_z < from_depth) {
+						const auto& part = from.list[at_z * from.width + at_x];
+						square.heights = {std::min(square.heights.x, part.heights.x), std::max(square.heights.y, part.heights.y)};
+						square.is_refined &= part.is_refined;
+					}
+				}
+				next.list.push_back(square);
 			}
 		}
+		shape.squares.push_back(std::move(next));
 	}
 }
 
@@ -309,48 +333,170 @@ mu::Vec<glm::vec4> terrain_node_colors(const TerrMesh& self) {
 
 ///////////////////////////// drawing /////////////////////////////
 
-void terrain_textures_make(TerrMesh& self) {
-	auto& shape = self.shape;
-	const glm::ivec2 blocks(_blocks_x(self), self.blocks.size()), nodes_size = blocks + 1;
+static int _pages_side(const TerrMesh& self) {
+	return self.shape.window.size / (self.shape.window.page_cells * self.shape.quads);
+}
 
-	mu::Vec<uint8_t> colors(mu::memory::tmp());
-	for (const auto& color : terrain_node_colors(self)) {
-		for (int i = 0; i < 4; i++) {
-			colors.push_back(std::clamp(color[i], 0.0f, 1.0f) * 255 + 0.5f);
+// the one at the place of this one, it may be another one
+static TerrainWindow::Page& _page(TerrMesh& self, glm::ivec2 at) {
+	const int side = _pages_side(self);
+	return self.shape.window.pages[at.y % side * side + at.x % side];
+}
+
+static void _window_free(TerrainWindow& self) {
+	gpu_texture_free(self.heights);
+	gpu_texture_free(self.normals);
+	self.size = 0;
+	self.pages.clear();
+}
+
+// There are always places for the next ones on one side, so that nothing is drawn again and again where two of them meet.
+static int _pages_around(const TerrMesh& self) { return _pages_side(self) / 2 - 1; }
+
+float terrain_window_end(const TerrMesh& self) {
+	return (_pages_around(self) - 1) * self.shape.window.page_cells * std::min(self.scale.x, self.scale.y);
+}
+
+int terrain_window_move(TerrMesh& self, glm::vec2 camera, int detail, bool at_once) {
+	const auto& shape = self.shape;
+	auto& window = self.shape.window;
+	if (shape.quads == shape.quads_far || !std::isfinite(camera.x + camera.y)) {
+		return 0;
+	}
+	if (const int size = detail == 0 ? 1024 : 2048; window.size != size) {
+		_window_free(window);
+		window.size = size;
+		window.page_cells = std::max(window.PAGE / shape.quads, 1);
+		window.pages.assign(_pages_side(self) * _pages_side(self), {});
+	}
+	const int around = _pages_around(self);
+	const glm::ivec2 cells(_blocks_x(self), self.blocks.size()), end = cells / window.page_cells + 1; // the last ones have the other end of the last cells
+	const auto middle = glm::ivec2(glm::clamp(glm::floor(camera / self.scale / float(window.page_cells)), -1e6f, 1e6f));
+	const auto is_there = [&](glm::ivec2 at) { return at.x >= 0 && at.y >= 0 && at.x < end.x && at.y < end.y; };
+
+	constexpr int NEW_MAX = 4; // in a frame, but all if the camera is somewhere else at once
+	const int left = at_once || (is_there(middle) && _page(self, middle).at != middle) ? INT_MAX : NEW_MAX;
+	int count = 0;
+	for (int ring = 0; ring <= around; ring++) { // the nearest first
+		for (int z = -ring; z <= ring; z++) {
+			for (int x = -ring; x <= ring; x += std::abs(z) == ring ? 1 : 2 * ring) {
+				if (const auto at = middle + glm::ivec2{x, z}; is_there(at) && _page(self, at).at != at && count < left) {
+					_page(self, at) = { .at = at };
+					count++;
+				}
+			}
 		}
 	}
-	shape.colors = gpu_texture_new({ .size = nodes_size, .repeats_x = false, .repeats_y = false }, colors.data());
+	for (int i = 0; i < (2 * around - 1) * (2 * around - 1) && count > 0; i++) {
+		const auto at = middle - around + 1 + glm::ivec2{i % (2 * around - 1), i / (2 * around - 1)};
+		if (!is_there(at) || _page(self, at).at != at || _page(self, at).is_ready) {
+			continue;
+		}
+		bool is_ready = true;
+		for (int j = 0; j < 9; j++) {
+			const auto other = at + glm::ivec2{j % 3 - 1, j / 3 - 1};
+			is_ready &= !is_there(other) || _page(self, other).at == other;
+		}
+		_page(self, at).is_ready = is_ready;
+	}
+	return count;
+}
 
-	const GpuTextureInfo floats { .format = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT, .size = nodes_size, .filter = GpuFilter::NEAREST };
-	auto nodes = gpu_texture_new(floats, shape.nodes.data()), edges = gpu_texture_new(floats, shape.edges.data());
-	mu_defer(gpu_texture_free(nodes));
-	mu_defer(gpu_texture_free(edges));
+uniforms::TerrainLook terrain_look(const TerrMesh& self, bool is_near) {
+	const auto& shape = self.shape;
+	return {
+		.cell_size = self.scale, .quads = float(is_near ? shape.quads : shape.quads_far), .wave = shape.wave, .cells = {_blocks_x(self), self.blocks.size()},
+		.first = {0, 0}, .quads_finest = (float) shape.quads, .wraps = float(is_near ? shape.window.size : 0),
+	};
+}
 
-	const auto size = blocks * shape.quads + 1;
-	shape.heights = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT, .size = size, .filter = GpuFilter::NEAREST, .is_target = true });
-	shape.normals = gpu_texture_new({ .size = size, .filter = GpuFilter::MIPMAPS, .repeats_x = false, .repeats_y = false, .is_target = true });
-	const uniforms::TerrainLook look { .cell_size = self.scale, .quads = (float) shape.quads, .wave = shape.wave };
+bool terrain_textures_make(TerrMesh& self) {
+	auto& shape = self.shape;
+	auto& window = shape.window;
+	const auto targets_new = [](glm::ivec2 size, bool repeats, GpuTexture& heights, GpuTexture& normals) {
+		heights = gpu_texture_new({ .format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT, .size = size, .filter = GpuFilter::NEAREST, .is_target = true });
+		normals = gpu_texture_new({ .size = size, .filter = GpuFilter::MIPMAPS, .repeats_x = repeats, .repeats_y = repeats, .is_target = true });
+	};
+	// draw: called inside of the pass
+	const auto heights_draw = [&](const GpuTexture& heights, bool clears, const auto& draw) {
+		gpu_pass_begin({ .color = heights.handle, .color_format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT, .clears_color = clears });
+		gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::TERRAIN_HEIGHTS_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
+		gpu_textures_use({window.nodes, window.edges});
+		draw();
+		gpu_pass_end();
+	};
+	const auto normals_draw = [&](const GpuTexture& heights, const GpuTexture& normals, bool clears, const auto& draw) {
+		gpu_pass_begin({ .color = normals.handle, .clears_color = clears });
+		gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::TERRAIN_NORMALS_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
+		gpu_textures_use({heights});
+		draw();
+		gpu_pass_end();
+		gpu_mipmaps_make(normals);
+	};
 
-	gpu_pass_begin({ .color = shape.heights.handle, .color_format = SDL_GPU_TEXTUREFORMAT_R32_FLOAT, .clears_color = true });
-	gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::TERRAIN_HEIGHTS_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
-	gpu_uniforms_set(GpuStage::FRAGMENT, 0, look);
-	gpu_textures_use({nodes, edges});
-	gpu_draw_nothing(3);
-	gpu_pass_end();
+	const bool is_new = shape.heights.handle == nullptr;
+	if (is_new) {
+		const glm::ivec2 blocks(_blocks_x(self), self.blocks.size()), nodes_size = blocks + 1;
+		mu::Vec<uint8_t> colors(mu::memory::tmp());
+		for (const auto& color : terrain_node_colors(self)) {
+			for (int i = 0; i < 4; i++) {
+				colors.push_back(std::clamp(color[i], 0.0f, 1.0f) * 255 + 0.5f);
+			}
+		}
+		shape.colors = gpu_texture_new({ .size = nodes_size, .repeats_x = false, .repeats_y = false }, colors.data());
 
-	gpu_pass_begin({ .color = shape.normals.handle, .clears_color = true });
-	gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::TERRAIN_NORMALS_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
-	gpu_uniforms_set(GpuStage::FRAGMENT, 0, look);
-	gpu_textures_use({shape.heights});
-	gpu_draw_nothing(3);
-	gpu_pass_end();
-	gpu_mipmaps_make(shape.normals);
+		const GpuTextureInfo floats { .format = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT, .size = nodes_size, .filter = GpuFilter::NEAREST };
+		window.nodes = gpu_texture_new(floats, shape.nodes.data());
+		window.edges = gpu_texture_new(floats, shape.edges.data());
+
+		targets_new(blocks * shape.quads_far + 1, false, shape.heights, shape.normals);
+		const auto draw = [&] {
+			gpu_uniforms_set(GpuStage::FRAGMENT, 0, terrain_look(self, false));
+			gpu_draw_nothing(3);
+		};
+		heights_draw(shape.heights, true, draw);
+		normals_draw(shape.heights, shape.normals, true, draw);
+	}
+	if (window.size == 0) {
+		gpu_texture_free(window.nodes);
+		gpu_texture_free(window.edges);
+		return is_new;
+	}
+
+	const bool is_first = window.heights.handle == nullptr;
+	if (is_first) {
+		targets_new({window.size, window.size}, true, window.heights, window.normals);
+	}
+	const auto is_missing = [](const auto& page) { return page.at.x >= 0 && (!page.heights_drawn || (page.is_ready && !page.normals_drawn)); };
+	if (std::none_of(window.pages.begin(), window.pages.end(), is_missing)) {
+		return is_new;
+	}
+	const int page_quads = window.page_cells * shape.quads, side = _pages_side(self);
+	const auto pages_draw = [&](bool TerrainWindow::Page::* is_drawn, const auto& is_wanted) {
+		for (auto& page : window.pages) {
+			if (page.at.x >= 0 && is_wanted(page) && !(page.*is_drawn)) {
+				const auto corner = page.at % side * page_quads;
+				auto look = terrain_look(self, true);
+				look.first = page.at * page_quads - corner;
+				gpu_viewport_set(corner, {page_quads, page_quads});
+				gpu_uniforms_set(GpuStage::FRAGMENT, 0, look);
+				gpu_draw_nothing(3);
+				page.*is_drawn = true;
+			}
+		}
+	};
+	heights_draw(window.heights, is_first, [&] { pages_draw(&TerrainWindow::Page::heights_drawn, [](const auto&) { return true; }); });
+	normals_draw(window.heights, window.normals, is_first, [&] { pages_draw(&TerrainWindow::Page::normals_drawn, [](const auto& page) { return page.is_ready; }); });
+	return true;
 }
 
 void terrain_textures_free(TerrMesh& self) {
 	for (auto* texture : {&self.shape.heights, &self.shape.normals, &self.shape.colors}) {
 		gpu_texture_free(*texture);
 	}
+	gpu_texture_free(self.shape.window.nodes);
+	gpu_texture_free(self.shape.window.edges);
+	_window_free(self.shape.window);
 }
 
 void terrain_prepare_render(World& world, const Field& field, TerrMesh& self, const glm::mat4& around_camera) {
@@ -372,45 +518,52 @@ void terrain_prepare_render(World& world, const Field& field, TerrMesh& self, co
 	constexpr float PIXELS[] {24, 14, 9};
 	const float width_max = PIXELS[world.settings.rendering.detail] / 540 / std::max(world.mats.projection[1][1], 0.1f);
 	const auto camera = -glm::vec3(glm::transpose(glm::mat3(around_camera)) * glm::vec3(around_camera[3])); // in the mesh
-	const size_t width = _blocks_x(self);
+	const size_t width = _blocks_x(self), depth = self.blocks.size();
 	const float longest = std::max(self.scale.x, self.scale.y);
 
-	const auto box_of = [&](size_t x, size_t z, size_t end_x, size_t end_z, const glm::vec2& heights) {
-		return AABB { {x * self.scale.x, -heights.y, z * self.scale.y}, {end_x * self.scale.x, -heights.x, end_z * self.scale.y} };
-	};
+	// Far away one piece is many cells of a big map, or it would have ten thousands. Small ones have few, and at least two quads for each.
+	constexpr int QUADS = 16; // of such a piece, along each side
+	const int quads_of_cell = std::max(width, depth) > 64 ? 0 : 2;
 
-	// of a big map most is out of sight, and to ask that for each cell takes milliseconds
-	const auto* block_heights = shape.block_heights.data();
-	for (size_t first_z = 0; first_z < self.blocks.size(); first_z += shape.BLOCK) {
-		for (size_t first_x = 0; first_x < width; first_x += shape.BLOCK) {
-			const size_t end_x = std::min(first_x + shape.BLOCK, width), end_z = std::min(first_z + shape.BLOCK, self.blocks.size());
-			const auto block = box_of(first_x, first_z, end_x, end_z, *block_heights++);
-			if (canvas_size_on_screen(world, around_camera, block) < TINY_MODEL_SIZE && canvas_shadow_cascades(world, around_camera, block) == 0) {
-				continue;
-			}
-			for (size_t z = first_z; z < end_z; z++) {
-				for (size_t x = first_x; x < end_x; x++) {
-					if (!shape.is_refined[z*width + x]) {
-						continue;
-					}
-					const auto box = box_of(x, z, x+1, z+1, shape.cell_heights[z*width + x]);
-					const bool is_visible = canvas_size_on_screen(world, around_camera, box) >= TINY_MODEL_SIZE;
-					const int cascades = canvas_shadow_cascades(world, around_camera, box);
-					if (!is_visible && cascades == 0) {
-						continue;
-					}
-					const float distance = glm::distance(camera, glm::clamp(camera, box.min, box.max));
-					int quads = shape.quads;
-					while (quads > 2 && longest / quads * 2 < distance * width_max) {
-						quads /= 2;
-					}
-					out.chunks.push_back(canvas::Terrain::Chunk {
-						.cell = {x, z}, .distance = distance, .quads = (float) quads, .skirt = longest / quads * 0.5f, .is_visible = is_visible, .cascades = cascades,
-					});
+	const auto add = [&](const auto& add, size_t level, size_t square_x, size_t square_z) -> void {
+		const auto& [row, list] = shape.squares[level];
+		const auto& square = list[square_z * row + square_x];
+		const size_t cells = size_t(1) << level, x = square_x * cells, z = square_z * cells;
+		const AABB box {
+			{x * self.scale.x, -square.heights.y, z * self.scale.y},
+			{std::min(x + cells, width) * self.scale.x, -square.heights.x, std::min(z + cells, depth) * self.scale.y},
+		};
+		const bool is_visible = canvas_size_on_screen(world, around_camera, box) >= TINY_MODEL_SIZE;
+		const int cascades = canvas_shadow_cascades(world, around_camera, box);
+		if (!is_visible && cascades == 0) {
+			return;
+		}
+		const float distance = glm::distance(camera, glm::clamp(camera, box.min, box.max)), size = longest * cells;
+		const int quads_min = std::max(2, quads_of_cell * int(cells));
+		bool is_near = false; // or the whole terrain is as fine as that
+		if (const int page_cells = shape.window.page_cells; shape.window.size > 0 && int(cells) <= page_cells) {
+			const auto at = glm::ivec2(x, z) / page_cells;
+			const auto& page = _page(self, at);
+			is_near = page.at == at && page.is_ready;
+		}
+		const int quads_max = (is_near ? shape.quads : shape.quads_far) * cells;
+		int quads = level == 0 ? quads_max : std::min(QUADS, quads_max);
+		if (level > 0 && !(square.is_refined && quads >= quads_min && size / quads <= distance * width_max)) {
+			for (size_t i = 0; i < 4; i++) {
+				if (const size_t part_x = square_x * 2 + i % 2, part_z = square_z * 2 + i / 2; part_x << (level-1) < width && part_z << (level-1) < depth) {
+					add(add, level - 1, part_x, part_z);
 				}
 			}
+			return;
 		}
-	}
+		while (quads > quads_min && size / quads * 2 < distance * width_max) {
+			quads /= 2;
+		}
+		out.chunks.push_back(canvas::Terrain::Chunk {
+			.cell = {x, z}, .cells = (float) cells, .distance = distance, .quads = (float) quads, .skirt = size / quads * 0.5f, .is_near = is_near, .is_visible = is_visible, .cascades = cascades,
+		});
+	};
+	add(add, shape.squares.size() - 1, 0, 0);
 	std::stable_sort(out.chunks.begin(), out.chunks.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; }); // it hides the others
 	if (!out.chunks.empty()) {
 		world.canvas.list_terrains.push_back(std::move(out));

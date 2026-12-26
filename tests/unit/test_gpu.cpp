@@ -112,6 +112,24 @@ TEST_SUITE(test_gpu_draws_behind_all) {
 	}
 }
 
+TEST_SUITE(test_gpu_culls_what_is_seen_from_behind) {
+	TEST_NEEDS_GPU();
+	mu_test(fixture_gpu_init());
+	const auto picture = _draw([] {
+		const auto use = [](bool culls_back) {
+			gpu_pipeline_use({ .vertex = &shaders::LINES_VERT, .fragment = &shaders::LINES_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE, .culls_back = culls_back });
+		};
+		use(true);
+		gpu_draw_stream(_rectangle({-1, 0}, {0, 1}, RED));    // counterclockwise
+		gpu_draw_stream(_rectangle({1, 0}, {0, 1}, GREEN));   // clockwise
+		use(false); // the next one doesn't cull anymore
+		gpu_draw_stream(_rectangle({-1, -1}, {0, 0}, GREEN));
+		gpu_draw_stream(_rectangle({1, -1}, {0, 0}, BLUE));
+	});
+	mu_test(picture.at(5, 5) == glm::ivec3(255, 0, 0) && picture.at(60, 5) == glm::ivec3(0, 0, 0));
+	mu_test(picture.at(5, 60) == glm::ivec3(0, 255, 0) && picture.at(60, 60) == glm::ivec3(0, 0, 255));
+}
+
 TEST_SUITE(test_gpu_colors_are_mixed) {
 	TEST_NEEDS_GPU();
 	mu_test(fixture_gpu_init());

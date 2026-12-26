@@ -39,6 +39,8 @@ void gpu_wait();
 
 ///////////////////////////// buffers and textures /////////////////////////////
 
+constexpr int TEXTURE_SIDE_MAX = 4096; // pixels, browsers on phones allow no more, whatever the GPU could do
+
 // vertices in the memory of the GPU
 struct GpuBuf {
 	SDL_GPUBuffer* handle;
@@ -132,6 +134,7 @@ struct GpuPipeline {
 	GpuDepth depth = GpuDepth::TEST_AND_WRITE;
 	bool wireframe = false;
 	bool clamps_depth = false; // what is outside of the depths 0..1 is drawn too
+	bool culls_back = false;   // leaves out triangles whose corners go clockwise in the picture. Only for what nobody sees from behind
 
 	bool operator==(const GpuPipeline&) const = default;
 };

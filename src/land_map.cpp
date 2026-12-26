@@ -149,7 +149,7 @@ constexpr float FAR = 1e7f; // metres, there is nothing
 // stays: where coasts don't move. clear: nothing grows there, and nowhere on land that isn't fertile
 static void _cells_make(LandMap& self, const mu::Vec<LandTriangle>& stays, const mu::Vec<LandTriangle>& clear, const mu::Vec<ColoredTriangle>& land, bool is_fertile_around) {
 	constexpr float STAYS = 20, BENDS_FULLY = 700, SPACING_MIN = 40, GROWS_FROM = 30, GROWS_FULLY = 90, LAND_AROUND = 20e3; // metres
-	constexpr int CELLS_MAX = 4096;
+	constexpr int CELLS_MAX = TEXTURE_SIDE_MAX;
 	glm::vec2 min {INFINITY}, max {-INFINITY}, land_min {INFINITY}, land_max {-INFINITY};
 	for (const auto* list : {&stays, &clear}) {
 		for (const auto& t : *list) {
@@ -333,14 +333,22 @@ static bool _is_partly_in_sea(const TerrMesh& mesh, size_t x, size_t z) {
 	return terrain_is_refined(mesh, x, z) && mesh.shape.cell_heights[z * mesh.blocks[z].size() + x].x < 0;
 }
 
-// What of a terrain is above the sea. detail: squares along each side of a cell that is partly below it
+// What of a terrain is above the sea. detail: at most that many squares along each side of a cell that is partly below it
 static void _terrain_add(mu::Vec<LandMap::Vertex>& out, const TerrMesh& mesh, const glm::mat4& m, int detail) {
+	detail = std::min<int>(detail, mesh.shape.quads); // the ground has no more
 	const auto push = [&](LandMap::Vertex vertex, std::initializer_list<glm::vec2> corners) {
 		for (const auto& p : corners) {
 			vertex.position = _on_map(m, p * mesh.scale);
 			out.push_back(vertex);
 		}
 	};
+	const auto color_of = [&](size_t x, size_t z) {
+		const auto& colors = mesh.blocks[z][x].faces_color;
+		return colors[colors[0].a != 0 ? 0 : 1];
+	};
+	// Cells of one color are one rectangle, or a big map has a million triangles. Between rows whose corners aren't at the same places there are
+	// no cracks as long as they run from west to east.
+	const bool is_straight = m[0].z == 0 && m[2].x == 0;
 	for (size_t z = 0; z < mesh.blocks.size(); z++) {
 		for (size_t x = 0; x < mesh.blocks[z].size(); x++) {
 			const auto& block = mesh.blocks[z][x];
@@ -356,9 +364,14 @@ static void _terrain_add(mu::Vec<LandMap::Vertex>& out, const TerrMesh& mesh, co
 				}
 				continue;
 			}
-			auto vertex = _vertex_of(block.faces_color[block.faces_color[0].a != 0 ? 0 : 1]);
+			auto vertex = _vertex_of(color_of(x, z));
 			if (!_is_partly_in_sea(mesh, x, z)) {
-				push(vertex, {a, d, c, a, b, d});
+				size_t end = x + 1;
+				while (is_straight && end < mesh.blocks[z].size() && terrain_is_refined(mesh, end, z) && !_is_partly_in_sea(mesh, end, z) && color_of(end, z) == color_of(x, z)) {
+					end++;
+				}
+				push(vertex, {a, {end, z + 1}, c, a, {end, z}, {end, z + 1}});
+				x = end - 1;
 				continue;
 			}
 
@@ -489,9 +502,10 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 	self.version = ++version;
 	self.around = _vertex_of(fields.empty() ? glm::vec3{} : fields[0]->ground_color);
 
-	mu::Vec<LandMap::Vertex> vertices(mu::memory::tmp()), mountains(mu::memory::tmp());
-	mu::Vec<LandTriangle> stays(mu::memory::tmp()), built(mu::memory::tmp()), clear(mu::memory::tmp()); // see _cells_make()
-	mu::Vec<ColoredTriangle> land(mu::memory::tmp());
+	// not in the temporary memory, which keeps all that a vector was before it grew: that's a hundred megabytes in a big map, and a browser never gives them back
+	mu::Vec<LandMap::Vertex> vertices;
+	mu::Vec<LandTriangle> stays, built, clear; // see _cells_make()
+	mu::Vec<ColoredTriangle> land;
 
 	// as fine as a buffer can hold it
 	constexpr float TERRAIN_SQUARES_MAX = 1 << 20;
@@ -616,9 +630,6 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 			if (!mesh.visible) {
 				continue;
 			}
-			if (_is_at_sea_level(m)) {
-				_terrain_add(mountains, mesh, m, terrain_detail);
-			}
 			// mountains don't move with the coast
 			for (size_t z = 0; z < mesh.blocks.size(); z++) {
 				for (size_t x = 0; x < mesh.blocks[z].size(); x++) {
@@ -654,9 +665,42 @@ void land_map_make(LandMap& self, const mu::Vec<Field*>& fields, const mu::Vec<S
 	stays.insert(stays.end(), built.begin(), built.end());
 	clear.insert(clear.end(), built.begin(), built.end());
 	_cells_make(self, stays, clear, land, terrain_is_fertile(fields.empty() ? glm::vec3{} : fields[0]->ground_color));
-	vertices.insert(vertices.end(), mountains.begin(), mountains.end());
+	for (const Field* field : fields) { // on top of all pictures
+		for (const auto& mesh : field->terr_meshes) {
+			if (const auto m = field->transformation * transformation_matrix(mesh.translation, mesh.rotation); field->visible && mesh.visible && _is_at_sea_level(m)) {
+				_terrain_add(vertices, mesh, m, terrain_detail);
+			}
+		}
+	}
 	self.triangles = gpu_buf_new(vertices);
+	constexpr size_t RUN = 256 * 3; // vertices
+	for (size_t first = 0; first < vertices.size(); first += RUN) {
+		LandMap::Run run { .first = first, .count = std::min(RUN, vertices.size() - first), .min = glm::vec2(INFINITY), .max = glm::vec2(-INFINITY) };
+		for (size_t i = first; i < first + run.count; i++) {
+			run.min = glm::min(run.min, vertices[i].position);
+			run.max = glm::max(run.max, vertices[i].position);
+		}
+		self.runs.push_back(run);
+	}
 	_near_make(self);
+}
+
+mu::Vec<LandMap::Run> land_map_runs(const LandMap& self, glm::vec2 center, float size) {
+	const auto low = center - size / 2, high = center + size / 2;
+	mu::Vec<LandMap::Run> out(mu::memory::tmp());
+	for (const auto& run : self.runs) {
+		if (run.min.x > high.x || run.min.y > high.y || run.max.x < low.x || run.max.y < low.y) {
+			continue;
+		}
+		if (!out.empty() && out.back().first + out.back().count == run.first) {
+			out.back().count += run.count;
+			out.back().min = glm::min(out.back().min, run.min);
+			out.back().max = glm::max(out.back().max, run.max);
+		} else {
+			out.push_back(run);
+		}
+	}
+	return out;
 }
 
 void land_map_free(LandMap& self) {
@@ -694,7 +738,9 @@ static void _file_draw(LandPictures& self, const LandMap& map, const LandPicture
 			gpu_pipeline_use({ .vertex = &shaders::LAND_MAP_FILE_VERT, .fragment = &shaders::LAND_MAP_FILE_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
 			gpu_uniforms_set(GpuStage::VERTEX, 0, its_look);
 			gpu_uniforms_set(GpuStage::FRAGMENT, 0, its_look);
-			gpu_draw(map.triangles.handle, 0, map.triangles.len);
+			for (const auto& run : land_map_runs(map, level.center, its_look.size_in_file)) {
+				gpu_draw(map.triangles.handle, run.first, run.count);
+			}
 		}
 		gpu_pass_end();
 	};

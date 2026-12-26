@@ -485,9 +485,9 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 		.primitive_type = info.primitive,
 		.rasterizer_state = {
 			.fill_mode = info.wireframe ? SDL_GPU_FILLMODE_LINE : SDL_GPU_FILLMODE_FILL,
-			// Everything is drawn from both sides. Cockpits are seen from inside, and other models
+			// Nearly everything is drawn from both sides. Cockpits are seen from inside, and other models
 			// (ground/vasi.dnm), runway paint and propellers would vanish from one side too.
-			.cull_mode = SDL_GPU_CULLMODE_NONE,
+			.cull_mode = info.culls_back ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE,
 			.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE,
 			.enable_depth_clip = !info.clamps_depth,
 		},

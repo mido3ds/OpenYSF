@@ -80,8 +80,13 @@ struct PictureLook {
 // of the refined cells of a terrain, see terrain.h
 struct TerrainLook {
 	vec2 cell_size;
-	float quads; // of a cell along each side, those of the finest size
+	float quads; // of a cell along each side, in the picture of the heights
 	float wave;
+	vec2 cells;  // along x and z
+	vec2 first;  // of the quads that are drawn to that picture, in place of the one at its corner
+	float quads_finest; // see TerrainShape::quads
+	float wraps; // after so many quads the picture begins again, 0 if it has the whole terrain
+	float _unused0, _unused1;
 };
 
 struct TerrainFaces {
@@ -92,7 +97,8 @@ struct TerrainFaces {
 	float gradient_top_y; // same as the bottom without a gradient
 	float has_picture;
 	float is_land; // else somebody has built it, and it's as in the file
-	float _unused0, _unused1;
+	float near_quads; // of a cell along each side, in the finer picture of what is near. 0 without one
+	float near_end;   // metres, how far that goes
 };
 
 // a level of the map, see land_map.h

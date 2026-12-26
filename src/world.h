@@ -527,6 +527,7 @@ namespace sys {
 	void scenery_init(World& world);
 	void scenery_free(World& world);
 	void scenery_update(World& world);
+	void terrain_windows_move(World& world);
 	void scenery_prepare_render(World& world);
 
 	void collisions_begin_step(World& world);
@@ -539,7 +540,7 @@ namespace sys {
 
 	void canvas_init(World& world);
 	void canvas_free(World& world);
-	void canvas_rendering_begin(World& world);
+	void canvas_rendering_begin(World& world, bool is_empty = false); // is_empty: only a menu is drawn, no view
 	void canvas_rendering_end(World& world);
 	void canvas_lists_clear(World& world); // forget what was added
 	void canvas_sub_window_begin(World& world, glm::ivec2 size);

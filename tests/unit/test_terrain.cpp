@@ -195,3 +195,63 @@ TEST_SUITE(test_terrain_absurd_sizes) {
 	terrain_shape_make(row, {});
 	mu_test(!terrain_is_refined(row, 3, 0)); // no texture is as wide as that
 }
+
+// Pictures of a big map stay small, and a flight over it draws a little of them now and then.
+TEST_SUITE(test_terrain_window) {
+	TerrMesh mesh { .scale = {500, 500} };
+	mesh.nodes_height.resize(601, mu::Vec<float>(601, 0));
+	for (size_t i = 0; i < 601 * 601; i++) {
+		mesh.nodes_height[i / 601][i % 601] = i * 7919 % 1000;
+	}
+	const glm::vec4 green {0, 1, 0, 1};
+	mesh.blocks.resize(600, mu::Vec<Block>(600, Block { Block::RIGHT, {green, green} }));
+	terrain_shape_make(mesh, {});
+	const auto& shape = mesh.shape;
+	mu_test(shape.quads == 16 && std::pow(600 * shape.quads_far + 1, 2) < 4e6);
+
+	const auto ready_around = [&](glm::vec2 camera) { // metres to the nearest place without the finest picture, along x or z
+		float least = INFINITY;
+		const auto& window = shape.window;
+		const int side = std::sqrt(window.pages.size());
+		const float page = window.page_cells * 500;
+		for (int i = 0; i < 40 * 40; i++) {
+			const auto at = glm::ivec2(camera / page) + glm::ivec2{i % 40, i / 40} - 20;
+			const auto& there = window.pages[at.y % side * side + at.x % side];
+			if (there.at != at || !there.is_ready) {
+				const auto away = glm::max(glm::vec2(at) * page - camera, camera - glm::vec2(at + 1) * page);
+				least = std::min(least, std::max(away.x, away.y));
+			}
+		}
+		return least;
+	};
+	for (const int detail : {0, 2}) {
+		glm::vec2 camera {100e3, 90e3};
+		mu_test(terrain_window_move(mesh, camera, detail) > 100); // all at once
+		mu_test(terrain_window_end(mesh) >= (detail == 0 ? 12e3f : 28e3f) && ready_around(camera) >= terrain_window_end(mesh));
+		mu_test(terrain_window_move(mesh, camera, detail) == 0);
+		int most = 0, count = 0;
+		for (int i = 0; i < 60 * 60; i++) { // 20 km in a minute
+			camera += glm::vec2{4.8f, 2.7f};
+			const int pages = terrain_window_move(mesh, camera, detail);
+			most = std::max(most, pages);
+			count += pages;
+			mu_test(i % 100 != 0 || ready_around(camera) > terrain_window_end(mesh) - 100);
+		}
+		mu_test(most <= 4 && count > 20 && count < 600);
+		// back and forth over the end of a page
+		terrain_window_move(mesh, {100e3 - 1, 90e3}, detail, true);
+		terrain_window_move(mesh, {100e3 + 1, 90e3}, detail, true);
+		mu_test(terrain_window_move(mesh, {100e3 - 1, 90e3}, detail, true) == 0);
+	}
+	terrain_window_move(mesh, {-1e9, NAN}, 0); // a lost camera
+
+	auto small = _mountain();
+	terrain_shape_make(small, {});
+	mu_test(small.shape.quads_far == small.shape.quads && terrain_window_move(small, {0, 0}, 0) == 0);
+
+	// long and narrow: few pixels, but a side that phones don't allow
+	mesh.nodes_height.resize(3);
+	mesh.blocks.resize(2);
+	terrain_shape_make(mesh, {});
+	mu_test(shape.quads == 16 && 600 * shape.quads_far < TEXTURE_SIDE_MAX && 2 * 600 * shape.quads_far >= TEXTURE_SIDE_MAX);
+}

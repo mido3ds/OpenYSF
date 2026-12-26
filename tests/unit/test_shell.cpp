@@ -390,14 +390,49 @@ TEST_SUITE(test_shell_map) {
 		mu_test(test.act("Zoom in").empty() && map.scale > 0);
 	}
 
-	// the picture of the land is there after some frames, and as fine as it gets
-	for (int i = 0; i < 10000 && map.step > 0; i++) {
-		test.frame();
+	for (int i = 0; i < 3; i++) {
+		mu_test(test.act("Zoom out").empty());
 	}
-	mu_test(map.step == 0 && map.shown.pixel > 0 && map.shown.pixel == map.next.pixel);
+	test.frame();
+
+	// the picture of the land is there after some frames, and as fine as it gets
+	const auto wait = [&] {
+		for (int i = 0; i < 10000 && !map.land.is_done; i++) {
+			test.frame();
+		}
+		mu_test(map.land.is_done && map.land.pixel > 0);
+	};
+	wait();
+	mu::Vec<uint32_t> pixels((uint32_t*) map.picture->GetPixels(), (uint32_t*) map.picture->GetPixels() + map.picture->Width * map.picture->Height);
+	const auto finest = [&] { return std::count(map.squares.begin(), map.squares.end(), 4); };
+	const auto known = [&] { return map.squares.size() - std::count(map.squares.begin(), map.squares.end(), 0); };
+
+	// it keeps what it has when it moves, and has the same pixels as one that was made there
+	shell.map.center += map.seen * 0.2f;
+	const auto first = map.land.first;
+	const float pixel = map.land.pixel;
+	test.frame();
+	mu_test(map.land.first != first && finest() > (long) map.squares.size() / 2);
+	wait();
+	const mu::Vec<uint32_t> moved((uint32_t*) map.picture->GetPixels(), (uint32_t*) map.picture->GetPixels() + pixels.size());
+	shell.map.land = {};
+	test.frame();
+	wait();
+	mu_test(map.land.pixel == pixel && std::equal(moved.begin(), moved.end(), (uint32_t*) map.picture->GetPixels()));
+
+	// in another scale there is something everywhere at once
+	mu_test(test.act("Zoom in").empty());
+	test.frame();
+	mu_test(map.land.pixel < pixel && known() == map.squares.size());
+	mu_test(map.squares[map.squares.size() / 2 + 60] > 1);
+	wait();
+	mu_test(finest() == (long) map.squares.size());
+
+	// a picture that nobody sees isn't drawn
+	mu_test(shell_hides_picture(world));
 
 	mu_test(test.act("Back").empty());
-	mu_test(test.screen() == ShellScreen::NEW_FLIGHT && shell.setup.player.start == "WEST");
+	mu_test(test.screen() == ShellScreen::NEW_FLIGHT && shell.setup.player.start == "WEST" && !shell_hides_picture(world));
 	test.escape();
 	mu_test(test.screen() == ShellScreen::MODES); // as if nobody had seen a map
 

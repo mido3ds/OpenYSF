@@ -70,6 +70,11 @@ struct LandMap {
 		float shallow;   // water: 0 for the deep sea to 1
 	};
 	GpuBuf triangles;
+	struct Run {
+		size_t first, count; // vertices
+		glm::vec2 min, max;
+	};
+	mu::Vec<Run> runs; // of a few triangles each, all of them in their order
 	Vertex around; // endless, without a position
 
 	int version; // of the map, another one after each land_map_make()
@@ -95,6 +100,9 @@ float land_map_farms(const LandMap& self, glm::vec2 in_file);
 
 // Leaves only fields within the radius, for a village. Before the texture is made
 void land_map_farm(LandMap& self, glm::vec2 center, float radius);
+
+// Which of the triangles may be in a square, in their order. Runs that follow each other are one.
+mu::Vec<LandMap::Run> land_map_runs(const LandMap& self, glm::vec2 center, float size);
 
 // After land_map_make() and before anything is drawn
 void land_map_cells_to_gpu(LandMap& self);

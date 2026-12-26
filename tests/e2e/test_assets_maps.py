@@ -1,11 +1,40 @@
 """maps/ of the repository together with the user's own YSFLIGHT files, which have the ILS and the buildings."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 import harness
 
+IS_PAGE = bool(os.environ.get("OPENYSF_WEB"))
+# Chrome on Android, whatever the GPU could do. What is bigger stays empty there, and says so only to those who ask
+SMALL_TEXTURES = """(() => {
+    const max = 4096, gl = WebGL2RenderingContext.prototype;
+    const { getParameter, texStorage2D } = gl;
+    gl.getParameter = function (name) { return name === this.MAX_TEXTURE_SIZE ? max : getParameter.call(this, name); };
+    gl.texStorage2D = function (target, levels, format, x, y) { if (Math.max(x, y) <= max) { texStorage2D.call(this, target, levels, format, x, y); } };
+    gl.getError = () => 0; // else the screenshot fails, and nobody sees what is missing
+})()"""
 
+
+@unittest.skipUnless(IS_PAGE, "only browsers have these limits")
+class Page(unittest.TestCase):
+    def test_mountains_where_textures_have_to_be_small(self):
+        from web_game import WebGame
+        with tempfile.TemporaryDirectory() as directory:
+            pictures = [Path(directory) / name for name in ("all.png", "small.png")]
+            for picture, inject in zip(pictures, ("", SMALL_TEXTURES)):
+                with WebGame(size=(320, 240), inject=inject) as game:
+                    game.command("load-scenery", "NICE")
+                    game.step()
+                    ground = game.command("surface", -41199, 26030)["y"]
+                    game.set("aircraft.0.position", -41199, ground - 300, 26030)
+                    game.step()
+                    game.screenshot(picture)
+            self.assertLess(harness.difference(*pictures), 0.01)
+
+
+@unittest.skipIf(IS_PAGE, "not with a page")
 class Maps(unittest.TestCase):
     def test_menu_and_saved_flight(self):
         with tempfile.TemporaryDirectory() as directory, harness.original_game() as game:

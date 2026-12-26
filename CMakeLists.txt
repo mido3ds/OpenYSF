@@ -307,7 +307,7 @@ if(EMSCRIPTEN)
 			add_test(NAME page_${PAGE_SUITE}_${DEPTH}_depth COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_run.py $<TARGET_FILE:open-ysf-tests-page> ${PAGE_SUITE})
 			set_tests_properties(page_${PAGE_SUITE}_${DEPTH}_depth PROPERTIES ENVIRONMENT "OPENYSF_DEPTH=${DEPTH}" SKIP_RETURN_CODE 77 TIMEOUT 600)
 		endforeach()
-		foreach(E2E_NAME test_web test_rendering)
+		foreach(E2E_NAME test_web test_rendering test_assets_maps)
 			add_test(NAME e2e_${E2E_NAME}_${DEPTH}_depth COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e/${E2E_NAME}.py)
 			set_tests_properties(e2e_${E2E_NAME}_${DEPTH}_depth PROPERTIES
 				ENVIRONMENT "OPENYSF_WEB=${PAGE_DIR}/open-ysf.html;OPENYSF_DEPTH=${DEPTH};PYTHONDONTWRITEBYTECODE=1" SKIP_RETURN_CODE 77 TIMEOUT 1200)

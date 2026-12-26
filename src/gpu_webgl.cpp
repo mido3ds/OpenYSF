@@ -122,7 +122,7 @@ static struct {
 	bool has_clip_control, has_depth_clamp, compiles_in_background;
 	bool is_prepared; // by gpu_prepare()
 	float anisotropy;
-	int samples_max, uniforms_alignment;
+	int samples_max, uniforms_alignment, texture_side_max;
 
 	Recording recording;
 	Draw next;    // what the next draw call uses
@@ -170,6 +170,7 @@ mu::Str gpu_init(SDL_Window* window) {
 		glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &g.anisotropy);
 	}
 	glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &g.uniforms_alignment);
+	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &g.texture_side_max);
 	GLint color = 0, depth = 0; // the first number of each list is the greatest
 	glGetInternalformativ(GL_RENDERBUFFER, GL_RGBA8, GL_SAMPLES, 1, &color);
 	glGetInternalformativ(GL_RENDERBUFFER, GL_DEPTH_COMPONENT32F, GL_SAMPLES, 1, &depth);
@@ -324,6 +325,9 @@ GpuTexture gpu_texture_new(const GpuTextureInfo& info, const void* pixels) {
 		return {};
 	}
 	const auto size = glm::max(info.size, glm::ivec2{1, 1});
+	if (std::max(size.x, size.y) > g.texture_side_max) { // else it stays empty and nobody hears of it
+		mu::panic("the browser can't make a picture of {}x{} pixels, {} is the most", size.x, size.y, g.texture_side_max);
+	}
 	const auto& format = _format(info.format);
 	auto self = new SDL_GPUTexture { .format = format.format, .type = format.type, .size = size };
 	const GpuTexture out { .handle = self, .sampler = _sampler(info.filter, info.repeats_x, info.repeats_y, info.is_cube) };
@@ -366,11 +370,9 @@ GpuTexture gpu_texture_from_surface(SDL_Surface& rgba, GpuFilter filter) {
 	if (!gpu_exists()) {
 		return {};
 	}
-	GLint size_max = 0;
-	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &size_max);
-	if (const int size = std::max(rgba.w, rgba.h); size > size_max) {
+	if (const int size = std::max(rgba.w, rgba.h); size > g.texture_side_max) {
 		mu::log_warning("a picture of {}x{} pixels is too big, make it smaller", rgba.w, rgba.h);
-		const auto scaled = [&](int side) { return std::max(int((int64_t) side * size_max / size), 1); };
+		const auto scaled = [&](int side) { return std::max(int((int64_t) side * g.texture_side_max / size), 1); };
 		auto smaller = SDL_ScaleSurface(&rgba, scaled(rgba.w), scaled(rgba.h), SDL_SCALEMODE_LINEAR);
 		mu_defer(SDL_DestroySurface(smaller));
 		return smaller ? gpu_texture_from_surface(*smaller, filter) : GpuTexture {};
@@ -643,6 +645,7 @@ static void _pipeline_bind(const Pipeline& self) {
 	_enable(GL_DEPTH_TEST, info.depth != GpuDepth::NONE);
 	glDepthFunc(info.depth == GpuDepth::BEHIND ? GL_EQUAL : GL_GREATER);
 	glDepthMask(info.depth == GpuDepth::TEST_AND_WRITE);
+	_enable(GL_CULL_FACE, info.culls_back);
 	if (g.has_depth_clamp) {
 		_enable(GL_DEPTH_CLAMP_EXT, info.clamps_depth);
 	}
@@ -775,7 +778,6 @@ static void _replay() {
 		g.state = {}; // ImGui has changed it
 		glUseProgram(0);
 		glEnable(GL_SCISSOR_TEST);
-		glDisable(GL_CULL_FACE);
 		glDisable(GL_STENCIL_TEST);
 		glBlendEquation(GL_FUNC_ADD);
 		for (const auto& command : recording.commands) {
