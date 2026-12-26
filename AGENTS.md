@@ -446,8 +446,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Windows**: `facade_is_building()` decides by the shape and the `.dat` which ground objects get some, never by the name. `Mesh::facade` is what `canvas_add_mesh()` draws in place of `Mesh::gpu_buf` unless
   Detail is Low: the same faces, and rectangles whose `MeshVertex::uv` counts cells (`FACADE_*` in `uniforms.h`). All other models leave `uv` at 0. The coarse model of a building has no windows and is drawn only at Low.
-- **Corners**: `open_in_corner()` of `world.glsl` takes them off the light of the sky for all that asks `light_with()` or `light_on()`. Whatever is drawn without being transparent has to be in `_corners_depth_draw()` too, or it's in front of
-  places that seem to be behind nothing, and keeps all of its light itself.
+- **Corners**: `open_in_corner()` of `world.glsl` takes them off the light of the sky for all that asks `light_with()` or `light_on()`. Whatever else is drawn that isn't transparent
+  has to be in `_corners_depth_draw()` too, or it hides nothing from what is near it, and has no corners itself.
 - **Glow**: the alpha of the picture is 1 minus how much a pixel shines, so a shader that draws something solid writes 1. What shines writes less (`Facade`, `houses.frag`, the sun, `MeshLook::is_flame`), or is
   drawn a second time by `GpuBlend::GLOW` if it's transparent. `canvas_render_glow()` comes after both views, whatever must stay sharp is drawn after that.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
