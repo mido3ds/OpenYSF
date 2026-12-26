@@ -283,7 +283,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 
 ## Contracts between domains
 - **Realistic flight**: `Settings::realistic_flight` is what the user wants, `World::is_realistic` what this flight has. Only `sys::scenery_update()` sets it, when a scenery is loaded, and a client takes it from the server. Physics and
-  whoever has an aircraft read `Aircraft::is_realistic`, all else the one of the world. What is new in the flight model or in what pilots do asks for it, because with the switch off no number may change. The `.dat` of an aircraft comes from
+  whoever has an aircraft read `Aircraft::is_realistic`, all else the one of the world. What is new in the flight model or in what pilots do asks for it, because with the switch off no number may change. The only exception is the level of opponents and wingmen, see Levels: below 5 they fly differently than before with the switch off too, and `compare_flight.py` shows it. The `.dat` of an aircraft comes from
   `aircraft_dat(template, is_realistic)` and never from `datmap_from_dat_file()`. If the value changes, aircraft that outlive the scenery are loaded again, keep their damage and stay the wrecks that they are. Behind the menus `_demo_update()` loads the scenery again when the user changes the switch, else the page "Loading" would show another aircraft than he gets.
   A number of our files needs a source, and one that has none is guessed and gets a `shortcut:` comment. Read `docs/realism.md` before you change anything of it.
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
