@@ -286,9 +286,13 @@ void instrument_panel_board_load(InstrumentPanel& self, const Model& cockpit) {
 			places.push_back(gauge.max);
 		}
 	}
-	if (is_open) { // shortcut: guessed, as wide as an aircraft that shows nothing else of itself
-		places.push_back(self.max + glm::vec2{3, 0});
-		places.push_back({self.min.x - 3, self.max.y});
+	if (is_open) { // shortcut: guessed, from one wall to the other, as far from the middle of the aircraft as the gauges go
+		const float scale = self.transformation[0].x;
+		const bool has_walls = self.in_aircraft && scale > 0;
+		const float middle = has_walls ? -self.transformation[3].x / scale : 0;
+		const float half = has_walls ? std::max(self.max.x - middle, middle - self.min.x) : 4;
+		places.push_back({middle + half, self.max.y});
+		places.push_back({middle - half, self.max.y});
 	}
 	if (places.empty()) {
 		return;
@@ -795,7 +799,8 @@ static glm::mat4 _place(World& world, const Aircraft& aircraft) {
 
 void instrument_panel_board_prepare_render(World& world) {
 	if (hud_shown(world).panel && !world.camera.aircraft->panel.board.vertices.empty()) {
-		canvas_add_mesh(world, world.camera.aircraft->panel.board, _place(world, *world.camera.aircraft), CanvasMeshKind::COCKPIT);
+		const auto& panel = world.camera.aircraft->panel;
+		canvas_add_mesh(world, panel.board, _place(world, *world.camera.aircraft), panel.in_aircraft ? CanvasMeshKind::COCKPIT : CanvasMeshKind::PANEL);
 	}
 }
 

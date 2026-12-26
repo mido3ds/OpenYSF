@@ -11,6 +11,9 @@ const float CLOUDS_PERIOD = 65536.0f; // metres, the sky repeats after that alon
 const int SHADOWS_MAX = 4; // cells of the shadow texture, two rows of two. The first ones are finer and nearer
 
 // one for each view
+// The sun sees so much around the eye of the pilot (metres), in a picture of so many pixels
+const float COCKPIT_SHADOW_RADIUS = 2.0f, COCKPIT_SHADOW_SIZE = 2048.0f;
+
 struct Frame {
 	mat4 projection_rotation; // from a place to clip space
 	mat4 view_inverse;        // from the axes of the picture to those of the world
@@ -48,6 +51,7 @@ struct Frame {
 	mat4 shadows[SHADOWS_MAX]; // from a place to -1..1 in x and y, and to its depth in z
 	vec4 shadows_texel;       // metres that a texel of each is wide
 	vec4 land_map[LAND_MAP_LEVELS]; // where the camera is from the middle of each level (x, z), how wide it is, in metres, and its layer in the pictures
+	mat4 cockpit_shadow;      // same as shadows, for the inside of the cockpit
 };
 
 struct Placement {
@@ -60,7 +64,7 @@ struct MeshLook {
 	vec3 gradient_top_color;
 	float gradient_top_y; // same as the bottom without a gradient
 	float brightness;
-	float is_inside; // of the cockpit, its walls aren't there to throw a shadow
+	float is_inside; // of the cockpit, 2 if cockpit_shadow has it
 	float gloss;     // 1 is new paint, 0 is bare stone
 	float ground_y;  // around the camera, what stands there is dirty near it. Far below without a ground
 	float water_y;   // around the camera, surface of the water that it's in. Far below without one

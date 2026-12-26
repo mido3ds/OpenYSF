@@ -93,6 +93,7 @@ namespace canvas {
 		float gradient_bottom_y = 0, gradient_top_y = 0;
 		glm::vec3 gradient_bottom_color {}, gradient_top_color {};
 
+		bool is_on_picture = false; // of list_cockpit: a panel in front of the cockpit, whose shadows aren't for it
 		bool is_land = false; // of list_land: grass, rock and so on, else somebody has built it
 	};
 
@@ -332,6 +333,13 @@ struct Canvas {
 		mu::Vec<canvas::Shadow> list;
 	} shadows;
 
+	// what hides the sun inside of the cockpit, for the view that is drawn
+	struct {
+		GpuTexture texture; // of depths
+		glm::mat4 from_place; // see uniforms::Frame::cockpit_shadow
+		bool is_on;
+	} cockpit_shadow;
+
 	mu::Vec<canvas::Terrain> list_terrains;
 
 	// pictures of what the ground consists of, made by land_texture.frag
@@ -406,7 +414,8 @@ glm::mat4 canvas_projection_view_model(const World& world, const glm::mat4& mode
 float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, const AABB& box);
 
 // What it consists of, and when it's drawn. VEHICLE is for ships too, BUILDING for all that stands, and HILL for what grass grows on
-enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, HILL, COCKPIT, SCENERY };
+// PANEL is in front of the cockpit, at the picture
+enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, HILL, COCKPIT, PANEL, SCENERY };
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
 // where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.

@@ -8,6 +8,7 @@
 
 #include "math.h"
 #include "carrier.h"
+#include "cockpit.h"
 #include "collision_model.h"
 #include "damage.h"
 #include "instrument_panel.h"
@@ -107,6 +108,7 @@ struct Aircraft {
 	AircraftTemplate aircraft_template;
 	Model model;
 	Model cockpit_model;
+	Cockpit cockpit; // what the model lacks
 	Model coarse_model; // drawn from far away, optional
 	DATMap dat;
 

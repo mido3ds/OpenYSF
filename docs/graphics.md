@@ -115,6 +115,21 @@ the MIG-23, a stripe on the engines of the T-400 and the stars of the P-51 were 
 Edges are soft where the file says so (`R` of a vertex), also between two faces that have vertices of their own at the same place, because there one saw
 the seam between two colors. A model that never uses `R` gets soft edges where its faces meet at less than 28 degrees.
 
+## Cockpits
+
+74 of the 88 original cockpits have fewer than 60 faces: a floor and two bare walls, up to an edge below the eye. Code adds what they lack: seat, consoles with switches or a shelf for the throttle, stick, wheel or yoke, pedals, a rail along the
+edge of the walls, and two hoops of a canopy if the file has no frame at all. The CESSNA_172R, which has no model, gets walls, floor and window posts too.
+
+Which of them follows from the class of the aircraft: fighters have a stick and the throttle at the left, helicopters a lever beside the seat, cabins a yoke for each pilot and throttles between them, light aircraft wheels that come out of the board.
+Where they are follows from the model: rays from the eye measure where its walls, floor and board are. A part that would touch the model, hide a gauge or stand in the picture ahead is moved, and left out if there is no place for it.
+So the pilot sees as much of the runway, the target and the gauges as before. A test looks through the eyes of all pilots to be sure.
+
+Stick, pedals and throttle move as the controls do, whoever flies.
+
+The sun comes in through the canopy, and only what the cockpit consists of hides it: a depth picture of the cockpit alone, 4 m wide around the eye of the pilot, so a texel is 2 mm. It turns with the aircraft, or edges of shadows would crawl over
+the board. Some of the sun comes from everywhere, because lit walls and the canopy scatter it, or switches in the shadow would be black. The gauges shine by themselves in all that. At Detail Low there is no such picture, and a third of the sun
+is everywhere.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before

@@ -725,6 +725,7 @@ void aircraft_unload(Aircraft& self) {
 		mesh_unload_from_gpu(mesh);
 	}
 	mesh_unload_from_gpu(self.panel.board);
+	cockpit_free(self.cockpit);
 }
 
 void aircraft_set_start(Aircraft& self, const StartInfo& start_info) {

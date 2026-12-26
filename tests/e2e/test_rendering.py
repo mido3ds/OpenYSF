@@ -182,6 +182,35 @@ class Rendering(unittest.TestCase):
             self.assertLess(abs(brightness(row(30)) / brightness(row(HEIGHT // 2 + 5)) - 1), 0.05, "but not up to its origin, which is in its middle")
         self.assertGreater(spots["WALL"], 1.5 * spots["NEW_WALL"])
 
+    def test_shadows_in_the_cockpit(self):
+        """a wall ahead of the pilot, and a plate that nobody sees, above the left half of the cockpit. The sun is behind and above"""
+        wall = face([(-2, -1, 4), (-2, 3, 4), (2, 3, 4), (2, -1, 4)], (128, 128, 128), (0, 0, -1))
+        plate = face([(-2, 3, 1), (-2, 3, 3), (0, 3, 3), (0, 3, 1)], (128, 128, 128), (0, -1, 0))
+        (self.assets / "aircraft/cockpit.srf").write_text(srf([wall, plate]))
+        planes = self.assets / "aircraft/aircraft.lst"
+        planes.write_text(planes.read_text().replace("aircraft/tetra.srf aircraft/tetra.srf", "aircraft/tetra.srf aircraft/cockpit.srf", 1))
+        game = self.game()
+        self.eye_at(game, 1000)
+        game.set("aircraft.0.visible", True)
+        game.set("settings.light_dir", 0, -0.7, -0.7)
+
+        def halves(detail=1, heading=0):
+            game.set("settings.detail", detail)
+            game.set("aircraft.0.attitude", heading, 0, 0)
+            game.set("aircraft.0.velocity", 0, 0, 0)
+            game.step()
+            rows = [self.pixels(game)[y * WIDTH:(y + 1) * WIDTH] for y in (50, 60, 70)]
+            return [brightness([p for row in rows for p in row[middle - 5:middle + 5]]) for middle in (40, 80, 120)]
+
+        left, _, right = halves()
+        self.assertLess(left, right - 30)
+        self.assertGreater(left, 20)  # the sky and what lit walls scatter
+        # the shadow moves over the wall when the aircraft turns
+        turned = [halves(heading=heading) for heading in (-25, 25)]
+        self.assertGreater(abs(turned[0][1] - turned[1][1]), 30, turned)
+        left, _, right = halves(detail=0)
+        self.assertAlmostEqual(left, right, delta=6)
+
     def test_night_and_bright_faces(self):
         self.add_ground_object("WALL", srf([quad((200, 100, 50))]))
         self.add_ground_object("LAMP", srf([quad((200, 100, 50), bright=True)]))
