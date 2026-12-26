@@ -73,15 +73,20 @@ struct Hole {
 	float rough, fine; // of the edge, 0 on average
 };
 
+// Metres in a pixel. Ask before any `if` that only some pixels go into, a GPU compares neighbours for it
+float paint_texel() {
+	return max(length(dFdx(at_rest)), length(dFdy(at_rest)));
+}
+
 // false if it's far away
-bool paint_hole(int i, out Hole hole) {
+bool paint_hole(int i, float texel, out Hole hole) {
 	const mat3 ASKEW = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6); // or the squares of the noise lie along the wing
 	float size = paint.holes[i].w;
 	vec3 way = (at_rest - paint.holes[i].xyz) / size;
 	if (max(abs(way.x), abs(way.y)) > 2.5 || way.z > 2.5 || way.z < -7.0) {
 		return false;
 	}
-	float texel = max(length(dFdx(at_rest)), length(dFdy(at_rest))) / size;
+	texel /= size;
 	vec3 at = ASKEW * way + 2048.0;
 	float rough = (paint_noise(at * 2.3, 10 + i) - 0.5) * (1.0 - smoothstep(0.1, 0.5, texel));
 	float fine = (paint_noise(at * 9.0, 20 + i) - 0.5) * (1.0 - smoothstep(0.03, 0.12, texel));
@@ -92,9 +97,10 @@ bool paint_hole(int i, out Hole hole) {
 // Where it was hit something is torn away
 bool paint_is_torn() {
 	Hole hole;
+	float texel = paint_texel();
 	bool is_torn = false;
 	for (int i = 0; i < int(paint.holes_count); i++) {
-		is_torn = is_torn || (paint_hole(i, hole) && (hole.torn < 0.6 || (hole.fine > 0.3 && hole.torn < 1.2)));
+		is_torn = is_torn || (paint_hole(i, texel, hole) && (hole.torn < 0.6 || (hole.fine > 0.3 && hole.torn < 1.2)));
 	}
 	return is_torn;
 }
@@ -102,8 +108,9 @@ bool paint_is_torn() {
 // Around that the metal is bare, and the air has drawn soot back over the paint
 void paint_hurt(inout vec3 albedo, inout float gloss) {
 	Hole hole;
+	float texel = paint_texel();
 	for (int i = 0; i < int(paint.holes_count); i++) {
-		if (!paint_hole(i, hole)) {
+		if (!paint_hole(i, texel, hole)) {
 			continue;
 		}
 		vec3 way = hole.way;
