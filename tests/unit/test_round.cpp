@@ -242,6 +242,7 @@ TEST_SUITE(test_assets_round) {
 	TEST_NEEDS_ASSETS();
 	int rounder = 0, types = 0;
 	for (const auto& [name, tmpl] : aircraft_templates_from_dir(assets_path("aircraft"))) {
+		memory_reset_tmp(); // of the type before
 		auto model = tmpl.dnm.ends_with(".srf") ? model_from_srf_file(tmpl.dnm) : model_from_dnm_file(tmpl.dnm);
 		const auto round = meshes_round(model.meshes);
 		const auto box = aabb_from_meshes(model.meshes);
@@ -268,7 +269,6 @@ TEST_SUITE(test_assets_round) {
 		types++;
 		rounder += is_rounder;
 		mu_test(name != "F-117A_NIGHTHAWK" || !is_rounder); // it has flat faces
-		memory_reset_tmp();
 	}
 	mu::log_info("{} of {} types are rounder", rounder, types);
 	mu_test(types > 80 && rounder > types / 2);

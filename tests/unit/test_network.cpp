@@ -253,9 +253,9 @@ TEST_SUITE_REALISTIC(test_network_breaks_parts) {
 	Party::init_world(party.b);
 	party.join(party.b, "Bob"); // too late to see the hit
 	party.run(0.5);
-	mu_test(_seen(party.b, "Anna").damage.broken == own.damage.broken);
+	mu_test(_seen(party.b, "Anna").damage.broken == _own(party.a).damage.broken); // not `own`, Bob's aircraft has moved it
 	const auto holes = [](const World& world, const Aircraft& self) { return aircraft_paint(world, self).holes_count; };
-	mu_test(holes(party.a, own) == 2 && holes(party.b, _seen(party.b, "Anna")) == 2 && holes(party.server, _seen(party.server, "Anna")) == 2);
+	mu_test(holes(party.a, _own(party.a)) == 2 && holes(party.b, _seen(party.b, "Anna")) == 2 && holes(party.server, _seen(party.server, "Anna")) == 2);
 
 	// a wreck has all of them, and the next aircraft none
 	aircraft_damage(party.server, &_seen(party.server, "Anna") - party.server.aircrafts.data(), 1000, DamageCause::WEAPON, tail);
