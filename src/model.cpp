@@ -206,6 +206,7 @@ mu::Vec<MeshVertex> mesh_vertices(Mesh& self) {
 						.one_sided = face.twin == FaceTwin::BACK ? 1.0f : 0.0f,
 						.layer = (float) layers[f],
 						.glass = face.is_glass ? 1.0f : 0.0f,
+						.at_rest = glm::vec3(self.at_rest * glm::vec4(self.vertices[id], 1)),
 					});
 					center += self.vertices[id];
 				}
@@ -237,6 +238,7 @@ void mesh_load_to_gpu(Mesh& self) {
 void mesh_unload_from_gpu(Mesh& self) {
 	gpu_buf_free(self.gpu_buf);
 	gpu_buf_free(self.facade);
+	gpu_buf_free(self.round_buf);
 
 	for (auto& child : self.children) {
 		mesh_unload_from_gpu(child);
@@ -663,6 +665,10 @@ void _model_adjust_after_loading(Model& self) {
 	});
 
 	meshes_transform(self.meshes, glm::identity<glm::mat4>());
+	meshes_foreach(self.meshes, [](Mesh& mesh) {
+		mesh.at_rest = mesh.transformation;
+		return true;
+	});
 	meshes_find_twins(self.meshes);
 	meshes_find_glass(self.meshes);
 

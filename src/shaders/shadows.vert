@@ -8,6 +8,7 @@ layout(location = 3) in vec2 uv;
 layout(location = 4) in float one_sided;
 layout(location = 5) in float layer;
 layout(location = 6) in float glass;
+layout(location = 7) in vec3 at_rest;
 
 layout(std140, set = 1, binding = 0) uniform Placement_ { Placement placement; };
 

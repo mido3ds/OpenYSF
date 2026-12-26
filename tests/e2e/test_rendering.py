@@ -3,6 +3,7 @@
 The models are made here and put beside a copy of tests/fixtures. The tests compare averages and counts of pixels and
 allow for some error, because drivers don't round the same way.
 """
+import math
 import shutil
 import tempfile
 import unittest
@@ -90,6 +91,13 @@ class Rendering(unittest.TestCase):
         with open(self.assets / "ground/ground_e2e.lst", "a") as out:
             out.write(f"ground/{name.lower()}.dat {file} aircraft/tetra.srf\n")
 
+    def add_aircraft(self, name, faces):
+        dat = (self.assets / "aircraft/plane.dat").read_text()
+        (self.assets / f"aircraft/{name.lower()}.dnm").write_text(dnm([("body", 0, srf(faces), [])]))
+        (self.assets / f"aircraft/{name.lower()}.dat").write_text(dat.replace("IDENTIFY TEST_PLANE", f"IDENTIFY {name}"))
+        with open(self.assets / "aircraft/aircraft.lst", "a") as out:
+            out.write("aircraft/{0}.dat aircraft/{0}.dnm aircraft/tetra.srf aircraft/tetra.srf\n".format(name.lower()))
+
     def game(self, **kwargs):
         game = harness.fixture_game(assets=self.assets, **{"size": SIZE, **kwargs})
         self.addCleanup(game.close)
@@ -150,6 +158,7 @@ class Rendering(unittest.TestCase):
             game = self.look_at(name)
             game.set("settings.antialiasing", 0)
             game.set("settings.fog", False)
+            game.set("settings.detail", 0)  # no panels
             side = [brightness([pixel]) for pixel in self.pixels(game)[HEIGHT // 2 * WIDTH:][40:WIDTH // 2 - 2]]
             changes[name] = abs(sum(side[:10]) - sum(side[-10:])) / 10
         self.assertGreater(changes["RIDGE_TRUE"], 2 * changes["RIDGE_FALSE"], "the light changes from one side of the surface to the other")
@@ -161,6 +170,80 @@ class Rendering(unittest.TestCase):
         building, truck = (self.center(self.pixels(self.look_at(name, distance=60))) for name in ("BUILDING", "TRUCK"))
         self.assertGreater(truck[2], building[2] + 15)
         self.assertGreater(truck[2] - building[2], truck[0] - building[0], "the sky is blue")
+
+    def test_panels(self):
+        # a slope of painted plates has lines, but not where nobody could see them
+        self.add_ground_object("SHIP", srf([quad((180, 180, 180), half=12, tilt=24)]), "MAXSPEED 40km/h\n")
+
+        def shades(distance, detail):
+            """the darkest and the mean of the pixels around the middle"""
+            game = self.look_at("SHIP", distance=distance, settings__detail=detail, settings__shadows=False)
+            pixels = self.pixels(game)
+            half = min(HEIGHT // 2, int(HEIGHT * 8 / distance))
+            area = [brightness([pixels[y * WIDTH + x]]) for y in range(HEIGHT // 2 - half, HEIGHT // 2 + half) for x in range(WIDTH // 2 - half, WIDTH // 2 + half)]
+            return min(area), sum(area) / len(area)
+
+        (plain, plain_mean), (line, mean) = shades(3, 0), shades(3, 2)
+        self.assertLess(line, plain - 10, "there are lines")
+        self.assertLess(abs(mean - plain_mean), 5, "but it's as bright as before")
+        (plain, _), (far, _) = shades(80, 0), shades(80, 2)
+        self.assertLess(abs(far - plain), 5, "they fade before they flicker")
+
+    def test_damage(self):
+        self.add_aircraft("PLATE", [quad((220, 220, 220)), quad((220, 220, 220), half=1, z=10)])
+        for detail in 0, 2:
+            game = self.game()
+            game.set("settings.detail", detail)
+            index = game.command("spawn", "PLATE")["index"]
+
+            def picture():
+                self.eye_at(game, 1000)
+                game.set(f"aircraft.{index}.position", 0, -1000, 14)
+                game.set(f"aircraft.{index}.attitude", 0, 0, 0)
+                game.step()
+                return self.pixels(game)
+
+            clean = picture()
+            game.set(f"aircraft.{index}.visible", False)
+            behind = picture()
+            game.set(f"aircraft.{index}.visible", True)
+            game.set(f"aircraft.{index}.position", 5000, -1000, 0)  # the smoke of the hit stays there
+            game.command("damage", index, 0.9 * game.state()["aircraft"][index]["damage"]["strength"])
+            game.step(2)
+            hurt = picture()
+            differs = [i for i, color in enumerate(hurt) if i % WIDTH < WIDTH // 2 and not near(color, clean[i], 25)]  # its smoke is at the right
+            self.assertTrue(100 < len(differs) < len(clean) / 8, f"{len(differs)} pixels, and not all of it")
+            self.assertTrue(any(near(hurt[i], behind[i]) and not near(clean[i], behind[i], 60) for i in differs), "one sees through a hole")
+            self.assertTrue(any(max(hurt[i]) < max(clean[i]) / 2 for i in differs), "soot around it")
+            game.command("respawn", index)
+            game.step()
+            self.assertFalse([i for i, color in enumerate(picture()) if not near(color, clean[i], 25)], "a new one is clean")
+            game.close()
+
+    def test_round_aircraft(self):
+        # a barrel of 8 faces that shows its flat end. It gets as big as its circle if the file says that its light is round, but not at Detail Low
+        def barrel(smooth):
+            ring = [(4 * math.cos(math.radians(45 * i)), 4 * math.sin(math.radians(45 * i))) for i in range(8)]
+            ends = [face([(x, y, z) for x, y in ring], (200, 60, 60), (0, 0, z)) for z in (-2, 2)]
+            return ends + [face([(*a, -2), (*b, -2), (*b, 2), (*a, 2)], (200, 60, 60), (a[0] + b[0], a[1] + b[1], 0), smooth=smooth) for a, b in zip(ring, ring[1:] + ring[:1])]
+
+        for name, smooth in ("HARD", False), ("ROUND", True):
+            self.add_aircraft(name, barrel(smooth))
+            sizes = []
+            for detail in 0, 1, 2:
+                game = self.game()
+                game.set("settings.detail", detail)
+                index = game.command("spawn", name)["index"]
+                self.eye_at(game, 1000)
+                game.set(f"aircraft.{index}.position", 0, -1000, 14)
+                game.set(f"aircraft.{index}.attitude", 0, 0, 0)
+                game.step()
+                sizes.append(sum(red > 1.5 * green for red, green, _ in self.pixels(game)))
+                game.close()
+            octagon = sizes[0]
+            self.assertGreater(octagon, 1000)
+            for size in sizes[1:]:  # a circle is 11% bigger
+                self.assertTrue(1.06 < size / octagon < 1.13 if smooth else 0.99 < size / octagon < 1.01, f"{name}: {sizes}")
 
     def test_glass(self):
         body = quad((90, 90, 90), half=40, z=30)

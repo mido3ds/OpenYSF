@@ -74,6 +74,20 @@ struct MeshLook {
 	float _unused0, _unused1, _unused2;
 };
 
+const int SOOT_MAX = 8, HOLES_MAX = 7;
+
+// The surface of an aircraft, a vehicle or a ship, see paint.glsl. Places are in the model at rest: x to the right, y down, z to the nose
+struct Paint {
+	vec4 soot[SOOT_MAX]; // where smoke comes out, and how wide it is there
+	float soot_count;
+	float panel;         // metres, 0 for what has none
+	float dirt;          // that the air blows back, 1 for what flies
+	float holes_count;
+	vec4 holes[HOLES_MAX]; // where it was hit, and how far around that something is missing
+	vec3 eye;            // where the camera is in the model
+	float _unused0;
+};
+
 struct PictureColors {
 	vec4 colors[2]; // of the odd and the even vertices along a gradient
 };

@@ -9,10 +9,15 @@ layout(location = 3) in vec2 uv;
 layout(location = 4) in vec3 at;
 layout(location = 5) flat in float one_sided;
 layout(location = 6) flat in float glass;
+layout(location = 7) in vec3 at_rest;
+layout(location = 8) in vec3 normal_in_mesh;
 
 TEXTURE(0) sampler2D color_texture;
 
 UNIFORMS(1, MeshLook, look);
+UNIFORMS(2, Paint, paint);
+
+#include "paint.glsl"
 
 #include "cockpit.glsl"
 
@@ -48,7 +53,12 @@ float seen_through_water() {
 }
 
 void main() {
-	if (color.a == 0.0 || (one_sided != 0.0 && !gl_FrontFacing)) {
+	// One discard here, before all that takes time: with one at the end or in a loop a GPU that draws in tiles calculates what is hidden too
+	bool is_hidden = color.a == 0.0 || (one_sided != 0.0 && !gl_FrontFacing);
+	if (color.a > 0.999 && dot(normal, normal) != 0.0) { // neither propellers that turn nor lamps
+		is_hidden = is_hidden || paint_is_torn();
+	}
+	if (is_hidden) {
 		discard;
 	}
 
@@ -90,6 +100,8 @@ void main() {
 	} else if (look.gloss < 1.0) {
 		albedo *= mix(stains(6.0, 4), 1.0, look.gloss) * mix(0.72, 1.0, smoothstep(0.0, 1.5, look.ground_y - place.y));
 	}
+	paint_age(albedo, gloss);
+	paint_hurt(albedo, gloss);
 	Facade facade = facade_at(uv, albedo);
 	vec3 light = facade.wall * light_with(place, facing, sun);
 	if (gloss > 0.0) {

@@ -107,6 +107,17 @@ the surface, as Fresnel says. That is the sky or the ground in the direction of 
 sun by the model of Cook and Torrance. Black faces are rubber and mirror nothing. What can't move by its `.dat` file and has no gun is a building, and bare: stains and streaks of
 rain on their walls, and dirt where they stand on the ground.
 
+Paint has a surface (`paint.glsl`), from Detail Medium on. Panels lie between planes across the length of the model, and across its height or width between two of these, each a little
+bigger or smaller than the next and of another shade. Because they are planes in the whole model, a line goes on over the edges of faces and meshes and never moves on them. Behind each line the
+air draws dirt out to streaks. Soot lies behind the exhausts and at the muzzles of guns: flames (`CLA` 2) begin where an engine ends, without any it's what is black and looks back, and
+piston engines have it behind the propeller. What is smaller than a pixel fades to its average. Vehicles and ships only get plates, and weapons nothing.
+
+Damage tears holes into an aircraft, at every level of Detail: bare metal around them, soot that the air has drawn back, and the dark inside behind them. The first hits leave a scar behind the
+nose, and each part that breaks (`Damage::broken`) has its place: the outer end of the rear edge of ailerons, elevator and flaps, so that a piece is missing there, the wing root for the tank, the
+end of an engine, the bay of the gear. All of them get wider with the damage. The places are always the same, on the same side, and
+not where the hit was, because `Damage` doesn't know that. Without realistic flight no part breaks, so there ailerons, engine and elevator open one after the other, with each quarter of the
+damage. A wreck has all of them.
+
 No file has a word for glass. Blue faces are glass if all of that blue is less than a fifth of the model, and if they aren't a stripe along most of it. That is
 right for nearly all canopies and windows, while the Blue Angels and the stripes of airliners stay painted. All types were looked at from the side and from
 above, and six were wrong: the canopies of F-16C_THUNDERBIRDS and F-15DJ_EAGLE_SOTOAO were paint, because so much of these is blue, and the nose of the SU-27, a fin of
@@ -114,6 +125,12 @@ the MIG-23, a stripe on the engines of the T-400 and the stars of the P-51 were 
 
 Edges are soft where the file says so (`R` of a vertex), also between two faces that have vertices of their own at the same place, because there one saw
 the seam between two colors. A model that never uses `R` gets soft edges where its faces meet at less than 28 degrees.
+
+Where that light says that faces are one round surface the shape of an aircraft gets round too (`src/round.h`), from Detail Medium on and only near the camera. Each line between two such
+faces becomes a curve that begins along the surface at both ends, and the faces between the curves get more triangles, after the PN triangles of Vlachos and others (2001). Both sides
+of a line take the same curve, so there are no cracks. A line stays straight if a face beside it has hard edges, shines, is transparent, or carries a marking or a corner of something else, if
+its ends don't bend to the same side, if the other side belongs to another mesh, or if it runs along a narrow strip like the front of a fin. So the F-117A looks as before, and wings keep their edges. 87 of the 88 types have something that gets
+rounder, most of all canopies, noses, cowls and the radar of the E-2C. Wheels and engine discs that the file lights as flat keep their corners, and so do cockpits, weapons and all that isn't an aircraft.
 
 ## Cockpits
 

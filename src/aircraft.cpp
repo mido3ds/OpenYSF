@@ -702,6 +702,7 @@ void aircraft_load(Aircraft& self, bool is_realistic) {
 
 	aircraft_load_crash(self);
 	aircraft_load_effects(self);
+	aircraft_load_paint(self);
 
 	self.should_be_loaded = false;
 }

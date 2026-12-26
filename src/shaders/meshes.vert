@@ -7,6 +7,7 @@ layout(location = 3) in vec2 uv;
 layout(location = 4) in float one_sided; // not zero -> only seen from where the normal points to
 layout(location = 5) in float layer;     // the higher ones lie on others in the same plane
 layout(location = 6) in float glass;     // 1 -> mirrors like a window
+layout(location = 7) in vec3 at_rest;    // in the whole model, when nothing in it is animated
 
 UNIFORMS(1, Placement, placement);
 
@@ -17,6 +18,8 @@ layout(location = 3) out vec2 out_uv;
 layout(location = 4) out vec3 out_at; // in the model
 layout(location = 5) flat out float out_one_sided;
 layout(location = 6) flat out float out_glass;
+layout(location = 7) out vec3 out_at_rest;
+layout(location = 8) out vec3 out_normal_in_mesh;
 
 void main() {
 	out_place = (placement.model * vec4(position, 1.0)).xyz;
@@ -28,4 +31,6 @@ void main() {
 	out_at = position;
 	out_one_sided = one_sided;
 	out_glass = glass;
+	out_at_rest = at_rest;
+	out_normal_in_mesh = normal;
 }

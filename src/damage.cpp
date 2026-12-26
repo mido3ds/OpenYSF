@@ -255,7 +255,7 @@ void aircraft_damage(World& world, int index, float damage, DamageCause cause, c
 		.cause = cause, .is_aircraft = true, .index = index, .position = position, .velocity = self.velocity, .damage = damage,
 		.attacker = attacker, .target = self.id,
 	});
-	if (self.is_realistic && !self.damage.destroyed) {
+	if (self.is_realistic && !self.damage.destroyed && !self.is_remote) { // whoever flies that one tells what broke
 		_parts_break(world, index, cause, position);
 	}
 	if (destroyed) {

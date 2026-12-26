@@ -376,6 +376,7 @@ namespace sys {
 
 			const auto kind = gro.is_painted || !gro.turrets.empty() ? CanvasMeshKind::VEHICLE
 				: gro.is_hill && !gro.damage.destroyed ? CanvasMeshKind::HILL : CanvasMeshKind::BUILDING;
+			const int paint = kind == CanvasMeshKind::VEHICLE ? canvas_add(world.canvas, ground_obj_paint(world, gro)) : -1;
 			// the coarse one isn't placed by the simulation
 			const bool has_facade = world.settings.rendering.detail > 0 && !gro.model.meshes.empty() && gro.model.meshes[0].facade.len > 0; // the coarse one has no windows
 			const bool coarse = canvas_model_is_coarse(world, size, shadow) && !gro.coarse_model.meshes.empty() && !has_facade;
@@ -400,7 +401,7 @@ namespace sys {
 
 				const auto mesh_placed = (coarse ? placed : moved) * mesh.transformation;
 				if (size >= TINY_MODEL_SIZE) {
-					canvas_add_mesh(world, mesh, mesh_placed, kind, brightness, ground_y);
+					canvas_add_mesh(world, mesh, mesh_placed, kind, brightness, ground_y, 1e6f, paint);
 				}
 				canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, mesh_placed, shadow });
 				return true;
