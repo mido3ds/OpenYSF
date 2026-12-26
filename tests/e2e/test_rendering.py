@@ -496,15 +496,17 @@ class Rendering(unittest.TestCase):
         game.command("spawn", "TEST_PLANE")
         self.eye_at(game, 30)
         game.set("aircraft.0.attitude", 0, -45, 0)
-        game.set("aircraft.1.position", 0, -5, 25)
-        game.step()
-        with_shadow = self.pixels(game)
-        game.set("settings.shadows", False)
-        without = self.pixels(game)
-        changed = [(a, b) for a, b in zip(with_shadow, without) if a != b]
-        self.assertGreater(len(changed), WIDTH * HEIGHT / 500)
-        self.assertGreater(sum(brightness([b]) for _, b in changed), 1.5 * sum(brightness([a]) for a, _ in changed))
-        self.assertTrue(all(b[1] > b[0] for _, b in changed), "only the green ground gets darker")
+        for altitude, z in ((5, 25), (40, 7)):  # the second one is above the picture, and only its shadow is in it
+            game.set("aircraft.1.position", 0, -altitude, z)
+            game.step()
+            game.set("settings.shadows", True)
+            with_shadow = self.pixels(game)
+            game.set("settings.shadows", False)
+            without = self.pixels(game)
+            changed = [(a, b) for a, b in zip(with_shadow, without) if a != b]
+            self.assertGreater(len(changed), WIDTH * HEIGHT / 500)
+            self.assertGreater(sum(brightness([b]) for _, b in changed), 1.5 * sum(brightness([a]) for a, _ in changed))
+            self.assertTrue(all(b[1] > b[0] for _, b in changed), "only the green ground gets darker")
 
     def test_shadow_on_a_deck(self):
         with open(self.assets / "ground/ground_e2e.lst", "a") as out:

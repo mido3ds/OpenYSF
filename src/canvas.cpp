@@ -136,6 +136,29 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 	}
 }
 
+// Does the shadow of the box fall into the picture? margin: metres that the picture reads the shadow beside a place
+static bool _shadow_in_picture(const World& world, const glm::mat4& around_camera, const AABB& box, float margin) {
+	constexpr float BELOW = 50, LONGEST = 1e6f; // metres. What is seen below the sea, like a wreck, isn't deeper
+	const auto& to_light = world.canvas.atmosphere.light_dir;
+	const glm::vec3 sticks_out = (box.max - box.min) * 0.1f; // see canvas_size_on_screen()
+	const glm::vec3 min = box.min - sticks_out, max = box.max + sticks_out;
+	const auto rows = glm::transpose(world.mats.projection_rotation);
+	for (const auto& side : {rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1], rows[3] - rows[1]}) {
+		const auto inside = glm::normalize(glm::vec3(side));
+		float farthest = -FLT_MAX;
+		for (int i = 0; i < 8; i++) {
+			const auto corner = glm::vec3(around_camera * glm::vec4{i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1});
+			const float height = std::max(BELOW - world.camera.position.y - corner.y, 0.0f);
+			const float way = std::min(height / std::max(-to_light.y, 1e-6f), LONGEST);
+			farthest = std::max({farthest, glm::dot(inside, corner), glm::dot(inside, corner - to_light * way)});
+		}
+		if (farthest < -margin) {
+			return false;
+		}
+	}
+	return true;
+}
+
 int canvas_shadow_cascades(const World& world, const glm::mat4& around_camera, const AABB& box) {
 	const auto& shadows = world.canvas.shadows;
 	if (shadows.count == 0 || glm::any(glm::greaterThan(box.min, box.max))) {
@@ -144,14 +167,16 @@ int canvas_shadow_cascades(const World& world, const glm::mat4& around_camera, c
 	const float radius = glm::length(box.max - box.min) / 2;
 	const auto center = around_camera * glm::vec4{(box.min + box.max) / 2.0f, 1};
 	int cascades = 0;
+	float margin = 0;
 	for (int i = 0; i < shadows.count; i++) {
 		const auto& cascade = shadows.cascades[i];
 		const auto at = glm::abs(glm::vec2(cascade.from_place * center));
 		if (std::max(at.x, at.y) < 1 + radius / cascade.radius && radius > cascade.texel) {
 			cascades |= 1 << i;
+			margin = 5 * cascade.texel; // sun_on() of world.glsl goes 2.2 along the normal, and its filter 1.5 to each side
 		}
 	}
-	return cascades;
+	return cascades != 0 && _shadow_in_picture(world, around_camera, box, margin) ? cascades : 0;
 }
 
 bool canvas_model_is_coarse(const World& world, float size, int cascades) {

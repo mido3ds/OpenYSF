@@ -501,8 +501,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   asks `clouds_before(place)` for what of them is in front of it, which `through_air()` does, so nothing has to be sorted. `Atmosphere::sunlight` and `ambient`
   are those of a clear sky, `sun_through_clouds()` and `ambient_at()` say what of them arrives at a place.
 - **Shadows**: `canvas_shadows_place()` puts four squares of growing size around the camera, seen from the sun. What throws a shadow is added
-  with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself. `light_on()` reads them, for
-  everything but the inside of the cockpit.
+  with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself, but not when its shadow can't be in the picture either.
+  `light_on()` reads them, for everything but the inside of the cockpit.
 - **Effects**: `effects_update` is the last system of a step. It reads what happened, `World::damage_events` and
   `World::weapon_events` with the time of this step, and what is there: `World::projectiles`, `AircraftWeapons::smoke_on`, damage,
   forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their

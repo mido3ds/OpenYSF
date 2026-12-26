@@ -412,7 +412,7 @@ enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, HILL, COCKPIT, SCENERY 
 void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f, float water_y = 1e6f);
 
 // Where the shadow of the box may be seen: a bit for each of Canvas::shadows.cascades, for canvas::Shadow. It may be far outside
-// of the picture itself.
+// of the picture itself. 0 if its shadow is too.
 int canvas_shadow_cascades(const World& world, const glm::mat4& around_camera, const AABB& box);
 
 // Is the coarse model good enough? size: of canvas_size_on_screen(), cascades: of canvas_shadow_cascades(). What is just outside of the
