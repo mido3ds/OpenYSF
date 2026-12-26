@@ -10,10 +10,10 @@ const int CLOUD_LAYERS_MAX = 4; // that are drawn
 const float CLOUDS_PERIOD = 65536.0f; // metres, the sky repeats after that along x and z
 const int SHADOWS_MAX = 4; // cells of the shadow texture, two rows of two. The first ones are finer and nearer
 
-// one for each view
 // The sun sees so much around the eye of the pilot (metres), in a picture of so many pixels
 const float COCKPIT_SHADOW_RADIUS = 2.0f, COCKPIT_SHADOW_SIZE = 2048.0f;
 
+// one for each view
 struct Frame {
 	mat4 projection_rotation; // from a place to clip space
 	mat4 view_inverse;        // from the axes of the picture to those of the world
