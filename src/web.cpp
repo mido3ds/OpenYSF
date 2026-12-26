@@ -116,6 +116,10 @@ void web_file_upload(mu::StrView dir) {
 	EM_ASM({ Module.file_upload?.(UTF8ToString($0)); }, mu::Str(dir).c_str());
 }
 
+void web_vibrate(float strength) {
+	EM_ASM({ Module.vibrate?.($0); }, strength);
+}
+
 bool web_has_fullscreen() {
 	return EM_ASM_INT({ return !!globalThis.document?.fullscreenEnabled; });
 }
@@ -158,6 +162,7 @@ extern "C" {
 		if (!shell_is_open(world->shell) && !world->replay.is_on) {
 			shell_open(*world, ShellScreen::PAUSE);
 		}
+		vibration_stop(*world); // there are no more pictures to do it
 	}
 
 	// what the user has saved is gone with the page

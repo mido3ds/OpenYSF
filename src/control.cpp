@@ -233,6 +233,7 @@ static const Property PROPERTIES[] = {
 	{"settings.indicated_airspeed", 1, 0, 1, WORLD_SETTER(world.settings.hud.indicated_airspeed = v[0] != 0)},
 	{"settings.blackout",         1,  0, 1, WORLD_SETTER(world.settings.hud.blackout = v[0] != 0)},
 	{"settings.buffet_shake",     1,  0, 1, WORLD_SETTER(world.settings.buffet_shake = v[0] != 0)},
+	{"settings.vibration",        1,  0, 1, WORLD_SETTER(world.settings.vibration = v[0] != 0)},
 	{"settings.gunsight",         1,  0, 1, WORLD_SETTER(world.settings.hud.gunsight = v[0] != 0)},
 	{"settings.radar_altitude_min", 1, 0, 1e5, WORLD_SETTER(world.settings.hud.radar_altitude_min = v[0])}, // metres
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
@@ -453,6 +454,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "paused", world.sim.paused);
 	_put(out, "realistic", world.is_realistic);
 	_put(out, "stick_sensitivity", world.input.stick_sensitivity);
+	_put(out, "vibration", world.vibration.strength);
 
 	const int player = player_index(world);
 	if (player == -1) {
@@ -719,6 +721,7 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 			render_frame(world);
 		}
 		sys::sounds_update(world);
+		sys::vibration_update(world);
 	}
 
 	_put(out, "time", world.sim.time);

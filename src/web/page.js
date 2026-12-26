@@ -394,6 +394,21 @@ Module.sound_update = (integers, floats, length, volume, frequency) => {
 };
 Module.sound = () => sound; // for tests
 
+///////////////////////////// vibration /////////////////////////////
+
+// Phones can only turn it on and off, so what is weaker has shorter pulses. The game calls it for each picture as long as something shakes (0..1),
+// and all is still a moment after the last call. SDL does it for game controllers.
+// shortcut: guessed, nobody has held a phone that does this. Change the numbers when somebody has
+let pulse_next = 0;
+Module.vibrate = strength => {
+	const EVERY = 100, SHORTEST = 20; // ms
+	const now = performance.now();
+	if (now >= pulse_next) {
+		pulse_next = now + EVERY;
+		navigator.vibrate?.(Math.max(strength * EVERY, SHORTEST)); // iPhones have none
+	}
+};
+
 ///////////////////////////// ?fps /////////////////////////////
 
 function fps_show() {

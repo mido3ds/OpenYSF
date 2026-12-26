@@ -127,6 +127,8 @@ The last three only if `ctlassign.cfg` gives them no function.
 
 # In a flight
 - **Where is the enemy?** An arrow beside the HUD, in every view, points to the nearest one that your radar sees and says how far away it is. Up is ahead. A missile that comes at you has the arrow for itself, in red.
+- **Did I hit?** Four white lines around the cross say so for a moment, in every view, and a red X that it's destroyed. A message says what it was.
+- **You feel it** in a game controller, a joystick with motors or an Android phone: your gun, hits, how hard the wheels touch the ground, and the air before a stall. "Vibration" in the options, page "Game", turns it off.
 - **Where am I?** "Map" in the menu of Escape shows you, the runways and whom your radar sees, and which runway is the best to land on from there. Before a flight "Map" below the start position shows all places to start from: click or tap on one, and once more where several are above each other. Drag it to look around, the wheel and "Zoom in" bring it nearer.
 - **How was that landing?** You read it two seconds after the wheels have touched: how soft, how fast you sank, and if you bounced.
 - **Your best** score of each game mode, field and mission, lap of each race and landing of each aircraft is kept. You read it on the page of the mode, and when you beat it.
@@ -289,7 +291,7 @@ simulated input. What they can't tell about:
 - Windows. There is code for it, but this version was never compiled there
 - Linux on a real computer, on x86-64 or with Wayland
 - a visible window, full screen, and other graphics cards than that of an Apple computer. On Linux Mesa drew without any
-- real joysticks and game controllers
+- real joysticks and game controllers, and how their vibration and that of a phone feels
 - how it sounds
 - how "Realistic flight" feels: tests measured what aircraft do, but nobody has flown them by hand, seen the cockpit shake or heard the rumble before a stall. It was never built or tested on Linux either, only on the Mac
 - the page in Firefox and on a real iPhone. It was tried in Chrome and in WebKit, which Safari uses, on a Mac

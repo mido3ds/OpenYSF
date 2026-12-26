@@ -256,6 +256,35 @@ static void _radar_range_update(float& range, const Events& events) {
 	}
 }
 
+// as the HUD calls an aircraft or a ground object, empty if it's gone
+static mu::Str _name_of(const World& world, ObjectId id) {
+	const int aircraft = world_find_aircraft(world, id), ground_obj = world_find_ground_obj(world, id);
+	return aircraft != -1 ? world.aircrafts[aircraft].aircraft_template.short_name
+		: ground_obj != -1 ? world.ground_objs[ground_obj].ground_obj_template.short_name : mu::Str();
+}
+
+// what the weapons of the user have done in this step
+static void _hits_update(World& world) {
+	constexpr int STEPS = 0.3 / SIM_DT;
+	auto& self = world.instruments;
+	self.hit_steps = std::max(self.hit_steps - 1, 0);
+	self.kill_steps = std::max(self.kill_steps - 1, 0);
+	const auto user = user_id(world);
+	for (const auto& event : world.damage_events) {
+		if (user == 0 || event.attacker != user || event.target == user || event.time != world.sim.time) {
+			continue;
+		}
+		if (event.kind != DamageEventKind::DESTROYED) {
+			self.hit_steps = STEPS;
+			continue;
+		}
+		self.kill_steps = STEPS;
+		if (const auto name = _name_of(world, event.target); !name.empty()) {
+			message_show(world, mu::str_tmpf("{} DESTROYED", name));
+		}
+	}
+}
+
 namespace sys {
 
 	void instruments_update(World& world) {
@@ -308,6 +337,7 @@ namespace sys {
 		auto& messages = self.messages;
 		messages.erase(std::remove_if(messages.begin(), messages.end(),
 			[&](const auto& message) { return message.until <= world.sim.time; }), messages.end());
+		_hits_update(world);
 
 		self.stall = self.pull_up = false;
 		const int player = player_index(world);
@@ -347,12 +377,10 @@ WeaponsShown weapons_shown(const World& world, const Aircraft& self) {
 	}
 
 	if (glm::vec3 pos, velocity; world_target_at(world, weapons.locked_target, pos, velocity)) {
-		const int aircraft = world_find_aircraft(world, weapons.locked_target), ground_obj = world_find_ground_obj(world, weapons.locked_target);
 		out.target = WeaponsShown::Target {
 			.pos = pos,
 			.velocity = velocity,
-			.name = aircraft != -1 ? world.aircrafts[aircraft].aircraft_template.short_name
-				: ground_obj != -1 ? world.ground_objs[ground_obj].ground_obj_template.short_name : mu::Str(),
+			.name = _name_of(world, weapons.locked_target),
 		};
 	}
 	return out;

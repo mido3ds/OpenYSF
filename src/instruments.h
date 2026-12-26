@@ -83,6 +83,8 @@ struct Instruments {
 	float strain;                  // of the pilot by g, 1 -> black-out, -1 -> red-out, he sees less the nearer it is
 	bool stall, pull_up;           // warnings, for the HUD and whoever makes the sound of them
 
+	int hit_steps, kill_steps;     // simulation steps that the HUD still shows a hit of his weapons, and that one destroyed something
+
 	mu::Vec<Message> messages;     // the oldest first
 };
 

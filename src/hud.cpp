@@ -322,6 +322,20 @@ static void _target_and_gunsight(const Hud& self, const WeaponsShown& weapons, f
 	}
 }
 
+// For a moment around p, where the user aims at: four lines for a hit, an X for what is destroyed.
+static void _hit_marker(const HudPen& pen, const World& world, glm::vec2 p) {
+	const auto& instruments = world.instruments;
+	const bool is_kill = instruments.kill_steps > 0;
+	if ((!is_kill && instruments.hit_steps == 0) || world.replay.is_on) {
+		return;
+	}
+	const auto mark = is_kill ? _warning(pen) : pen_with(pen, {1, 1, 1, pen.color.a});
+	const float from = is_kill ? 0.015f : 0.05f, to = is_kill ? 0.1f : 0.085f;
+	for (const auto corner : {glm::vec2{1, 1}, glm::vec2{1, -1}, glm::vec2{-1, 1}, glm::vec2{-1, -1}}) {
+		pen_line(mark, p + from * corner, p + to * corner);
+	}
+}
+
 // the heading, and below it what is around
 static void _rose(const HudPen& pen, const World& world, const FlightData& data, glm::vec2 center, float radius, float text) {
 	constexpr const char* NAMES[] {"N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33"};
@@ -611,7 +625,9 @@ namespace sys {
 		float notes_left = -1.22f, notes_right = 1.22f;
 		if (world.camera.aircraft == nullptr) {
 			if (world.vehicle.id != 0 && world.settings.hud.enabled) {
-				vehicle_hud_draw(hud_pen_on_picture(world, {HUD_COLORS[world.instruments.hud_color], 0.9f}, hud_layout_scale(world)), world);
+				const auto pen = hud_pen_on_picture(world, {HUD_COLORS[world.instruments.hud_color], 0.9f}, hud_layout_scale(world));
+				vehicle_hud_draw(pen, world);
+				_hit_marker(pen, world, {0, 0});
 			}
 			_notes(world, notes_left, notes_right);
 			return;
@@ -627,6 +643,7 @@ namespace sys {
 
 		const float fits = hud_layout_scale(world);
 		const auto on_picture = hud_pen_on_picture(world, color, fits);
+		bool sees_nose = false; // on the HUD
 
 		if (shown.hud || shown.panel) {
 			const auto data = flight_data(world, aircraft);
@@ -652,6 +669,13 @@ namespace sys {
 				_velocity_vector(hud);
 				_ils_needles(hud, 0.045f);
 				_target_and_gunsight(hud, weapons, 0.04f);
+				if (const auto nose = _direction_on_hud(hud, {0, 0, 1})) {
+					const auto clip = pen.to_clip * glm::vec3{*nose, 1};
+					sees_nose = clip.z > 0 && std::max(std::abs(clip.x), std::abs(clip.y)) < clip.z;
+					if (sees_nose) {
+						_hit_marker(pen, world, *nose);
+					}
+				}
 			}
 
 			_nav_gauges(on_picture, world, shown, shown.panel && !shown.hud ? -0.05f : -0.84f);
@@ -664,6 +688,10 @@ namespace sys {
 				instruments.pull_up ? "PULL UP" : nullptr,
 				aircraft_missile_incoming(world, aircraft) != -1 ? "MISSILE" : nullptr,
 			});
+		}
+
+		if (!sees_nose && world.settings.hud.enabled) {
+			_hit_marker(on_picture, world, {0, 0});
 		}
 
 		// the way to a gate is at the same place, mode_draw() shows it

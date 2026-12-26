@@ -33,6 +33,7 @@
 #include "vehicle.h"
 #include "modes.h"
 #include "network.h"
+#include "vibration.h"
 
 // prints to stderr only, stdout belongs to the replies of control_loop()
 struct ImGuiWindowLogger : public mu::ILogger {
@@ -331,6 +332,7 @@ struct World {
 
 	Signals signals;
 	Input input;
+	Vibration vibration; // of what the user holds
 	Events events;
 	Shell shell;
 	Settings settings;
@@ -438,6 +440,11 @@ bool world_segment_hit(const World& world, const glm::vec3& from, const glm::vec
 
 // index of the aircraft that the user flies and the camera follows, -1 if none
 int player_index(const World& world);
+
+// Aircraft::id of it, or GroundObj::id of World::vehicle, 0 if the user has neither. Events say by it who shot and who was hit
+inline ObjectId user_id(const World& world) {
+	return world.camera.aircraft ? world.camera.aircraft->id : world.vehicle.id;
+}
 
 // Obey the commands that come from stdin and reply on stdout, until `quit` or the end of stdin.
 // See control.cpp for the protocol.

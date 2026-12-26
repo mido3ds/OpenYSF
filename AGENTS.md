@@ -35,6 +35,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
 | `src/audio.{h,cpp}` | Audio device, buffers and the mixer, knows nothing of the world. In a browser `page.js` mixes |
 | `src/sounds.cpp` | All sounds of the world: loops of aircraft, and what the event lists say |
+| `src/vibration.{h,cpp}` | `World::vibration`: what the user feels in the hands, by the motors of a joystick or by a phone |
 | `src/aircraft_render.cpp` | Push aircraft to the canvas |
 | `src/hud.{h,cpp}` | Which view has a HUD or a panel (`hud_shown`), standard and simple HUD, messages, menu, black-out |
 | `src/hud_pen.{h,cpp}`, `src/stroke_font.h` | Lines, filled shapes and letters on the picture, on the glass of the HUD or on a panel |
@@ -369,7 +370,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Map** (`src/shell_map.cpp`) is a screen too. Its land is made by `scenery_surface_at()`, for some milliseconds in each frame and coarse at first, so it shows what the simulation knows and needs no GPU. All else are lines and letters above it.
   It shows others only when `radar_sees()` them, and no starts of enemies. One picks a start by a click, and by the next click another one at the same place (`map_start_at()`). Scripts and keys use "Start position" above it.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
-  one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. One that is about what the user sees, like `buffet_shake`, is his own in a network game too and doesn't
+  one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. One that is about what the user sees or feels, like `buffet_shake` and `vibration`, is his own in a network game too and doesn't
   belong into `NetEnvironment`. Nothing is ever written to the assets directory. What
   Ctrl changes in a flight is only for that one, `quick_settings_end()` takes it back.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
@@ -454,6 +455,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   their own team, what aircraft fire does. `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the
   way in one step.
 - **Enemy**: `radar_nearest_enemy()` is whom the arrow points to, by the same `radar_sees()` as the radar, but a missile that comes at the player goes first. Messages stay left of the arrow, `notes_right` in `src/hud.cpp`.
+- **Hits**: `instruments_update()` finds what the weapons of the user hit in `World::damage_events` (`Instruments::hit_steps`, `kill_steps`), and tells each kill in a message, so nobody else says it again. A client has these events too, as soon as
+  the server says so. `_hit_marker()` in `src/hud.cpp` draws them, in every view.
 - **Messages**: `message_show(world, text)` is the only way to tell the player something: a line for some seconds, whatever he looks
   at, and `notice.wav`.
 - **Navigation**: the ground object is the station: `VORRANGE`, `NDBRANGE` and `DISTMESR` of its `.dat`, `ILS` of its `.acp`. Bearings
@@ -545,6 +548,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   Nothing is heard behind the main menu (`shell_shows_demo()`).
   In a browser `audio_device_update()` tells the page once for each picture which voices there are, and `Module.sound_update()` of `page.js` lets the browser play and mix them in its own thread. So whatever changes how a voice sounds
   has to be done in both. `audio_mix()` is only for tests there.
+- **Vibration**: `sys::vibration_update()` runs where `sounds_update()` does, and only reads too: event lists for what happens once (`_kick()`), the aircraft of the player for what goes on. Everything there is about `user_id()`, the aircraft or vehicle
+  of the user. A test reads `World::vibration.strength`, or `vibration` of `state`. Motors and phones end by themselves a moment after the last call, so nothing has to stop them but `web_hidden()`.
+  SDL shakes game controllers in a browser too, `Module.vibrate` of `page.js` is only for phones, and only when fingers fly.
 - **Network**: whoever flies an aircraft simulates it, the server does all the rest and decides what weapons hit. `Aircraft::is_remote`
   is flown by another computer: only `net_aircraft_advance` moves it, and pilots, gunners and crashes leave it alone. `net_may_damage`
   is asked by `aircraft_damage` and `ground_obj_damage`, so callers don't have to. Nobody has to tell the network anything: after each
@@ -590,6 +596,7 @@ struct World {
   mu::Map<Str, AudioBuffer>               // "engine2" → AudioBuffer
 
   Input                                    // ControlAssignment, joysticks, stick sensitivity
+  Vibration                                // what the user feels now
   mu::Vec<Aircraft>                        // active aircraft instances
   mu::Vec<GroundObj>                       // active ground objects
   Scenery scenery                          // current loaded scenery
@@ -762,6 +769,7 @@ render_frame
   hud, network and bomb sight _prepare_render, above both pictures
   imgui windows and shell_draw, swap, reset tmp memory
 sounds_update           loops and events to the mixer, as they are heard at the camera
+vibration_update        same, to what the user holds
 ```
 With `--control` the loop is `control_loop()`, and `step` does the same for each of its frames, but draws only if the window is visible.
 

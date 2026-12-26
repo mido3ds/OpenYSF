@@ -112,6 +112,7 @@ static const SettingInfo SETTINGS[] = {
 	{"indicated_airspeed",  PLACE(hud.indicated_airspeed)},
 	{"blackout",            PLACE(hud.blackout)},
 	{"buffet_shake",        PLACE(buffet_shake)},
+	{"vibration",           PLACE(vibration)},
 	{"gunsight",            PLACE(hud.gunsight)},
 	{"radar_altitude_min",  PLACE(hud.radar_altitude_min), 0, 1e5},
 

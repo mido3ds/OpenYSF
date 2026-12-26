@@ -70,6 +70,7 @@ static void _frame(World& world) {
 	sys::network_update(world);
 	render_frame(world);
 	sys::sounds_update(world);
+	sys::vibration_update(world);
 }
 
 int main(int argc, char* argv[]) {
