@@ -15,6 +15,7 @@ struct Landing {
 	float sink;        // m/s, of the hardest one
 	double touch_time, contact_time; // World::sim.time of the last touch, and when it was on the ground the last time
 	mu::Str text;      // of the last landing, "smooth, 240 ft/min, 1 bounce"
+	int points = -1;   // of the score for it, as long as he stays there. -1 -> he is in the air, or not on a runway
 };
 
 namespace sys {

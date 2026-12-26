@@ -470,6 +470,8 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "aircraft_kills", world.flight_result.kills.aircraft);
 		_put(out, "ground_kills", world.flight_result.kills.ground_objs);
 		_put(out, "time", world.flight_result.time);
+		_put(out, "medal", medal_name(world.flight_result.medal));
+		_put(out, "points", flight_points_text(world.flight_result));
 	out += '}';
 
 	_put_mission(world, out);

@@ -115,7 +115,7 @@ static void _draw_result(World& world) {
 	const auto& result = world.flight_result;
 	_error_draw(self);
 	if (result.outcome != FlightOutcome::NONE) {
-		ui_label(ui, "Result", result.outcome == FlightOutcome::SUCCESS ? "SUCCESS" : "FAILURE");
+		ui_label(ui, "Result", mu::str_tmpf("{}{}", result.outcome == FlightOutcome::SUCCESS ? "SUCCESS" : "FAILURE", flight_medal_text(result)));
 	}
 	if (!result.reason.empty()) {
 		ui_label(ui, "Reason", result.reason);
@@ -134,6 +134,10 @@ static void _draw_result(World& world) {
 	if (judged) {
 		ui_label(ui, "Score", is_race || best.empty() ? mu::str_tmpf("{}", result.score)
 			: best == mu::str_tmpf("{}", result.score) ? mu::str_tmpf("{}, your best", best) : mu::str_tmpf("{}, your best {}", result.score, best));
+	}
+	const bool may_come_home = player && player->id == result.comes_home && !player->damage.destroyed;
+	if (const auto points = flight_points_text(result); !points.empty()) {
+		ui_label(ui, "Points", mu::str_tmpf("{}{}", points, may_come_home ? ", and more when you land" : ""));
 	}
 	if (!world.landing.text.empty()) {
 		ui_label(ui, "Landing", world.landing.text);
@@ -372,7 +376,7 @@ static const ScreenInfo SCREENS[] = {
 	{"pause",             "Pause",                 _draw_pause, {0.34f, 0.13f}, {0.66f, 0.87f}},
 	{"supply",            "Refuel and reload",     shell_draw_supply, {0, 0}, LEFT, true},
 	{"players",           "Players",               _draw_players, {0, 0}, LEFT, true},
-	{"result",            "Flight over",           _draw_result, {0.28f, 0.03f}, {0.72f, 0.97f}},
+	{"result",            "Flight over",           _draw_result, {0.28f, 0.01f}, {0.72f, 0.99f}},
 };
 static_assert(std::size(SCREENS) == (int) ShellScreen::COUNT);
 

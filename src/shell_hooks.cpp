@@ -11,7 +11,9 @@ constexpr ModeKind KINDS[] { // in the order of FlightMode
 static_assert(std::size(KINDS) == (int) FlightMode::COUNT);
 
 mu::Str hook_mode_record(const World& world, const FlightSetup& setup) {
-	return record_text(world, record_of_mode(KINDS[(int) setup.mode], setup.scenery));
+	const auto record = record_of_mode(KINDS[(int) setup.mode], setup.scenery);
+	const auto best = record_text(world, record), medal = record_text(world, record_of_medal(record));
+	return medal.empty() ? best : mu::str_format("{}, {}", best, medal);
 }
 
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {

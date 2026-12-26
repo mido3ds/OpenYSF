@@ -827,7 +827,7 @@ static void _rules_update(World& world) {
 		race_update(world, race);
 		if (race.racers[0].finished) {
 			const int place = race_place(race, 0), count = race.racers.size();
-			world.flight_result.score += SCORE_PLACE * (count - place);
+			world.flight_result.points.place = SCORE_PLACE * (count - place);
 			_finish(world, FlightOutcome::SUCCESS, mu::str_format("{} LAP{} IN {}, BEST {}, PLACE {} OF {}", race.laps, race.laps == 1 ? "" : "S",
 				race_time_text(race.racers[0].time), race_time_text(race.racers[0].best_lap), place, count));
 		}

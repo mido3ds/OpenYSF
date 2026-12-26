@@ -2,16 +2,22 @@
 
 #include <algorithm>
 
+struct Grade { const char* word; int points; };
+
 // shortcut: guessed, only the one of damage.cpp where it hurts is a bit more than that
-static const char* _word(float sink, bool on_deck) {
+static Grade _grade(float sink, bool on_deck) {
 	const float allowed = on_deck ? 2 : 1; // nobody flares above a ship
-	return sink < 0.6f * allowed ? "very soft" : sink < 1.5f * allowed ? "smooth" : sink < 2.5f * allowed ? "firm" : sink < 5 ? "hard" : "far too hard";
+	return sink < 0.6f * allowed ? Grade{"very soft", 200} : sink < 1.5f * allowed ? Grade{"smooth", 150} : sink < 2.5f * allowed ? Grade{"firm", 100}
+		: sink < 5 ? Grade{"hard", 50} : Grade{"far too hard", 0};
 }
 
 static void _tell(World& world, const Aircraft& aircraft) {
 	auto& self = world.landing;
 	const int bounces = self.touches - 1;
-	self.text = mu::str_format("{}, {}", _word(self.sink, self.on_deck), sink_text(self.sink));
+	const auto grade = _grade(self.sink, self.on_deck);
+	self.text = mu::str_format("{}, {}", grade.word, sink_text(self.sink));
+	constexpr int BOUNCE_POINTS = 50;
+	self.points = self.on_runway || aircraft.rotor.exists ? std::max(grade.points - BOUNCE_POINTS * bounces, 0) : -1;
 	if (bounces > 0) {
 		self.text += mu::str_format(", {} bounce{}", bounces, bounces == 1 ? "" : "s");
 	}
@@ -47,6 +53,7 @@ namespace sys {
 		const auto surface = world_surface_at(world, aircraft->translation);
 		if (!aircraft_on_ground(*aircraft)) {
 			self.was_high = self.was_high || aircraft_altitude(*aircraft, surface.y) > HIGH;
+			self.points = self.was_high ? -1 : self.points;
 		} else {
 			const bool is_first = self.touches == 0 && self.was_high;
 			if (is_first) {
@@ -66,6 +73,7 @@ namespace sys {
 		if (self.touches > 0 && world.sim.time - self.touch_time > TELL_SECONDS) {
 			_tell(world, *aircraft);
 			self.touches = 0;
+			flight_landed(world);
 		}
 	}
 

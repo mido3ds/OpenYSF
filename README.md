@@ -134,6 +134,20 @@ The last three only if `ctlassign.cfg` gives them no function.
 - **Where am I?** "Map" in the menu of Escape shows you, the runways and whom your radar sees, and which runway is the best to land on from there. Before a flight "Map" below the start position shows all places to start from: click or tap on one, and once more where several are above each other. Drag it to look around, the wheel and "Zoom in" bring it nearer.
 - **How was that landing?** You read it two seconds after the wheels have touched: how soft, how fast you sank, and if you bounced.
 - **Your best** score of each game mode, field and mission, lap of each race and landing of each aircraft is kept. You read it on the page of the mode, and when you beat it.
+- **Medals**: who wins a game mode, a mission or a landing practice can get bronze, silver or gold for the score, and the best one stays beside your best score. There are 500 points for the success, 100 for each aircraft and 50 for each target on the ground,
+  and 100 for each one that you beat in a race. Who is fast gets up to 200 more. Then come home: a landing on a runway or a deck is worth up to 200, less for each bounce, and an aircraft without damage 100. You can still do that after the last enemy is gone,
+  by "Go on flying". A landing of the autopilot has none of these points.
+
+  | | Bronze | Silver | Gold | No points for the time after |
+  |-|-|-|-|-|
+  | Air combat | 600 | 800 | 1000 | 10 minutes |
+  | Endurance | 800 | 1200 | 1600 | |
+  | Intercept | 800 | 1200 | 1600 | 15 minutes |
+  | Close air support | 700 | 950 | 1200 | 15 minutes |
+  | Ground-to-air | 800 | 1100 | 1500 | 15 minutes |
+  | Race | 600 | 800 | 1000 | |
+  | Landing practice | 600 | 700 | 750 | |
+  | Missions | 600 | 800 | 1000 | 20 minutes |
 - **Damage** takes something away before it destroys the aircraft: the engine has less power, the tank leaks, elevator or ailerons do less, flaps are stuck, or the landing gear doesn't fold anymore. It depends on where you were hit, and red letters
   at the top say what it is. Enemies have the same, so who trails smoke may be on the way home. Only with [realistic flight](#realistic-flight).
 

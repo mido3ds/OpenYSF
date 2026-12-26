@@ -485,8 +485,13 @@ TEST_SUITE(test_shell_air_combat_is_judged) {
 	_run(world, 6);
 	mu_test(test.screen() == ShellScreen::RESULT);
 	test.frame();
-	mu_test(test.widget("Result")->value == "SUCCESS" && test.widget("Kills")->value == "2 in the air, 0 on the ground"
-		&& test.widget("Score")->value == "700, your best");
+	mu_test(test.widget("Result")->value == "SUCCESS, SILVER MEDAL" && test.widget("Kills")->value == "2 in the air, 0 on the ground"
+		&& test.widget("Score")->value == "899, your best"
+		&& test.widget("Points")->value == "500 success, 200 kills, 199 time, and more when you land");
+	mu_test(test.act("Main menu").empty());
+	shell_open(world, ShellScreen::AIR_COMBAT);
+	test.frame();
+	mu_test(test.widget("Your best score")->value == "899, silver medal");
 }
 
 TEST_SUITE(test_shell_saves_and_opens_flights) {
@@ -643,15 +648,26 @@ TEST_SUITE(test_shell_result_fits) {
 	test.act("Replay");
 	world.shell.error = "There is no recording of this flight";
 	world.landing.text = "far too hard, 1234 ft/min, 3 bounces, not on a runway";
-	for (const auto size : {glm::ivec2{1080, 720}, {800, 600}, {1920, 1080}, {640, 480}}) {
-		world.headless_size = size;
-		for (int i = 0; i < 3; i++) {
-			test.frame();
+	for (const bool success : {false, true}) {
+		if (success) { // the longest that one can have together
+			auto& result = world.flight_result;
+			result.outcome = FlightOutcome::SUCCESS;
+			result.reason = "THE BASE IS SAFE, ALL ATTACKERS ARE GONE";
+			world.landing.text = "very soft, 100 ft/min, 1 bounce, not on a runway";
+			result.kills = {15, 2};
+			result.points = {.success = 500, .time = 120, .landing = 150, .undamaged = 100};
+			result.medal = Medal::SILVER;
 		}
-		mu_test(test.widget("Score")->value == "0, your best 700" && test.widget("Landing"));
-		mu_test(test.widget("Reason") && !test.widget("Save flight")->enabled); // of a wreck
-		for (const auto* window : GImGui->Windows) {
-			mu_test(!window->Active || window->ScrollMax.y == 0);
+		for (const auto size : {glm::ivec2{1080, 720}, {800, 600}, {1920, 1080}, {640, 480}}) {
+			world.headless_size = size;
+			for (int i = 0; i < 3; i++) {
+				test.frame();
+			}
+			mu_test(test.widget("Score")->value == "0, your best 700" && test.widget("Landing") && success == (test.widget("Points") != nullptr));
+			mu_test(test.widget("Reason") && !test.widget("Save flight")->enabled); // of a wreck
+			for (const auto* window : GImGui->Windows) {
+				mu_test(!window->Active || window->ScrollMax.y == 0);
+			}
 		}
 	}
 }

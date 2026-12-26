@@ -80,8 +80,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
 | `src/mission.{h,cpp}` | `Mission`: read and write `.yfs` files, knows nothing of the world |
 | `src/mission_run.cpp` | `World::mission`: place all of a mission, its crews, events, controller and goals, and make one of the flight as it is now |
-| `src/flight_result.{h,cpp}` | `World::flight_result`: how the flight ended, kills and score of missions and game modes |
-| `src/records.{h,cpp}` | `World::records`: best scores, laps and landings of the user, `records.cfg` |
+| `src/flight_result.{h,cpp}` | `World::flight_result`: how the flight ended, kills, score and medal of missions and game modes. `MEDALS` has what each medal needs |
+| `src/records.{h,cpp}` | `World::records`: best scores, medals, laps and landings of the user, `records.cfg` |
 | `src/landing.{h,cpp}` | `World::landing`: how the player came down, and what he is told about it |
 | `src/replay.{h,cpp}` | `World::replay`: records every flight in memory and shows it again |
 | `src/replay_file.cpp` | `replay_save`, `replay_open`: `.replay` files, a format of our own |
@@ -266,7 +266,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `replay start` shows the flight again from the beginning, `replay stop` goes on with it, `help` has the rest. While it's on, `step`
   moves the replay, and `state` is what it shows. `save-replay <path>` writes the recording to a file, `load-replay <path>` shows one.
 - `mode <name> [<key>=<value>...]` begins a game mode with the next step, `mode none` ends it. `state` has `mode` (status, wave,
-  opponents, base, race, `step` and `target` of `first-flight`) while it goes on, and `result` (outcome, reason, score, kills) also after that. `damage` and `damage-ground`
+  opponents, base, race, `step` and `target` of `first-flight`) while it goes on, and `result` (outcome, reason, score, medal, points, kills) also after that. `damage` and `damage-ground`
   take who shot as their last argument: the index of an aircraft, or `vehicle`.
 - `vehicle <index>` drives a ground object with the keys, `state` has `vehicle` then, and no player.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
@@ -305,12 +305,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   gets no goal when it's loaded, and a flight in the air with the direction of flight as its attitude, see Starts.
 - **Result**: `World::flight_result` is the only place that says how a flight ended, for missions and game modes. Who judges it calls
   `flight_finish(world, outcome, reason)` once, that tells the player and all others in a network game. The menus show it some seconds
-  later. `flight_score()` has the points for kills of both. Only kills of enemies count. A mission without goals is won when no enemy is
+  later. `flight_score()` adds the kills of both and `FlightResult::points`. Only kills of enemies count.
+  Who has won still gets the points for landing and for no damage when he comes home later in the same aircraft (`comes_home`, `flight_landed()`), and score, medal and records follow. The outcome never changes again, and who has lost has only his kills.
+  Medals need a line in `MEDALS` of `src/flight_result.cpp`, found by the name of the record. A free flight and the first flight have neither. A mission without goals is won when no enemy is
   left, and with `CANCONTI TRUE` who lost his aircraft gets another one. Without that any mission is lost with it,
   `mission_may_respawn(world)` knows.
 - **Records**: `record_offer(world, name, value)` keeps what is better than before, and tells if it has beaten something. `FlightResult::record` is the name that a flight is kept under, who begins a mode or a mission sets it with the result.
+  Scores and medals (`record_of_medal()`) are better when they are higher, all else when it's less. There were scores before there were medals and points for time and landing, so never take points away from what
+  they were made of: old records stay in the file and have to stay beatable.
   Only `config_load()` opens the file, so a test that doesn't call it can't write to the user's own.
-- **Landing**: only for the player who flies himself. It begins with the first touch after he was 10 m high, and is told 2 seconds after the last one. Nothing else reads it, a mission or a mode judges by its own rules.
+- **Landing**: only for the player who flies himself. It begins with the first touch after he was 10 m high, and is told 2 seconds after the last one. The words and their points are in `_grade()` of `src/landing.cpp`. Only landing practice and `flight_landed()` read it, all other missions and modes judge by their own rules.
 - **Replay**: `replay_record` is the last system of a step. A replay puts the recorded state in the real aircraft and ground
   objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
   visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. What isn't in

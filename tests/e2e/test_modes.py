@@ -112,7 +112,9 @@ class Modes(unittest.TestCase):
         state = self.play(3)
         self.assert_outcome(state, "success", "ALL ENEMIES ARE SHOT DOWN")
         self.assertEqual(state["result"]["aircraft_kills"], 3)
-        self.assertEqual(state["result"]["score"], 800)
+        self.assertGreater(state["result"]["score"], 900)  # 800, and up to 200 for the time
+        self.assertEqual(state["result"]["medal"], "silver")
+        self.assertIn("500 success, 300 kills, ", state["result"]["points"])
 
     def test_air_combat_by_real_guns(self):
         """the autopilot against a weaker one of the same kind"""
@@ -258,8 +260,9 @@ class Modes(unittest.TestCase):
 
         game.step(400)
         widgets = {widget["label"]: widget for widget in game.menu()["widgets"]}
-        self.assertEqual(widgets["Result"]["value"], "SUCCESS")
+        self.assertEqual(widgets["Result"]["value"], "SUCCESS, GOLD MEDAL")
         self.assertIn("smooth", widgets["Landing"]["value"])
+        self.assertEqual(widgets["Points"]["value"], "500 success, 150 landing, 100 undamaged")
         self.assertTrue(widgets["Fly again"]["focused"])
         game.key("press", "Return")
         game.step(3)
