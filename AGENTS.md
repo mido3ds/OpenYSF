@@ -43,6 +43,7 @@ is copied from an original file. The simulation doesn't depend on them. The rule
 | `src/vibration.{h,cpp}` | `World::vibration`: what the user feels in the hands, by the motors of a joystick or by a phone |
 | `src/aircraft_render.cpp` | Push aircraft to the canvas |
 | `src/paint.{h,cpp}`, `src/shaders/paint.glsl` | Surface of aircraft, vehicles and ships: panels, dirt, soot, and the holes of damage |
+| `src/round.{h,cpp}` | More triangles for what is round in an aircraft, only for the picture |
 | `src/hud.{h,cpp}` | Which view has a HUD or a panel (`hud_shown`), standard and simple HUD, messages, menu, black-out |
 | `src/hud_pen.{h,cpp}`, `src/stroke_font.h` | Lines, filled shapes and letters on the picture, on the glass of the HUD or on a panel |
 | `src/instrument_panel.{h,cpp}` | `INSTPANL`: `.ist` files, all the gauges, and a board behind them where the cockpit has none |
@@ -439,6 +440,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   a step of its grid is drawn again over some frames, to a layer that nobody sees, and then both change places (`LandPictures::next`). So ask `Level::layer` for its layer, and a frame right after a move may still
   have the square of before. After a jump, in another scenery and for a screenshot all of them are drawn at once. All else, for example
   grass that lies on a runway, is still a picture on top, unless it's so big that it's rather the land around it (`built_max` in `land_map_make()`). A color is water by `is_water()` of `terrain.h`.
+- **Rounder shapes**: `Mesh::round_buf` is only for the picture, `Mesh::vertices`, boxes and collision models stay those of the file. `model_load_round_to_gpu()` makes it when an aircraft is first drawn that big (`ROUND_MODEL_SIZE`), never at Detail Low.
+  Who draws one as round has to draw its shadow by the same buffer (`mesh_opaque()`), or it throws one on itself.
 - **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. A ground object that is
   a big green shape (`GroundObj::is_hill`) is drawn as land, and one that is a tree gets the color of our trees. `Face::is_glass` is guessed
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
@@ -980,7 +983,7 @@ Canvas {
 ### Canvas Draw Call Types
 | Type | Fields | Purpose |
 |------|--------|---------|
-| `canvas_add_mesh()` | Mesh, matrix around the camera, kind, brightness, height of the ground and of the water | Opaque faces, transparent faces and lights of a mesh |
+| `canvas_add_mesh()` | Mesh, matrix around the camera, kind, brightness, height of the ground and of the water, paint, is it round | Opaque faces, transparent faces and lights of a mesh |
 | `canvas::Mesh` | buf, buf_len, model (around the camera), texture, brightness, colors by height | Opaque triangles, dark if burnt |
 | `canvas::TransparentFace` | + first, distance | One transparent face |
 | `canvas::Sprite` | 4 vertices { position, color, uv and picture, glow }, distance | Smoke, fire, piece of a trail |
@@ -1118,6 +1121,7 @@ src/gpu.h:
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
 - Which part a hit breaks, how much is left of it, and which landing is called soft or hard is guessed. Nothing repairs a part but a new aircraft. The holes that one sees are always at the same place
   for each part, on the same side, and not where the hit was. The shadow has no holes, and ground objects have none either.
+- Only aircraft get rounder, not their cockpits and weapons, and nothing on the ground. Straight lines of paint on a round nose may get a little wavy (two F-15DJ). To make one round takes up to 18 ms (CONCORDE), once, when it comes near.
 - How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out. Houses, trees and
   clouds hide nobody from a missile, only the ground does.

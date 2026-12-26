@@ -128,6 +128,8 @@ constexpr float COARSE_MODEL_SIZE = 0.05f;
 inline float coarse_model_size(const Settings& self) {
 	return self.rendering.models == 0 ? COARSE_MODEL_SIZE : self.rendering.models == 1 ? 0 : INFINITY;
 }
+// their round parts get more triangles above this one, below it nobody sees corners
+constexpr float ROUND_MODEL_SIZE = 0.1f;
 // and not at all below this one, which is about half a pixel
 constexpr float TINY_MODEL_SIZE = 0.0007f;
 

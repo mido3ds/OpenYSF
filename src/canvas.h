@@ -421,9 +421,10 @@ enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, HILL, COCKPIT, SCENERY 
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
 // where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.
-// ground_y, water_y: around the camera, see MeshLook in uniforms.h. paint: of canvas_add(), or none
+// ground_y, water_y: around the camera, see MeshLook in uniforms.h. paint: of canvas_add(), or none.
+// is_round: draw Mesh::round_buf
 void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f, float water_y = 1e6f,
-	int paint = -1);
+	int paint = -1, bool is_round = false);
 
 // Where the shadow of the box may be seen: a bit for each of Canvas::shadows.cascades, for canvas::Shadow. It may be far outside
 // of the picture itself. 0 if its shadow is too.

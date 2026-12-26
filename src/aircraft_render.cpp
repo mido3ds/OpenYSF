@@ -1,4 +1,5 @@
 #include "world.h"
+#include "round.h"
 
 float sim_step_shown(const World& world) {
 	if (world.headless || world.controlled || world.sim.paused) {
@@ -94,12 +95,18 @@ namespace sys {
 			const int cascades = canvas_shadow_cascades(world, placed, aircraft.initial_aabb);
 			const bool coarse = canvas_model_is_coarse(world, size, cascades) && !aircraft.coarse_model.meshes.empty();
 			const auto& model = coarse ? aircraft.coarse_model : aircraft.model;
+			// the shadow too, or the round shape would throw one on itself
+			const bool round = !coarse && size > ROUND_MODEL_SIZE && world.settings.rendering.detail > (int) GraphicsQuality::LOW;
+			if (round) {
+				model_load_round_to_gpu(aircraft.model);
+			}
 
 			// also when it isn't in the picture
 			if (cascades != 0) {
 				meshes_foreach(model.meshes, [&](const Mesh& mesh) {
 					if (mesh.visible) {
-						canvas_add(world.canvas, canvas::Shadow { mesh.gpu_buf.handle, mesh.num_opaque_vertices, place(mesh), cascades });
+						const auto opaque = mesh_opaque(mesh, round);
+						canvas_add(world.canvas, canvas::Shadow { opaque.handle, opaque.len, place(mesh), cascades });
 					}
 					return mesh.visible;
 				});
@@ -130,7 +137,7 @@ namespace sys {
 						canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 					}
 
-					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::AIRCRAFT, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1, 1e6f, water_y, paint);
+					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::AIRCRAFT, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1, 1e6f, water_y, paint, round);
 					return true;
 				});
 			}

@@ -3,6 +3,7 @@
 The models are made here and put beside a copy of tests/fixtures. The tests compare averages and counts of pixels and
 allow for some error, because drivers don't round the same way.
 """
+import math
 import shutil
 import tempfile
 import unittest
@@ -89,6 +90,13 @@ class Rendering(unittest.TestCase):
         (self.assets / f"ground/{name.lower()}.dat").write_text(f"IDENTIFY {name}\n{dat}")
         with open(self.assets / "ground/ground_e2e.lst", "a") as out:
             out.write(f"ground/{name.lower()}.dat {file} aircraft/tetra.srf\n")
+
+    def add_aircraft(self, name, faces):
+        dat = (self.assets / "aircraft/plane.dat").read_text()
+        (self.assets / f"aircraft/{name.lower()}.dnm").write_text(dnm([("body", 0, srf(faces), [])]))
+        (self.assets / f"aircraft/{name.lower()}.dat").write_text(dat.replace("IDENTIFY TEST_PLANE", f"IDENTIFY {name}"))
+        with open(self.assets / "aircraft/aircraft.lst", "a") as out:
+            out.write("aircraft/{0}.dat aircraft/{0}.dnm aircraft/tetra.srf aircraft/tetra.srf\n".format(name.lower()))
 
     def game(self, **kwargs):
         game = harness.fixture_game(assets=self.assets, **{"size": SIZE, **kwargs})
@@ -182,12 +190,7 @@ class Rendering(unittest.TestCase):
         self.assertLess(abs(far - plain), 5, "they fade before they flicker")
 
     def test_damage(self):
-        dat = (self.assets / "aircraft/plane.dat").read_text()
-        plates = srf([quad((220, 220, 220)), quad((220, 220, 220), half=1, z=10)])
-        (self.assets / "aircraft/plate.dnm").write_text(dnm([("plates", 0, plates, [])]))
-        (self.assets / "aircraft/plate.dat").write_text(dat.replace("IDENTIFY TEST_PLANE", "IDENTIFY PLATE"))
-        with open(self.assets / "aircraft/aircraft.lst", "a") as out:
-            out.write("aircraft/plate.dat aircraft/plate.dnm aircraft/tetra.srf aircraft/tetra.srf\n")
+        self.add_aircraft("PLATE", [quad((220, 220, 220)), quad((220, 220, 220), half=1, z=10)])
         for detail in 0, 2:
             game = self.game()
             game.set("settings.detail", detail)
@@ -216,6 +219,31 @@ class Rendering(unittest.TestCase):
             game.step()
             self.assertFalse([i for i, color in enumerate(picture()) if not near(color, clean[i], 25)], "a new one is clean")
             game.close()
+
+    def test_round_aircraft(self):
+        # a barrel of 8 faces that shows its flat end. It gets as big as its circle if the file says that its light is round, but not at Detail Low
+        def barrel(smooth):
+            ring = [(4 * math.cos(math.radians(45 * i)), 4 * math.sin(math.radians(45 * i))) for i in range(8)]
+            ends = [face([(x, y, z) for x, y in ring], (200, 60, 60), (0, 0, z)) for z in (-2, 2)]
+            return ends + [face([(*a, -2), (*b, -2), (*b, 2), (*a, 2)], (200, 60, 60), (a[0] + b[0], a[1] + b[1], 0), smooth=smooth) for a, b in zip(ring, ring[1:] + ring[:1])]
+
+        for name, smooth in ("HARD", False), ("ROUND", True):
+            self.add_aircraft(name, barrel(smooth))
+            sizes = []
+            for detail in 0, 1, 2:
+                game = self.game()
+                game.set("settings.detail", detail)
+                index = game.command("spawn", name)["index"]
+                self.eye_at(game, 1000)
+                game.set(f"aircraft.{index}.position", 0, -1000, 14)
+                game.set(f"aircraft.{index}.attitude", 0, 0, 0)
+                game.step()
+                sizes.append(sum(red > 1.5 * green for red, green, _ in self.pixels(game)))
+                game.close()
+            octagon = sizes[0]
+            self.assertGreater(octagon, 1000)
+            for size in sizes[1:]:  # a circle is 11% bigger
+                self.assertTrue(1.06 < size / octagon < 1.13 if smooth else 0.99 < size / octagon < 1.01, f"{name}: {sizes}")
 
     def test_glass(self):
         body = quad((90, 90, 90), half=40, z=30)

@@ -271,6 +271,7 @@ struct Mesh {
 	// set by mesh_load_to_gpu()
 	GpuBuf gpu_buf;
 	size_t num_opaque_vertices; // they come first in gpu_buf
+	GpuBuf round_buf;           // the opaque ones again with more triangles where it's round, see round.h. Often empty
 	AABB bounds;                // of the vertices of this mesh, without its children
 	mu::Vec<TransparentFace> transparent_faces;
 	float wheel_radius; // metres, around the x axis through CNT, 0 if it isn't a wheel
@@ -290,6 +291,11 @@ void meshes_find_twins(mu::Vec<Mesh>& meshes);
 
 // set Face::is_glass
 void meshes_find_glass(mu::Vec<Mesh>& meshes);
+
+// The opaque triangles, round ones if there are any
+inline GpuBuf mesh_opaque(const Mesh& self, bool is_round) {
+	return is_round && self.round_buf.len > 0 ? self.round_buf : GpuBuf { self.gpu_buf.handle, self.num_opaque_vertices };
+}
 
 // triangles of all faces, also sets num_opaque_vertices and transparent_faces
 mu::Vec<MeshVertex> mesh_vertices(Mesh& self);
@@ -318,6 +324,7 @@ AABB aabb_from_meshes(const mu::Vec<Mesh>& meshes);
 // DNM See https://ysflightsim.fandom.com/wiki/DynaModel_Files
 struct Model {
 	mu::Vec<Mesh> meshes;
+	bool has_round_bufs = false; // see round.h
 };
 
 Mesh _mesh_from_srf_str(Parser& parser, mu::StrView name);

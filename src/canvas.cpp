@@ -98,13 +98,14 @@ float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, 
 }
 
 void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y, float water_y,
-	int paint) {
+	int paint, bool is_round) {
 	auto& meshes = world.canvas.meshes;
 	auto& list = water_y < 1e6f ? meshes.list_in_water : kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
 		: kind == CanvasMeshKind::HILL ? meshes.list_land : kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
+	const auto opaque = mesh_opaque(mesh, is_round);
 	list.push_back(canvas::Mesh {
-		.buf = mesh.gpu_buf.handle,
-		.buf_len = mesh.num_opaque_vertices,
+		.buf = opaque.handle,
+		.buf_len = opaque.len,
 		.model = around_camera,
 		.brightness = brightness,
 		.gloss = brightness < 1 ? 0.0f : kind == CanvasMeshKind::AIRCRAFT ? 1.0f : kind == CanvasMeshKind::VEHICLE ? 0.6f : 0.0f,

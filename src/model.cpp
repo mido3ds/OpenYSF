@@ -237,6 +237,7 @@ void mesh_load_to_gpu(Mesh& self) {
 
 void mesh_unload_from_gpu(Mesh& self) {
 	gpu_buf_free(self.gpu_buf);
+	gpu_buf_free(self.round_buf);
 
 	for (auto& child : self.children) {
 		mesh_unload_from_gpu(child);
