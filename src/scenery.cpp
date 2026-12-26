@@ -264,7 +264,7 @@ float scenery_raised_at(const Scenery& self, const glm::vec3& pos) {
 // The highest terrain there, if it's not below y, they may overlap.
 // shortcut: a terrain that has a pitch or a bank is solid as if it was level, intersect its triangles with
 // the vertical line when a field has one, no original does
-static bool _terrain_at(const SceneryGround& self, float x, float z, float& y, glm::vec3& normal) {
+static bool _terrain_at(const SceneryGround& self, float x, float z, float& y, glm::vec3& normal, bool is_refined = true) {
 	bool found = false;
 	for (const auto& terrain : self.terrains) {
 		if (!_box_has(terrain.bounds.min, terrain.bounds.max, {x, z})) {
@@ -273,7 +273,7 @@ static bool _terrain_at(const SceneryGround& self, float x, float z, float& y, g
 		const auto p = terrain.inverse * glm::vec4{x, 0, z, 1};
 		float height;
 		glm::vec3 n;
-		if (terr_mesh_surface_at(*terrain.mesh, {p.x, p.z}, height, n) && height + terrain.transformation[3].y <= y) {
+		if (terr_mesh_surface_at(*terrain.mesh, {p.x, p.z}, height, n, is_refined) && height + terrain.transformation[3].y <= y) {
 			y = height + terrain.transformation[3].y;
 			normal = glm::mat3(terrain.transformation) * n;
 			found = true;
@@ -304,7 +304,7 @@ bool scenery_hides(const Scenery& self, const glm::vec3& from, const glm::vec3& 
 	return false;
 }
 
-GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
+GroundSurface scenery_surface_at(const Scenery& self, float x, float z, bool is_refined) {
 	GroundSurface out {
 		.y = 0,
 		.normal = {0, -1, 0},
@@ -338,7 +338,7 @@ GroundSurface scenery_surface_at(const Scenery& self, float x, float z) {
 		out.area = AreaKind::WATER;
 	}
 
-	if (_terrain_at(self.ground, x, z, out.y, out.normal)) {
+	if (_terrain_at(self.ground, x, z, out.y, out.normal, is_refined)) {
 		out.area = AreaKind::LAND;
 	}
 	return out;
@@ -350,6 +350,9 @@ namespace sys {
 		DEF_SYSTEM
 
 		world.scenery_templates = scenery_templates_from_dir(assets_path("scenery"));
+		for (const auto& [name, map] : scenery_templates_from_dir(maps_dir() + "/scenery")) {
+			world.scenery_templates.try_emplace(name, map); // one of the user with the same name stays
+		}
 		if (const auto* scenery_template = templates_default(world.scenery_templates, world.settings.default_scenery)) {
 			world.scenery = scenery_new(*scenery_template);
 		} else {
@@ -496,6 +499,18 @@ namespace sys {
 			}
 
 			canvas_add(world.canvas, std::move(gnd_pic));
+		}
+	}
+
+	// before anything asks what the camera of the big picture sees
+	void terrain_windows_move(World& world) {
+		DEF_SYSTEM
+
+		for (Field* fld : field_list_recursively(world.scenery.root_fld, mu::memory::tmp())) {
+			for (auto& mesh : fld->terr_meshes) {
+				const auto place = glm::inverse(fld->transformation * transformation_matrix(mesh.translation, mesh.rotation)) * glm::vec4(world.camera.position, 1);
+				terrain_window_move(mesh, {place.x, place.z}, world.settings.rendering.detail, !world.screenshot_path.empty());
+			}
 		}
 	}
 

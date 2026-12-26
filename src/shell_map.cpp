@@ -12,13 +12,14 @@
 // North is up. The land is a picture of what scenery_surface_at() says, all else are lines and letters above it.
 
 constexpr int WIDTH = 960, HEIGHT = 640; // pixels of that picture
-constexpr float MARGIN = 1.25f;          // it's that much bigger than what one sees of it, so it can be dragged a little
-constexpr int STEP_FIRST = 8;            // pixels, power of two
+constexpr float MARGIN = 1.25f;          // it's at least that much bigger than what one sees of it, so it can be dragged a little
+constexpr int SQUARE = 8;                // pixels, power of two
+constexpr glm::ivec2 SQUARES {WIDTH / SQUARE, HEIGHT / SQUARE};
 constexpr float SPAN_MIN = 2e3f, SPAN_MAX = 2e6f; // metres that one sees
 
-static uint32_t _land_color(const Scenery& scenery, glm::vec2 at) {
+static uint32_t _land_color(const Scenery& scenery, glm::vec2 at, bool is_refined) {
 	constexpr glm::vec3 WATER {0.12f, 0.27f, 0.40f}, LOW {0.33f, 0.42f, 0.27f}, HIGH {0.55f, 0.50f, 0.38f}, SNOW {0.86f, 0.87f, 0.88f};
-	const auto ground = scenery_surface_at(scenery, at.x, at.y);
+	const auto ground = scenery_surface_at(scenery, at.x, at.y, is_refined);
 	glm::vec3 color = WATER;
 	if (ground.area != AreaKind::WATER) {
 		const glm::vec3 LIGHT = glm::normalize(glm::vec3{-1, -1.4f, 1}); // from the north west, as on all maps
@@ -30,43 +31,126 @@ static uint32_t _land_color(const Scenery& scenery, glm::vec2 at) {
 	return ImGui::ColorConvertFloat4ToU32({color.r, color.g, color.b, 1});
 }
 
-// Goes on with the picture for some milliseconds: first a few of its pixels, then all that are between them.
-static void _land_update(ShellMap& self, const Scenery& scenery, float pixel) {
-	constexpr uint64_t BUDGET = 8'000'000; // ns of each frame
-	auto& next = self.next;
-	const auto seen = glm::abs(self.center - next.center) + self.seen / 2.0f;
-	if (next.pixel != pixel || next.loads != scenery.loads || seen.x > WIDTH * pixel / 2 || seen.y > HEIGHT * pixel / 2) {
-		next = { .center = self.center, .pixel = pixel, .loads = scenery.loads };
-		self.step = STEP_FIRST;
-		self.row = 0;
-		self.pixels.resize(WIDTH * HEIGHT);
+// from, to: corners of what has changed. May be called more than once in a frame
+static void _picture_changed(ImTextureData& picture, glm::ivec2 from, glm::ivec2 to) {
+	if (picture.Status != ImTextureStatus_OK && picture.Status != ImTextureStatus_WantUpdates) {
+		return; // all of it is new
 	}
+	if (!picture.Updates.empty() && picture.Updates[0].w == WIDTH && picture.Updates[0].h == HEIGHT) {
+		return; // it goes as a whole already
+	}
+	const auto rect = [](glm::ivec2 from, glm::ivec2 to) {
+		return ImTextureRect {(unsigned short) from.x, (unsigned short) from.y, (unsigned short) (to.x - from.x), (unsigned short) (to.y - from.y)};
+	};
+	picture.Updates.push_back(rect(from, to));
+	if (picture.Status == ImTextureStatus_WantUpdates) {
+		const auto& all = picture.UpdateRect;
+		from = glm::min(from, glm::ivec2{all.x, all.y});
+		to = glm::max(to, glm::ivec2{all.x + all.w, all.y + all.h});
+	}
+	picture.UpdateRect = rect(from, to);
+	picture.UsedRect = {0, 0, WIDTH, HEIGHT};
+	picture.SetStatus(ImTextureStatus_WantUpdates);
+}
+
+// What is known of a square: nothing, one color, 4, 16 or all of its pixels. Or it has what was there in another scale.
+enum : uint8_t { NOTHING, ALL = 4, SCALED };
+
+// Puts the picture somewhere else, with what is there already.
+static void _land_move(ShellMap& self, const ShellMap::Land& next) {
+	const auto before = self.land;
+	auto* pixels = (uint32_t*) self.picture->GetPixels();
+	const mu::Vec<uint32_t> old_pixels(pixels, pixels + WIDTH * HEIGHT, mu::memory::tmp());
+	const auto old_squares = self.squares;
+	const bool has_any = before.pixel > 0 && before.loads == next.loads;
+	const auto old_at = [&](int first, int old_first, int i, int size) { // which pixel it was in one direction, or -1
+		const double at = std::floor((first + i + 0.5) * next.pixel / before.pixel) - old_first;
+		return has_any && at >= 0 && at < size ? int(at) : -1;
+	};
+	int old_x[WIDTH];
+	for (int x = 0; x < WIDTH; x++) {
+		old_x[x] = old_at(next.first.x, before.first.x, x, WIDTH);
+	}
+	self.squares.assign(SQUARES.x * SQUARES.y, NOTHING);
+	for (int y = 0; y < HEIGHT; y++) {
+		const int old_y = old_at(next.first.y, before.first.y, y, HEIGHT);
+		for (int x = 0; x < WIDTH; x++) {
+			const bool is_there = old_x[x] != -1 && old_y != -1;
+			pixels[y * WIDTH + x] = is_there ? old_pixels[old_y * WIDTH + old_x[x]] : 0;
+			if (is_there && x % SQUARE == SQUARE / 2 && y % SQUARE == SQUARE / 2) {
+				const auto known = old_squares[old_y / SQUARE * SQUARES.x + old_x[x] / SQUARE];
+				self.squares[y / SQUARE * SQUARES.x + x / SQUARE] = known == NOTHING || next.pixel == before.pixel ? known : (uint8_t) SCALED;
+			}
+		}
+	}
+	self.land = next;
+	_picture_changed(*self.picture, {0, 0}, {WIDTH, HEIGHT});
+}
+
+// Goes on with the picture for some milliseconds: first a few pixels of each square, then all that are between them, and what one sees before
+// the rest. seen: metres of a point of the screen
+static void _land_update(ShellMap& self, const Scenery& scenery) {
+	constexpr uint64_t BUDGET = 4'000'000; // ns of each frame
+	constexpr float SCALES = 4;            // how many there are from one to the next one that is twice as wide, so that it doesn't begin again all the time
+	const float needed = MARGIN * std::max(self.seen.x / WIDTH, self.seen.y / HEIGHT);
+	const float pixel = std::exp2(std::ceil(std::log2(needed) * SCALES) / SCALES);
+	const auto first_seen = [&](float side) { // pixel at the corner of what one sees. side: -1 is left and up, 1 is right and down
+		constexpr float FARTHEST = 1e9;
+		return glm::ivec2(glm::clamp(glm::floor((glm::vec2{self.center.x, -self.center.y} + self.seen * side / 2.0f) / pixel), -FARTHEST, FARTHEST));
+	};
+	const auto from = first_seen(-1), to = first_seen(1);
+	auto& land = self.land;
+	if (land.pixel != pixel || land.loads != scenery.loads || glm::any(glm::lessThan(from, land.first)) || glm::any(glm::greaterThanEqual(to, land.first + glm::ivec2{WIDTH, HEIGHT}))) {
+		const auto first = first_seen(0) - glm::ivec2{WIDTH, HEIGHT} / 2;
+		_land_move(self, { .first = first - (first % SQUARE + SQUARE) % SQUARE, .pixel = pixel, .loads = scenery.loads });
+	}
+	if (land.is_done) {
+		return;
+	}
+
+	constexpr float GULLY = 100; // metres, nobody sees one in wider pixels, and they take most of the time
 	const uint64_t begin = SDL_GetTicksNS();
-	while (self.step > 0 && SDL_GetTicksNS() - begin < BUDGET) {
-		const int step = self.step, y = self.row;
-		for (int x = 0; x < WIDTH; x += step) {
-			if (step < STEP_FIRST && x % (2 * step) == 0 && y % (2 * step) == 0) {
-				continue; // it's there since the last time
+	auto* pixels = (uint32_t*) self.picture->GetPixels();
+	const auto first_square = glm::max((from - land.first) / SQUARE, 0), end_square = glm::min((to - land.first) / SQUARE + 1, SQUARES);
+	const auto go_on = [&] { // false if there is no time left
+		for (const uint8_t known : {(int) NOTHING, 1, (int) SCALED, 2, 3}) {
+			for (const bool is_seen : {true, false}) {
+				const auto first = is_seen ? first_square : glm::ivec2{0, 0}, end = is_seen ? end_square : SQUARES;
+				auto changed_from = SQUARES, changed_to = glm::ivec2{0, 0};
+				mu_defer(if (changed_from.x < changed_to.x) { _picture_changed(*self.picture, changed_from * SQUARE, changed_to * SQUARE); });
+				for (int i = first.y; i < end.y; i++) {
+					for (int j = first.x; j < end.x; j++) {
+						auto& square = self.squares[i * SQUARES.x + j];
+						if (square != known) {
+							continue;
+						}
+						if (SDL_GetTicksNS() - begin > BUDGET) {
+							return false;
+						}
+						const int step = known == SCALED ? 2 : SQUARE >> known; // pixels from one that is looked up to the next
+						for (int y = 0; y < SQUARE; y += step) {
+							for (int x = 0; x < SQUARE; x += step) {
+								if ((known == 2 || known == 3) && x % (2 * step) == 0 && y % (2 * step) == 0) {
+									continue; // it's there since the last time
+								}
+								const auto corner = glm::ivec2{j, i} * SQUARE + glm::ivec2{x, y};
+								const auto at = (glm::vec2(land.first + corner) + step / 2.0f) * pixel;
+								const auto color = _land_color(scenery, {at.x, -at.y}, pixel < GULLY && known != NOTHING);
+								for (int k = 0; k < step; k++) {
+									std::fill_n(&pixels[(corner.y + k) * WIDTH + corner.x], step, color);
+								}
+							}
+						}
+						square = known == SCALED ? 3 : known + 1;
+						changed_from = glm::min(changed_from, {j, i});
+						changed_to = glm::max(changed_to, {j + 1, i + 1});
+					}
+				}
 			}
-			const auto color = _land_color(scenery, next.center + glm::vec2{x + step / 2 - WIDTH / 2, HEIGHT / 2 - y - step / 2} * pixel);
-			for (int i = 0; i < step; i++) {
-				std::fill_n(&self.pixels[(y + i) * WIDTH + x], step, color);
-			}
 		}
-		self.row += step;
-		if (self.row < HEIGHT) {
-			continue;
-		}
-		self.row = 0;
-		self.step /= 2;
-		if (step > 2 && self.shown.loads == next.loads && self.shown.pixel > 0) {
-			continue; // the one of before is better
-		}
-		auto& picture = *self.picture;
-		std::copy(self.pixels.begin(), self.pixels.end(), (uint32_t*) picture.GetPixels());
-		ui_picture_changed(picture);
-		self.shown = next;
-	}
+		return true;
+	};
+	land.is_done = go_on();
 }
 
 // where the user is in a flight, false if nowhere
@@ -185,7 +269,7 @@ static void _draw_map(World& world, glm::vec2 size) {
 	self.seen = size * self.scale;
 
 	ui_picture_make(self.picture, WIDTH, HEIGHT);
-	_land_update(self, world.scenery, MARGIN * std::max(self.seen.x / WIDTH, self.seen.y / HEIGHT));
+	_land_update(self, world.scenery);
 
 	auto& draw = *ImGui::GetWindowDrawList();
 	auto* font = ImGui::GetFont();
@@ -201,10 +285,9 @@ static void _draw_map(World& world, glm::vec2 size) {
 	};
 	draw.PushClipRect({corner.x, corner.y}, {corner.x + size.x, corner.y + size.y}, true);
 	draw.AddRectFilled({corner.x, corner.y}, {corner.x + size.x, corner.y + size.y}, IM_COL32(20, 32, 44, 255));
-	if (self.shown.loads == world.scenery.loads && self.shown.pixel > 0) {
-		const auto half = glm::vec2{WIDTH, HEIGHT} * self.shown.pixel / 2.0f;
-		draw.AddImage(self.picture->GetTexRef(), to_point(self.shown.center + glm::vec2{-half.x, half.y}), to_point(self.shown.center + glm::vec2{half.x, -half.y}));
-	}
+	const auto& land = self.land;
+	const auto land_corner = glm::vec2(land.first) * land.pixel, land_end = land_corner + glm::vec2{WIDTH, HEIGHT} * land.pixel;
+	draw.AddImage(self.picture->GetTexRef(), to_point({land_corner.x, -land_corner.y}), to_point({land_end.x, -land_end.y}));
 
 	mu::Vec<ImRect> labels(mu::memory::tmp());
 	const auto label = [&](ImVec2 point, ImU32 color, mu::StrView name) { // false if another one is there already

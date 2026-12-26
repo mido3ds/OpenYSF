@@ -14,6 +14,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 
 `realism/aircraft/*.dat` are our own files with corrected values, laid over the original ones. They have only keys that original files have too, each number has its source beside it, and nothing in them is copied from an original file.
 
+`maps/` has sceneries of our own, made by `tools/make_map.py` from free data of real places (`docs/maps.md`). They have only tokens that original files have too.
+
 ## Source Files
 
 | File | Role |
@@ -115,7 +117,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/web/` | The page: `page.js` loads the game, saves, full screen, `?control` and `?fps`, `touch.js` the controls on a touch screen and the keyboard of a phone |
 | `tools/web_serve.py` | Serves the page to phones in the same network, packed as far as the browser can read it. With `--game` it begins a dedicated server, and passes on packets between it and the pages |
 | `tools/web_compress.js` | Packs the files of the page by Brotli and gzip, a step of the build |
-| `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files are |
+| `src/assets_dir.{h,cpp}` | The only place that knows where the YSFLIGHT files and `maps/` are |
+| `maps/`, `tools/make_map.py` | Our own sceneries of real places, and what makes them. Read `docs/maps.md` first |
 | `src/memory.h` | `memory_reset_tmp()` and `arena_reset()`, which free, see Contracts |
 | `src/settings.h`, `src/sysmon.h` | Settings and tuning constants, `DEF_SYSTEM` profiling |
 | `tests/unit/`, `tests/e2e/`, `tests/fixtures/` | See Tests |
@@ -204,6 +207,8 @@ CMake option of the same name (default `<repo>/assets`). In code use `assets_pat
 - `tests/fixtures/nature/` has 24 km of open land with a runway, a road and a strip of coast, for `test_nature` of both kinds.
 - `tests/fixtures/modes/` has a base with a race around it, a carrier, a fuel truck, a tank, a gun on wheels and a helicopter.
   `test_modes.py` plays every mode to its outcome, `test_assets_modes.py` begins them on the original sceneries.
+- `test_maps` has the land and runways of `maps/`, which needs no YSFLIGHT files, and `test_assets_maps.py` flies there with them. The harness hides `maps/` from tests of the fixtures (`OPENYSF_MAPS_DIR`),
+  or it would be the first scenery of the list and the default one.
 - `tests/unit/test_network.cpp` has a server and clients in one process, `tests/e2e/test_network.py` one process for each, all on the
   loopback with any free port. A test never listens anywhere else.
 - `tests/fixtures/weapons/` has a fighter, a bomber, a gunship and an anti-aircraft gun, `tests/weapons.h` puts them in an empty world.
@@ -282,6 +287,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - Screenshots have no debug windows, force vectors and world axis, `set settings.debug_ui 1` brings them back.
 
 ## Contracts between domains
+- **Maps**: `sys::scenery_init()` lists those of `maps/` beside those of the user, whose names win, and nobody else has to know which is which. Paths in a `.lst` begin at the directory that its `scenery/` is in.
+  A network game only compares the ground objects of a scenery, so a map whose land has changed gets another name.
 - **Realistic flight**: `Settings::realistic_flight` is what the user wants, `World::is_realistic` what this flight has. Only `sys::scenery_update()` sets it, when a scenery is loaded, and a client takes it from the server. Physics and
   whoever has an aircraft read `Aircraft::is_realistic`, all else the one of the world. What is new in the flight model or in what pilots do asks for it, because with the switch off no number may change. The only exception is the level of opponents and wingmen, see Levels: below 5 they fly differently than before with the switch off too, and `compare_flight.py` shows it. The `.dat` of an aircraft comes from
   `aircraft_dat(template, is_realistic)` and never from `datmap_from_dat_file()`. If the value changes, aircraft that outlive the scenery are loaded again, keep their damage and stay the wrecks that they are. Behind the menus `_demo_update()` loads the scenery again when the user changes the switch, else the page "Loading" would show another aircraft than he gets.
@@ -383,6 +390,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `hook_mission_briefing()` says all that is on it, by the functions that `sys::mission_load()` uses too: `mission_goals()`, `mission_environment()` and `mission_player_load()`, which loads the aircraft as the mission will. So a new rule about
   how a mission begins belongs into these, or the page is wrong.
 - **Map** (`src/shell_map.cpp`) is a screen too. Its land is made by `scenery_surface_at()`, for some milliseconds in each frame and coarse at first, so it shows what the simulation knows and needs no GPU. All else are lines and letters above it.
+  Pixels that are known stay when it moves (`_land_move()`), and only squares that have changed go to the GPU. As long as a screen covers all of the picture (`shell_hides_picture()`) nothing of the world is drawn.
   It shows others only when `radar_sees()` them, and no starts of enemies. One picks a start by a click, and by the next click another one at the same place (`map_start_at()`). Scripts and keys use "Start position" above it.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
   one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. One that is about what the user sees or feels, like `buffet_shake` and `vibration`, is his own in a network game too and doesn't
@@ -406,6 +414,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   others may play in the same scenery without them: `scenery_raised_at()` moves what they place on a slope.
   Where a mountain stands in the sea its foot goes below 0, and of a cell with only one face the other half does. What of a refined cell is below
   0 isn't there: the picture cuts it off, and `scenery_surface_at` finds the ground at 0. Only a terrain at sea level has such feet.
+- **Big maps**: what a frame takes must not grow with the map. `terrain_prepare_render()` goes down a tree of squares (`TerrainShape::squares`), so that many cells far away are one piece of 16 x 16 quads. The pictures of all heights and normals have
+  at most `TEXELS_MAX` texels and no side above `TEXTURE_SIDE_MAX`, which is all that phones allow, and in a bigger map `TerrainWindow` has the fine ones around the camera, by pages that `sys::terrain_windows_move()` draws some of in each frame. Only what is drawn far away is coarser, the simulation has all quads everywhere.
+  Of the land map only the runs of triangles in a square are drawn to it (`land_map_runs()`). `test_canvas_big_terrain`, `test_land_map_draws_what_is_near` and `test_land_map_terrain_window` count that, without a stopwatch.
+  While a scenery is loaded lists that grow with it don't belong in `mu::memory::tmp()`, which keeps all that a vector was before it grew: a page never gives back what it needed once.
 - **Coasts** are bent by `coast_bend()` of `src/shaders/terrain.h`, up to some hundred metres, but not within 20 m of anything that somebody has built,
   a start or a mountain, and little up to 700 m (`LandMap::Cell::bend`). What a mission places doesn't count (`Field::gobs_of_scenery`), others may not have it. `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
   C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file:
@@ -530,11 +542,13 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   together with the transparent faces of models. `glow` 1 only adds light, 0 covers what is behind and is lit by the sun.
 - **GPU**: only `gpu.h` talks to SDL_GPU. A pipeline is described where it's used, `gpu_pipeline_use()` keeps those that were made.
   What is drawn once and stays (`_view_begin`) needs a `gpu_frame_split()` after it. Vertices of one frame go by `gpu_stream()`, and nobody waits for the GPU but `gpu_wait()`. Without a device buffers and textures are empty, and
-  the simulation runs. A debug build panics at any mistake that SDL finds. Nothing is culled, some shipped models are open. A shader
+  the simulation runs. A debug build panics at any mistake that SDL finds. Nothing is culled but the back of refined terrains (`GpuPipeline::culls_back`), some shipped models are open. A shader
   always gets a texture, `Canvas::white_texture` if there is none.
 - **WebGL**: `gpu.h` means the same in both files: the first row of a picture is the upper one, depth goes from 0 to 1. `tools/shaders` changes the GLSL for that. Nothing in a frame may ask
   WebGL for something (`getParameter`, `getError`), the page stands still until the GPU has caught up, and sound cracks. All corners of a triangle have the same `flat` values, and
   the first corner gives them. Shaders that belong together are in `PROGRAMS` of `web.cpp`, else the first picture with them comes late and a test fails.
+  Without `EXT_clip_control` (Firefox, for one) shaders write `gl_FragDepth`, so all that is hidden is shaded in full, and the order of drawing doesn't help. Measure with `OPENYSF_DEPTH=slow` (`?depth=slow`) too, and never call something fast enough for a phone by its time on another computer:
+  compare it with HAWAII there.
 - **Page**: the browser calls the game for each picture, so nothing may wait or loop until something happens. There are no threads and no `--dedicated`. A page only joins the server that it's from (`CAN_HOST` in `src/shell.cpp`), see `docs/network.md`. `game_free()` never runs, so what has to be
   kept is saved before, by `web_hidden()` too. `/config` is what the browser keeps, all other files are only in memory.
   Two pages may be open at once: `saves_load()` only deletes what this one has seen.
@@ -894,7 +908,8 @@ Do NOT invent custom keys — only parse keys that exist in the actual `.dat` fi
 ```
 canvas_rendering_begin
   sky_tables_update             light of the sky by direction, only when the hour, the haze or the altitude has changed
-  _land_textures_make, terrain_textures_make   once, when they are needed for the first time
+  _land_textures_make          once
+  terrain_textures_make         once, and new pages of the windows of big terrains
   land_pictures_update          squares of the land map that the camera has come to
   _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
   cloud_pictures_draw           clouds and their distances, to small pictures of their own
@@ -1067,6 +1082,7 @@ src/gpu.h:
   It needs a fix in mu, until then sanitizers leave out the check of alignment.
 - What was never tried with this version (Windows, Linux on a real computer, a visible window, real joysticks, two computers...) is listed in `README.md`.
 - How much forest there is, how high trees are, and all of the villages is invented.
+- Water, villages and bent coasts are only at sea level, so lakes in the mountains of our maps are land. What else maps lack is at the end of `docs/maps.md`.
 - Lamps and transparent faces throw no shadows. What is glass, how much paint shines and how dirty buildings are is guessed.
 - How big clouds are and how they look is guessed, files only have their altitudes. One sees through them only as a whole: what is behind some of a cloud and
   in front of the rest is hidden by a share that follows from the mean distance.

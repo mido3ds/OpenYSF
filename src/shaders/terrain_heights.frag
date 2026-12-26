@@ -8,8 +8,9 @@ layout(set = 2, binding = 1) uniform sampler2D edges;
 layout(location = 0) out float out_height;
 
 void main() {
-	ivec2 at = ivec2(gl_FragCoord.xy), quads = ivec2(int(look.quads));
-	ivec2 cell = min(at / quads, textureSize(nodes, 0) - 2);
+	ivec2 quads = ivec2(int(look.quads));
+	ivec2 at = min(ivec2(gl_FragCoord.xy) + ivec2(look.first), ivec2(look.cells) * quads);
+	ivec2 cell = min(at / quads, ivec2(look.cells) - 1);
 	const ivec2 X = ivec2(1, 0), Z = ivec2(0, 1);
 	vec4 edge = texelFetch(edges, cell, 0);
 	out_height = terrain_height(TerrainCell(

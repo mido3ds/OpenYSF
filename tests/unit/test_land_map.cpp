@@ -262,6 +262,105 @@ TEST_SUITE(test_land_map_picture_agrees_with_the_simulation) {
 	mu_test(*std::max_element(heights.begin(), heights.end()) > 400);
 }
 
+// Whenever the camera has left the middle of a level, only what of the map is inside of it is drawn. Else that frame would take longer with each
+// cell of a bigger map.
+TEST_SUITE(test_land_map_draws_what_is_near) {
+	constexpr int CELLS = 300;
+	constexpr float SCALE = 500;
+	// each cell has another color than the next one, or they would be one rectangle
+	const glm::vec4 colors[] {{0, 1, 0, 1}, {0.5f, 0.4f, 0, 1}};
+	TerrMesh mesh { .scale = {SCALE, SCALE}, .visible = true };
+	mesh.nodes_height.resize(CELLS + 1, mu::Vec<float>(CELLS + 1, 0));
+	mesh.blocks.resize(CELLS, mu::Vec<Block>(CELLS));
+	for (int i = 0; i < CELLS * CELLS; i++) {
+		const auto& color = colors[(i / CELLS + i % CELLS) % 2];
+		mesh.blocks[i / CELLS][i % CELLS] = Block { Block::LEFT, {color, color} };
+	}
+	Field field { .transformation = glm::mat4(1), .visible = true };
+	field.terr_meshes.push_back(mesh);
+	LandMap map {};
+	land_map_make(map, {&field}, {}, [](glm::vec2) { return AreaKind::NOAREA; });
+
+	const auto all = land_map_runs(map, glm::vec2(CELLS * SCALE / 2), 1e6);
+	mu_test(all.size() == 1 && all[0].first == 0 && all[0].count == CELLS * CELLS * 6);
+	const glm::vec2 center(70e3, 42e3);
+	const float size = 3000;
+	const auto runs = land_map_runs(map, center, size);
+	size_t count = 0, missing = 0;
+	for (const auto& run : runs) {
+		count += run.count;
+	}
+	for (int z = 0; z < CELLS; z++) {
+		for (int x = 0; x < CELLS; x++) {
+			const auto from = glm::abs((glm::vec2(x, z) + 0.5f) * SCALE - center);
+			const size_t vertex = (z * CELLS + x) * 6;
+			if (std::max(from.x, from.y) < (size + SCALE) / 2) {
+				missing += std::none_of(runs.begin(), runs.end(), [&](const auto& run) { return run.first <= vertex && vertex + 6 <= run.first + run.count; });
+			}
+		}
+	}
+	mu_test(missing == 0);
+	mu_test(count < all[0].count / 20);
+	mu_test(land_map_runs(map, {-1e6, 0}, size).empty());
+}
+
+// The window of a big map has what all of it would have around the camera, also after it has moved there.
+TEST_SUITE(test_land_map_terrain_window) {
+	TEST_NEEDS_GPU();
+	mu_test(fixture_gpu_init());
+
+	const glm::vec4 green {0, 1, 0, 1};
+	TerrMesh big { .scale = {500, 500} };
+	big.nodes_height.resize(301, mu::Vec<float>(301, 0));
+	for (size_t i = 0; i < 301 * 301; i++) {
+		big.nodes_height[i / 301][i % 301] = i * 7919 % 1000;
+	}
+	big.blocks.resize(300, mu::Vec<Block>(300, Block { Block::LEFT, {green, green} }));
+	terrain_shape_make(big, {});
+	mu_defer(terrain_textures_free(big));
+	glm::vec2 camera {1000, 40e3}; // a part of the window is outside of the map
+	for (int i = 0; i < 400; i++) {
+		gpu_frame_begin();
+		terrain_window_move(big, camera, 0);
+		terrain_textures_make(big);
+		gpu_frame_split();
+		gpu_frame_end(nullptr, {});
+		camera.y += i < 300 ? 60 : 0;
+	}
+	const auto& shape = big.shape;
+	const int size = shape.window.size, finest = shape.quads, far = finest / shape.quads_far;
+	const auto near = _read<float>(shape.window.heights, {size, size}), whole = _read<float>(shape.heights, glm::ivec2(300 * shape.quads_far + 1));
+	const auto near_normals = _read<uint32_t>(shape.window.normals, {size, size});
+	const auto byte = [](uint32_t color, int i) { return int(color >> (8 * i) & 255); };
+	const glm::ivec2 at = camera / 500.0f * float(finest);
+	const int reach = terrain_window_end(big) / 500 * finest;
+	mu_test(far > 1 && reach >= 380);
+	int wrong_normals = 0, normals = 0;
+	float most = 0;
+	for (int z = at.y - reach; z <= at.y + reach; z++) {
+		for (int x = std::max(at.x - reach, 0); x <= at.x + reach; x++) {
+			const auto cell = glm::ivec2(x, z) / finest;
+			const auto height_at = [&](int x, int z) { return near[z % size * size + x % size]; };
+			const float height = height_at(x, z);
+			if (x % 3 == 0 && z % 5 == 0) {
+				most = std::max(most, std::abs(height - terrain_height_at(big, cell.x, cell.y, glm::vec2(x, z) / float(finest) - glm::vec2(cell))));
+			}
+			if (x % far == 0 && z % far == 0) {
+				most = std::max(most, std::abs(height - whole[z / far * (300 * shape.quads_far + 1) + x / far]));
+			}
+			if (x > at.x - reach && x > 0 && x < at.x + reach && z > at.y - reach && z < at.y + reach) {
+				const float width = 500.0f / finest * 2;
+				const auto normal = glm::normalize(glm::vec3{height_at(x - 1, z) - height_at(x + 1, z), -width, height_at(x, z - 1) - height_at(x, z + 1)});
+				const auto color = near_normals[z % size * size + x % size];
+				wrong_normals += std::abs(byte(color, 0) - (normal.x * 0.5f + 0.5f) * 255) > 1.5f || std::abs(byte(color, 1) - (normal.z * 0.5f + 0.5f) * 255) > 1.5f;
+				normals++;
+			}
+		}
+	}
+	fmt::print(stderr, "{} m, {} of {} normals\n", most, wrong_normals, normals);
+	mu_test(most < 0.1f && wrong_normals == 0 && normals > 100000);
+}
+
 // A level that the camera has left only a little is drawn again bit by bit. Nobody sees a part of it, and in the end it's as if it was
 // drawn at once.
 TEST_SUITE(test_land_map_picture_moves_with_the_camera) {

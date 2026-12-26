@@ -46,11 +46,14 @@ struct ShellMap {
 	glm::vec2 seen;       // metres
 	glm::vec2 corner;     // left and upper one, points of the window
 
-	// The picture of the land takes longer than a frame, so the one of before is shown until the next one is good enough.
-	struct Land { glm::vec2 center; float pixel; int loads; }; // metres of a pixel, 0 -> none. Scenery::loads
-	Land shown, next;
-	int step, row;        // of `next`: pixels from one that is known to the other, 0 -> all are there
-	mu::Vec<uint32_t> pixels;
+	// The picture of the land takes longer than a frame: first it's coarse, and it keeps what it has when the map moves.
+	struct Land {
+		glm::ivec2 first; // its left upper pixel, how many of them east and south of the origin of the world
+		float pixel;      // metres, 0 -> there is none yet
+		int loads;        // Scenery::loads
+		bool is_done;
+	} land;
+	mu::Vec<uint8_t> squares; // how fine each square of pixels is, see _land_update()
 	std::shared_ptr<ImTextureData> picture; // null until it's needed
 };
 
@@ -135,6 +138,9 @@ bool shell_handle_event(World& world, const SDL_Event& event);
 
 // is it only something to look at, without a HUD?
 bool shell_shows_demo(const World& world);
+
+// does a screen cover all of the picture?
+bool shell_hides_picture(const World& world);
 
 // see PerspectiveProjection::center, so that the aircraft isn't behind a menu
 glm::vec2 shell_picture_center(const World& world);

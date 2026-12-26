@@ -657,3 +657,72 @@ TEST_SUITE(test_canvas_pictures) {
 	sys::scenery_prepare_render(world);
 	mu_test(pictures.empty() && world.canvas.zlpoints.list_lights.empty()); // behind the camera
 }
+
+// What is far away of a big map costs little, however big it is, and nothing of it is missing.
+TEST_SUITE(test_canvas_big_terrain) {
+	const auto hills = [](int cells) {
+		TerrMesh self { .scale = {500, 500} };
+		for (int z = 0; z <= cells; z++) {
+			auto& row = self.nodes_height.emplace_back();
+			for (int x = 0; x <= cells; x++) {
+				row.push_back(1000 + 400 * std::sin(x * 1.3f) * std::cos(z * 0.9f));
+			}
+		}
+		self.blocks.resize(cells);
+		for (auto& row : self.blocks) {
+			row.resize(cells, Block { Block::RIGHT, {glm::vec4{0, 1, 0, 1}, glm::vec4{0, 1, 0, 1}} });
+		}
+		terrain_shape_make(self, {{40e3, 41e3}}); // one of them stays as it is
+		return self;
+	};
+	World world {};
+	fixture_world_init(world);
+	sim_load(world);
+	world.settings.rendering.detail = 0;
+
+	size_t most[2] {};
+	for (const int cells : {200, 600}) {
+		auto mesh = hills(cells);
+		for (const float altitude : {1500, 2500, 6000, 12000}) {
+			_world_init(world);
+			world.camera.position = {cells * 250, -altitude, 20e3};
+			world.camera.target_pos = world.camera.position + world.camera.front;
+			sys::cached_matrices_recalc(world);
+			world.canvas.atmosphere = canvas_atmosphere(world);
+			canvas_shadows_place(world);
+			world.canvas.list_terrains.clear();
+			const auto around_camera = canvas_around_camera(world, glm::mat4(1));
+			terrain_window_move(mesh, {world.camera.position.x, world.camera.position.z}, 0);
+			terrain_prepare_render(world, world.scenery.root_fld, mesh, around_camera);
+			mu_test(world.canvas.list_terrains.size() == 1);
+
+			const auto& chunks = world.canvas.list_terrains[0].chunks;
+			size_t triangles = 0;
+			mu::Vec<uint8_t> times(cells * cells);
+			for (const auto& chunk : chunks) {
+				triangles += chunk.is_visible * (2 * chunk.quads * chunk.quads + 8 * chunk.quads);
+				for (int z = 0; z < chunk.cells; z++) {
+					for (int x = 0; x < chunk.cells; x++) {
+						times[(chunk.cell.y + z) * cells + chunk.cell.x + x]++;
+					}
+				}
+			}
+			bool is_right = true;
+			for (int z = 0; z < cells; z++) {
+				for (int x = 0; x < cells; x++) {
+					const auto heights = mesh.shape.cell_heights[z * cells + x];
+					const AABB box { {x * 500, -heights.y, z * 500}, {(x + 1) * 500, -heights.x, (z + 1) * 500} };
+					const bool is_there = terrain_is_refined(mesh, x, z) && canvas_size_on_screen(world, around_camera, box) >= TINY_MODEL_SIZE;
+					is_right &= times[z * cells + x] <= int(terrain_is_refined(mesh, x, z)) && (times[z * cells + x] == 1 || !is_there);
+				}
+			}
+			mu_test(is_right);
+			const auto below = std::find_if(chunks.begin(), chunks.end(), [&](const auto& chunk) { return chunk.cell == glm::vec2{cells / 2, 40}; });
+			mu_test(altitude > 2000 || (below != chunks.end() && below->is_near && below->quads == mesh.shape.quads)); // as the simulation has it
+			fmt::print(stderr, "{} km, {} m up: {} pieces, {} triangles\n", cells / 2, altitude, chunks.size(), triangles);
+			most[cells == 600] = std::max(most[cells == 600], triangles);
+			mu_test(chunks.size() < 600);
+		}
+	}
+	mu_test(most[0] < 100e3 && most[1] < 100e3);
+}

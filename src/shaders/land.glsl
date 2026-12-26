@@ -234,7 +234,7 @@ Land land_at(vec3 file_color, vec3 place, vec3 dx, vec3 dy, vec3 normal, float a
 	color *= mix(vec3(1.0), pure / max(dot(pure, vec3(0.3, 0.5, 0.2)), 0.05), 0.12) * mix(1.0, clamp(most / 0.5, 0.6, 1.3), 0.35);
 	color *= 0.75 + 0.5 * mix(noise.a, near_noise.r, 0.5);
 
-	float field = growth.y * (1.0 - smoothstep(0.004, 0.012, steep)) * (1.0 - beach);
+	float field = growth.y * (1.0 - smoothstep(0.004, 0.012, steep)) * (1.0 - smoothstep(1000.0, 1400.0, altitude)) * (1.0 - beach);
 	if (field > 0.01) {
 		float edge;
 		vec3 crop = field_color(at.xz, dx.xz, dy.xz, noise, edge) * (0.8 + 0.4 * mix(noise.r, near_noise.g, 0.5));

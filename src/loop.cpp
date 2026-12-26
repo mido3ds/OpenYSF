@@ -199,28 +199,33 @@ void render_frame(World& world) {
 	sys::projection_update(world);
 	sys::camera_update(world);
 
-	_view_prepare(world);
-	if (!shell_shows_demo(world)) {
-		instrument_panel_board_prepare_render(world); // the sub window has no gauges
-	}
-	sys::canvas_rendering_begin(world);
-	_view_draw(world);
-	if (sub_window_is_shown(world)) {
-		_sub_window_draw(world); // empties the lists of the canvas
-	}
-
-	// above the sub window too, it is where the HUD has gauges
-	if (!shell_shows_demo(world)) {
-		sys::hud_prepare_render(world);
-		if (!shell_is_open(world.shell)) {
-			sys::input_prepare_render(world);
+	if (shell_hides_picture(world)) {
+		sys::canvas_rendering_begin(world, true); // a map needs all the time that there is
+	} else {
+		sys::terrain_windows_move(world);
+		_view_prepare(world);
+		if (!shell_shows_demo(world)) {
+			instrument_panel_board_prepare_render(world); // the sub window has no gauges
 		}
-		sys::network_prepare_render(world);
-		sys::bomb_sight_prepare_render(world);
+		sys::canvas_rendering_begin(world);
+		_view_draw(world);
+		if (sub_window_is_shown(world)) {
+			_sub_window_draw(world); // empties the lists of the canvas
+		}
+
+		// above the sub window too, it is where the HUD has gauges
+		if (!shell_shows_demo(world)) {
+			sys::hud_prepare_render(world);
+			if (!shell_is_open(world.shell)) {
+				sys::input_prepare_render(world);
+			}
+			sys::network_prepare_render(world);
+			sys::bomb_sight_prepare_render(world);
+		}
+		sys::hud_geoms_demo(world);
+		sys::canvas_render_hud_geoms(world);
+		sys::canvas_render_hud_text(world);
 	}
-	sys::hud_geoms_demo(world);
-	sys::canvas_render_hud_geoms(world);
-	sys::canvas_render_hud_text(world);
 	sys::canvas_resolve(world);
 
 	sys::imgui_rendering_begin(world);

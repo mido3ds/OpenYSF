@@ -211,6 +211,7 @@ target_compile_definitions(open-ysf-lib
 		OPENYSF_ASSETS_DIR="${OPENYSF_ASSETS_DIR}"
 		OPENYSF_FONT_FILE="${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf"
 		OPENYSF_REALISM_DIR="${CMAKE_CURRENT_SOURCE_DIR}/realism"
+		OPENYSF_MAPS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/maps"
 	PUBLIC
 		$<$<PLATFORM_ID:Windows>:UNICODE;_UNICODE>
 		$<$<PLATFORM_ID:Windows>:OS_WINDOWS=1>
@@ -242,12 +243,13 @@ if(EMSCRIPTEN)
 	find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
 	set(PAGE_DIR ${CMAKE_BINARY_DIR}/bin/${CMAKE_BUILD_TYPE})
 	set(WEB_COMPRESS ${CMAKE_CROSSCOMPILING_EMULATOR} ${CMAKE_CURRENT_SOURCE_DIR}/tools/web_compress.js) # by the node of Emscripten
-	file(GLOB_RECURSE USER_FILES CONFIGURE_DEPENDS ${OPENYSF_ASSETS_DIR}/*)
+	set(MAPS ${CMAKE_CURRENT_SOURCE_DIR}/maps)
+	file(GLOB_RECURSE USER_FILES CONFIGURE_DEPENDS ${OPENYSF_ASSETS_DIR}/* ${MAPS}/*)
 	file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/assets.txt CONTENT "${USER_FILES}") # changes when one is gone, too
 	add_custom_command(
 		OUTPUT ${PAGE_DIR}/open-ysf.data ${PAGE_DIR}/open-ysf-assets.js
 		COMMAND ${Python3_EXECUTABLE} ${EMSCRIPTEN_ROOT_PATH}/tools/file_packager.py ${PAGE_DIR}/open-ysf.data
-			--preload ${OPENYSF_ASSETS_DIR}@/assets --exclude *.exe *.dll */document */plugin
+			--preload ${OPENYSF_ASSETS_DIR}@/assets ${MAPS}@${MAPS} --exclude *.exe *.dll */document */plugin
 			--js-output=${PAGE_DIR}/open-ysf-assets.js --no-node --quiet
 		COMMAND ${WEB_COMPRESS} ${PAGE_DIR}/open-ysf.data ${PAGE_DIR}/open-ysf-assets.js
 		DEPENDS ${USER_FILES} ${CMAKE_BINARY_DIR}/assets.txt tools/web_compress.js
@@ -305,7 +307,7 @@ if(EMSCRIPTEN)
 			add_test(NAME page_${PAGE_SUITE}_${DEPTH}_depth COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_run.py $<TARGET_FILE:open-ysf-tests-page> ${PAGE_SUITE})
 			set_tests_properties(page_${PAGE_SUITE}_${DEPTH}_depth PROPERTIES ENVIRONMENT "OPENYSF_DEPTH=${DEPTH}" SKIP_RETURN_CODE 77 TIMEOUT 600)
 		endforeach()
-		foreach(E2E_NAME test_web test_rendering)
+		foreach(E2E_NAME test_web test_rendering test_assets_maps)
 			add_test(NAME e2e_${E2E_NAME}_${DEPTH}_depth COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/e2e/${E2E_NAME}.py)
 			set_tests_properties(e2e_${E2E_NAME}_${DEPTH}_depth PROPERTIES
 				ENVIRONMENT "OPENYSF_WEB=${PAGE_DIR}/open-ysf.html;OPENYSF_DEPTH=${DEPTH};PYTHONDONTWRITEBYTECODE=1" SKIP_RETURN_CODE 77 TIMEOUT 1200)

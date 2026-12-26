@@ -19,6 +19,11 @@ mu::Str assets_path(mu::StrView relative_path) {
 	return mu::str_format("{}/{}", _assets_dir(), relative_path);
 }
 
+mu::Str maps_dir() {
+	const char* env = getenv("OPENYSF_MAPS_DIR");
+	return env && env[0] ? env : OPENYSF_MAPS_DIR;
+}
+
 // All that the program can't start without. Whatever is missing in them is only not seen or heard.
 static mu::Str _first_missing_path() {
 	std::error_code err;

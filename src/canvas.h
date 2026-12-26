@@ -102,11 +102,13 @@ namespace canvas {
 		glm::mat4 model; // around the camera
 		GpuTexture picture {}; // may be none
 
-		struct Chunk { // a cell
-			glm::vec2 cell; // x, z
+		struct Chunk { // a square of cells
+			glm::vec2 cell; // x, z, the first of them
+			float cells;    // along each side, a power of 2
 			float distance; // to the camera
 			float quads;    // along each side, a power of 2
 			float skirt;    // metres
+			bool is_near;   // see TerrainWindow
 			bool is_visible;
 			int cascades;   // see Shadow
 		};

@@ -906,6 +906,11 @@ bool shell_shows_demo(const World& world) {
 	return shell_is_open(world.shell) && !world.shell.in_flight;
 }
 
+bool shell_hides_picture(const World& world) {
+	const auto& info = SCREENS[(int) world.shell.screen];
+	return shell_is_open(world.shell) && info.from == glm::vec2{0, 0} && info.to == glm::vec2{1, 1};
+}
+
 glm::vec2 shell_picture_center(const World& world) {
 	// in the middle of what the menu leaves free
 	return shell_shows_demo(world) ? glm::vec2{SCREENS[(int) world.shell.screen].to.x, 0} : glm::vec2{0, 0};

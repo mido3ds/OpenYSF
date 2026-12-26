@@ -8,6 +8,7 @@ layout(location = 2) in float y;
 TEXTURE(4) sampler2D normals;
 TEXTURE(5) sampler2D colors;
 TEXTURE(6) sampler2D picture;
+TEXTURE(7) sampler2D near_normals; // see TerrainWindow
 
 UNIFORMS(1, TerrainFaces, look);
 
@@ -16,6 +17,10 @@ layout(location = 0) out vec4 out_color;
 void main() {
 	vec2 cells = vec2(textureSize(colors, 0) - 1), texels = vec2(textureSize(normals, 0));
 	vec4 bumps = texture(normals, (at / cells * (texels - 1.0) + 0.5) / texels);
+	if (look.near_quads != 0.0) {
+		vec4 finer = texture(near_normals, (at * look.near_quads + 0.5) / vec2(textureSize(near_normals, 0)));
+		bumps = mix(finer, bumps, smoothstep(0.8, 1.0, length(place.xz) / look.near_end));
+	}
 	vec3 normal = vec3(bumps.x * 2.0 - 1.0, 0.0, bumps.y * 2.0 - 1.0);
 	normal.y = -sqrt(max(1.0 - dot(normal, normal), 0.01));
 	normal = normalize(mat3(look.turn) * normal);

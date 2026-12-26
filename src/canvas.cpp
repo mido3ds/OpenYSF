@@ -386,12 +386,12 @@ static void _textures_use(World& world, GpuTexture a = {}) {
 }
 
 // for shaders with land.glsl, which has four more
-static void _land_textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}, GpuTexture c = {}) {
+static void _land_textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}, GpuTexture c = {}, GpuTexture d = {}) {
 	const auto& canvas = world.canvas;
 	const auto& clouds = canvas.clouds;
 	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow),
 		canvas.land.colors, canvas.land.bumps, canvas.land.map.colors, canvas.land.map.shore,
-		_or_white(world, a), _or_white(world, b), _or_white(world, c)});
+		_or_white(world, a), _or_white(world, b), _or_white(world, c), _or_white(world, d)});
 }
 
 // Sizes on the HUD are pixels of a picture of that shape, and grow with the real one.
@@ -627,7 +627,7 @@ static void _houses_draw(World& world, int cascade, F use_look) {
 	}
 }
 
-// Triangles of a cell of a terrain, terrain_vertex.glsl knows where each vertex is: first a square of quads, then its four edges again,
+// Triangles of a piece of a terrain, terrain_vertex.glsl knows where each vertex is: first a square of quads, then its four edges again,
 // which hang down as a skirt.
 static mu::Vec<uint16_t> _grid_indices(int quads) {
 	const int side = quads + 1;
@@ -644,7 +644,9 @@ static mu::Vec<uint16_t> _grid_indices(int quads) {
 		for (int i = 0; i < quads; i++) {
 			const int below = side * side + edge * side + i;
 			const auto above = [&](int i) { return edge == 0 ? i : edge == 1 ? quads * side + i : edge == 2 ? i * side : i * side + quads; };
-			for (int j : {above(i), above(i+1), below, below, above(i+1), below + 1}) {
+			const bool turns = edge == 0 || edge == 3; // all are counterclockwise from outside
+			const int left = turns ? i + 1 : i, right = turns ? i : i + 1, first = below - i;
+			for (int j : {above(left), above(right), first + left, first + left, above(right), first + right}) {
 				out.push_back(j);
 			}
 		}
@@ -654,37 +656,36 @@ static mu::Vec<uint16_t> _grid_indices(int quads) {
 
 // cascade: which one it's for, or -1 for the picture. Uniforms and textures are the same for all cells of a terrain
 template<typename F>
-static void _terrains_draw(World& world, int cascade, F use_look) {
+static void _terrains_draw(World& world, int cascade, F use_look) { // use_look(terrain, is_near)
 	struct Instance {
 		glm::vec2 cell;
-		float quads, skirt;
+		float quads, skirt, texels;
 	};
 	auto& grids = world.canvas.land.grids;
 	for (const auto& terrain : world.canvas.list_terrains) {
+		const auto& shape = terrain.mesh->shape;
 		mu::Vec<Instance> instances(mu::memory::tmp());
-		bool is_ready = false;
-		for (size_t level = grids.size(); level-- > 0;) { // the finest is the nearest
+		int ready = -1; // for which of both kinds
+		for (size_t i = grids.size() * 2; i-- > 0;) { // the finest is the nearest
+			const size_t level = i / 2;
+			const bool is_near = i % 2;
 			instances.clear();
 			for (const auto& chunk : terrain.chunks) {
-				if (chunk.quads == float(1 << level) && (cascade < 0 ? chunk.is_visible : bool(chunk.cascades & (1 << cascade)))) {
-					instances.push_back(Instance { chunk.cell, chunk.quads, chunk.skirt });
+				if (chunk.quads == float(1 << level) && chunk.is_near == is_near && (cascade < 0 ? chunk.is_visible : bool(chunk.cascades & (1 << cascade)))) {
+					instances.push_back(Instance { chunk.cell, chunk.quads, chunk.skirt, chunk.cells * (is_near ? shape.quads : shape.quads_far) / chunk.quads });
 				}
 			}
 			if (instances.empty()) {
 				continue;
 			}
-			if (!is_ready) {
-				use_look(terrain);
-				gpu_vertex_textures_use({terrain.mesh->shape.heights});
-				is_ready = true;
+			if (ready != is_near) {
+				use_look(terrain, is_near);
+				gpu_vertex_textures_use({is_near ? shape.window.heights : shape.heights});
+				ready = is_near;
 			}
 			gpu_draw_instances(gpu_stream(instances.data(), instances.size() * sizeof(Instance)), grids[level], 0, instances.size());
 		}
 	}
-}
-
-static uniforms::TerrainLook _terrain_look(const TerrMesh& mesh) {
-	return { .cell_size = mesh.scale, .quads = float(mesh.shape.quads), .wave = mesh.shape.wave };
 }
 
 ///////////////////////////// before a view /////////////////////////////
@@ -719,9 +720,9 @@ static void _shadows_draw(World& world) {
 		gpu_pipeline_use({ .vertex = &shaders::TERRAIN_SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG, .clamps_depth = true });
 		for (int i = 0; i < self.count; i++) {
 			gpu_viewport_set(glm::ivec2{i & 1, i >> 1} * cell, {cell, cell});
-			_terrains_draw(world, i, [&](const canvas::Terrain& terrain) {
+			_terrains_draw(world, i, [&](const canvas::Terrain& terrain, bool is_near) {
 				gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::Placement { self.cascades[i].from_place * terrain.model });
-				gpu_uniforms_set(GpuStage::VERTEX, 1, _terrain_look(*terrain.mesh));
+				gpu_uniforms_set(GpuStage::VERTEX, 1, terrain_look(*terrain.mesh, is_near));
 			});
 		}
 	}
@@ -767,10 +768,7 @@ static void _view_begin(World& world, bool is_first) {
 	}
 	is_new |= cloud_pictures_update(canvas.clouds, atmosphere.clouds, atmosphere.clouds_count, atmosphere.clouds_slope, canvas.target.size, world.settings.rendering.detail);
 	for (auto& terrain : canvas.list_terrains) {
-		if (terrain.mesh->shape.heights.handle == nullptr) {
-			terrain_textures_make(*terrain.mesh);
-			is_new = true;
-		}
+		is_new |= terrain_textures_make(*terrain.mesh);
 	}
 	if (is_new && is_first) {
 		gpu_frame_split();
@@ -837,13 +835,15 @@ namespace sys {
 		gpu_buf_free(self.nature.houses);
 	}
 
-	void canvas_rendering_begin(World& world) {
+	void canvas_rendering_begin(World& world, bool is_empty) {
 		DEF_SYSTEM
 
 		_target_update(world);
 		gpu_frame_begin();
-		_view_begin(world, true);
-		_target_pass_begin(world, true, !sub_window_is_shown(world));
+		if (!is_empty) {
+			_view_begin(world, true);
+		}
+		_target_pass_begin(world, true, is_empty || !sub_window_is_shown(world));
 	}
 
 	static void _lines_draw(const mu::Vec<LineVertex>& vertices, bool on_top) {
@@ -1064,13 +1064,19 @@ namespace sys {
 		};
 		const bool wireframe = world.settings.rendering.wireframe;
 		if (!world.canvas.list_terrains.empty()) {
-			gpu_pipeline_use({ .vertex = &shaders::TERRAIN_VERT, .fragment = &shaders::TERRAIN_FRAG, .blend = GpuBlend::NONE, .wireframe = wireframe });
-			_terrains_draw(world, -1, [&](const canvas::Terrain& terrain) {
+			// Behind each ridge is its other side, and without EXT_clip_control that would take as long as all that one sees, see gpu_webgl.cpp
+			gpu_pipeline_use({ .vertex = &shaders::TERRAIN_VERT, .fragment = &shaders::TERRAIN_FRAG, .blend = GpuBlend::NONE, .wireframe = wireframe, .culls_back = true });
+			_terrains_draw(world, -1, [&](const canvas::Terrain& terrain, bool is_near) {
 				const auto& mesh = *terrain.mesh;
 				_placement_set(terrain.model);
-				gpu_uniforms_set(GpuStage::VERTEX, 2, _terrain_look(mesh));
-				gpu_uniforms_set(GpuStage::FRAGMENT, 1, faces(terrain.model, mesh.gradient, terrain.picture.handle, true));
-				_land_textures_use(world, mesh.shape.normals, mesh.shape.colors, terrain.picture);
+				gpu_uniforms_set(GpuStage::VERTEX, 2, terrain_look(mesh, is_near));
+				auto look = faces(terrain.model, mesh.gradient, terrain.picture.handle, true);
+				if (is_near) {
+					look.near_quads = mesh.shape.quads;
+					look.near_end = terrain_window_end(mesh);
+				}
+				gpu_uniforms_set(GpuStage::FRAGMENT, 1, look);
+				_land_textures_use(world, mesh.shape.normals, mesh.shape.colors, terrain.picture, mesh.shape.window.normals);
 			});
 		}
 		if (world.canvas.meshes.list_land.empty()) {

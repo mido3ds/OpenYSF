@@ -73,7 +73,8 @@ struct GroundSurface {
 // Ground at world x,z. The only place that knows the shape of the ground:
 // wheels, collisions, cameras and AI must ask it instead of assuming y=0.
 // Costs up to 30 microseconds in a debug build, and never fails: y is 0 where there is no terrain.
-GroundSurface scenery_surface_at(const Scenery& self, float x, float z);
+// is_refined: false for mountains as in the file, without their finer shape. That is much quicker, but only good for a map
+GroundSurface scenery_surface_at(const Scenery& self, float x, float z, bool is_refined = true);
 
 // Is a mountain between them? For whatever has to see its target. Neither trees nor houses hide anything.
 bool scenery_hides(const Scenery& self, const glm::vec3& from, const glm::vec3& to);
