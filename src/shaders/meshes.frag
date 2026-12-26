@@ -8,10 +8,15 @@ layout(location = 3) in vec2 uv;
 layout(location = 4) in vec3 at;
 layout(location = 5) flat in float one_sided;
 layout(location = 6) flat in float glass;
+layout(location = 7) in vec3 at_rest;
+layout(location = 8) in vec3 normal_in_mesh;
 
 TEXTURE(0) sampler2D color_texture;
 
 UNIFORMS(1, MeshLook, look);
+UNIFORMS(2, Paint, paint);
+
+#include "paint.glsl"
 
 layout(location = 0) out vec4 out_color;
 
@@ -87,6 +92,7 @@ void main() {
 	} else if (look.gloss < 1.0) {
 		albedo *= mix(stains(6.0, 4), 1.0, look.gloss) * mix(0.72, 1.0, smoothstep(0.0, 1.5, look.ground_y - place.y));
 	}
+	paint_age(albedo, gloss);
 	vec3 light = albedo * light_with(place, facing, sun);
 	if (gloss > 0.0) {
 		light += gloss * mirrored_by(place, facing, sun, glass != 0.0 ? 0.12 : mix(0.6, 0.3, gloss));

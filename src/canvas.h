@@ -80,6 +80,13 @@ namespace canvas {
 		glm::vec3 translation, scale, color;
 	};
 
+	// What its surface shows beside its colors, see Paint in uniforms.h. Of an aircraft, a vehicle or a ship
+	struct Paint {
+		mu::Arr<glm::vec4, 8> soot;
+		size_t soot_count;
+		float panel, dirt;
+	};
+
 	struct Mesh {
 		SDL_GPUBuffer* buf;
 		size_t buf_len;
@@ -94,6 +101,7 @@ namespace canvas {
 		glm::vec3 gradient_bottom_color {}, gradient_top_color {};
 
 		bool is_land = false; // of list_land: grass, rock and so on, else somebody has built it
+		int paint = -1;       // in Canvas::meshes.list_paints, or none
 	};
 
 	// refined cells of a TerrMesh, see terrain.h
@@ -309,6 +317,7 @@ struct Canvas {
 		mu::Vec<canvas::Mesh> list_cockpit;
 		mu::Vec<canvas::Mesh> list_in_water; // one sees the water through them, so they need it to be there
 		mu::Vec<canvas::TransparentFace> list_transparent;
+		mu::Vec<canvas::Paint> list_paints;
 	} meshes;
 
 	struct {
@@ -410,8 +419,9 @@ enum class CanvasMeshKind { AIRCRAFT, VEHICLE, BUILDING, HILL, COCKPIT, SCENERY 
 
 // Add a mesh of a model without its children. around_camera: see canvas_around_camera(), of Mesh::transformation or of
 // where else to draw it. brightness: of its colors, lamps of what is burnt (less than 1) don't shine.
-// ground_y, water_y: around the camera, see MeshLook in uniforms.h
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f, float water_y = 1e6f);
+// ground_y, water_y: around the camera, see MeshLook in uniforms.h. paint: of canvas_add(), or none
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness = 1, float ground_y = 1e6f, float water_y = 1e6f,
+	int paint = -1);
 
 // Where the shadow of the box may be seen: a bit for each of Canvas::shadows.cascades, for canvas::Shadow. It may be far outside
 // of the picture itself. 0 if its shadow is too.
@@ -428,6 +438,12 @@ void canvas_shadows_place(World& world);
 GpuTexture sprites_texture_new();
 
 canvas::Atmosphere canvas_atmosphere(const World& world);
+
+// for all meshes of the same thing, returns which one it is
+inline int canvas_add(Canvas& self, canvas::Paint&& p) {
+	self.meshes.list_paints.push_back(std::move(p));
+	return self.meshes.list_paints.size() - 1;
+}
 
 inline void canvas_add(Canvas& self, canvas::Text&& t) {
 	self.text.list_world.push_back(std::move(t));

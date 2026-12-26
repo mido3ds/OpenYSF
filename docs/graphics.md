@@ -99,6 +99,11 @@ the surface, as Fresnel says. That is the sky or the ground in the direction of 
 sun by the model of Cook and Torrance. Black faces are rubber and mirror nothing. What can't move by its `.dat` file and has no gun is a building, and bare: stains and streaks of
 rain on their walls, and dirt where they stand on the ground.
 
+Paint has a surface (`paint.glsl`), from Detail Medium on. Panels lie between planes across the length of the model, and across its height or width between two of these, each a little
+bigger or smaller than the next and of another shade. Because they are planes in the whole model, a line goes on over the edges of faces and meshes and never moves on them. Behind each line the
+air draws dirt out to streaks. Soot lies behind the exhausts and at the muzzles of guns: flames (`CLA` 2) begin where an engine ends, without any it's what is black and looks back, and
+piston engines have it behind the propeller. What is smaller than a pixel fades to its average. Vehicles and ships only get plates, and weapons nothing.
+
 No file has a word for glass. Blue faces are glass if all of that blue is less than a fifth of the model, and if they aren't a stripe along most of it. That is
 right for nearly all canopies and windows, while the Blue Angels and the stripes of airliners stay painted. Wrong are the nose of the SU-27, a fin of the
 MIG-23 and small markings of some others, and the canopies of F-16C_THUNDERBIRDS and F-15DJ_EAGLE_SOTOAO are paint, because so much of these is blue.

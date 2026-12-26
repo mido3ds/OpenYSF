@@ -150,6 +150,7 @@ class Rendering(unittest.TestCase):
             game = self.look_at(name)
             game.set("settings.antialiasing", 0)
             game.set("settings.fog", False)
+            game.set("settings.detail", 0)  # no panels
             side = [brightness([pixel]) for pixel in self.pixels(game)[HEIGHT // 2 * WIDTH:][40:WIDTH // 2 - 2]]
             changes[name] = abs(sum(side[:10]) - sum(side[-10:])) / 10
         self.assertGreater(changes["RIDGE_TRUE"], 2 * changes["RIDGE_FALSE"], "the light changes from one side of the surface to the other")
@@ -161,6 +162,24 @@ class Rendering(unittest.TestCase):
         building, truck = (self.center(self.pixels(self.look_at(name, distance=60))) for name in ("BUILDING", "TRUCK"))
         self.assertGreater(truck[2], building[2] + 15)
         self.assertGreater(truck[2] - building[2], truck[0] - building[0], "the sky is blue")
+
+    def test_panels(self):
+        # a slope of painted plates has lines, but not where nobody could see them
+        self.add_ground_object("SHIP", srf([quad((180, 180, 180), half=12, tilt=24)]), "MAXSPEED 40km/h\n")
+
+        def shades(distance, detail):
+            """the darkest and the mean of the pixels around the middle"""
+            game = self.look_at("SHIP", distance=distance, settings__detail=detail, settings__shadows=False)
+            pixels = self.pixels(game)
+            half = min(HEIGHT // 2, int(HEIGHT * 8 / distance))
+            area = [brightness([pixels[y * WIDTH + x]]) for y in range(HEIGHT // 2 - half, HEIGHT // 2 + half) for x in range(WIDTH // 2 - half, WIDTH // 2 + half)]
+            return min(area), sum(area) / len(area)
+
+        (plain, plain_mean), (line, mean) = shades(3, 0), shades(3, 2)
+        self.assertLess(line, plain - 10, "there are lines")
+        self.assertLess(abs(mean - plain_mean), 5, "but it's as bright as before")
+        (plain, _), (far, _) = shades(80, 0), shades(80, 2)
+        self.assertLess(abs(far - plain), 5, "they fade before they flicker")
 
     def test_glass(self):
         body = quad((90, 90, 90), half=40, z=30)

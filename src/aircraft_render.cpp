@@ -116,6 +116,7 @@ namespace sys {
 				const bool in_water = aircraft.damage.destroyed && aircraft.crash.wreck == Wreck::IN_WATER;
 				const float water_y = in_water
 					? scenery_surface_at(world.scenery, pose.translation.x, pose.translation.z).y - world.camera.position.y : 1e6f;
+				const int paint = canvas_add(world.canvas, aircraft_paint(world, aircraft));
 				meshes_foreach(model.meshes, [&](const Mesh& mesh) {
 					if (!mesh.visible) {
 						return false;
@@ -129,7 +130,7 @@ namespace sys {
 						canvas_add(world.canvas, canvas::Axis { mesh.transformation });
 					}
 
-					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::AIRCRAFT, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1, 1e6f, water_y);
+					canvas_add_mesh(world, mesh, place(mesh), CanvasMeshKind::AIRCRAFT, aircraft.damage.destroyed ? BURNT_BRIGHTNESS : 1, 1e6f, water_y, paint);
 					return true;
 				});
 			}

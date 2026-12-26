@@ -15,6 +15,7 @@
 #include "effects.h"
 #include "helicopter.h"
 #include "model.h"
+#include "paint.h"
 #include "pilot.h"
 #include "propeller.h"
 #include "stp.h"
@@ -312,6 +313,7 @@ struct Aircraft {
 	CarrierPull carrier_pull;
 
 	AircraftEffects effects; // only effects.cpp needs it
+	AircraftPaint paint;
 
 	StartInfo start; // where aircraft_set_start() put it last, to begin again from there
 };

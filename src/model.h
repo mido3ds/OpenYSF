@@ -40,6 +40,7 @@ struct MeshVertex {
 	float one_sided;   // 1 if there is another face at the same place that is seen from behind, 0 otherwise
 	float layer;       // on how many bigger faces it lies, like a marking on a wing or a dial on a panel
 	float glass;       // 1 if it mirrors like a window
+	glm::vec3 at_rest; // where it is in the model when nothing is animated
 };
 
 // CLA: class of animation (aircraft or ground object or player controled ground vehicles)
@@ -265,6 +266,7 @@ struct Mesh {
 	mu::Vec<AnimationState> animation_states; // STA
 	AnimationState initial_state; // POS, should be kept const after init
 	glm::mat4 animation {1.0f};   // where the STAs put it now, relative to POS
+	glm::mat4 at_rest {1.0f};     // from its vertices to the model when nothing is animated, never changes
 
 	// set by mesh_load_to_gpu()
 	GpuBuf gpu_buf;

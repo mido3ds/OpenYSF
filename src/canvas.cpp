@@ -23,6 +23,7 @@ static constexpr bool _same_size(const GpuShader& shader, int slot) {
 }
 static_assert(_same_size<uniforms::Frame>(shaders::MESHES_FRAG, 0) && _same_size<uniforms::Placement>(shaders::MESHES_VERT, 1)
 	&& _same_size<uniforms::MeshLook>(shaders::MESHES_FRAG, 1) && _same_size<uniforms::Placement>(shaders::SHADOWS_VERT, 0)
+	&& _same_size<uniforms::Paint>(shaders::MESHES_FRAG, 2)
 	&& _same_size<uniforms::PictureColors>(shaders::PICTURES_VERT, 2) && _same_size<uniforms::PictureLook>(shaders::PICTURES_FRAG, 1)
 	&& _same_size<uniforms::LandMapLook>(shaders::LAND_MAP_FRAG, 0)
 	&& _same_size<uniforms::LightsLook>(shaders::LIGHTS_VERT, 2)
@@ -96,7 +97,8 @@ float canvas_size_on_screen(const World& world, const glm::mat4& around_camera, 
 	return std::max(size.x * world.projection.aspect, size.y);
 }
 
-void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y, float water_y) {
+void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_camera, CanvasMeshKind kind, float brightness, float ground_y, float water_y,
+	int paint) {
 	auto& meshes = world.canvas.meshes;
 	auto& list = water_y < 1e6f ? meshes.list_in_water : kind == CanvasMeshKind::COCKPIT ? meshes.list_cockpit
 		: kind == CanvasMeshKind::HILL ? meshes.list_land : kind == CanvasMeshKind::SCENERY ? meshes.list_scenery : meshes.list_regular;
@@ -109,6 +111,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 		.ground_y = ground_y,
 		.water_y = water_y,
 		.is_land = kind == CanvasMeshKind::HILL,
+		.paint = paint,
 	});
 
 	for (const auto& face : mesh.transparent_faces) {
@@ -938,6 +941,7 @@ namespace sys {
 		self.meshes.list_regular     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_cockpit     = mu::Vec<canvas::Mesh>(&self.arena);
 		self.meshes.list_in_water    = mu::Vec<canvas::Mesh>(&self.arena);
+		self.meshes.list_paints      = mu::Vec<canvas::Paint>(&self.arena);
 		self.meshes.list_transparent = mu::Vec<canvas::TransparentFace>(&self.arena);
 		self.shadows.list            = mu::Vec<canvas::Shadow>(&self.arena);
 		self.sprites.list            = mu::Vec<canvas::Sprite>(&self.arena);
@@ -1034,14 +1038,26 @@ namespace sys {
 		});
 	}
 
+	static void _paint_set(const World& world, int index) {
+		const auto paint = index == -1 ? canvas::Paint {} : world.canvas.meshes.list_paints[index];
+		uniforms::Paint look { .soot_count = float(paint.soot_count), .panel = paint.panel, .dirt = paint.dirt };
+		static_assert(sizeof(look.soot) == sizeof(paint.soot));
+		std::copy(paint.soot.begin(), paint.soot.end(), look.soot);
+		gpu_uniforms_set(GpuStage::FRAGMENT, 2, look);
+	}
+
 	static void _meshes_draw(World& world, const mu::Vec<canvas::Mesh>& list, bool is_inside = false, GpuBlend blend = GpuBlend::NONE) {
 		if (list.empty()) {
 			return;
 		}
 		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .blend = blend, .wireframe = world.settings.rendering.wireframe });
+		int paint = -2; // of the mesh before, they come one after the other
 		for (const auto& mesh : list) {
 			if (mesh.buf_len == 0) {
 				continue; // all of it is transparent
+			}
+			if (mesh.paint != paint) {
+				_paint_set(world, paint = mesh.paint);
 			}
 			_placement_set(mesh.model);
 			_mesh_look_set(mesh, is_inside);
@@ -1148,6 +1164,7 @@ namespace sys {
 
 	static void _transparent_faces_draw(World& world, const canvas::TransparentFace* const* faces, size_t count) {
 		gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .depth = GpuDepth::TEST });
+		_paint_set(world, -1);
 		_textures_use(world);
 		for (size_t i = 0; i < count; i++) {
 			const auto& face = *faces[i];
