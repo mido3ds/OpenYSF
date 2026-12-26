@@ -112,6 +112,12 @@ namespace sys {
 					canvas_add_mesh(world, mesh, cockpit * mesh.transformation, CanvasMeshKind::COCKPIT);
 					return true;
 				});
+				if (!aircraft.cockpit.is_made) {
+					cockpit_make(aircraft);
+				}
+				for (const auto& part : aircraft.cockpit.parts) {
+					canvas_add_mesh(world, part.mesh, cockpit * cockpit_part_place(part, aircraft.controls), CanvasMeshKind::COCKPIT);
+				}
 			} else if (size > TINY_MODEL_SIZE) {
 				const bool in_water = aircraft.damage.destroyed && aircraft.crash.wreck == Wreck::IN_WATER;
 				const float water_y = in_water

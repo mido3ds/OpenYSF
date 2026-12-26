@@ -44,6 +44,7 @@ is copied from an original file. The simulation doesn't depend on them. The rule
 | `src/aircraft_render.cpp` | Push aircraft to the canvas |
 | `src/hud.{h,cpp}` | Which view has a HUD or a panel (`hud_shown`), standard and simple HUD, messages, menu, black-out |
 | `src/hud_pen.{h,cpp}`, `src/stroke_font.h` | Lines, filled shapes and letters on the picture, on the glass of the HUD or on a panel |
+| `src/cockpit.{h,cpp}` | What cockpit models lack, made by code: consoles, seats, stick, throttle, pedals, frame |
 | `src/instrument_panel.{h,cpp}` | `INSTPANL`: `.ist` files, all the gauges, and a board behind them where the cockpit has none |
 | `src/instruments.{h,cpp}` | `Instruments` of the player, `flight_data` (what gauges show, in kt and ft), receivers and their menu, warnings, strain by g |
 | `src/nav.{h,cpp}` | VOR, NDB, ILS and DME: stations from ground objects, what a receiver shows |
@@ -497,6 +498,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `weapons_shown()`, which reads `Aircraft::weapons`. `World::instruments` is only for the player.
   A panel on the picture (no `ISPNLPOS`), and one in an aircraft without a cockpit model, gets `InstrumentPanel::board`: a mesh around its gauges, drawn like the cockpit, so sun and night need nothing of their own.
   Only the big picture has it, because the sub window has no gauges. The gauges shine by themselves, only their rims are as bright as the cockpit.
+- **Cockpits**: `Aircraft::cockpit` is what the model of the file lacks. `cockpit_make()` makes it for the first picture from inside, so nobody else pays for it, and nothing in the simulation may read it. It measures the model by rays from each eye
+  (`COCKPITP`, `EXCAMERA` with `INSIDE`), and `_is_free()` leaves out what has no room, would hide a gauge from one of them or reach into the picture ahead. `CockpitKind` follows from `CATEGORY`, `AIRCLASS` and the mass, there is no list of names.
+  `cockpit_part_place()` moves the parts by `Aircraft::controls`, which replays and other computers have too. `test_cockpit_original_views` looks at all original ones.
 - **HUD**: draw with a `HudPen`, never with places on the canvas. 0 is the middle of its plane and 1 its upper edge, x is as long as y.
   In the cockpit the plane is the glass, so the pitch ladder, the velocity vector and the target are where they are outside.
   Lines are above all that is filled, unless `canvas_hud_layer_begin()` begins a new layer. What must be readable in front of others
@@ -1129,6 +1133,8 @@ src/gpu.h:
   a ship without wires.
 - YSFLIGHT can't read our `.replay` files, and another version of the game that changed them can't either. After a jump a replay has no smoke until some seconds
   later.
+- What code adds to cockpits is guessed, from pictures of real ones. 9 of the 88 original ones have no room for a stick, 12 none for a throttle and 24 none for pedals, most because of a sloped wall where the legs would be. The F-16 has its stick in the
+  middle, and the B-2 and TU-160 have yokes. That of CONCORDE takes a tenth of a second to make.
 - How boards, hoods and rims of instrument panels look is guessed, and so is how dark it gets below the eye in a cockpit. Nothing there throws a shadow.
 - Travel times, blink periods, the speed that blurs propellers and `MOUSE_SENSITIVITY` are guessed.
 - `grep -rn shortcut: src` lists the other approximations.

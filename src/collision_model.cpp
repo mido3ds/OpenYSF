@@ -35,7 +35,10 @@ CollisionModel collision_model_from_file(mu::StrView path) {
 	if (path.empty()) {
 		return collision_model_new({});
 	}
-	const auto model = path.ends_with(".dnm") ? model_from_dnm_file(path) : model_from_srf_file(path);
+	return collision_model_from_model(path.ends_with(".dnm") ? model_from_dnm_file(path) : model_from_srf_file(path));
+}
+
+CollisionModel collision_model_from_model(const Model& model) {
 	mu::Vec<glm::vec3> vertices;
 	meshes_foreach(model.meshes, [&](const Mesh& mesh) {
 		for (const auto& face : mesh.faces) {
