@@ -106,6 +106,21 @@ MIG-23 and small markings of some others, and the canopies of F-16C_THUNDERBIRDS
 Edges are soft where the file says so (`R` of a vertex), also between two faces that have vertices of their own at the same place, because there one saw
 the seam between two colors. A model that never uses `R` gets soft edges where its faces meet at less than 28 degrees.
 
+## Windows and doors
+
+Most buildings of YSFLIGHT are plain blocks. `src/facade.cpp` finds their walls when they are loaded and puts cells of 3 x 3.2 m on them, `facade.glsl` draws
+a window, a door or a part of a gate in each. That is off at Detail Low.
+
+- A building is one mesh that can't move or shoot, has at most 60 points of `STRENGTH`, few faces, and walls that stand upright. So bridges, rocks, ships, radars,
+  cooling towers, targets with a cross and shelters have none. No list of names is needed for the 108 objects of YSFLIGHT.
+- A cell is used only if all of it lies on the wall, nothing stands before it, and there are 2.5 m of room behind it. So no window is cut by a corner or
+  a roof, and rows are level on all walls, because they count from the ground.
+- Dark or blue faces of the file are its own windows. If it has some the rest of the wall stays as it is, and big ones get frames and floors. One that is
+  wider than 8 m, higher than 6 m and begins at the ground is the gate of a hangar, which gets sliding panels, and the walls one row of windows high up.
+- Blocks above 50 m have offices with windows side by side, all others have single ones. A third of them is lit by night.
+- How much of a pixel is glass is calculated and not sampled, so nothing flickers from far away. Glass, wall and lamps are mixed as the eye sees them, as the
+  samples of an edge are, so a building doesn't get brighter where its windows are too small to see.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before

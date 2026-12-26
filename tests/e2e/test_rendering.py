@@ -182,6 +182,31 @@ class Rendering(unittest.TestCase):
             self.assertLess(abs(brightness(row(30)) / brightness(row(HEIGHT // 2 + 5)) - 1), 0.05, "but not up to its origin, which is in its middle")
         self.assertGreater(spots["WALL"], 1.5 * spots["NEW_WALL"])
 
+    def test_buildings_have_windows(self):
+        corners = [(-30, 0, 0), (30, 0, 0), (30, 0, 30), (-30, 0, 30)]
+        block = [face([a, b, (b[0], 24, b[2]), (a[0], 24, a[2])], (200, 200, 200)) for a, b in zip(corners, corners[1:] + corners[:1])]
+        self.add_ground_object("HOUSE", srf(block))
+        self.add_ground_object("TRUCK", srf(block), "MAXSPEED 40km/h\n")
+        share = {}
+        for name in ("HOUSE", "TRUCK"):
+            for detail in (0, 2):
+                game = self.game()
+                game.set("settings.detail", detail)
+                self.eye_at(game, 12)
+                game.command("spawn-ground", name, 0, 0, 40)
+                game.step()
+                for hour in (12, 24):
+                    game.set("environment.hour", hour)
+                    pixels = self.pixels(game)
+                    wall = [sum(pixels[y * WIDTH + x]) / 3 for y in range(40, 80) for x in range(50, 110)]
+                    middle = sorted(wall)[len(wall) * 3 // 4 if hour == 12 else len(wall) // 4]
+                    share[name, detail, hour] = sum(abs(p - middle) > 40 for p in wall) / len(wall)
+        self.assertTrue(0.1 < share["HOUSE", 2, 12] < 0.5, f"dark windows by day, {share}")
+        self.assertTrue(0.03 < share["HOUSE", 2, 24] < 0.3, f"some are lit by night, {share}")
+        for (name, detail, _), part in share.items():
+            if name == "TRUCK" or detail == 0:
+                self.assertEqual(part, 0, share)
+
     def test_night_and_bright_faces(self):
         self.add_ground_object("WALL", srf([quad((200, 100, 50))]))
         self.add_ground_object("LAMP", srf([quad((200, 100, 50), bright=True)]))

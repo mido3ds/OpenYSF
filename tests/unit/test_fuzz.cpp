@@ -5,6 +5,7 @@
 #include <random>
 
 #include "src/config.h"
+#include "src/facade.h"
 #include "src/mission.h"
 #include "src/parser.h"
 #include "src/realism.h"
@@ -127,6 +128,9 @@ static void _load(const fs::path& file, const mu::Str& path) {
 			mesh_animate(mesh, 0, 1, 0.5f);
 			return true;
 		});
+		if (facade_is_building(model, {})) {
+			facade_vertices(model.meshes[0]);
+		}
 		collision_model_from_file(path);
 	} else if (extension == ".stp") {
 		start_info_from_stp_file(path);

@@ -110,6 +110,10 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 		.water_y = water_y,
 		.is_land = kind == CanvasMeshKind::HILL,
 	});
+	if (mesh.facade.len > 0 && world.settings.rendering.detail > 0) {
+		list.back().buf = mesh.facade.handle;
+		list.back().buf_len = mesh.facade.len;
+	}
 
 	for (const auto& face : mesh.transparent_faces) {
 		meshes.list_transparent.push_back(canvas::TransparentFace {
