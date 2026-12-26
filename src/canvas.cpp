@@ -762,7 +762,8 @@ static void _view_begin(World& world, bool is_first) {
 	// shortcut: the sub window has only the map around the big picture, so coasts are less exact far away from there. Give it its own levels
 	// when somebody sees that
 	if (is_first) {
-		is_new |= land_pictures_update(canvas.land.map, world.scenery.land_map, {world.camera.position.x, world.camera.position.z}, world.settings.rendering.detail);
+		// a screenshot shows the same after any way there
+		is_new |= land_pictures_update(canvas.land.map, world.scenery.land_map, {world.camera.position.x, world.camera.position.z}, world.settings.rendering.detail, !world.screenshot_path.empty());
 	}
 	is_new |= cloud_pictures_update(canvas.clouds, atmosphere.clouds, atmosphere.clouds_count, atmosphere.clouds_slope, canvas.target.size, world.settings.rendering.detail);
 	for (auto& terrain : canvas.list_terrains) {

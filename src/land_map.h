@@ -124,7 +124,7 @@ struct LandPictures {
 };
 
 // Draws what is missing around the camera, inside a frame and outside of a pass. True if there was something.
-// Once in each frame, before anything reads the levels
-bool land_pictures_update(LandPictures& self, const LandMap& map, glm::vec2 camera, int detail);
+// Once in each frame, before anything reads the levels. at_once: also what could wait for the next frames
+bool land_pictures_update(LandPictures& self, const LandMap& map, glm::vec2 camera, int detail, bool at_once = false);
 
 void land_pictures_free(LandPictures& self);

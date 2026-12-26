@@ -316,13 +316,13 @@ class Rendering(unittest.TestCase):
         blues = [pixel[2] - pixel[0] for pixel in column[:HEIGHT // 2]]
         self.assertLess(max(b - a for a, b in zip(blues, blues[1:])), 15, "no step in the sky")
 
-    def sea(self):
+    def sea(self, **kwargs):
         """a game on an endless sea with an island in the north, that begins 800 m away"""
         (self.assets / "scenery/field.fld").write_text(
             "FIELD\nGND 0 0 160\nSKY 0 128 192\nDEFAREA WATER\n"
             'PCK "island.pc2" 9\nPict2\nPLG\nCOL 0 128 0\nVER -9000 800\nVER 9000 800\nVER 9000 9000\nVER -9000 9000\nENDO\nENDPICT\n\n\n'
             'PC2\nFIL "island.pc2"\nPOS 0 0 0 0 0 0\nID 0\nEND\nENDF\n')
-        game = self.game()
+        game = self.game(**kwargs)
         self.eye_at(game, 500)
         return game
 
@@ -433,6 +433,17 @@ class Rendering(unittest.TestCase):
         coast = len(land) - 1 - land[::-1].index(True)
         self.assertGreater(brightness(column[coast - 3:coast + 1]), brightness(column[coast - 25:coast - 15]) + 15, column)
         self.assertGreater(column[coast + 6][1], column[-1][1] + 10, "shallow water is green")
+
+    def test_coast_after_a_move(self):
+        # the land map around the camera is drawn again over some frames, a screenshot doesn't show the one of before
+        game = self.sea(size=(640, 480))
+        game.set("aircraft.0.attitude", 0, -22, 0)
+        for z in (-300, -100):  # less than a step of the smallest level
+            game.set("aircraft.0.position", 0, -500, z)
+            game.step()
+            pixels = self.pixels(game)
+        game.command("frame-time", 30)
+        self.assertEqual(pixels, self.pixels(game))
 
     def test_visibility(self):
         self.add_ground_object("SIGN", srf([quad(RED, half=100, bright=True)]))

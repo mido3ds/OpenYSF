@@ -667,7 +667,8 @@ void land_map_free(LandMap& self) {
 
 ///////////////////////////// pictures /////////////////////////////
 
-// A level is made for a place on a grid, and not for where the camera is: it stays longer, and doesn't depend on the way there.
+// A level is made for a place on a grid, and not for where the camera is, so it stays longer. Once it's drawn again it doesn't
+// depend on the way there.
 constexpr float LEVEL_SIZE = 2048, LEVEL_STEPS = 8; // metres of the smallest one
 constexpr int BANDS = 8; // that a level is drawn in when there is time for it
 
@@ -718,7 +719,7 @@ static void _level_draw(LandPictures& self, const LandMap& map, const LandPictur
 	}
 }
 
-bool land_pictures_update(LandPictures& self, const LandMap& map, glm::vec2 camera, int detail) {
+bool land_pictures_update(LandPictures& self, const LandMap& map, glm::vec2 camera, int detail, bool at_once) {
 	const int pixels = detail == 0 ? 1024 : 2048;
 	if (self.pixels != pixels) {
 		land_pictures_free(self);
@@ -753,7 +754,7 @@ bool land_pictures_update(LandPictures& self, const LandMap& map, glm::vec2 came
 		if (level.version == map.version && level.center == center) {
 			continue;
 		}
-		if (is_new || !is_near(level)) { // after a jump all of them at once, that frame takes long anyway
+		if (at_once || is_new || !is_near(level)) { // after a jump all of them at once, that frame takes long anyway
 			level = { .center = center, .size = size, .version = map.version, .layer = level.layer };
 			_file_draw(self, map, level);
 			_level_draw(self, map, level, 0, self.pixels);
