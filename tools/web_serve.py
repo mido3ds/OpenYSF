@@ -204,6 +204,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return file + suffix
         return file
 
+    def send_head(self):
+        # only the same date is the same file: another build may be older than what the browser has
+        file, since = self.translate_path(self.path), self.headers["If-Modified-Since"]
+        if since and os.path.isfile(file) and since != self.date_time_string(os.path.getmtime(file)):
+            del self.headers["If-Modified-Since"]
+        return super().send_head()
+
     def guess_type(self, path):
         return super().guess_type(os.path.splitext(path)[0] if self.packed else path)
 
