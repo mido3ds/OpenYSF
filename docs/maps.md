@@ -68,5 +68,5 @@ Levaldigi is at 379 m. What works there as at the sea: flat runways with their p
 - Cities. Nice, Cannes and Monaco are grass and fields. ESA WorldCover knows where they are, but the game needs a way to draw that many houses, and the files have no word for a city.
 - Lakes, rivers and villages above the sea, see above. Where the real forests are.
 - Roads and railways.
-- On a map of 300 x 300 km: Lake Geneva and the lakes of Italy. Lone peaks like the Matterhorn are too round there. See below for what the size costs.
+- On a map of 300 x 300 km: Lake Geneva and the lakes of Italy. Lone peaks like the Matterhorn are too round there.
 - Missions and gates of a race. The other game modes work.
