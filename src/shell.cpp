@@ -135,7 +135,7 @@ static void _draw_result(World& world) {
 		ui_label(ui, "Score", is_race || best.empty() ? mu::str_tmpf("{}", result.score)
 			: best == mu::str_tmpf("{}", result.score) ? mu::str_tmpf("{}, your best", best) : mu::str_tmpf("{}, your best {}", result.score, best));
 	}
-	const bool may_come_home = player && player->id == result.comes_home && !player->damage.destroyed;
+	const bool may_come_home = player && player->id == result.comes_home && !player->damage.destroyed && !aircraft_on_ground(*player);
 	if (const auto points = flight_points_text(result); !points.empty()) {
 		ui_label(ui, "Points", mu::str_tmpf("{}{}", points, may_come_home ? ", and more when you land" : ""));
 	}

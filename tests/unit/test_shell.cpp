@@ -487,7 +487,10 @@ TEST_SUITE(test_shell_air_combat_is_judged) {
 	test.frame();
 	mu_test(test.widget("Result")->value == "SUCCESS, SILVER MEDAL" && test.widget("Kills")->value == "2 in the air, 0 on the ground"
 		&& test.widget("Score")->value == "899, your best"
-		&& test.widget("Points")->value == "500 success, 200 kills, 199 time, and more when you land");
+		&& test.widget("Points")->value == "500 success, 200 kills, 199 time");
+	world.camera.aircraft->forces.ground = 0; // in the air he can still land
+	test.frame();
+	mu_test(test.widget("Points")->value == "500 success, 200 kills, 199 time, and more when you land");
 	mu_test(test.act("Main menu").empty());
 	shell_open(world, ShellScreen::AIR_COMBAT);
 	test.frame();
