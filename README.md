@@ -61,11 +61,15 @@ your YSFLIGHT files with it. Never put the page where others find it, these file
   who they are. Build the game and the page from the same version.
 - Escape gives the mouse back and pauses, because the browser wants it that way.
 
-# First flight
-"First flight, step by step" in the main menu is for who has never flown. It begins on a long runway of HAWAII in a CESSNA_172R, without wind. One line at a time says what to do next, and by which of your keys
-or what of the touch screen: full power, lift the nose, once around the runway through three rings, and back to it. It follows what the aircraft does, and who comes in too high or too near flies around once more. It takes 5 to 7 minutes.
+# Lessons
+"Lessons, step by step" in the main menu are for who has never done that. One line at a time says what to do next, and by which of your keys or what of the touch screen. Nobody counts points.
 
-Only in this flight the aircraft keeps its height in turns by itself. In all others you have to pull the stick a little when you lean.
+- "First flight" begins on a long runway of HAWAII in a CESSNA_172R, without wind: full power, lift the nose, once around the runway through three rings, and back to it. It follows what the aircraft does, and who comes in too high or too near flies around once more. It takes 5 to 7 minutes.
+- "Landing" is only the end of that, from 5 km before the runway on, in 3 minutes. Who misses the runway flies around it once more.
+- "Stall and spin" begins high above the ground. You fly so slowly that the wings don't carry it anymore, and get out of that. With realistic flight on it spins after that, and you stop it.
+- "Dogfight" puts you in a HAWK behind a transport that doesn't shoot. You find it, get behind it, and hit it with a missile and with the gun.
+
+Only in lessons the aircraft keeps its height in turns by itself. In all other flights you have to pull the stick a little when you lean.
 
 # Keys
 "Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air, race and landing practice. The level of enemies and wingmen, 1 to 5, is how hard they turn, how well they aim, and how soon they see who is behind them or that a missile comes.

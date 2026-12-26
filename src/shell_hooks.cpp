@@ -33,9 +33,11 @@ mu::Str hook_flight_record(const World& world, mu::StrView path) {
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 	auto error = mode_start(world, ModeSettings {
 		.kind = KINDS[(int) setup.mode],
+		.lesson = setup.lesson,
 		.scenery = setup.scenery,
 		.aircraft = setup.player.aircraft,
 		.vehicle = setup.vehicle,
+		.opponent = setup.mode == FlightMode::LESSON ? setup.enemies[0].aircraft : mu::Str(),
 		.opponents = setup.num_enemies,
 		.wingmen = setup.mode == FlightMode::RACE || setup.mode == FlightMode::LESSON || setup.mode == FlightMode::LANDING ? 0 : setup.num_wingmen, // their screens have none
 		.wingman_level = setup.wingman_level,
@@ -49,7 +51,7 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 		flight_clear(world, setup.scenery);
 		flight_conditions_apply(world, setup.conditions);
 		flight_view_begin(world);
-		if (setup.mode == FlightMode::LESSON) {
+		if (setup.mode == FlightMode::LESSON && setup.lesson != LessonKind::DOGFIGHT) { // the cross and the circle are on the HUD of the cockpit
 			world.camera.mode = CameraMode::Orbit; // a beginner sees how it leans there, and hud_shown() adds the HUD
 		}
 		error = world.mode.error; // it's known now what the field has

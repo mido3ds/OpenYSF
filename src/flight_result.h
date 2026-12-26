@@ -32,6 +32,7 @@ struct FlightResult {
 		int aircraft, ground_objs;
 	} kills;        // of the player
 	double time;    // simulated seconds until the outcome, or until now
+	bool is_lesson; // there is no score for one
 	mu::Str record; // what the best of all these flights is kept as, see records.h. Empty if there is nothing to compare
 	struct {
 		int success, place, time, landing, undamaged;

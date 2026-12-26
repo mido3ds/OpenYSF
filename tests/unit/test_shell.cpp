@@ -434,7 +434,7 @@ TEST_SUITE(test_shell_map) {
 	mu_test(test.screen() == ShellScreen::PAUSE && shell.in_flight);
 }
 
-TEST_SUITE(test_shell_begins_first_flight) {
+TEST_SUITE(test_shell_begins_lessons) {
 	ShellTest test;
 	auto& world = test.world;
 	_add_base(world);
@@ -446,10 +446,13 @@ TEST_SUITE(test_shell_begins_first_flight) {
 		const auto& setup = world.shell.setup;
 		return setup.mode == before.mode && setup.scenery == before.scenery && setup.player.aircraft == before.player.aircraft;
 	};
-	const char* LABEL = "First flight, step by step";
+	const char *LESSONS = "Lessons, step by step", *LABEL = "First flight";
 	world.scenery_templates["HAWAII"] = world.scenery_templates["TEST_FIELD"];
+	mu_test(test.act(LESSONS).empty() && test.screen() == ShellScreen::LESSONS);
 	test.act(LABEL);
 	mu_test(!world.shell.error.empty() && !world.mode.is_running && is_as_before()); // no runway there
+	test.escape();
+	mu_test(test.screen() == ShellScreen::MAIN && test.act(LESSONS).empty());
 
 	world.scenery_templates["HAWAII"] = world.scenery_templates["TEST_BASE"];
 	world.scenery_templates["HAWAII"].name = "HAWAII";
@@ -464,6 +467,20 @@ TEST_SUITE(test_shell_begins_first_flight) {
 	test.escape();
 	mu_test(test.act("Main menu").empty());
 	mu_test(!world.mode.is_running && is_as_before()); // "Fly now" has nothing of it
+
+	// the others, and each of them again
+	for (const auto& [label, lesson] : {std::pair{"Landing", LessonKind::LANDING}, {"Stall and spin", LessonKind::STALL}, {"Dogfight", LessonKind::DOGFIGHT}}) {
+		mu_test(test.act(LESSONS).empty() && test.act(label).empty());
+		mu_test(world.shell.error.empty() && world.mode.is_running && world.mode.lesson.kind == lesson);
+		mu_test((world.camera.mode == CameraMode::Cockpit) == (lesson == LessonKind::DOGFIGHT));
+		world.mode.lesson = {};
+		test.escape();
+		mu_test(test.act("Begin again").empty());
+		mu_test(world.mode.is_running && world.mode.lesson.kind == lesson && world.aircrafts.size() == (lesson == LessonKind::DOGFIGHT ? 2 : 1));
+		test.escape();
+		test.escape();
+		mu_test(test.act("Main menu").empty() && is_as_before());
+	}
 }
 
 TEST_SUITE(test_shell_air_combat_is_judged) {

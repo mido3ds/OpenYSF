@@ -72,7 +72,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/config.{h,cpp}` | The directory of the user: `settings.cfg`, and what `flight.cfg` and `option.cfg` say to somebody who has none yet |
 | `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race, landing practice |
 | `src/race.{h,cpp}` | Course, gates, laps and times of the race sceneries, and the arrow beside the HUD that shows a way (`way_arrow_draw`) |
-| `src/lesson.{h,cpp}` | The first flight of a beginner, a game mode: its steps, the rings, and what the message says now |
+| `src/lesson.{h,cpp}` | Lessons for beginners, a game mode: first flight, landing, stall and spin, dogfight. Their steps, the rings, and what the message says now |
 | `src/vehicle.{h,cpp}` | `World::vehicle`: a ground object that the user drives and aims, its view and HUD |
 | `src/supply.{h,cpp}` | Who gets fuel and weapons where, the menu of HOME asks how much |
 | `src/carrier.{h,cpp}` | Catapults and arrester wires |
@@ -267,7 +267,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `replay start` shows the flight again from the beginning, `replay stop` goes on with it, `help` has the rest. While it's on, `step`
   moves the replay, and `state` is what it shows. `save-replay <path>` writes the recording to a file, `load-replay <path>` shows one.
 - `mode <name> [<key>=<value>...]` begins a game mode with the next step, `mode none` ends it. `state` has `mode` (status, wave,
-  opponents, base, race, `step` and `target` of `first-flight`) while it goes on, and `result` (outcome, reason, score, medal, points, kills) also after that. `damage` and `damage-ground`
+  opponents, base, race, `lesson`, `step` and `target` of a lesson) while it goes on, and `result` (outcome, reason, score, medal, points, kills) also after that. `damage` and `damage-ground`
   take who shot as their last argument: the index of an aircraft, or `vehicle`.
 - `vehicle <index>` drives a ground object with the keys, `state` has `vehicle` then, and no player.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
@@ -339,14 +339,14 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   the mode. `World::mode` is for reading, `mode_start` with `World::mode.settings`
   tries again. Ground-to-air has nobody for escorts to fight with: they cover the bombers, nobody has to stop them
   (`Opponent::only_escorts`), and they leave when the bombers are gone.
-- **First flight** (`ModeKind::LESSON`): `_text()` of `src/lesson.cpp` has one instruction at a time: lean for the direction, then the nose for the height, then the power for the speed. Who dives or is too low hears of the nose first. Each begins when something is
-  off now and in a moment, and ends when it will be right in a moment, because one needs time to let go of a key. `_by()` names the key of the user, or the control of the touch screen, never write one in a text.
-  `test_lesson_is_enough_to_land` and `test_assets_lesson` fly by nothing but these words, and log them. Run both after a change of the flight model or of a text. A new instruction needs a line in `_obey()` there.
-  Slow hands make waves, so `Press` says how: ONCE for the nose, TAP to roll, HOLD where a tap is too weak. In this mode `_trim_follow()` holds the climb in turns too, because taps are too weak for that. Try many kinds of `Hands` after a change,
-  one that lands says nothing about the others. It's made for the CESSNA_172R, which 48 of 48 landed, a jet needs quick hands.
-- **Landing practice** (`ModeKind::LANDING`): `_begin_on_final()` of `src/modes.cpp` puts the player 5 km before the runway, in balance: who touches nothing stays on the glide path. It ends when `World::landing` has told how it was and he's slower
-  than 10 m/s. There is no traffic, and no gun fires. Runways are chosen by their index in `Airports::runways`, because many have no name or the same one, so the screen loads the chosen field behind it (`_demo_update()`), as the map does.
-  `test_assets_landing_practice` lets go of the stick for 10 s and then lets a computer land.
+- **Lessons** (`ModeKind::LESSON`, `LessonKind`): `src/lesson.cpp` has one instruction at a time. All four take turns, height and power from `_steer()` and `_power_to()`: lean for the direction, then the nose for the height, then the
+  power for the speed. Who dives or is too low hears of the nose first. Each begins when something is off now and in a moment, and ends when it will be right in a moment, because one needs time to let go of a key (`LET_GO`). `_by()` names the key
+  of the user, or the control of the touch screen, never write one in a text. `Lesson::outcome` ends one that isn't over by a landing or a crash. There is no score for one (`FlightResult::is_lesson`).
+  `test_lesson_*` and `test_assets_lesson*` fly by nothing but these words, and log them. Run them after a change of the flight model or of a text. A new instruction needs a line in `_obey()` there.
+  Slow hands make waves, so `Press` says how: ONCE for the nose, TAP to roll, HOLD where a tap is too weak. A jet rolls too fast for TAP, so with `Way::lean_each` it leans by the angle that is left, ONCE at a time. In this mode `_trim_follow()` holds
+  the climb in turns too, because taps are too weak for that. One that gets through says nothing about others, so fly with all hands after a change: `OPENYSF_HANDS=0 open-ysf-tests test_assets_lesson_landing_realistic`, for each of the 8 suites.
+  Of 32 hands at least 29 got to the end of each lesson, with realistic flight on and off. Those who don't are the slowest, with the shortest or longest taps, and most of them still fly around the runway after 15 minutes. Two or three more or less
+  is chance, a single other tap changes the whole flight. A first flight with a jet needs quick hands: of the same 32 only 14 landed the TEST_PLANE.
 - **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
   `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
   place of its ground path. `vehicle_place(world, name, near)` adds one on dry, level and free land and gets in.

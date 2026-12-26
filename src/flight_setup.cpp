@@ -141,16 +141,23 @@ FlightSetup flight_setup_default(const World& world) {
 	return self;
 }
 
-FlightSetup flight_setup_lesson(const World& world) {
+FlightSetup flight_setup_lesson(const World& world, LessonKind lesson) {
 	auto self = flight_setup_default(world);
 	self.mode = FlightMode::LESSON;
+	self.lesson = lesson;
 	self.conditions = {};
 	self.player.start.clear(); // the first one of HAWAII is on a runway of 3.6 km beside the sea
 	if (world.scenery_templates.contains("HAWAII")) {
 		self.scenery = "HAWAII";
+		self.runway = 0; // for the landing: the same, 61 m wide. Others there are 46 m, too little for who is slow
 	}
-	if (world.aircraft_templates.contains("CESSNA_172R")) {
-		self.player.aircraft = "CESSNA_172R";
+	const bool fights = lesson == LessonKind::DOGFIGHT;
+	const char* aircraft = fights ? "HAWK" : "CESSNA_172R", *enemy = "C-130_HERCULES"; // big and slow, and has no gun
+	if (world.aircraft_templates.contains(aircraft)) {
+		self.player.aircraft = aircraft;
+	}
+	if (fights && world.aircraft_templates.contains(enemy)) {
+		self.enemies[0].aircraft = enemy;
 	}
 	return self;
 }

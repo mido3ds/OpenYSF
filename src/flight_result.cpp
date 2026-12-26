@@ -27,7 +27,7 @@ static const auto* _medals_of(const FlightResult& self) {
 }
 
 static int _kill_points(const FlightResult& self) {
-	return SCORE_AIRCRAFT * self.kills.aircraft + SCORE_GROUND * self.kills.ground_objs;
+	return self.is_lesson ? 0 : SCORE_AIRCRAFT * self.kills.aircraft + SCORE_GROUND * self.kills.ground_objs;
 }
 
 int flight_score(const FlightResult& self) {
@@ -83,7 +83,7 @@ void flight_finish(World& world, FlightOutcome outcome, const mu::Str& reason) {
 	const bool success = outcome == FlightOutcome::SUCCESS;
 	result.outcome = outcome;
 	result.reason = reason;
-	result.points.success = success ? SCORE_SUCCESS : 0;
+	result.points.success = success && !result.is_lesson ? SCORE_SUCCESS : 0;
 	if (const auto* row = _medals_of(result); row && success) {
 		result.points.time = row->minutes > 0 ? SCORE_TIME * std::max(1 - result.time / (60 * row->minutes), 0.0) : 0;
 		if (const int vehicle = vehicle_index(world); vehicle != -1) {
@@ -96,7 +96,9 @@ void flight_finish(World& world, FlightOutcome outcome, const mu::Str& reason) {
 
 	const auto headline = success ? "WELL DONE" : "MISSION FAILED";
 	net_message_show(world, reason.empty() ? mu::Str(headline) : mu::str_format("{}: {}", headline, reason), SECONDS);
-	_score_tell(world);
+	if (!result.is_lesson) {
+		_score_tell(world);
+	}
 	mu::log_info("the flight ends: {} {}, {} points: {}", flight_outcome_name(outcome), reason, result.score, flight_points_text(result));
 }
 

@@ -278,6 +278,21 @@ class Modes(unittest.TestCase):
         self.assertAlmostEqual(self.player()["position"][2], begin["position"][2], delta=10)
         self.assertEqual(game.menu()["screen"], "none")
 
+    def test_lessons(self):
+        for lesson, aircraft, text in (("first-flight", "TEST_JET", "BRAKE OFF"), ("landing", "TEST_JET", "POWER"),
+                                       ("stall", "TEST_JET", "POWER OFF"), ("dogfight", "TEST_FIGHTER", "ENEMY")):
+            with self.subTest(lesson=lesson):
+                state = self.begin("lesson", lesson=lesson, aircraft=aircraft)
+                self.assertEqual((state["mode"]["lesson"], state["mode"]["step"]), (lesson, 1))
+                self.assertEqual(len(state["instruments"]["messages"]), 1)
+                self.assertIn(text, state["instruments"]["messages"][0])
+        self.game.command("damage", state["mode"]["opponents"][0], 100, state["player"])
+        self.game.step()
+        result = self.game.state()["result"]
+        self.assertEqual((result["outcome"], result["score"]), ("success", 0))
+        with self.assertRaises(harness.CommandError):
+            self.game.command("mode", "lesson", "lesson=nothing")
+
     def test_supply(self):
         """a truck, the key HOME and its menu fill the tanks"""
         self.begin("free-flight")

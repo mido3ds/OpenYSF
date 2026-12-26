@@ -696,7 +696,7 @@ namespace sys {
 
 		// the way to a gate is at the same place, mode_draw() shows it
 		const auto kind = world.mode.settings.kind;
-		const bool has_gates = world.mode.is_running && (kind == ModeKind::RACE || kind == ModeKind::LESSON);
+		const bool has_gates = world.mode.is_running && (kind == ModeKind::RACE || (kind == ModeKind::LESSON && world.mode.lesson.kind <= LessonKind::LANDING));
 		if (has_gates || (world.settings.hud.enabled && aircraft.visible && !aircraft.damage.destroyed && _enemy_arrow(world, on_picture, aircraft))) {
 			notes_right = 0.37f;
 		}
