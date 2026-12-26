@@ -20,6 +20,7 @@ enum class ModeKind {
 	GROUND_TO_AIR,     // as INTERCEPT, in a ground vehicle
 	RACE,              // through the gates of a race scenery
 	LESSON,            // once around the runway, step by step
+	LANDING,           // begins on final to a runway, ends when it's down
 };
 
 mu::StrView mode_name(ModeKind kind); // "free-flight"
@@ -47,6 +48,7 @@ struct ModeSettings {
 	int waves = 3;          // of INTERCEPT, CLOSE_AIR_SUPPORT and GROUND_TO_AIR
 	int laps = 2;           // of RACE
 	float minutes = 15;     // of ENDURANCE, and how long a base has to survive
+	int runway = -1;        // of LANDING: index in Airports::runways, -1 -> the best one
 	int seed;               // another one brings them from other sides
 };
 

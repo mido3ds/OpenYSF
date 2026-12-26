@@ -255,7 +255,7 @@ TEST_SUITE(test_shell_begins_game_modes) {
 	constexpr struct { ShellScreen screen; ModeKind kind; } MODES[] {
 		{ShellScreen::ENDURANCE, ModeKind::ENDURANCE}, {ShellScreen::INTERCEPT, ModeKind::INTERCEPT},
 		{ShellScreen::CLOSE_AIR_SUPPORT, ModeKind::CLOSE_AIR_SUPPORT}, {ShellScreen::AIR_RACE, ModeKind::RACE},
-		{ShellScreen::GROUND_TO_AIR, ModeKind::GROUND_TO_AIR},
+		{ShellScreen::GROUND_TO_AIR, ModeKind::GROUND_TO_AIR}, {ShellScreen::LANDING, ModeKind::LANDING},
 	};
 	for (const auto& [screen, kind] : MODES) {
 		shell_open(world, screen);
@@ -270,6 +270,11 @@ TEST_SUITE(test_shell_begins_game_modes) {
 			mu_test(test.act("Enemies at once", "2").empty());
 			mu_test(test.act("Fighter escort", "false").empty());
 		}
+		if (kind == ModeKind::LANDING) {
+			mu_test(!test.widget("Wingmen") && !test.widget("Enemies at once") && !test.widget("Level of enemies"));
+			_run(world, 0.1f); // the runways are those of the field that was chosen
+			mu_test(test.act("Runway", "No name, heading 180, 2900 m").empty());
+		}
 		mu_test(test.act("Time", "18:30").empty());
 		mu_test(test.act("Fly").empty());
 		mu_test(test.screen() == ShellScreen::NONE && world.shell.error.empty());
@@ -280,6 +285,10 @@ TEST_SUITE(test_shell_begins_game_modes) {
 		if (kind == ModeKind::INTERCEPT) {
 			mu_test(mode.settings.opponents == 2 && !mode.settings.attackers.escort && mode.settings.attackers.bombs);
 			mu_test(mode.settings.wingmen == 1);
+		}
+		if (kind == ModeKind::LANDING) {
+			mu_test(mode.settings.wingmen == 0 && world.aircrafts.size() == 1);
+			mu_test(world.camera.aircraft->translation.z > 5000 && world.camera.aircraft->velocity.z < -40);
 		}
 		if (kind == ModeKind::RACE) {
 			mu_test(mode.settings.wingmen == 0 && !test.widget("Wingmen")); // nobody could have asked for one

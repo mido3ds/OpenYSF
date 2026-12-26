@@ -69,7 +69,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/shell_hooks.{h,cpp}` | What the menus ask of missions, game modes, replays and the network, nothing else connects them |
 | `src/flight_setup.{h,cpp}` | `FlightSetup`: what the user chooses before a flight, `flight_setup_begin` makes a world of it |
 | `src/config.{h,cpp}` | The directory of the user: `settings.cfg`, and what `flight.cfg` and `option.cfg` say to somebody who has none yet |
-| `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race |
+| `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race, landing practice |
 | `src/race.{h,cpp}` | Course, gates, laps and times of the race sceneries, and the arrow beside the HUD that shows a way (`way_arrow_draw`) |
 | `src/lesson.{h,cpp}` | The first flight of a beginner, a game mode: its steps, the rings, and what the message says now |
 | `src/vehicle.{h,cpp}` | `World::vehicle`: a ground object that the user drives and aims, its view and HUD |
@@ -335,6 +335,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `test_lesson_is_enough_to_land` and `test_assets_lesson` fly by nothing but these words, and log them. Run both after a change of the flight model or of a text. A new instruction needs a line in `_obey()` there.
   Slow hands make waves, so `Press` says how: ONCE for the nose, TAP to roll, HOLD where a tap is too weak. In this mode `_trim_follow()` holds the climb in turns too, because taps are too weak for that. Try many kinds of `Hands` after a change,
   one that lands says nothing about the others. It's made for the CESSNA_172R, which 48 of 48 landed, a jet needs quick hands.
+- **Landing practice** (`ModeKind::LANDING`): `_begin_on_final()` of `src/modes.cpp` puts the player 5 km before the runway, in balance: who touches nothing stays on the glide path. It ends when `World::landing` has told how it was and he's slower
+  than 10 m/s. There is no traffic, and no gun fires. Runways are chosen by their index in `Airports::runways`, because many have no name or the same one, so the screen loads the chosen field behind it (`_demo_update()`), as the map does.
+  `test_assets_landing_practice` lets go of the stick for 10 s and then lets a computer land.
 - **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
   `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
   place of its ground path. `vehicle_place(world, name, near)` adds one on dry, level and free land and gets in.

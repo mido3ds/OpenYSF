@@ -90,6 +90,79 @@ TEST_SUITE_TWICE(test_mode_crash) {
 	mu_test(!world.mode.is_running);
 }
 
+// how far it is above and beside the way down to a runway from z=-1600 to 1600
+static glm::vec2 _off_the_way(const World& world) {
+	const auto& runway = world.airports.runways[0];
+	const auto& player = *world.camera.aircraft;
+	const auto way = player.translation - runway.touchdown;
+	const float height = -way.y - player.landing_gear.rest_height, ahead = -glm::dot(way, runway.dir);
+	return {height - ahead * std::tan(runway.glide), glm::dot(way, glm::vec3{runway.dir.z, 0, -runway.dir.x})};
+}
+
+TEST_SUITE_TWICE(test_mode_landing_practice) {
+	for (const glm::vec3 wind : {glm::vec3{}, {8, 0, 0}, {0, 0, -8}}) {
+		World world {};
+		world.wind = wind;
+		_start(world, {.kind = ModeKind::LANDING, .runway = 0});
+		const auto& self = _player(world);
+		const auto& runway = world.airports.runways[0];
+		mu_test(std::abs(glm::dot(runway.touchdown - self.translation, runway.dir) - 5000) < 10);
+		mu_test(glm::length(_off_the_way(world)) < 1);
+		mu_test(self.controls.gear.actual == 1 && self.controls.flap.actual == 1 && !self.controls.wheel_brake && self.trims_itself);
+		const float stall = aircraft_stall_speed(self, air_density_at(300)), speed = aircraft_airspeed(self);
+		mu_test(speed > 1.25f * stall && speed < 2 * stall);
+
+		sim_advance(world, 10); // nobody touches the stick
+		const auto off = _off_the_way(world);
+		mu::log_info("wind {} {}: {:.1f} m above and {:.1f} m beside the way, {:.1f} m/s after {:.1f}", wind.x, wind.z, off.x, off.y, aircraft_airspeed(self), speed);
+		mu_test(std::abs(off.x) < 15 && std::abs(off.y) < 15 && std::abs(aircraft_airspeed(self) - speed) < 4);
+
+		pilot_command(_player(world), {.task = PilotTask::LAND});
+		for (int i = 0; i < 300 && world.mode.is_running; i++) {
+			sim_advance(world, 1);
+			mu_test(self.pilot.phase != PilotPhase::APPROACH && self.pilot.phase != PilotPhase::CLIMB_OUT); // it never flies around
+		}
+		mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.reason == "LANDED SAFELY");
+		mu_test(aircraft_on_ground(self) && self.damage.taken == 0);
+	}
+}
+
+// by hand: the outcome waits for the rating, and not until it stands still
+TEST_SUITE_TWICE(test_mode_landing_practice_ends) {
+	for (const float x : {0, 400}) {
+		World world {};
+		_start(world, {.kind = ModeKind::LANDING});
+		auto& self = _player(world);
+		airfield_put_in_air(self, {x, -12 - self.landing_gear.rest_height, -1000}, 0, 60);
+		self.controls.gear = {1, 1};
+		self.controls.throttle = self.engine.speed_percent = 0;
+		for (int i = 0; i < 60 * 60 && world.mode.is_running; i++) {
+			self.orientation = {1, 0, 0, 0};
+			self.angular_velocity = {};
+			const float height = -self.translation.y - self.landing_gear.rest_height;
+			self.velocity = {0, height > 0.1f ? 1 : std::max(self.velocity.y, 0.0f), aircraft_on_ground(self) ? std::max(self.velocity.z - 0.1f, 0.0f) : 60};
+			sim_advance(world, SIM_DT);
+		}
+		mu_test(!world.landing.text.empty() && self.velocity.z > 5);
+		mu_test(world.flight_result.outcome == (x == 0 ? FlightOutcome::SUCCESS : FlightOutcome::FAILURE));
+		mu_test(world.flight_result.reason == (x == 0 ? "LANDED SAFELY" : "YOU MISSED THE RUNWAY"));
+
+		// another try begins at the same place
+		mu_test(mode_start(world, ModeSettings(world.mode.settings)).empty());
+		sim_advance(world, SIM_DT);
+		mu_test(world.mode.is_running && world.flight_result.outcome == FlightOutcome::NONE && glm::length(_off_the_way(world)) < 1);
+		_player(world).translation.x += 16000;
+		sim_advance(world, SIM_DT);
+		mu_test(world.flight_result.outcome == FlightOutcome::FAILURE && world.flight_result.reason == "YOU FLEW AWAY");
+	}
+
+	World world {};
+	_init(world);
+	mu_test(mode_start(world, {.kind = ModeKind::LANDING, .scenery = "TEST_BASE", .runway = 50}).empty());
+	sim_advance(world, SIM_DT);
+	mu_test(!world.mode.is_running && !world.mode.error.empty() && world.flight_result.outcome == FlightOutcome::NONE);
+}
+
 TEST_SUITE_TWICE(test_mode_air_combat) {
 	World world {};
 	_start(world, {.kind = ModeKind::AIR_COMBAT, .opponents = 3, .wingmen = 2, .wingman_level = 5, .opponent_level = 1});

@@ -75,6 +75,19 @@ class OriginalModes(unittest.TestCase):
                 self.assertNotIn("mode", state)  # nobody can play it there, and it says why
                 self.assertIn("take another one", " ".join(state["instruments"]["messages"]))
 
+    def test_landing_practice(self):
+        state = self.begin("landing-practice", scenery="RACING_DESERT", aircraft="F-15C_EAGLE")
+        self.assertEqual(state["mode"]["name"], "landing-practice")
+        for scenery, aircraft, runway, why in (
+            ("RACING_DESERT", "F-15C_EAGLE", 1, "HILLS ARE BEFORE THIS RUNWAY"),
+            ("AOMORI", "CONCORDE", 6, "FAR TOO SHORT"),
+            ("OCEAN", "F-18C_HORNET", 0, "NO SUCH RUNWAY ON LAND"),  # there are only ships
+        ):
+            with self.subTest(scenery=scenery):
+                state = self.begin("landing-practice", scenery=scenery, aircraft=aircraft, runway=runway)
+                self.assertNotIn("mode", state)
+                self.assertIn(why, " ".join(state["instruments"]["messages"]).upper())
+
     def test_carrier(self):
         state = self.begin("free-flight", scenery="OCEAN", aircraft="F-18C_HORNET", start="ON_CARRIER_1")
         player = state["player"]

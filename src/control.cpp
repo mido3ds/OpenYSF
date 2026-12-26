@@ -1023,7 +1023,7 @@ static mu::Str _cmd_mode(World& world, const Args& args, mu::Str&) {
 			{.key = "opponent", .str = &settings.opponent}, {.key = "opponents", .integer = &settings.opponents},
 			{.key = "wingmen", .integer = &settings.wingmen}, {.key = "wingman-level", .integer = &settings.wingman_level},
 			{.key = "opponent-level", .integer = &settings.opponent_level}, {.key = "waves", .integer = &settings.waves},
-			{.key = "laps", .integer = &settings.laps}, {.key = "seed", .integer = &settings.seed},
+			{.key = "laps", .integer = &settings.laps}, {.key = "seed", .integer = &settings.seed}, {.key = "runway", .integer = &settings.runway},
 			{.key = "missiles", .flag = &settings.missiles}, {.key = "stealth", .flag = &settings.attackers.stealth},
 			{.key = "heavy", .flag = &settings.attackers.heavy_bombers}, {.key = "bombs", .flag = &settings.attackers.bombs},
 			{.key = "escort", .flag = &settings.attackers.escort}, {.key = "minutes", .number = &settings.minutes},
@@ -1245,9 +1245,9 @@ static const Command COMMANDS[] = {
 	{"pilot", "<index> none|circle|straight|heading|go-to|fly-over|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
 		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target). "
 		"Without x, y and z a formation has a free place next to its leader", _cmd_pilot},
-	{"mode", "none|free-flight|air-combat|endurance|intercept|close-air-support|ground-to-air|race|first-flight [<key>=<value>...]", 1, 12,
+	{"mode", "none|free-flight|air-combat|endurance|intercept|close-air-support|ground-to-air|race|first-flight|landing-practice [<key>=<value>...]", 1, 12,
 		"begin a game mode, with the next step. Keys: scenery, aircraft, start, vehicle, opponent (names), opponents, wingmen, "
-		"wingman-level, opponent-level, waves, laps, minutes, seed, and 0 or 1 for missiles, stealth, heavy, bombs, escort", _cmd_mode},
+		"wingman-level, opponent-level, waves, laps, minutes, seed, runway (index in `runways`), and 0 or 1 for missiles, stealth, heavy, bombs, escort", _cmd_mode},
 	{"vehicle", "<index>|none", 1, 1, "drive a ground object with the keys in place of an aircraft",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			if (args[0] == "none") {

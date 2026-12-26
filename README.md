@@ -68,7 +68,9 @@ or what of the touch screen: full power, lift the nose, once around the runway t
 Only in this flight the aircraft keeps its height in turns by itself. In all others you have to pull the stick a little when you lean.
 
 # Keys
-"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air and race.
+"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air, race and landing practice.
+
+**Landing practice** begins where only the landing is left: 5 km before the runway that you choose, on the way down, slow, with gear and flaps out. The result says how it was, and Enter begins again. Runways that are far too short for the aircraft or have hills before them are refused, and so are ships.
 
 The menus work by mouse, by the arrow keys, Enter and Escape, or by a game controller. "Keys and joysticks" there changes all the
 keys below, and saves them for you. Until you do that, `config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and

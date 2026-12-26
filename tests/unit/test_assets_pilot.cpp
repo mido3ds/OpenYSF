@@ -24,6 +24,46 @@ static Aircraft& _take_off(World& world, const char* name) {
 	return self;
 }
 
+// Landing practice puts everybody where he only has to go on: without a hand on the stick he stays on the way down, and a computer lands from there.
+TEST_SUITE_TWICE(test_assets_landing_practice) {
+	TEST_NEEDS_ASSETS()
+
+	for (const auto* name : {"CESSNA_172R", "F-15C_EAGLE", "B747"}) {
+		World world {};
+		_init(world);
+		const auto begin = [&] {
+			mu_test(mode_start(world, {.kind = ModeKind::LANDING, .aircraft = name, .runway = 0}).empty());
+			sim_advance(world, SIM_DT);
+			mu_test(world.mode.is_running && world.mode.error.empty());
+		};
+		begin();
+		const auto runway = world.airports.runways[0];
+		const auto height_above_way = [&] {
+			const auto& self = *world.camera.aircraft;
+			const auto way = self.translation - runway.touchdown;
+			return -way.y - self.landing_gear.rest_height + glm::dot(way, runway.dir) * std::tan(runway.glide);
+		};
+		const float speed = aircraft_airspeed(*world.camera.aircraft);
+		sim_advance(world, 10);
+		const float off = height_above_way(), across = world.camera.aircraft->translation.x - runway.touchdown.x;
+		mu::log_info("'{}' {:.0f} m/s: {:.1f} m above and {:.1f} m beside the way after 10 s, at {:.0f} m/s", name, speed, off, across, aircraft_airspeed(*world.camera.aircraft));
+		mu_test(std::abs(off) < 15 && std::abs(across) < 30);
+
+		begin();
+		auto& self = *world.camera.aircraft;
+		world.airports.runways[0].name = "THIS_ONE";
+		pilot_command(self, {.task = PilotTask::LAND, .name = "THIS_ONE"});
+		int seconds = 0;
+		for (; seconds < 400 && world.mode.is_running; seconds++) {
+			sim_advance(world, 1);
+		}
+		mu::log_info("'{}' stops after {} s at {:.0f} {:.0f}, damage {}: {}", name, seconds, self.translation.x, self.translation.z, self.damage.taken, world.flight_result.reason);
+		mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && self.damage.taken == 0);
+		mu_test(std::abs(self.translation.z) < 1600 && std::abs(self.translation.x) < 15);
+		memory_reset_tmp();
+	}
+}
+
 // All kinds: small, big, slow roll, weak brakes, and ones that barely get slower on the way down.
 TEST_SUITE_TWICE(test_assets_pilot_lands) {
 	TEST_NEEDS_ASSETS()

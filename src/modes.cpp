@@ -5,6 +5,7 @@
 #include "hud_pen.h"
 #include "realism.h"
 #include "world.h"
+#include "pilot_tasks.h"
 
 // shortcut: distances and times of all modes are guessed, the manual has only the 15 minutes
 constexpr float BASE_RADIUS = 6000; // m, what is nearer is a facility of the base
@@ -16,6 +17,7 @@ constexpr struct { ModeKind kind; mu::StrView name; } NAMES[] {
 	{ModeKind::FREE_FLIGHT, "free-flight"}, {ModeKind::AIR_COMBAT, "air-combat"}, {ModeKind::ENDURANCE, "endurance"},
 	{ModeKind::INTERCEPT, "intercept"}, {ModeKind::CLOSE_AIR_SUPPORT, "close-air-support"},
 	{ModeKind::GROUND_TO_AIR, "ground-to-air"}, {ModeKind::RACE, "race"}, {ModeKind::LESSON, "first-flight"},
+	{ModeKind::LANDING, "landing-practice"},
 };
 
 mu::StrView mode_name(ModeKind kind) {
@@ -161,10 +163,10 @@ mu::Str mode_start(World& world, const ModeSettings& settings) {
 	return {};
 }
 
-// guns and missiles on the ground of his own team, else they win without the player
+// guns and missiles on the ground of his own team, else they win without the player. All of them for who practices
 static void _silence_ground(World& world) {
 	for (auto& ground_obj : world.ground_objs) {
-		if (ground_obj.id != world.mode.player && ground_obj.spawn.iff == world.mode.iff) {
+		if (ground_obj.id != world.mode.player && (ground_obj.spawn.iff == world.mode.iff || world.mode.settings.kind == ModeKind::LANDING)) {
 			for (auto& turret : ground_obj.turrets) {
 				turret.weapon.rounds = 0;
 			}
@@ -443,6 +445,66 @@ static void _refuse(World& world, const char* why) {
 	mode_end(world);
 }
 
+// The player is as slow there as the computers are, with gear and flaps out, and the engine holds that speed. Returns why he can't land there, or null.
+// shortcut: no decks, their way down is too steep for the wheels of real aircraft, see _glide_slope() of the pilots
+static const char* _begin_on_final(World& world, Aircraft& player) {
+	auto& self = world.mode;
+	player.controls.flap = {1, 1};
+	player.controls.wheel_brake = false; // or the key that shall stop it releases it
+	player.pilot.landing_speed = player.horns.landing_speed;
+	const float needed = player.rotor.exists ? 0 : pilot_landing_distance(player, pilot_flight_state(world, player));
+	const auto& runways = world.airports.runways;
+	const int index = self.settings.runway;
+	mu::Vec<Runway> choices;
+	if (Runway best; index < 0 && runway_find_nearest(world, player.translation, needed, false, best)) {
+		choices.push_back(best);
+	}
+	for (int i = 0; i < (int) runways.size(); i++) {
+		if (index < 0 || index == i) {
+			choices.push_back(runways[i]);
+		}
+	}
+
+	constexpr float DISTANCE = 5000; // m
+	constexpr float FAR_TOO_SHORT = 1.5f; // computers want that much more than what the brakes need at least
+	const char* why_not = "There is no such runway on land, take another field";
+	Runway runway;
+	glm::vec3 path, pos;
+	for (const auto& choice : choices) {
+		runway = choice;
+		path = std::cos(runway.glide) * runway.dir + glm::vec3{0, std::sin(runway.glide), 0};
+		pos = runway.touchdown - DISTANCE / std::cos(runway.glide) * path - glm::vec3{0, player.landing_gear.rest_height, 0};
+		why_not = needed > FAR_TOO_SHORT * runway.after ? "This runway is far too short for this aircraft, take another one"
+			: scenery_hides(world.scenery, pos, runway.touchdown) ? "Hills are before this runway, take another one" : nullptr;
+		if (!why_not) {
+			break;
+		}
+	}
+	if (why_not) {
+		return why_not;
+	}
+	self.base = runway.touchdown;
+
+	const float air_density = air_density_at(world.scenery.root_fld.base_elevation - pos.y);
+	const float speed = player.rotor.exists ? 0.5f * pilot_helicopter_cruise_speed(player)
+		: std::max(1.3f * aircraft_stall_speed(player, air_density), player.horns.landing_speed);
+	// over the ground it goes to the runway, so in the air the nose is a little in the wind
+	const auto wind = player.rotor.exists ? glm::vec3{} : wind_steady_at(world, pos);
+	const float from_behind = glm::dot(wind, path);
+	const auto in_the_air = path * (from_behind + std::sqrt(std::max(speed * speed - glm::length2(wind) + from_behind * from_behind, 0.0f))) - wind;
+	aircraft_set_start(player, {
+		.position = pos, .attitude = {-heading_of(in_the_air), -std::asin(clamp(in_the_air.y / speed, -1.0f, 1.0f)), 0}, .speed = speed, .iff = player.start.iff,
+	});
+	if (!player.rotor.exists) {
+		player.forces.drag = 0.5f * air_density * speed * speed * player.wing_area
+			* aircraft_calc_drag_coeff(player, aircraft_level_aoa(player, air_density), speed, air_density, runway.touchdown.y - pos.y);
+		pilot_hold_speed(player, pilot_flight_state(world, player), speed, false);
+		player.controls.spoiler = {};
+		player.start.throttle = player.engine.speed_percent = player.controls.throttle;
+	}
+	return nullptr;
+}
+
 static void _place_all(World& world) {
 	auto& self = world.mode;
 	const auto& settings = self.settings;
@@ -470,6 +532,12 @@ static void _place_all(World& world) {
 	self.enemy_iff = self.iff == 1 ? 0 : 1;
 	if (settings.kind != ModeKind::FREE_FLIGHT) {
 		_silence_ground(world);
+	}
+	if (settings.kind == ModeKind::LANDING) {
+		if (const char* why_not = _begin_on_final(world, *world.camera.aircraft)) {
+			_refuse(world, why_not);
+			return;
+		}
 	}
 
 	if (_has_base(settings.kind)) {
@@ -696,6 +764,21 @@ static void _base_update(World& world) {
 	}
 }
 
+// Until he's down and slow, he may fly around as often as he wants
+static void _practice_update(World& world, const Aircraft& player) {
+	constexpr float SLOW = 10, FAR = 15000; // m/s, m
+	const auto& landing = world.landing;
+	if (aircraft_on_ground(player) && glm::length(player.velocity - player.deck_velocity) < SLOW && landing.touches == 0) { // he has been told how it was
+		if (landing.text.empty() || landing.on_runway) { // it's empty for the autopilot
+			_finish(world, FlightOutcome::SUCCESS, "LANDED SAFELY");
+		} else {
+			_finish(world, FlightOutcome::FAILURE, "YOU MISSED THE RUNWAY");
+		}
+	} else if (glm::distance(player.translation, world.mode.base) > FAR) {
+		_finish(world, FlightOutcome::FAILURE, "YOU FLEW AWAY");
+	}
+}
+
 static void _rules_update(World& world) {
 	auto& self = world.mode;
 	const auto kind = self.settings.kind;
@@ -727,6 +810,8 @@ static void _rules_update(World& world) {
 		if (has_landed) {
 			_finish(world, FlightOutcome::SUCCESS, "LANDED SAFELY");
 		}
+	} else if (kind == ModeKind::LANDING) {
+		_practice_update(world, world.aircrafts[world_find_aircraft(world, self.player)]);
 	} else if (kind == ModeKind::AIR_COMBAT) {
 		if (mode_opponents_left(world) == 0) {
 			_finish(world, FlightOutcome::SUCCESS, "ALL ENEMIES ARE SHOT DOWN");
