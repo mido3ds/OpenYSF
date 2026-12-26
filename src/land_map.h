@@ -101,7 +101,7 @@ void land_map_cells_to_gpu(LandMap& self);
 
 // The map as pictures around the camera. Each level is a square, four times as wide as the one before with as many pixels.
 struct LandPictures {
-	// layers are levels
+	// each level has a layer, and the last one is for the next picture of any of them
 	GpuTexture colors; // color of the land, also where water is near it, and how shallow the water is
 	GpuTexture shore;  // how much of it is land, distance to the coast, and how open the sea is. See land_map.frag
 
@@ -113,10 +113,18 @@ struct LandPictures {
 		glm::vec2 center; // X,Z
 		float size;       // metres
 		int version;      // LandMap::version, 0 if it isn't made yet
+		int layer;
 	} levels[5];
+
+	// A level that the camera has left only a little is drawn again bit by bit, else that frame would take much longer than the others.
+	// Until then nobody sees it, and the level stays as it is.
+	Level next;
+	int next_level;
+	int next_step; // what to do for it in the next frame, 0 if there is none
 };
 
-// Draws what is missing around the camera, inside a frame and outside of a pass. True if there was something
+// Draws what is missing around the camera, inside a frame and outside of a pass. True if there was something.
+// Once in each frame, before anything reads the levels
 bool land_pictures_update(LandPictures& self, const LandMap& map, glm::vec2 camera, int detail);
 
 void land_pictures_free(LandPictures& self);

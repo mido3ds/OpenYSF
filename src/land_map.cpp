@@ -669,20 +669,24 @@ void land_map_free(LandMap& self) {
 
 // A level is made for a place on a grid, and not for where the camera is: it stays longer, and doesn't depend on the way there.
 constexpr float LEVEL_SIZE = 2048, LEVEL_STEPS = 8; // metres of the smallest one
+constexpr int BANDS = 8; // that a level is drawn in when there is time for it
 
 // What the file has is needed in a bigger square: on each side of the smallest level by COAST_BEND_MAX
 constexpr float BORDER = 1.4375f;
 constexpr int SAMPLES = 4; // of a pixel of what is in the file, so that coasts are smooth
 
-static void _level_draw(LandPictures& self, const LandMap& map, int layer) {
-	const auto& level = self.levels[layer];
-	const uniforms::LandMapLook look {
+static uniforms::LandMapLook _look_of(const LandMap& map, const LandPictures::Level& level) {
+	return {
 		.center = level.center, .size = level.size, .size_in_file = level.size * BORDER,
 		.cells_corner = map.corner, .cells_size = glm::vec2(map.size) * map.spacing,
 	};
+}
+
+// what the file has around a level, _level_draw() makes the level of it
+static void _file_draw(LandPictures& self, const LandMap& map, const LandPictures::Level& level) {
 	const glm::vec4 around[] {map.around.color, glm::vec4(map.around.shallow)};
 	const auto draw = [&](const GpuPass& pass, bool is_shallow) {
-		auto its_look = look;
+		auto its_look = _look_of(map, level);
 		its_look.kind = is_shallow;
 		gpu_pass_begin(pass);
 		if (map.triangles.len > 0) {
@@ -698,11 +702,14 @@ static void _level_draw(LandPictures& self, const LandMap& map, int layer) {
 		.samples = has_samples ? SAMPLES : 1, .clears_color = true, .clear_color = around[0] }, false);
 	gpu_mipmaps_make(self.file);
 	draw({ .color = self.shallow.handle, .clears_color = true, .clear_color = around[1] }, true);
+}
 
+static void _level_draw(LandPictures& self, const LandMap& map, const LandPictures::Level& level, int first_row, int rows) {
 	for (const auto* texture : {&self.colors, &self.shore}) {
-		auto its_look = look;
+		auto its_look = _look_of(map, level);
 		its_look.kind = texture == &self.shore;
-		gpu_pass_begin({ .color = texture->handle, .color_layer = layer, .clears_color = true });
+		gpu_pass_begin({ .color = texture->handle, .color_layer = level.layer });
+		gpu_viewport_set({0, first_row}, {self.pixels, rows});
 		gpu_pipeline_use({ .vertex = &shaders::PICTURE_VERT, .fragment = &shaders::LAND_MAP_FRAG, .blend = GpuBlend::NONE, .depth = GpuDepth::NONE });
 		gpu_uniforms_set(GpuStage::FRAGMENT, 0, its_look);
 		gpu_textures_use({self.file, self.shallow, map.cells_texture});
@@ -718,33 +725,66 @@ bool land_pictures_update(LandPictures& self, const LandMap& map, glm::vec2 came
 		self.pixels = pixels;
 		const glm::ivec2 size(pixels), size_in_file(pixels * BORDER);
 		for (auto* texture : {&self.colors, &self.shore}) {
-			*texture = gpu_texture_new({ .size = size, .layers = uniforms::LAND_MAP_LEVELS, .filter = GpuFilter::MIPMAPS, .repeats_x = false, .repeats_y = false, .is_target = true });
+			*texture = gpu_texture_new({ .size = size, .layers = uniforms::LAND_MAP_LEVELS + 1, .filter = GpuFilter::MIPMAPS, .repeats_x = false, .repeats_y = false, .is_target = true });
 		}
 		if (gpu_samples_supported(SAMPLES) == SAMPLES) {
 			self.file_samples = gpu_texture_new({ .size = size_in_file, .samples = SAMPLES, .is_target = true });
 		}
 		self.file = gpu_texture_new({ .size = size_in_file, .filter = GpuFilter::MIPMAPS, .repeats_x = false, .repeats_y = false, .is_target = true });
 		self.shallow = gpu_texture_new({ .size = size_in_file / 4, .repeats_x = false, .repeats_y = false, .is_target = true });
+		for (int i = 0; i < uniforms::LAND_MAP_LEVELS; i++) {
+			self.levels[i].layer = i;
+		}
+		self.next.layer = uniforms::LAND_MAP_LEVELS;
 	}
 
+	auto& next = self.next;
 	bool is_new = false;
 	float size = LEVEL_SIZE;
 	for (int i = 0; i < uniforms::LAND_MAP_LEVELS; i++, size *= 4) {
 		auto& level = self.levels[i];
 		const float step = size / LEVEL_STEPS;
 		const auto center = glm::round(camera / step) * step;
+		// one step beside it along each axis at most, there is still enough of it around the camera
+		const auto is_near = [&](const LandPictures::Level& other) { return other.version == map.version && glm::distance(other.center, center) < 1.5f * step; };
+		if (self.next_level == i && !is_near(next)) {
+			self.next_step = 0; // the camera has turned around
+		}
 		if (level.version == map.version && level.center == center) {
 			continue;
 		}
-		level = { .center = center, .size = size, .version = map.version };
-		_level_draw(self, map, i);
+		if (is_new || !is_near(level)) { // after a jump all of them at once, that frame takes long anyway
+			level = { .center = center, .size = size, .version = map.version, .layer = level.layer };
+			_file_draw(self, map, level);
+			_level_draw(self, map, level, 0, self.pixels);
+			is_new = true;
+		} else if (self.next_step == 0) {
+			next = { .center = center, .size = size, .version = map.version, .layer = next.layer };
+			self.next_level = i;
+			self.next_step = 1;
+		}
+	}
+	if (is_new) {
+		self.next_step = 0; // what the file has around it is gone
+	} else if (self.next_step == 0) {
+		return false;
+	} else if (self.next_step == 1) {
+		_file_draw(self, map, next);
+	} else if (self.next_step <= 1 + BANDS) {
+		const int rows = self.pixels / BANDS;
+		_level_draw(self, map, next, (self.next_step - 2) * rows, rows);
+	} else {
+		std::swap(self.levels[self.next_level], next);
+		self.next_step = 0;
 		is_new = true;
 	}
 	if (is_new) {
 		gpu_mipmaps_make(self.colors);
 		gpu_mipmaps_make(self.shore);
+	} else {
+		self.next_step++;
 	}
-	return is_new;
+	return true;
 }
 
 void land_pictures_free(LandPictures& self) {

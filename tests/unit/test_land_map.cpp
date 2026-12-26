@@ -261,3 +261,100 @@ TEST_SUITE(test_land_map_picture_agrees_with_the_simulation) {
 	mu_test(most < 0.05f);
 	mu_test(*std::max_element(heights.begin(), heights.end()) > 400);
 }
+
+// A level that the camera has left only a little is drawn again bit by bit. Nobody sees a part of it, and in the end it's as if it was
+// drawn at once.
+TEST_SUITE(test_land_map_picture_moves_with_the_camera) {
+	TEST_NEEDS_GPU();
+	mu_test(fixture_gpu_init());
+
+	World world {};
+	_hills_init(world);
+	auto& map = world.scenery.land_map;
+	LandPictures pictures {}, at_once {};
+	mu_defer(land_pictures_free(pictures));
+	mu_defer(land_pictures_free(at_once));
+	const auto draw = [&](LandPictures& self, glm::vec2 camera) {
+		gpu_frame_begin();
+		const bool is_new = land_pictures_update(self, map, camera, 2);
+		gpu_frame_split();
+		gpu_frame_end(nullptr, {});
+		return is_new;
+	};
+	const auto first_layer = [](const LandPictures& self) {
+		return std::pair {_read<uint32_t>(self.colors, glm::ivec2(self.pixels)), _read<uint32_t>(self.shore, glm::ivec2(self.pixels))};
+	};
+	// all levels are of this map, around the camera and in layers of their own, whether they are the nearest ones or those of before
+	const auto is_right = [&](glm::vec2 camera, float steps_away) {
+		int layers = 1 << pictures.next.layer;
+		for (const auto& level : pictures.levels) {
+			const auto away = glm::abs(camera - level.center) / (level.size / 8);
+			if (level.version != map.version || std::max(away.x, away.y) > steps_away + 0.01f) {
+				return false;
+			}
+			layers |= 1 << level.layer;
+		}
+		return layers == 0b111111;
+	};
+	int wrong = 0;
+	const auto frames_until_done = [&](glm::vec2 camera) {
+		int frames = 0;
+		while (frames < 100 && draw(pictures, camera)) {
+			wrong += !is_right(camera, 1.5f);
+			frames++;
+		}
+		return frames;
+	};
+
+	// to the east, the next levels stay where they are
+	const auto& level = pictures.levels[0];
+	mu_test(draw(pictures, {4000, -3000}) && level.center == glm::vec2(4096, -3072) && level.layer == 0);
+	const auto before = first_layer(pictures);
+	for (int i = 0; i < 5; i++) {
+		mu_test(draw(pictures, {4300, -3000}));
+		mu_test(level.center == glm::vec2(4096, -3072) && level.layer == 0);
+	}
+	mu_test(first_layer(pictures) == before);
+	mu_test(frames_until_done({4300, -3000}) > 0);
+	mu_test(level.center == glm::vec2(4352, -3072) && level.layer != 0);
+	mu_test(frames_until_done({4550, -3000}) > 0);
+	mu_test(level.center == glm::vec2(4608, -3072) && level.layer == 0);
+	draw(at_once, {4550, -3000});
+	mu_test(at_once.levels[0].center == level.center);
+	mu_test(first_layer(pictures) != before && first_layer(pictures) == first_layer(at_once));
+
+	// it turns around before the next one is ready
+	mu_test(draw(pictures, {4300, -3000}) && draw(pictures, {4300, -3000}) && draw(pictures, {4780, -3000}));
+	mu_test(frames_until_done({4780, -3000}) > 0 && is_right({4780, -3000}, 0.5f));
+
+	// a jump away from the first level, while the second one is drawn for where it goes to
+	frames_until_done({5500, -3000});
+	for (int i = 0; i < 100 && (pictures.next_level != 1 || pictures.next_step < 3); i++) {
+		draw(pictures, {5640, -3000});
+	}
+	mu_test(pictures.next_level == 1 && pictures.next_step == 3);
+	mu_test(draw(pictures, {6200, -3000}) && is_right({6200, -3000}, 0.5f));
+	mu_test(!draw(pictures, {6200, -3000}));
+
+	// after a jump, and in another scenery, all is there at once
+	mu_test(draw(pictures, {6400, -3000}) && draw(pictures, {6400, -3000}));
+	mu_test(draw(pictures, {-20000, 9000}) && is_right({-20000, 9000}, 0.5f));
+	mu_test(!draw(pictures, {-20000, 9000}));
+	mu_test(draw(pictures, {-20200, 9000}) && draw(pictures, {-20200, 9000}));
+	map.version++;
+	mu_test(draw(pictures, {-20200, 9000}) && is_right({-20200, 9000}, 0.5f));
+	mu_test(!draw(pictures, {-20200, 9000}));
+
+	// curves at any speed
+	glm::vec2 camera(-20200, 9000);
+	for (const float metres : {5, 25, 120, 700}) {
+		for (int i = 0; i < 60; i++) {
+			camera += metres * glm::vec2(std::cos(i * 0.1f), std::sin(i * 0.1f));
+			draw(pictures, camera);
+			wrong += !is_right(camera, 1.5f);
+		}
+	}
+	mu_test(wrong == 0);
+	frames_until_done(camera);
+	mu_test(is_right(camera, 0.5f));
+}

@@ -403,7 +403,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `growth_at()` of `src/shaders/nature.h` is the only place that knows where forests and fields are, C++ and GLSL both compile it.
   What has to be open around airports, runways and starts is made by `_open_land_add()` of `src/land_map.cpp`, with bent edges, so no forest ends in a straight line.
 - **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
-  flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example
+  flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. One that the camera has left by
+  a step of its grid is drawn again over some frames, to a layer that nobody sees, and then both change places (`LandPictures::next`). So ask `Level::layer` for its layer, and a picture right after a move may still
+  have the square of before. After a jump or in another scenery all of them are drawn at once. All else, for example
   grass that lies on a runway, is still a picture on top, unless it's so big that it's rather the land around it (`built_max` in `land_map_make()`). A color is water by `is_water()` of `terrain.h`.
 - **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. A ground object that is
   a big green shape (`GroundObj::is_hill`) is drawn as land, and one that is a tree gets the color of our trees. `Face::is_glass` is guessed

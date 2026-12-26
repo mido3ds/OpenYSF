@@ -331,7 +331,7 @@ static void _frame_uniforms_set(World& world) {
 	}
 	for (int i = 0; i < uniforms::LAND_MAP_LEVELS; i++) {
 		const auto& level = world.canvas.land.map.levels[i];
-		frame.land_map[i] = {world.camera.position.x - level.center.x, world.camera.position.z - level.center.y, level.size, 0};
+		frame.land_map[i] = {world.camera.position.x - level.center.x, world.camera.position.z - level.center.y, level.size, (float) level.layer};
 	}
 	const auto& spots = world.canvas.list_spots;
 	const int count = std::min((int) spots.size(), uniforms::SPOTS_MAX);

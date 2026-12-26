@@ -77,9 +77,9 @@ vec2 growth_of(float baked) { // see land_map.frag
 }
 
 MapPoint map_level_at(int level, vec2 uv, float texel) {
-	float size = frame.land_map[level].z, pixels = float(textureSize(map_shore, 0).x);
+	float size = frame.land_map[level].z, layer = frame.land_map[level].w, pixels = float(textureSize(map_shore, 0).x);
 	float lod = log2(max(texel * pixels / size, 1.0));
-	vec4 color = textureLod(map_colors, vec3(uv, level), lod), shore = textureLod(map_shore, vec3(uv, level), max(lod - 1.0, 0.0));
+	vec4 color = textureLod(map_colors, vec3(uv, layer), lod), shore = textureLod(map_shore, vec3(uv, layer), max(lod - 1.0, 0.0));
 	float metres = shore.g * 2.0 - 1.0, sharp = clamp(0.5 * texel * pixels / size, 0.08, 0.5);
 	return MapPoint(color.rgb, color.a, smoothstep(0.5 - sharp, 0.5 + sharp, shore.r), sign(metres) * metres * metres * 256.0, shore.b, growth_of(shore.a));
 }
