@@ -933,7 +933,7 @@ canvas_rendering_begin
   land_pictures_update          squares of the land map that the camera has come to
   _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
   _cockpit_shadow_draw          same for the cockpit alone, when one sees it
-  _corners_depth_draw           depth of all but the cockpit, to a small picture, and corner_pictures_draw what is dark by that. Not at Detail Low
+  _corners_depth_draw           depth of all but the cockpit, to a small picture, and corner_pictures_draw what is dark by that. Only at Detail High
   cloud_pictures_draw           clouds and their distances, to small pictures of their own
   begin a pass to Canvas::target, which has several samples of each pixel, and clear it
                                 what hides much comes first

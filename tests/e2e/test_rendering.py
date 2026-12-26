@@ -287,7 +287,7 @@ class Rendering(unittest.TestCase):
         self.add_ground_object("WALL", srf([quad((200, 200, 200), half=3)]))
         changed = {}
         for name, altitude, distance in (("standing", 3, 25), ("hanging", 11, 15)):
-            for detail in (0, 2):
+            for detail in (1, 2):
                 game = self.game()
                 for path, value in (("settings.detail", detail), ("settings.shadows", 0), ("settings.antialiasing", 1)):
                     game.set(path, value)

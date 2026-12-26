@@ -316,8 +316,9 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 
 ///////////////////////////// helpers /////////////////////////////
 
+// what one sees least of all that takes time, so only at Detail High
 static bool _has_corners(const World& world) {
-	return world.settings.rendering.detail > 0 && world.settings.rendering.lighting;
+	return world.settings.rendering.detail > 1 && world.settings.rendering.lighting;
 }
 
 // for all that is drawn from now on, it stays until another view begins

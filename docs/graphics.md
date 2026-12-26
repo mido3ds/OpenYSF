@@ -157,8 +157,8 @@ half a millisecond at 1920x1080 at the others.
 
 ## Corners
 
-Less light of the sky comes to the ground below a parked aircraft, to the foot of a wall, below wings and between fins (ambient occlusion). That is off at Detail Low,
-and takes 0.2 to 0.9 milliseconds at 1920x1080 at the others.
+Less light of the sky comes to the ground below a parked aircraft, to the foot of a wall, below wings and between fins (ambient occlusion). That is only at Detail High,
+because it takes 0.2 to 0.9 milliseconds at 1920x1080 and one sees less of it than of anything else here.
 
 - `canvas.cpp` draws the depth of all that isn't transparent once more, to a picture half as wide and high. The depth of the big picture has several samples for each pixel, and neither
   SDL_GPU nor WebGL lets a shader read that.
