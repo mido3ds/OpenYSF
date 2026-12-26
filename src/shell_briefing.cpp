@@ -11,13 +11,24 @@
 
 constexpr int PICTURE_SIZE = 512; // pixels. What is bigger gets smaller, the biggest one of YSFLIGHT has 402
 
+// Files come from others, and one of some bytes can claim to have gigabytes of pixels. Also true if it's no picture at all.
+static bool _is_too_big(const mu::Vec<uint8_t>& png) {
+	constexpr uint32_t SIDE_MAX = 4096;
+	uint32_t size[2]; // at the beginning of each .png file
+	if (png.size() < 16 + sizeof(size)) {
+		return true;
+	}
+	memcpy(size, png.data() + 16, sizeof(size));
+	return std::max(SDL_Swap32BE(size[0]), SDL_Swap32BE(size[1])) > SIDE_MAX;
+}
+
 // Returns how much of ShellBriefing::texture it takes, 0..1, or nothing if it can't be read.
 static glm::vec2 _picture_load(ShellBriefing& self) {
 	const auto png = base64_decode(self.data.picture, mu::memory::tmp());
-	auto* loaded = png.empty() ? nullptr : SDL_LoadPNG_IO(SDL_IOFromConstMem(png.data(), png.size()), true);
+	auto* loaded = _is_too_big(png) ? nullptr : SDL_LoadPNG_IO(SDL_IOFromConstMem(png.data(), png.size()), true);
 	mu_defer(SDL_DestroySurface(loaded)); // also if it's null
 	if (loaded == nullptr) {
-		mu::log_warning("the picture of '{}' can't be read: {}", self.data.title, SDL_GetError());
+		mu::log_warning("the picture of '{}' is too big or can't be read: {}", self.data.title, SDL_GetError());
 		return {};
 	}
 	ui_picture_make(self.texture, PICTURE_SIZE, PICTURE_SIZE);

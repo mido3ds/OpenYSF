@@ -694,6 +694,8 @@ TEST_SUITE(test_shell_briefing_scrolls) {
 	}
 	_open_mission(test, mu::Str(MINE) + "MSSNGOAL BASE64PNG 0 AAAA\n"); // that is no picture
 	mu_test(world.shell.briefing.picture_is_loaded && world.shell.briefing.picture_part.x == 0);
+	_open_mission(test, mu::Str(MINE) + "MSSNGOAL BASE64PNG 0 iVBORw0KGgoAAAANSUhEUgAAE4gAAAABCAAAAAAXehtUAAAAHElEQVR42u3BMQEAAADCoPVPbQo/oAAAAACAuwETiQABoJhm3QAAAABJRU5ErkJggg==\n"); // a good one, 5000 pixels wide
+	mu_test(world.shell.briefing.picture_is_loaded && world.shell.briefing.picture_part.x == 0);
 	test.act("Fly");
 	mu_test(test.screen() == ShellScreen::NONE);
 }
