@@ -115,15 +115,21 @@ static Edge _straight_edge(const Triangle& self, int edge) {
 	return { .from = self.corners[(edge + self.turned[edge]) % 3].position, .to = self.corners[(edge + !self.turned[edge]) % 3].position };
 }
 
-static Edge _edge_between(const Between& self, int edge_of_a, const Key& from, const Key& to, float tolerance) {
+static Edge _edge_between(const Between& self, int edge_of_a, int edge_of_b, const Key& from, const Key& to, float tolerance) {
 	auto out = _straight_edge(self.a, edge_of_a);
-	if (!self.a.stays_flat && !self.b.stays_flat) {
-		const auto way = out.to - out.from;
+	const auto way = out.to - out.from;
+	const auto width = [&](const Triangle& triangle, int edge) { return glm::length(glm::cross(way, triangle.corners[(edge + 2) % 3].position - out.from)) / glm::length(way); };
+	// How long the line is for the narrower one of its triangles. A narrow strip along the front of a wing has normals that are only nearly the same,
+	// and would move farther than it's wide. A rim is narrow too, but turns much more.
+	// shortcut: these numbers suit the files, a rim of more than 40 corners would stay as it is
+	constexpr float SLENDER = 12, SLENDER_MAX = 30, TURN_OF_RIM = 0.15f; // sine of 9 degrees
+	const float slender = glm::length(way) / std::min(width(self.a, edge_of_a), width(self.b, edge_of_b));
+	if (!self.a.stays_flat && !self.b.stays_flat && slender < SLENDER_MAX) {
 		const auto off_from = (self.way_at(from, way) - way) / 3.0f, off_to = (way - self.way_at(to, way)) / 3.0f;
 		// An arc is as steep at both ends. Where one is steeper only that much of it is, and a wave is none: long flat sides would swell just
 		// because something else begins there.
-		if (glm::dot(off_from, off_to) > 0) {
-			const float steep_from = glm::length(off_from), steep_to = glm::length(off_to), steep = std::min(steep_from, steep_to);
+		const float steep_from = glm::length(off_from), steep_to = glm::length(off_to), steep = std::min(steep_from, steep_to);
+		if (glm::dot(off_from, off_to) > 0 && (slender < SLENDER || 3 * steep > TURN_OF_RIM * glm::length(way))) {
 			out.bend(off_from * (steep / steep_from), off_to * (steep / steep_to), tolerance);
 		}
 	}
@@ -286,7 +292,7 @@ mu::Vec<mu::Vec<MeshVertex>> meshes_round(mu::Vec<Mesh>& meshes) {
 		for (end = i + 1; end < sides.size() && sides[end].from == sides[i].from && sides[end].to == sides[i].to; end++) {}
 		const auto &a = sides[i], &b = sides[end - 1];
 		if (end - i == 2 && triangles[a.triangle].mesh == triangles[b.triangle].mesh) {
-			edges.push_back(_edge_between({ triangles, corners, triangles[a.triangle], triangles[b.triangle] }, a.edge, a.from, a.to, tolerance));
+			edges.push_back(_edge_between({ triangles, corners, triangles[a.triangle], triangles[b.triangle] }, a.edge, b.edge, a.from, a.to, tolerance));
 			beside.push_back({ a.triangle, b.triangle });
 			triangles[a.triangle].edges[a.edge] = triangles[b.triangle].edges[b.edge] = edges.size() - 1;
 			continue;

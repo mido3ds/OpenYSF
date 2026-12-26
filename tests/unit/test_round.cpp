@@ -137,6 +137,26 @@ TEST_SUITE(test_round_leaves_the_rest) {
 	}
 }
 
+// A ridge of 14 m whose ends go down by 6 degrees. How far does it rise in the middle if its sides are that wide?
+static float _ridge_rises(float width) {
+	const auto text = mu::str_format("SURF\nV 0 0.01 0 R\nV 14 0.01 0 R\nV 0 0 {0} R\nV 14 0 {0} R\nV 0 0 -{0} R\nV 14 0 -{0} R\nV 24 -1 9 R\nV 24 -1 -9 R\nV -10 -1 9 R\nV -10 -1 -9 R\n"
+		"F\nC 9 9 9\nN 0 0 0 0 1 0\nV 0 1 3 2\nE\nF\nC 9 9 9\nN 0 0 0 0 1 0\nV 0 1 5 4\nE\n"
+		"F\nC 9 9 9\nN 0 0 0 0.1 1 0\nV 1 6 7\nE\nF\nC 9 9 9\nN 0 0 0 -0.1 1 0\nV 0 8 9\nE\nE\n", width);
+	auto parser = parser_from_str(text);
+	mu::Vec<Mesh> meshes {_mesh_from_srf_str(parser, "ridge")};
+	const auto round = meshes_round(meshes)[0];
+	float out = 0;
+	for (const auto& vertex : round) {
+		out = std::max(out, -vertex.position.y - 0.01f);
+	}
+	return out;
+}
+
+TEST_SUITE(test_round_narrow_strips) {
+	mu_test(_ridge_rises(3) > 0.05f);
+	mu_test(_ridge_rises(0.2f) < 0.001f); // the front of a fin
+}
+
 TEST_SUITE(test_round_markings) {
 	// a star on one of the faces, a little above it, and one in the middle of it that is a part of the same surface
 	const float middle = std::cos(RADIANS_MAX / 16), up = std::sin(RADIANS_MAX / 16);

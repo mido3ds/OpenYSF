@@ -120,7 +120,7 @@ the seam between two colors. A model that never uses `R` gets soft edges where i
 Where that light says that faces are one round surface the shape of an aircraft gets round too (`src/round.h`), from Detail Medium on and only near the camera. Each line between two such
 faces becomes a curve that begins along the surface at both ends, and the faces between the curves get more triangles, after the PN triangles of Vlachos and others (2001). Both sides
 of a line take the same curve, so there are no cracks. A line stays straight if a face beside it has hard edges, shines, is transparent, or carries a marking or a corner of something else, if
-its ends don't bend to the same side, or if the other side belongs to another mesh. So the F-117A looks as before, and wings keep their edges. 87 of the 88 types have something that gets
+its ends don't bend to the same side, if the other side belongs to another mesh, or if it runs along a narrow strip like the front of a fin. So the F-117A looks as before, and wings keep their edges. 87 of the 88 types have something that gets
 rounder, most of all canopies, noses, cowls and the radar of the E-2C. Wheels and engine discs that the file lights as flat keep their corners, and so do cockpits, weapons and all that isn't an aircraft.
 
 ## Steps

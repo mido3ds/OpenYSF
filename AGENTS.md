@@ -1121,7 +1121,7 @@ src/gpu.h:
   `warning.wav` sound, that `notice.wav` is for messages, and how loud everything is are guessed.
 - Which part a hit breaks, how much is left of it, and which landing is called soft or hard is guessed. Nothing repairs a part but a new aircraft. The holes that one sees are always at the same place
   for each part, on the same side, and not where the hit was. The shadow has no holes, and ground objects have none either.
-- Only aircraft get rounder, not their cockpits and weapons, and nothing on the ground. Straight lines of paint on a round nose may get a little wavy (two F-15DJ). To make one round takes up to 18 ms (CONCORDE), once, when it comes near.
+- Only aircraft get rounder, not their cockpits and weapons, and nothing on the ground. Straight lines on something round may get a little wavy (paint of two F-15DJ, above the windows of the B747, the frame of the HAWK), and the canopy of the SU-22 has a small dent. To make one round takes up to 18 ms (CONCORDE), once, when it comes near.
 - How far gunners miss (`_sway()` in `src/gunners.cpp`), and that the vehicle of ground-to-air takes three times its `STRENGTH`, are guessed.
 - Ranges, damage, turning and drag of weapons are guessed for a game that is fun. Smoke oil never runs out. Houses, trees and
   clouds hide nobody from a missile, only the ground does.
