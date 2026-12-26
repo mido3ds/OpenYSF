@@ -129,7 +129,19 @@ half a millisecond at 1920x1080 at the others.
 - What shines says so in the alpha channel of the picture, which nobody else needs. A threshold would take white clouds, snow and walls in the sun for lamps,
   because the colors of the picture are those for the eye already.
 - `src/glow.cpp` makes a smaller picture of only that, spreads it, and adds it before the HUD is drawn, which stays sharp.
-- By day it's half as strong as by night. How strong and how wide it is, is guessed.
+- By day it's less than half as strong as by night. How strong and how wide it is, is guessed.
+
+## Corners
+
+Less light of the sky comes to the ground below a parked aircraft, to the foot of a wall, below wings and between fins (ambient occlusion). That is off at Detail Low,
+and takes 0.2 to 0.9 milliseconds at 1920x1080 at the others.
+
+- `canvas.cpp` draws the depth of all that isn't transparent once more, to a picture half as wide and high. The depth of the big picture has several samples for each pixel, and neither
+  SDL_GPU nor WebGL lets a shader read that.
+- `corners.frag` looks at 11 places around each pixel, up to 3 to 12 m away. Only what is that near counts, so nothing has a dark edge in front of the sky or the land behind it.
+- The shaders take it off the light of the sky alone, before the air and the clouds are put in front. So it's strongest in the shade and below clouds, and doesn't show in fog.
+- What isn't in that picture, like glass, leaves and the inside of a cockpit, keeps all of its light.
+- It only knows what is in the picture: an aircraft hides less of the ground when one sees it from right above. How dark corners get is guessed.
 
 ## Steps
 

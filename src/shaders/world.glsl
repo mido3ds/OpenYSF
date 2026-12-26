@@ -31,7 +31,8 @@ layout(set = 2, binding = 1) uniform sampler2DShadow shadow_texture;
 layout(set = 2, binding = 2) uniform sampler2D clouds_light; // see clouds.frag
 layout(set = 2, binding = 3) uniform sampler2D clouds_distance;
 layout(set = 2, binding = 4) uniform sampler2D clouds_shadow; // see clouds_shadow.frag
-#define TEXTURE(number) layout(set = 2, binding = number + 5) uniform
+layout(set = 2, binding = 5) uniform sampler2D corners; // see corners.h
+#define TEXTURE(number) layout(set = 2, binding = number + 6) uniform
 
 // Colors up to 0.76 stay, brighter ones come nearer and nearer to white. By the "PBR Neutral" tone mapper of Khronos
 vec3 shown(vec3 light) {
@@ -194,10 +195,28 @@ vec3 sunlight_at(vec3 place) {
 	return mix(frame.sunlight_ground, frame.sunlight, height_part(place));
 }
 
+// how much of the sky is open in a corner. 1 for what isn't in that picture, like glass, leaves and the cockpit
+float open_in_corner(vec3 place, vec3 normal) {
+	float far = -dot(place, frame.view_inverse[2].xyz);
+	if (frame.corners_view.z == 0.0 || far > CORNERS_END) {
+		return 1.0;
+	}
+	vec2 at = (gl_FragCoord.xy - frame.corners_view.xy) * 0.5 - 0.5, part = fract(at);
+	// the mean of four pixels, but only of those that are on the same surface. A slanted one is farther away in the next pixel
+	float same = 0.02 + 3.0 * frame.corners_view.w * length(place) / max(abs(dot(place, normal)), 0.001);
+	vec2 sum = vec2(0.01);
+	for (int i = 0; i < 4; i++) {
+		ivec2 next = ivec2(i & 1, i >> 1);
+		vec2 known = texelFetch(corners, max(ivec2(floor(at)) + next, ivec2(0)), 0).rg, weight = mix(1.0 - part, part, vec2(next));
+		sum += vec2(known.r, 1.0) * weight.x * weight.y * max(1.0 - abs(known.g * far - 1.0) / same, 0.0);
+	}
+	return mix(sum.x / sum.y, 1.0, smoothstep(0.5 * CORNERS_END, CORNERS_END, far));
+}
+
 // all that shines on a surface, sun: of sun_on()
 vec3 light_with(vec3 place, vec3 normal, float sun) {
 	vec3 ambient = mix(ambient_at(place), frame.ambient_below, 0.5 + 0.5 * normal.y);
-	return ambient + sunlight_at(place) * sun + spot_light(place);
+	return ambient * open_in_corner(place, normal) + sunlight_at(place) * sun + spot_light(place);
 }
 
 vec3 light_on(vec3 place, vec3 normal, bool has_shadows) {

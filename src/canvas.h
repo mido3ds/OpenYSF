@@ -12,6 +12,7 @@
 #include <mu/utils.h>
 
 #include "clouds.h"
+#include "corners.h"
 #include "glow.h"
 #include "gpu.h"
 #include "land_map.h"
@@ -322,6 +323,7 @@ struct Canvas {
 
 	CloudPictures clouds;
 	GlowPictures glow;
+	CornerPictures corners;
 
 	mu::Vec<canvas::Spot> list_spots; // only the first uniforms::SPOTS_MAX shine
 

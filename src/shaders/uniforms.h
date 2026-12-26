@@ -48,6 +48,7 @@ struct Frame {
 	mat4 shadows[SHADOWS_MAX]; // from a place to -1..1 in x and y, and to its depth in z
 	vec4 shadows_texel;       // metres that a texel of each is wide
 	vec4 land_map[LAND_MAP_LEVELS]; // where the camera is from the middle of each level (x, z), how wide it is, in metres, and its layer in the pictures
+	vec4 corners_view;        // the view in the pictures of corners.h: its first pixel in the picture, 1 if there are some, and how wide a pixel of them is at 1 m
 };
 
 struct Placement {
@@ -177,6 +178,16 @@ struct SkyTables {
 const float FACADE_CELL = 3.0f, FACADE_STOREY = 3.2f; // metres, how wide and how high a cell is
 const float FACADE_ROWS = 256.0f; // uv.y is the kind times that, and the storey, of which the lowest one is 1
 const int FACADE_WINDOWS = 1, FACADE_OFFICES = 2, FACADE_GLASS = 3, FACADE_HALL = 4, FACADE_ENTRANCE = 5, FACADE_GATE = 6;
+
+const float CORNERS_END = 1000.0f; // metres, farther away nobody sees that they are darker
+
+// see corners.h
+struct CornerLook {
+	vec2 first; // ray to the middle of the upper left pixel, in the axes of the view, where z is -1
+	vec2 step;  // from one pixel to the next
+	vec2 size;  // pixels of the view
+	vec2 _unused0;
+};
 
 const int GLOW_LEVELS = 4; // smaller versions of what shines, each half as big
 const float WINDOW_GLOW = 0.12f; // of a lamp, windows are big and many

@@ -109,6 +109,7 @@ is copied from an original file. The simulation doesn't depend on them. The rule
 | `src/nature.{h,cpp}`, `src/shaders/nature.h` | Where trees, fields and villages are, who touches them, and clearings, for the simulation and the picture |
 | `src/nature_render.cpp`, `src/shaders/trees*`, `houses*`, `leaves_texture.frag` | Their shapes, and which of them are drawn |
 | `src/facade.{h,cpp}`, `src/shaders/facade.glsl` | Windows, doors and gates on the walls of buildings, only for the picture |
+| `src/corners.{h,cpp}`, `src/shaders/corners*` | How much less light of the sky comes to corners, below wings and to the foot of walls |
 | `src/glow.{h,cpp}`, `src/shaders/glow_*`, `sprites_glow.frag` | Light around what shines |
 | `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
 | `src/sprites.cpp` | Pictures of smoke and fire (`SPRITE_*`), of `misc/particle_tile.png` or made up |
@@ -445,6 +446,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Windows**: `facade_is_building()` decides by the shape and the `.dat` which ground objects get some, never by the name. `Mesh::facade` is what `canvas_add_mesh()` draws in place of `Mesh::gpu_buf` unless
   Detail is Low: the same faces, and rectangles whose `MeshVertex::uv` counts cells (`FACADE_*` in `uniforms.h`). All other models leave `uv` at 0. The coarse model of a building has no windows and is drawn only at Low.
+- **Corners**: `open_in_corner()` of `world.glsl` takes them off the light of the sky for all that asks `light_with()` or `light_on()`. Whatever is drawn without being transparent has to be in `_corners_depth_draw()` too, or it's in front of
+  places that seem to be behind nothing, and keeps all of its light itself.
 - **Glow**: the alpha of the picture is 1 minus how much a pixel shines, so a shader that draws something solid writes 1. What shines writes less (`Facade`, `houses.frag`, the sun, `MeshLook::is_flame`), or is
   drawn a second time by `GpuBlend::GLOW` if it's transparent. `canvas_render_glow()` comes after both views, whatever must stay sharp is drawn after that.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
@@ -921,6 +924,7 @@ canvas_rendering_begin
   terrain_textures_make         once, and new pages of the windows of big terrains
   land_pictures_update          squares of the land map that the camera has come to
   _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
+  _corners_depth_draw           depth of all but the cockpit, to a small picture, and corner_pictures_draw what is dark by that. Not at Detail Low
   cloud_pictures_draw           clouds and their distances, to small pictures of their own
   begin a pass to Canvas::target, which has several samples of each pixel, and clear it
                                 what hides much comes first

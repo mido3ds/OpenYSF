@@ -314,6 +314,10 @@ canvas::Atmosphere canvas_atmosphere(const World& world) {
 
 ///////////////////////////// helpers /////////////////////////////
 
+static bool _has_corners(const World& world) {
+	return world.settings.rendering.detail > 0 && world.settings.rendering.lighting;
+}
+
 // for all that is drawn from now on, it stays until another view begins
 static void _frame_uniforms_set(World& world) {
 	const auto& atmosphere = world.canvas.atmosphere;
@@ -356,6 +360,10 @@ static void _frame_uniforms_set(World& world) {
 		const auto part = glm::vec2(cloud_pictures_view_size(target.view_size, world.settings.rendering.detail)) / glm::vec2(world.canvas.clouds.size);
 		frame.clouds_view = {target.view_corner, part / glm::vec2(target.view_size)};
 	}
+	if (_has_corners(world)) {
+		const auto& target = world.canvas.target;
+		frame.corners_view = {target.view_corner, 1, 2 * frame.view_scale.y / corner_pictures_view_size(target.view_size).y};
+	}
 	for (int i = 0; i < shadows.count; i++) {
 		frame.shadows[i] = shadows.cascades[i].from_place;
 		frame.shadows_texel[i] = shadows.cascades[i].texel;
@@ -383,11 +391,11 @@ static GpuTexture _or_white(const World& world, const GpuTexture& texture) {
 	return texture.handle ? texture : world.canvas.white_texture;
 }
 
-// for shaders with world.glsl, which has five textures itself
+// for shaders with world.glsl, which has six textures itself
 static void _textures_use(World& world, GpuTexture a = {}) {
 	const auto& canvas = world.canvas;
 	const auto& clouds = canvas.clouds;
-	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow),
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow), _or_white(world, canvas.corners.smooth),
 		_or_white(world, a)});
 }
 
@@ -395,7 +403,7 @@ static void _textures_use(World& world, GpuTexture a = {}) {
 static void _land_textures_use(World& world, GpuTexture a = {}, GpuTexture b = {}, GpuTexture c = {}, GpuTexture d = {}) {
 	const auto& canvas = world.canvas;
 	const auto& clouds = canvas.clouds;
-	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow),
+	gpu_textures_use({canvas.sky.view, canvas.shadows.texture, _or_white(world, clouds.light), _or_white(world, clouds.distance), _or_white(world, clouds.shadow), _or_white(world, canvas.corners.smooth),
 		canvas.land.colors, canvas.land.bumps, canvas.land.map.colors, canvas.land.map.shore,
 		_or_white(world, a), _or_white(world, b), _or_white(world, c), _or_white(world, d)});
 }
@@ -756,6 +764,43 @@ static void _shadows_draw(World& world) {
 	gpu_pass_end();
 }
 
+// Draws the depth of all that isn't transparent to a small picture, see corners.h. Flat ground has none, and the cockpit would only hide what is behind it
+static void _corners_depth_draw(World& world) {
+	const auto& canvas = world.canvas;
+	const auto& to_clip = world.mats.projection_rotation;
+	gpu_pass_begin({ .depth = canvas.corners.depth.handle, .keeps_depth = true, .clears_depth = true });
+	gpu_viewport_set({0, 0}, corner_pictures_view_size(canvas.target.view_size));
+	gpu_pipeline_use({ .vertex = &shaders::SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG });
+	for (const auto* list : {&canvas.meshes.list_land, &canvas.meshes.list_scenery, &canvas.meshes.list_regular}) {
+		for (const auto& mesh : *list) {
+			if (mesh.buf_len > 0) {
+				gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::Placement { to_clip * mesh.model });
+				gpu_draw(mesh.buf, 0, mesh.buf_len);
+			}
+		}
+	}
+	gpu_pipeline_use({ .vertex = &shaders::TERRAIN_SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG });
+	_terrains_draw(world, -1, [&](const canvas::Terrain& terrain, bool is_near) {
+		gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::Placement { to_clip * terrain.model });
+		gpu_uniforms_set(GpuStage::VERTEX, 1, terrain_look(*terrain.mesh, is_near));
+	});
+	const auto use_look = [&](const glm::vec3& place) {
+		gpu_uniforms_set(GpuStage::VERTEX, 0, uniforms::NatureLook {
+			.place = place, .right = glm::vec3(world.mats.view_inverse[0]), .end = canvas.nature.trees_end, .up = glm::vec3(world.mats.view_inverse[1]), .to_clip = to_clip,
+		});
+	};
+	if (!canvas.nature.list_houses.empty()) {
+		gpu_pipeline_use({ .vertex = &shaders::HOUSES_SHADOWS_VERT, .fragment = &shaders::SHADOWS_FRAG });
+		_houses_draw(world, -1, use_look);
+	}
+	if (!canvas.nature.list_trees.empty()) {
+		gpu_pipeline_use({ .vertex = &shaders::TREES_SHADOWS_VERT, .fragment = &shaders::TREES_SHADOWS_FRAG });
+		gpu_textures_use({canvas.nature.leaves});
+		_trees_draw(world, -1, use_look);
+	}
+	gpu_pass_end();
+}
+
 static bool _has_glow(const World& world) {
 	return world.settings.rendering.detail > 0;
 }
@@ -787,7 +832,14 @@ static void _view_begin(World& world, bool is_first) {
 		canvas.sky.altitude = NAN; // make it again for the next one
 	}
 	_shadows_draw(world);
+	if (_has_corners(world)) {
+		corner_pictures_update(canvas.corners, canvas.target.size);
+		_corners_depth_draw(world);
+	}
 	_frame_uniforms_set(world);
+	if (_has_corners(world)) {
+		corner_pictures_draw(canvas.corners, canvas.target.view_size, world.projection.center, {1 / world.mats.projection[0][0], 1 / world.mats.projection[1][1]});
+	}
 	if (atmosphere.clouds_count > 0) {
 		cloud_pictures_draw(canvas.clouds, canvas.target.view_size, world.settings.rendering.detail, canvas.sky.view, canvas.shadows.texture, canvas.white_texture);
 	}
@@ -836,6 +888,7 @@ namespace sys {
 		land_pictures_free(self.land.map);
 		cloud_pictures_free(self.clouds);
 		glow_pictures_free(self.glow);
+		corner_pictures_free(self.corners);
 		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.land.colors, &self.land.bumps, &self.nature.leaves, &self.text.texture, &self.sprites.texture}) {
 			gpu_texture_free(*texture);
 		}
@@ -905,7 +958,7 @@ namespace sys {
 		if (!_has_glow(world)) {
 			return;
 		}
-		constexpr float STRENGTH_DAY = 0.5f, STRENGTH_NIGHT = 1; // the eye gets used to light
+		constexpr float STRENGTH_DAY = 0.4f, STRENGTH_NIGHT = 1; // the eye gets used to light
 		const float night = glm::smoothstep(-0.06f, 0.06f, world.canvas.atmosphere.sun_dir.y); // as in facade.glsl
 		gpu_pass_end();
 		glow_pictures_draw(world.canvas.glow, world.canvas.target.picture, world.canvas.target.size, glm::mix(STRENGTH_DAY, STRENGTH_NIGHT, night));

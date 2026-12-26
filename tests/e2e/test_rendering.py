@@ -253,6 +253,33 @@ class Rendering(unittest.TestCase):
                 else:
                     self.assertAlmostEqual(found, 0, delta=0.01)
 
+    def test_corners_are_darker(self):
+        """at Detail High the ground at the foot of a wall gets less light of the sky, but nothing behind what hangs in the air does"""
+        self.add_ground_object("WALL", srf([quad((200, 200, 200), half=3)]))
+        changed = {}
+        for name, altitude, distance in (("standing", 3, 25), ("hanging", 11, 15)):
+            for detail in (0, 2):
+                game = self.game()
+                for path, value in (("settings.detail", detail), ("settings.shadows", 0), ("settings.antialiasing", 1)):
+                    game.set(path, value)
+                self.eye_at(game, 12)
+                game.set("aircraft.0.attitude", 0, -20, 0)
+                game.step()
+                without = self.pixels(game)
+                game.command("spawn-ground", "WALL", 0, -altitude, distance)
+                game.step()
+                pixels = self.pixels(game)
+                rows = [brightness(pixels[i + 70:i + 90]) / brightness(without[i + 70:i + 90]) for i in range(0, WIDTH * HEIGHT, WIDTH)]
+                foot = max(i for i, row in enumerate(rows) if row > 1.2) + 1
+                changed[name, detail] = max(rows[foot:foot + 3]), min(rows[foot:foot + 3]), min(rows[foot + 20:])
+        for (name, detail), (most, least, far) in changed.items():
+            if name == "standing" and detail == 2:
+                self.assertLess(most, 0.95, changed)
+                self.assertGreater(least, 0.7, changed)
+            else:
+                self.assertAlmostEqual(least, 1, delta=0.005, msg=changed)
+            self.assertAlmostEqual(far, 1, delta=0.005, msg=changed)
+
     def test_the_sun_glows(self):
         game = self.look_at(environment__hour=12)
         game.set("aircraft.0.attitude", 180, 60, 0)

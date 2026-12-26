@@ -87,7 +87,7 @@ void cloud_pictures_draw(const CloudPictures& self, glm::ivec2 view_size, int de
 		.step_min = glm::mix(12.0f, 4.0f, quality),
 		.step_part = glm::mix(0.01f, 0.003f, quality),
 	});
-	gpu_textures_use({sky, shadows, white, white, white, self.map, self.billows});
+	gpu_textures_use({sky, shadows, white, white, white, white, self.map, self.billows});
 	gpu_draw_nothing(3);
 	gpu_pass_end();
 
