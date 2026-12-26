@@ -389,10 +389,11 @@ void terrain_prepare_render(World& world, const Field& field, TerrMesh& self, co
 				quads /= 2;
 			}
 			out.chunks.push_back(canvas::Terrain::Chunk {
-				.cell = {x, z}, .quads = (float) quads, .skirt = longest / quads * 0.5f, .is_visible = is_visible, .cascades = cascades,
+				.cell = {x, z}, .distance = distance, .quads = (float) quads, .skirt = longest / quads * 0.5f, .is_visible = is_visible, .cascades = cascades,
 			});
 		}
 	}
+	std::stable_sort(out.chunks.begin(), out.chunks.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; }); // it hides the others
 	if (!out.chunks.empty()) {
 		world.canvas.list_terrains.push_back(std::move(out));
 	}

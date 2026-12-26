@@ -153,13 +153,15 @@ static void _view_prepare(World& world) {
 	sys::effects_prepare_render(world);
 }
 
-// same, to the picture
+// same, to the picture. The cockpit hides the most, and the ground is only needed where nothing else is
 static void _view_draw(World& world) {
-	sys::canvas_render_ground(world);
-	sys::canvas_render_gnd_pictures(world);
-	sys::canvas_render_scenery(world);
+	sys::canvas_render_cockpit(world);
+	sys::canvas_render_scenery(world); // before what stands on its pictures, which are drawn a little nearer than they are
 	sys::canvas_render_nature(world);
 	sys::canvas_render_meshes(world);
+	sys::canvas_render_ground(world);
+	sys::canvas_render_gnd_pictures(world);
+	sys::canvas_render_in_water(world);
 	sys::canvas_render_zlpoints(world);
 	sys::canvas_render_transparent(world);
 	sys::canvas_render_axes(world);

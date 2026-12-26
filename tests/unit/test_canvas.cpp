@@ -485,10 +485,16 @@ TEST_SUITE(test_canvas_shadows) {
 		mu_test(seen.z > ground_seen.z && seen.z < 1 && ground_seen.z > 0); // the greater depth is in front
 	}
 
-	// a shadow of something behind the camera, which nobody sees itself. Nothing so small is in the coarsest one
-	world.camera.front = -world.camera.front;
-	world.camera.target_pos = world.camera.position + world.camera.front;
-	sys::cached_matrices_recalc(world);
+	const auto look = [&](const glm::vec3& front) {
+		world.camera.front = glm::normalize(front);
+		world.camera.target_pos = world.camera.position + world.camera.front;
+		sys::cached_matrices_recalc(world);
+	};
+	const auto falls_to = [&](float altitude) { return to_sun * (altitude / to_sun.y) - glm::vec3{0, altitude, 0}; };
+
+	// a shadow of something above the camera, which nobody sees itself. Nothing so small is in the coarsest one
+	world.camera.position = {0, -200, 0};
+	look(falls_to(300) - world.camera.position);
 	const auto behind = shadow(300);
 	mu_test(behind.size() == 2 && world.canvas.meshes.list_regular.empty());
 	mu_test((behind[0].cascades & 0b1111) != 0 && (behind[0].cascades & 0b1000) == 0);
@@ -497,14 +503,40 @@ TEST_SUITE(test_canvas_shadows) {
 	// The shadow of what is next to the camera is seen from near, although it's not in the picture itself
 	plane.coarse_model = model_from_srf_file(fixture_path("aircraft/tetra.srf"));
 	mesh_load_to_gpu(plane.coarse_model.meshes[0]);
-	world.camera.position.z = -30;
-	sys::cached_matrices_recalc(world);
-	mu_test(shadow(990).size() == 2 && world.canvas.meshes.list_regular.empty());
+	world.camera.position = {0, -1000, 0};
+	look(falls_to(1010) - world.camera.position);
+	mu_test(shadow(1010).size() == 2 && world.canvas.meshes.list_regular.empty());
 	mu_test(canvas_model_is_coarse(world, 0, 0b1100) && !canvas_model_is_coarse(world, 0, 0b0100 | 0b0010));
 	world.settings.rendering.models = 2; // always the coarse one
-	mu_test(shadow(990).size() == 1);
+	mu_test(shadow(1010).size() == 1);
 	world.settings.rendering.models = 0;
 	plane.coarse_model = {};
+
+	// It's left out only if nothing on the way of its shadow is in the picture, whatever stands there
+	int count_seen = 0, count_left_out = 0;
+	world.camera.position = {20, -100, -30};
+	for (const float hour : {7.0f, 12.0f, 16.0f, 0.0f}) {
+		world.environment.hour = hour;
+		for (float heading = 0; heading < 6.2f; heading += 0.3f) {
+			for (const float pitch : {-1.5f, -0.6f, 0.0f, 0.6f, 1.5f}) {
+				look({std::sin(heading) * std::cos(pitch), -std::sin(pitch), std::cos(heading) * std::cos(pitch)});
+				const bool is_drawn = !shadow(150).empty();
+				bool is_seen = false;
+				for (float way = 0; way <= 1; way += 0.01f) {
+					const auto place = glm::mix(plane.translation, falls_to(150), way) - world.camera.position;
+					const auto p = world.mats.projection_rotation * glm::vec4(place, 1);
+					is_seen |= std::abs(p.x) < p.w && std::abs(p.y) < p.w;
+				}
+				mu_test(is_drawn || !is_seen);
+				count_seen += is_seen;
+				count_left_out += !is_drawn;
+			}
+		}
+	}
+	mu_test(count_seen > 50 && count_left_out > 100);
+	world.environment.hour = 12;
+	world.camera.position = {0, -1000, -500};
+	look({0, 1000, 500});
 
 	// texels stay at their places in the world when the camera moves
 	const auto texel_of = [&](glm::vec3 place) {

@@ -163,7 +163,7 @@ namespace sys {
 			const auto around_camera = canvas_around_camera(world, glm::translate(corner));
 			canvas::Trees trees {
 				.buf = chunk.gpu_buf.handle, .count_round = chunk.count_round, .count = chunk.trees.size(), .place = glm::vec3(around_camera[3]),
-				.level = distance < NEAR[detail] ? 0 : distance < MIDDLE[detail] ? 1 : 2,
+				.distance = distance, .level = distance < NEAR[detail] ? 0 : distance < MIDDLE[detail] ? 1 : 2,
 				.is_visible = canvas_size_on_screen(world, around_camera, box) > 0,
 				.cascades = canvas_shadow_cascades(world, around_camera, box) & 0b111, // a tree is smaller than a texel of the last one
 			};
@@ -201,6 +201,9 @@ namespace sys {
 			}
 			draw(chunk, glm::vec3(at.x, 0, at.y) * NATURE_CHUNK);
 		}
+
+		auto& trees = world.canvas.nature.list_trees;
+		std::stable_sort(trees.begin(), trees.end(), [](const auto& a, const auto& b) { return a.distance < b.distance; }); // they hide the others
 
 		for (auto& village : nature.villages) {
 			const auto center = glm::vec3(village.center.x, 0, village.center.y);

@@ -89,6 +89,29 @@ TEST_SUITE(test_gpu_depth_is_exact_far_away) {
 	mu_test(picture.at(5, 5) == glm::ivec3(255, 0, 0) && picture.at(60, 5) == glm::ivec3(255, 0, 0));
 }
 
+// the sky comes last, and covers nothing, however near its triangles are
+TEST_SUITE(test_gpu_draws_behind_all) {
+	TEST_NEEDS_GPU();
+	mu_test(fixture_gpu_init());
+	const int samples = gpu_samples_supported(4);
+	for (const int count : {1, samples}) {
+		const auto picture = _draw([] {
+			_use(GpuDepth::TEST_AND_WRITE);
+			gpu_draw_stream(_rectangle({-1, -1}, {0, 1}, RED, 50'000));
+			gpu_viewport_set({0, 0}, {SIZE, SIZE}, true);
+			_use(GpuDepth::BEHIND);
+			gpu_draw_stream(_rectangle({-1, -1}, {1, 1}, GREEN));
+			gpu_draw_stream(_rectangle({-1, 0}, {1, 1}, BLUE, 1000)); // the last one wins, it leaves no depth
+			gpu_viewport_set({0, 0}, {SIZE, SIZE});
+			_use(GpuDepth::TEST_AND_WRITE);
+			gpu_draw_stream(_rectangle({0.5f, -1}, {1, 1}, RED, 50'000));
+		}, count);
+		mu_test(picture.at(5, 5) == glm::ivec3(255, 0, 0) && picture.at(5, 60) == glm::ivec3(255, 0, 0));
+		mu_test(picture.at(40, 5) == glm::ivec3(0, 0, 255) && picture.at(40, 60) == glm::ivec3(0, 255, 0));
+		mu_test(picture.at(60, 5) == glm::ivec3(255, 0, 0) && picture.at(60, 60) == glm::ivec3(255, 0, 0));
+	}
+}
+
 TEST_SUITE(test_gpu_colors_are_mixed) {
 	TEST_NEEDS_GPU();
 	mu_test(fixture_gpu_init());

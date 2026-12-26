@@ -47,7 +47,7 @@ struct Frame {
 	vec4 spots_position[SPOTS_MAX], spots_direction[SPOTS_MAX];
 	mat4 shadows[SHADOWS_MAX]; // from a place to -1..1 in x and y, and to its depth in z
 	vec4 shadows_texel;       // metres that a texel of each is wide
-	vec4 land_map[LAND_MAP_LEVELS]; // where the camera is from the middle of each level (x, z), and how wide it is, in metres
+	vec4 land_map[LAND_MAP_LEVELS]; // where the camera is from the middle of each level (x, z), how wide it is, in metres, and its layer in the pictures
 };
 
 struct Placement {
