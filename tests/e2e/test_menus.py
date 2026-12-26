@@ -200,11 +200,13 @@ class Menus(unittest.TestCase):
         game.menu("set", "Realistic flight", "true")
         self.assertEqual(self.value(game, "Shaking near a stall"), "true")
         game.menu("set", "Shaking near a stall", "false")
+        game.menu("set", "Vibration", "false")
         game.menu("press", "Back")
         self.assertEqual(self.screen(game), "pause")
         self.assertIn("land_anywhere true", (self.config / "settings.cfg").read_text())
         self.assertIn("realistic_flight true", (self.config / "settings.cfg").read_text())
         self.assertIn("buffet_shake false", (self.config / "settings.cfg").read_text())
+        self.assertIn("vibration false", (self.config / "settings.cfg").read_text())
         self.assertFalse(game.state()["realistic"])  # that flight was before
         self.assertEqual(game.close(), 0)
 

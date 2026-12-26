@@ -112,7 +112,9 @@ class Modes(unittest.TestCase):
         state = self.play(3)
         self.assert_outcome(state, "success", "ALL ENEMIES ARE SHOT DOWN")
         self.assertEqual(state["result"]["aircraft_kills"], 3)
-        self.assertEqual(state["result"]["score"], 800)
+        self.assertGreater(state["result"]["score"], 900)  # 800, and up to 200 for the time
+        self.assertEqual(state["result"]["medal"], "silver")
+        self.assertIn("500 success, 300 kills, ", state["result"]["points"])
 
     def test_air_combat_by_real_guns(self):
         """the autopilot against a weaker one of the same kind"""
@@ -222,6 +224,51 @@ class Modes(unittest.TestCase):
             self.game.step(30)
         self.assertEqual(passed, 5)
         self.assert_outcome(self.game.state(), "success", "1 LAP IN ")
+
+    def test_landing_practice(self):
+        """from the menu to the result by hand, and one press for the next try"""
+        game = self.game
+        game.menu("open", "landing-practice")
+        game.step(2)
+        game.menu("set", "Field", "TEST_BASE")
+        game.step(3)
+        game.menu("set", "Runway", "TEST_ILS, heading 360, 2850 m")
+        game.menu("set", "Aircraft", "TEST_JET")
+        game.menu("press", "Fly")
+        game.step(3)
+        begin = self.player()
+        self.assertEqual(self.game.state()["mode"]["name"], "landing-practice")
+        self.assertAlmostEqual(begin["position"][2], -1250 - 5000, delta=10)
+        self.assertAlmostEqual(begin["position"][1], -5000 * math.tan(math.radians(3)), delta=5)
+        self.assertGreater(begin["velocity"][1], 2)
+
+        # the autopilot comes down, and lets go of it above the runway
+        self.order("land", "name=TEST_ILS")
+        self.play(120, lambda state: state["aircraft"][state["player"]]["position"][2] > -1250 - 300)
+        self.order("none")
+        index = self.game.state()["player"]
+        game.set(f"aircraft.{index}.throttle", 0)
+        game.set(f"aircraft.{index}.wheel_brake", 1)
+        for _ in range(400):
+            if self.player()["on_ground"]:
+                break
+            game.set(f"aircraft.{index}.velocity", 0, 1, 60)
+            game.step(2)
+        state = self.play(120)
+        self.assert_outcome(state, "success", "LANDED SAFELY")
+        self.assertGreater(math.hypot(*self.player()["velocity"]), 1)  # nobody has to wait until it stands
+
+        game.step(400)
+        widgets = {widget["label"]: widget for widget in game.menu()["widgets"]}
+        self.assertEqual(widgets["Result"]["value"], "SUCCESS, GOLD MEDAL")
+        self.assertIn("smooth", widgets["Landing"]["value"])
+        self.assertEqual(widgets["Points"]["value"], "500 success, 150 landing, 100 undamaged")
+        self.assertTrue(widgets["Fly again"]["focused"])
+        game.key("press", "Return")
+        game.step(3)
+        self.assertEqual(self.game.state()["mode"]["name"], "landing-practice")
+        self.assertAlmostEqual(self.player()["position"][2], begin["position"][2], delta=10)
+        self.assertEqual(game.menu()["screen"], "none")
 
     def test_supply(self):
         """a truck, the key HOME and its menu fill the tanks"""

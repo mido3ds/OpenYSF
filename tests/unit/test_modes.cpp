@@ -50,6 +50,23 @@ static void _hold(World& world) {
 	pilot_command(_player(world), {.task = PilotTask::CIRCLE, .altitude = 1500, .speed = 150});
 }
 
+// down to the runway, or beside it, until it's judged
+static void _land_by_hand(World& world, float x) {
+	auto& self = _player(world);
+	airfield_put_in_air(self, {x, -12 - self.landing_gear.rest_height, -1000}, 0, 60);
+	self.controls.gear = {1, 1};
+	self.controls.throttle = self.engine.speed_percent = 0;
+	world.landing.text.clear();
+	for (int i = 0; i < 60 * 60 && (world.landing.text.empty() || world.mode.is_running); i++) {
+		self.orientation = {1, 0, 0, 0};
+		self.angular_velocity = {};
+		const float height = -self.translation.y - self.landing_gear.rest_height;
+		self.velocity = {0, height > 0.1f ? 1 : std::max(self.velocity.y, 0.0f), aircraft_on_ground(self) ? std::max(self.velocity.z - 0.1f, 0.0f) : 60};
+		sim_advance(world, SIM_DT);
+	}
+	mu_test(world.landing.text.starts_with("smooth"));
+}
+
 TEST_SUITE_TWICE(test_mode_free_flight) {
 	World world {};
 	_start(world, {.kind = ModeKind::FREE_FLIGHT});
@@ -90,6 +107,70 @@ TEST_SUITE_TWICE(test_mode_crash) {
 	mu_test(!world.mode.is_running);
 }
 
+// how far it is above and beside the way down to a runway from z=-1600 to 1600
+static glm::vec2 _off_the_way(const World& world) {
+	const auto& runway = world.airports.runways[0];
+	const auto& player = *world.camera.aircraft;
+	const auto way = player.translation - runway.touchdown;
+	const float height = -way.y - player.landing_gear.rest_height, ahead = -glm::dot(way, runway.dir);
+	return {height - ahead * std::tan(runway.glide), glm::dot(way, glm::vec3{runway.dir.z, 0, -runway.dir.x})};
+}
+
+TEST_SUITE_TWICE(test_mode_landing_practice) {
+	for (const glm::vec3 wind : {glm::vec3{}, {8, 0, 0}, {0, 0, -8}}) {
+		World world {};
+		world.wind = wind;
+		_start(world, {.kind = ModeKind::LANDING, .runway = 0});
+		const auto& self = _player(world);
+		const auto& runway = world.airports.runways[0];
+		mu_test(std::abs(glm::dot(runway.touchdown - self.translation, runway.dir) - 5000) < 10);
+		mu_test(glm::length(_off_the_way(world)) < 1);
+		mu_test(self.controls.gear.actual == 1 && self.controls.flap.actual == 1 && !self.controls.wheel_brake && self.trims_itself);
+		const float stall = aircraft_stall_speed(self, air_density_at(300)), speed = aircraft_airspeed(self);
+		mu_test(speed > 1.25f * stall && speed < 2 * stall);
+
+		sim_advance(world, 10); // nobody touches the stick
+		const auto off = _off_the_way(world);
+		mu::log_info("wind {} {}: {:.1f} m above and {:.1f} m beside the way, {:.1f} m/s after {:.1f}", wind.x, wind.z, off.x, off.y, aircraft_airspeed(self), speed);
+		mu_test(std::abs(off.x) < 15 && std::abs(off.y) < 15 && std::abs(aircraft_airspeed(self) - speed) < 4);
+
+		pilot_command(_player(world), {.task = PilotTask::LAND});
+		for (int i = 0; i < 300 && world.mode.is_running; i++) {
+			sim_advance(world, 1);
+			mu_test(self.pilot.phase != PilotPhase::APPROACH && self.pilot.phase != PilotPhase::CLIMB_OUT); // it never flies around
+		}
+		mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.reason == "LANDED SAFELY");
+		mu_test(aircraft_on_ground(self) && self.damage.taken == 0);
+	}
+}
+
+// by hand: the outcome waits for the rating, and not until it stands still
+TEST_SUITE_TWICE(test_mode_landing_practice_ends) {
+	for (const float x : {0, 400}) {
+		World world {};
+		_start(world, {.kind = ModeKind::LANDING});
+		_land_by_hand(world, x);
+		mu_test(_player(world).velocity.z > 5);
+		mu_test(world.flight_result.outcome == (x == 0 ? FlightOutcome::SUCCESS : FlightOutcome::FAILURE));
+		mu_test(world.flight_result.score == (x == 0 ? 500 + 150 + 100 : 0) && world.flight_result.medal == (x == 0 ? Medal::GOLD : Medal::NONE));
+		mu_test(world.flight_result.reason == (x == 0 ? "LANDED SAFELY" : "YOU MISSED THE RUNWAY"));
+
+		// another try begins at the same place
+		mu_test(mode_start(world, ModeSettings(world.mode.settings)).empty());
+		sim_advance(world, SIM_DT);
+		mu_test(world.mode.is_running && world.flight_result.outcome == FlightOutcome::NONE && glm::length(_off_the_way(world)) < 1);
+		_player(world).translation.x += 16000;
+		sim_advance(world, SIM_DT);
+		mu_test(world.flight_result.outcome == FlightOutcome::FAILURE && world.flight_result.reason == "YOU FLEW AWAY");
+	}
+
+	World world {};
+	_init(world);
+	mu_test(mode_start(world, {.kind = ModeKind::LANDING, .scenery = "TEST_BASE", .runway = 50}).empty());
+	sim_advance(world, SIM_DT);
+	mu_test(!world.mode.is_running && !world.mode.error.empty() && world.flight_result.outcome == FlightOutcome::NONE);
+}
+
 TEST_SUITE_TWICE(test_mode_air_combat) {
 	World world {};
 	_start(world, {.kind = ModeKind::AIR_COMBAT, .opponents = 3, .wingmen = 2, .wingman_level = 5, .opponent_level = 1});
@@ -114,7 +195,75 @@ TEST_SUITE_TWICE(test_mode_air_combat) {
 	mu_test(mode_opponents_left(world) == 2 && world.flight_result.kills.aircraft == 1 && world.flight_result.score == 100);
 	_shoot_down_all(world);
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS && world.flight_result.kills.aircraft == 3);
-	mu_test(world.flight_result.score == 800);
+	const auto& result = world.flight_result;
+	mu_test(result.points.success == 500 && result.points.time > 190 && result.points.time <= 200 && result.score == 800 + result.points.time);
+}
+
+// who has won keeps that, and gets more when he comes home
+TEST_SUITE_TWICE(test_mode_medals) {
+	const auto win = [](World& world) {
+		_start(world, {.kind = ModeKind::AIR_COMBAT, .opponents = 3});
+		_hold(world);
+		_shoot_down_all(world);
+		pilot_disengage(_player(world));
+		const auto& result = world.flight_result;
+		mu_test(result.outcome == FlightOutcome::SUCCESS && result.points.landing == 0 && result.points.undamaged == 0);
+		mu_test(result.medal == Medal::SILVER && result.comes_home == _player(world).id);
+		mu_test(record_text(world, "medal air-combat TEST_BASE") == "silver medal");
+	};
+	{
+		World world {};
+		win(world);
+		const auto& result = world.flight_result;
+		const int before = result.score;
+		_land_by_hand(world, 400); // that isn't home
+		mu_test(result.score == before && result.comes_home != 0);
+		_land_by_hand(world, 0);
+		mu_test(result.points.landing == 150 && result.points.undamaged == 100 && result.score == before + 250 && result.medal == Medal::GOLD);
+		mu_test(record_text(world, result.record) == mu::str_tmpf("{}", result.score) && record_text(world, record_of_medal(result.record)) == "gold medal");
+		mu_test(world.instruments.messages.back().text.find(mu::str_tmpf("SCORE {}, GOLD MEDAL", result.score)) != mu::Str::npos);
+		_land_by_hand(world, 0); // once is enough
+		mu_test(result.score == before + 250 && result.outcome == FlightOutcome::SUCCESS);
+	}
+	{
+		World world {};
+		win(world);
+		aircraft_damage(world, player_index(world), 0.1f, DamageCause::WEAPON, {});
+		_land_by_hand(world, 0);
+		mu_test(world.flight_result.points.landing == 150 && world.flight_result.points.undamaged == 0);
+	}
+	{
+		// the computer lands for him, then he crashes, and comes home in another one
+		World world {};
+		win(world);
+		const int before = world.flight_result.score;
+		airfield_put_in_air(_player(world), {0, -260, -6000}, 0, 70);
+		pilot_command(_player(world), {.task = PilotTask::LAND});
+		for (int i = 0; i < 300 && !(aircraft_on_ground(_player(world)) && glm::length(_player(world).velocity) < 1); i++) {
+			sim_advance(world, 1);
+		}
+		mu_test(aircraft_on_ground(_player(world)) && world.flight_result.score == before);
+		pilot_disengage(_player(world));
+		aircraft_damage(world, player_index(world), 1000, DamageCause::GROUND, {});
+		world.events.respawn = true;
+		sim_advance(world, 1);
+		mu_test(!_player(world).damage.destroyed);
+		_land_by_hand(world, 0);
+		mu_test(world.flight_result.score == before && world.flight_result.medal == Medal::SILVER && world.flight_result.outcome == FlightOutcome::SUCCESS);
+	}
+	{
+		World world {};
+		_start(world, {.kind = ModeKind::AIR_COMBAT, .opponents = 3});
+		_hold(world);
+		_shoot_down(world, world.mode.opponents[0].id);
+		sim_advance(world, SIM_DT);
+		aircraft_damage(world, player_index(world), 1000, DamageCause::GROUND, {});
+		sim_advance(world, SIM_DT);
+		const auto& result = world.flight_result;
+		mu_test(result.outcome == FlightOutcome::FAILURE && result.score == 100 && result.medal == Medal::NONE && result.comes_home == 0);
+		mu_test(flight_points_text(result) == "100 kills");
+		mu_test(record_text(world, record_of_medal(result.record)).empty());
+	}
 }
 
 // all by computers, against one that shoots back and one that only circles
@@ -351,6 +500,9 @@ TEST_SUITE_TWICE(test_mode_race) {
 	mu_test(world.flight_result.reason.starts_with("2 LAPS IN "));
 	mu_test(race.racers[1].passed > 5); // the computer knows the way too
 	mu_test(record_text(world, world.flight_result.record) == race_time_text(lap)); // and is no competition for that
+	const int place = world.flight_result.points.place;
+	mu_test((place == 0 || place == 100) && world.flight_result.score == 500 + place && world.flight_result.points.time == 0);
+	mu_test((record_text(world, "medal race TEST_BASE") == "bronze medal") == (place == 100));
 }
 
 TEST_SUITE_TWICE(test_race_gate) {

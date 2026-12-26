@@ -233,6 +233,7 @@ static const Property PROPERTIES[] = {
 	{"settings.indicated_airspeed", 1, 0, 1, WORLD_SETTER(world.settings.hud.indicated_airspeed = v[0] != 0)},
 	{"settings.blackout",         1,  0, 1, WORLD_SETTER(world.settings.hud.blackout = v[0] != 0)},
 	{"settings.buffet_shake",     1,  0, 1, WORLD_SETTER(world.settings.buffet_shake = v[0] != 0)},
+	{"settings.vibration",        1,  0, 1, WORLD_SETTER(world.settings.vibration = v[0] != 0)},
 	{"settings.gunsight",         1,  0, 1, WORLD_SETTER(world.settings.hud.gunsight = v[0] != 0)},
 	{"settings.radar_altitude_min", 1, 0, 1e5, WORLD_SETTER(world.settings.hud.radar_altitude_min = v[0])}, // metres
 	{"settings.fog",              1,  0, 1, WORLD_SETTER(world.settings.rendering.fog_enabled = v[0] != 0)},
@@ -453,6 +454,7 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 	_put(out, "paused", world.sim.paused);
 	_put(out, "realistic", world.is_realistic);
 	_put(out, "stick_sensitivity", world.input.stick_sensitivity);
+	_put(out, "vibration", world.vibration.strength);
 
 	const int player = player_index(world);
 	if (player == -1) {
@@ -468,6 +470,8 @@ static mu::Str _cmd_state(World& world, const Args&, mu::Str& out) {
 		_put(out, "aircraft_kills", world.flight_result.kills.aircraft);
 		_put(out, "ground_kills", world.flight_result.kills.ground_objs);
 		_put(out, "time", world.flight_result.time);
+		_put(out, "medal", medal_name(world.flight_result.medal));
+		_put(out, "points", flight_points_text(world.flight_result));
 	out += '}';
 
 	_put_mission(world, out);
@@ -719,6 +723,7 @@ static mu::Str _cmd_step(World& world, const Args& args, mu::Str& out) {
 			render_frame(world);
 		}
 		sys::sounds_update(world);
+		sys::vibration_update(world);
 	}
 
 	_put(out, "time", world.sim.time);
@@ -1020,7 +1025,7 @@ static mu::Str _cmd_mode(World& world, const Args& args, mu::Str&) {
 			{.key = "opponent", .str = &settings.opponent}, {.key = "opponents", .integer = &settings.opponents},
 			{.key = "wingmen", .integer = &settings.wingmen}, {.key = "wingman-level", .integer = &settings.wingman_level},
 			{.key = "opponent-level", .integer = &settings.opponent_level}, {.key = "waves", .integer = &settings.waves},
-			{.key = "laps", .integer = &settings.laps}, {.key = "seed", .integer = &settings.seed},
+			{.key = "laps", .integer = &settings.laps}, {.key = "seed", .integer = &settings.seed}, {.key = "runway", .integer = &settings.runway},
 			{.key = "missiles", .flag = &settings.missiles}, {.key = "stealth", .flag = &settings.attackers.stealth},
 			{.key = "heavy", .flag = &settings.attackers.heavy_bombers}, {.key = "bombs", .flag = &settings.attackers.bombs},
 			{.key = "escort", .flag = &settings.attackers.escort}, {.key = "minutes", .number = &settings.minutes},
@@ -1242,9 +1247,9 @@ static const Command COMMANDS[] = {
 	{"pilot", "<index> none|circle|straight|heading|go-to|fly-over|route|land|formation|dogfight|cover|ground-attack|bombing [<key>=<value>...]", 2, 12,
 		"let the computer fly an aircraft. Keys: altitude, speed, heading, x, y, z, name, aircraft and ground (index of the target). "
 		"Without x, y and z a formation has a free place next to its leader", _cmd_pilot},
-	{"mode", "none|free-flight|air-combat|endurance|intercept|close-air-support|ground-to-air|race|first-flight [<key>=<value>...]", 1, 12,
+	{"mode", "none|free-flight|air-combat|endurance|intercept|close-air-support|ground-to-air|race|first-flight|landing-practice [<key>=<value>...]", 1, 12,
 		"begin a game mode, with the next step. Keys: scenery, aircraft, start, vehicle, opponent (names), opponents, wingmen, "
-		"wingman-level, opponent-level, waves, laps, minutes, seed, and 0 or 1 for missiles, stealth, heavy, bombs, escort", _cmd_mode},
+		"wingman-level, opponent-level, waves, laps, minutes, seed, runway (index in `runways`), and 0 or 1 for missiles, stealth, heavy, bombs, escort", _cmd_mode},
 	{"vehicle", "<index>|none", 1, 1, "drive a ground object with the keys in place of an aircraft",
 		[](World& world, const Args& args, mu::Str&) -> mu::Str {
 			if (args[0] == "none") {

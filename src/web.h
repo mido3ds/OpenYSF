@@ -18,6 +18,9 @@ bool web_has_fullscreen();
 void web_file_download(mu::StrView path);
 void web_file_upload(mu::StrView dir);
 
+// the phone, for a moment. strength: 0..1
+void web_vibrate(float strength);
+
 // what the user has chosen, `is_full` if nothing. Phones leave full screen whenever one leaves the page
 bool web_wants_fullscreen(bool is_full);
 

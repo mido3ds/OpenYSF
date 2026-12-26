@@ -42,6 +42,7 @@ struct Settings {
 	bool traffic = true; // aircraft of the scenery, from the next one that is loaded on
 
 	bool buffet_shake = true; // the view from the cockpit, before and in a stall
+	bool vibration = true;    // of the game controller, joystick or phone
 
 	// Aircraft break by too many g and too much speed. Off, because the manual only knows of black-outs.
 	bool overstress = false;

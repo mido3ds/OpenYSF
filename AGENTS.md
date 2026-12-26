@@ -35,6 +35,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/aircraft_animation.cpp` | Mesh transformations by animation class (CLA/STA) |
 | `src/audio.{h,cpp}` | Audio device, buffers and the mixer, knows nothing of the world. In a browser `page.js` mixes |
 | `src/sounds.cpp` | All sounds of the world: loops of aircraft, and what the event lists say |
+| `src/vibration.{h,cpp}` | `World::vibration`: what the user feels in the hands, by the motors of a joystick or by a phone |
 | `src/aircraft_render.cpp` | Push aircraft to the canvas |
 | `src/hud.{h,cpp}` | Which view has a HUD or a panel (`hud_shown`), standard and simple HUD, messages, menu, black-out |
 | `src/hud_pen.{h,cpp}`, `src/stroke_font.h` | Lines, filled shapes and letters on the picture, on the glass of the HUD or on a panel |
@@ -68,7 +69,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/shell_hooks.{h,cpp}` | What the menus ask of missions, game modes, replays and the network, nothing else connects them |
 | `src/flight_setup.{h,cpp}` | `FlightSetup`: what the user chooses before a flight, `flight_setup_begin` makes a world of it |
 | `src/config.{h,cpp}` | The directory of the user: `settings.cfg`, and what `flight.cfg` and `option.cfg` say to somebody who has none yet |
-| `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race |
+| `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race, landing practice |
 | `src/race.{h,cpp}` | Course, gates, laps and times of the race sceneries, and the arrow beside the HUD that shows a way (`way_arrow_draw`) |
 | `src/lesson.{h,cpp}` | The first flight of a beginner, a game mode: its steps, the rings, and what the message says now |
 | `src/vehicle.{h,cpp}` | `World::vehicle`: a ground object that the user drives and aims, its view and HUD |
@@ -79,8 +80,8 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/traffic.cpp` | Aircraft that the scenery brings (`AOB`) |
 | `src/mission.{h,cpp}` | `Mission`: read and write `.yfs` files, knows nothing of the world |
 | `src/mission_run.cpp` | `World::mission`: place all of a mission, its crews, events, controller and goals, and make one of the flight as it is now |
-| `src/flight_result.{h,cpp}` | `World::flight_result`: how the flight ended, kills and score of missions and game modes |
-| `src/records.{h,cpp}` | `World::records`: best scores, laps and landings of the user, `records.cfg` |
+| `src/flight_result.{h,cpp}` | `World::flight_result`: how the flight ended, kills, score and medal of missions and game modes. `MEDALS` has what each medal needs |
+| `src/records.{h,cpp}` | `World::records`: best scores, medals, laps and landings of the user, `records.cfg` |
 | `src/landing.{h,cpp}` | `World::landing`: how the player came down, and what he is told about it |
 | `src/replay.{h,cpp}` | `World::replay`: records every flight in memory and shows it again |
 | `src/replay_file.cpp` | `replay_save`, `replay_open`: `.replay` files, a format of our own |
@@ -265,7 +266,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `replay start` shows the flight again from the beginning, `replay stop` goes on with it, `help` has the rest. While it's on, `step`
   moves the replay, and `state` is what it shows. `save-replay <path>` writes the recording to a file, `load-replay <path>` shows one.
 - `mode <name> [<key>=<value>...]` begins a game mode with the next step, `mode none` ends it. `state` has `mode` (status, wave,
-  opponents, base, race, `step` and `target` of `first-flight`) while it goes on, and `result` (outcome, reason, score, kills) also after that. `damage` and `damage-ground`
+  opponents, base, race, `step` and `target` of `first-flight`) while it goes on, and `result` (outcome, reason, score, medal, points, kills) also after that. `damage` and `damage-ground`
   take who shot as their last argument: the index of an aircraft, or `vehicle`.
 - `vehicle <index>` drives a ground object with the keys, `state` has `vehicle` then, and no player.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
@@ -304,12 +305,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   gets no goal when it's loaded, and a flight in the air with the direction of flight as its attitude, see Starts.
 - **Result**: `World::flight_result` is the only place that says how a flight ended, for missions and game modes. Who judges it calls
   `flight_finish(world, outcome, reason)` once, that tells the player and all others in a network game. The menus show it some seconds
-  later. `flight_score()` has the points for kills of both. Only kills of enemies count. A mission without goals is won when no enemy is
+  later. `flight_score()` adds the kills of both and `FlightResult::points`. Only kills of enemies count.
+  Who has won still gets the points for landing and for no damage when he comes home later in the same aircraft (`comes_home`, `flight_landed()`), and score, medal and records follow. The outcome never changes again, and who has lost has only his kills.
+  Medals need a line in `MEDALS` of `src/flight_result.cpp`, found by the name of the record. A free flight and the first flight have neither. A mission without goals is won when no enemy is
   left, and with `CANCONTI TRUE` who lost his aircraft gets another one. Without that any mission is lost with it,
   `mission_may_respawn(world)` knows.
 - **Records**: `record_offer(world, name, value)` keeps what is better than before, and tells if it has beaten something. `FlightResult::record` is the name that a flight is kept under, who begins a mode or a mission sets it with the result.
+  Scores and medals (`record_of_medal()`) are better when they are higher, all else when it's less. There were scores before there were medals and points for time and landing, so never take points away from what
+  they were made of: old records stay in the file and have to stay beatable.
   Only `config_load()` opens the file, so a test that doesn't call it can't write to the user's own.
-- **Landing**: only for the player who flies himself. It begins with the first touch after he was 10 m high, and is told 2 seconds after the last one. Nothing else reads it, a mission or a mode judges by its own rules.
+- **Landing**: only for the player who flies himself. It begins with the first touch after he was 10 m high, and is told 2 seconds after the last one. The words and their points are in `_grade()` of `src/landing.cpp`. Only landing practice and `flight_landed()` read it, all other missions and modes judge by their own rules.
 - **Replay**: `replay_record` is the last system of a step. A replay puts the recorded state in the real aircraft and ground
   objects, so that everything draws and sounds as in a flight, runs no other system, and puts all back at the end. State that is
   visible and changes in a flight has to be in `ReplayAircraft` or `ReplayGroundObj`, or it stays as it is at the end. What isn't in
@@ -334,6 +339,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `test_lesson_is_enough_to_land` and `test_assets_lesson` fly by nothing but these words, and log them. Run both after a change of the flight model or of a text. A new instruction needs a line in `_obey()` there.
   Slow hands make waves, so `Press` says how: ONCE for the nose, TAP to roll, HOLD where a tap is too weak. In this mode `_trim_follow()` holds the climb in turns too, because taps are too weak for that. Try many kinds of `Hands` after a change,
   one that lands says nothing about the others. It's made for the CESSNA_172R, which 48 of 48 landed, a jet needs quick hands.
+- **Landing practice** (`ModeKind::LANDING`): `_begin_on_final()` of `src/modes.cpp` puts the player 5 km before the runway, in balance: who touches nothing stays on the glide path. It ends when `World::landing` has told how it was and he's slower
+  than 10 m/s. There is no traffic, and no gun fires. Runways are chosen by their index in `Airports::runways`, because many have no name or the same one, so the screen loads the chosen field behind it (`_demo_update()`), as the map does.
+  `test_assets_landing_practice` lets go of the stick for 10 s and then lets a computer land.
 - **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
   `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
   place of its ground path. `vehicle_place(world, name, near)` adds one on dry, level and free land and gets in.
@@ -369,7 +377,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Map** (`src/shell_map.cpp`) is a screen too. Its land is made by `scenery_surface_at()`, for some milliseconds in each frame and coarse at first, so it shows what the simulation knows and needs no GPU. All else are lines and letters above it.
   It shows others only when `radar_sees()` them, and no starts of enemies. One picks a start by a click, and by the next click another one at the same place (`map_start_at()`). Scripts and keys use "Start position" above it.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
-  one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. One that is about what the user sees, like `buffet_shake`, is his own in a network game too and doesn't
+  one in `settings_from_ysflight_cfg()` if `flight.cfg` or `option.cfg` have it. One that is about what the user sees or feels, like `buffet_shake` and `vibration`, is his own in a network game too and doesn't
   belong into `NetEnvironment`. Nothing is ever written to the assets directory. What
   Ctrl changes in a flight is only for that one, `quick_settings_end()` takes it back.
 - **Stick**: a joystick is where it is, the mouse leaves it where it moved it (`Input::elevator_by_mouse`, `aileron_by_mouse`),
@@ -454,6 +462,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   their own team, what aircraft fire does. `world_segment_hit(world, from, to, ignored_aircraft, hit)` finds the first thing on the
   way in one step.
 - **Enemy**: `radar_nearest_enemy()` is whom the arrow points to, by the same `radar_sees()` as the radar, but a missile that comes at the player goes first. Messages stay left of the arrow, `notes_right` in `src/hud.cpp`.
+- **Hits**: `instruments_update()` finds what the weapons of the user hit in `World::damage_events` (`Instruments::hit_steps`, `kill_steps`), and tells each kill in a message, so nobody else says it again. A client has these events too, as soon as
+  the server says so. `_hit_marker()` in `src/hud.cpp` draws them, in every view.
 - **Messages**: `message_show(world, text)` is the only way to tell the player something: a line for some seconds, whatever he looks
   at, and `notice.wav`.
 - **Navigation**: the ground object is the station: `VORRANGE`, `NDBRANGE` and `DISTMESR` of its `.dat`, `ILS` of its `.acp`. Bearings
@@ -545,6 +555,9 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   Nothing is heard behind the main menu (`shell_shows_demo()`).
   In a browser `audio_device_update()` tells the page once for each picture which voices there are, and `Module.sound_update()` of `page.js` lets the browser play and mix them in its own thread. So whatever changes how a voice sounds
   has to be done in both. `audio_mix()` is only for tests there.
+- **Vibration**: `sys::vibration_update()` runs where `sounds_update()` does, and only reads too: event lists for what happens once (`_kick()`), the aircraft of the player for what goes on. Everything there is about `user_id()`, the aircraft or vehicle
+  of the user. A test reads `World::vibration.strength`, or `vibration` of `state`. Motors and phones end by themselves a moment after the last call, so nothing has to stop them but `web_hidden()`.
+  SDL shakes game controllers in a browser too, `Module.vibrate` of `page.js` is only for phones, and only when fingers fly.
 - **Network**: whoever flies an aircraft simulates it, the server does all the rest and decides what weapons hit. `Aircraft::is_remote`
   is flown by another computer: only `net_aircraft_advance` moves it, and pilots, gunners and crashes leave it alone. `net_may_damage`
   is asked by `aircraft_damage` and `ground_obj_damage`, so callers don't have to. Nobody has to tell the network anything: after each
@@ -590,6 +603,7 @@ struct World {
   mu::Map<Str, AudioBuffer>               // "engine2" → AudioBuffer
 
   Input                                    // ControlAssignment, joysticks, stick sensitivity
+  Vibration                                // what the user feels now
   mu::Vec<Aircraft>                        // active aircraft instances
   mu::Vec<GroundObj>                       // active ground objects
   Scenery scenery                          // current loaded scenery
@@ -762,6 +776,7 @@ render_frame
   hud, network and bomb sight _prepare_render, above both pictures
   imgui windows and shell_draw, swap, reset tmp memory
 sounds_update           loops and events to the mixer, as they are heard at the camera
+vibration_update        same, to what the user holds
 ```
 With `--control` the loop is `control_loop()`, and `step` does the same for each of its frames, but draws only if the window is visible.
 

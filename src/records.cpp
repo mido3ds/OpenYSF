@@ -4,11 +4,12 @@
 
 #include "config.h"
 
-static bool _is_score(mu::StrView name) { return name.starts_with("score "); } // of all else less is better
+static bool _is_medal(mu::StrView name) { return name.starts_with("medal "); }
+static bool _is_score(mu::StrView name) { return name.starts_with("score "); }
 
 static bool _keep(Records& self, const mu::Str& name, float value) {
 	const auto [it, is_first] = self.best.try_emplace(name, value);
-	const bool is_better = _is_score(name) ? value > it->second : value < it->second;
+	const bool is_better = _is_score(name) || _is_medal(name) ? value > it->second : value < it->second; // times and sink rates
 	it->second = is_better ? value : it->second;
 	return is_first || is_better;
 }
@@ -44,6 +45,11 @@ mu::Str record_of_mode(ModeKind kind, mu::StrView scenery) {
 	}
 }
 
+mu::Str record_of_medal(mu::StrView record) {
+	return record.starts_with("lap ") ? mu::str_format("medal {} {}", mode_name(ModeKind::RACE), record.substr(4))
+		: _is_score(record) ? mu::str_format("medal {}", record.substr(6)) : mu::Str();
+}
+
 bool record_offer(World& world, const mu::Str& name, float value) {
 	auto& self = world.records;
 	auto& best = self.best;
@@ -68,6 +74,9 @@ mu::Str record_text(const World& world, const mu::Str& name) {
 	const auto it = world.records.best.find(name);
 	if (it == world.records.best.end()) {
 		return {};
+	}
+	if (_is_medal(name)) {
+		return mu::str_format("{} medal", medal_name((Medal) clamp((int) it->second, 1, 3)));
 	}
 	return _is_score(name) ? mu::str_format("{:.0f}", it->second) : name.starts_with("lap ") ? race_time_text(it->second) : sink_text(it->second);
 }

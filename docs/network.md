@@ -174,7 +174,7 @@ sends.
 
 ## What isn't there
 - IPv6, encryption, passwords, a list of servers.
-- Goals, score and gates of a mission or a game mode are only at the server. Everybody reads its messages and how it ended.
+- Goals, score, medals and gates of a mission or a game mode are only at the server. Everybody reads its messages and how it ended.
 - Ground objects without a path of the scenery, like the ones of a mission, move in steps of a metre at the clients.
 - A client can't give orders to aircraft of the server by the radio menu.
 - What a client drops as a tank doesn't hurt.

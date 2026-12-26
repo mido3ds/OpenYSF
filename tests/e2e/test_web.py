@@ -576,6 +576,41 @@ class TestTouch(unittest.TestCase):
         self.do("finger('up', '#rudder')")
         self.assertAlmostEqual(self.controls()["rudder"], 0, delta=0.05)
 
+    def test_vibration(self):
+        self.begin()
+        self.game.script("globalThis.pulses = [], navigator.vibrate = millis => pulses.push(millis), 0")
+
+        def pulses(steps=5):
+            self.game.script("pulses.length = 0, new Promise(done => setTimeout(done, 150, 0))")  # so that the last one is over
+            self.game.step(steps)
+            return self.game.script("pulses")
+
+        self.assertEqual(pulses(), [])
+        self.do("finger('down', '[data-function=FIREWEAPON]')")
+        gun = pulses()
+        self.assertTrue(gun and max(gun) < 60, gun)
+        self.do("finger('up', '[data-function=FIREWEAPON]')")
+        self.wait(30)
+        self.assertEqual(pulses(), [])
+        self.game.command("damage", self.index, 1)
+        hit = pulses()
+        self.assertGreater(min(hit), max(gun))
+        self.assertLessEqual(max(hit), 100, "it's over soon when nobody calls anymore")
+
+        self.game.command("damage", self.index, 1)
+        self.game.set("settings.vibration", 0)
+        self.assertEqual(pulses(), [])
+        self.game.set("settings.vibration", 1)
+        self.game.command("damage", self.index, 1)
+        self.game.menu("open", "pause")
+        self.assertEqual(pulses(), [])
+        self.game.menu("press", "Resume")
+
+        self.wait()
+        self.game.script("document.querySelector('#canvas').dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true })), 0")
+        self.game.command("damage", self.index, 1)
+        self.assertEqual(pulses(), [], "nobody holds a computer with a mouse")
+
     def test_views(self):
         self.begin()
         seen = []

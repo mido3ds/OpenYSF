@@ -29,6 +29,7 @@ TEST_SUITE(test_records) {
 	mu_test(!record_offer(world, score, 200) && !record_offer(world, score, 100) && record_offer(world, score, 700));
 	mu_test(record_text(world, score) == "700");
 	mu_test(!record_offer(world, "", 1) && !record_offer(world, lap, NAN) && world.records.best.size() == 2);
+	mu_test(record_of_medal(score) == "medal intercept TEST_BASE" && record_of_medal(lap) == "medal race TEST_BASE" && record_of_medal("").empty());
 
 	// neither game forgets what the other one has written since
 	mu_test(!record_offer(other, "landing A PLANE", 0.508f) && record_text(other, "landing A PLANE") == "100 ft/min");
@@ -43,6 +44,20 @@ TEST_SUITE(test_records) {
 	World broken {};
 	config_load(broken);
 	mu_test(broken.records.best.size() == 1 && record_text(broken, "lap E") == "0:07.0");
+
+	// A file from before there were medals. Its scores stay, and since then the same flight has only got more points.
+	mu_test(config_write_file(path, "83.4 lap A\n0.5 landing A PLANE\n1500 score intercept A\n550 score mission b/c d.yfs\n").empty());
+	World old {};
+	config_load(old);
+	const auto medal = record_of_medal("score intercept A");
+	mu_test(record_text(old, "score intercept A") == "1500" && record_text(old, medal).empty());
+	mu_test(!record_offer(old, medal, 2) && !record_offer(old, medal, 1) && record_text(old, medal) == "silver medal" && record_offer(old, medal, 3));
+	config_load(later);
+	mu_test(later.records.best.size() == 7 && record_text(later, medal) == "gold medal" && record_text(later, "score mission b/c d.yfs") == "550");
+	mu_test(config_write_file(path, "900 medal race A\n0 medal race B\n").empty()); // nobody else writes that
+	World wrong {};
+	config_load(wrong);
+	mu_test(record_text(wrong, "medal race A") == "gold medal" && record_text(wrong, "medal race B") == "bronze medal");
 }
 
 // 12 m above the runway of the airfield it sinks that fast until it's down, returns what the player is told

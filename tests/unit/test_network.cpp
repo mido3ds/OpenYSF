@@ -299,6 +299,34 @@ TEST_SUITE(test_network_server_decides_damage) {
 	mu_test(_own(party.a).damage.taken == 3);
 }
 
+// The server says who has hit whom, so a client sees his hits, and feels those of others.
+TEST_SUITE(test_network_hits_and_kills_of_a_client) {
+	TEST_NEEDS_SOCKETS();
+	Party party;
+	_fly(party.a, {500, -1000, 0}, 0, 100);
+	_fly(party.b, {-500, -1000, 0}, 0, 100);
+	party.run(1);
+	const auto bob = net_player_find(party.server, party.b.network.player)->aircraft;
+	const auto damage = [&](float points) {
+		aircraft_damage(party.server, &_seen(party.server, "Anna") - party.server.aircrafts.data(), points, DamageCause::WEAPON, {}, bob);
+	};
+	const auto& at_bob = party.b.instruments;
+	const auto others_see = [&] { return party.a.instruments.hit_steps + party.a.instruments.kill_steps + party.server.instruments.hit_steps + party.server.instruments.kill_steps; };
+
+	float felt = 0;
+	damage(4);
+	party.wait([&] {
+		sys::vibration_update(party.a);
+		felt = std::max(felt, party.a.vibration.strength);
+		return at_bob.hit_steps > 0 && felt > 0;
+	});
+	mu_test(at_bob.kill_steps == 0 && others_see() == 0);
+	damage(100);
+	party.wait([&] { return at_bob.kill_steps > 0; });
+	mu_test(at_bob.messages.back().text == mu::str_format("{} DESTROYED", _seen(party.b, "Anna").aircraft_template.short_name));
+	mu_test(others_see() == 0);
+}
+
 TEST_SUITE(test_network_rules_and_weather_of_the_server) {
 	TEST_NEEDS_SOCKETS();
 	Party party(1);

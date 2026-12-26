@@ -68,7 +68,9 @@ or what of the touch screen: full power, lift the nose, once around the runway t
 Only in this flight the aircraft keeps its height in turns by itself. In all others you have to pull the stick a little when you lean.
 
 # Keys
-"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air and race.
+"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air, race and landing practice.
+
+**Landing practice** begins where only the landing is left: 5 km before the runway that you choose, on the way down, slow, with gear and flaps out. The result says how it was, and Enter begins again. Runways that are far too short for the aircraft or have hills before them are refused, and so are ships.
 
 The menus work by mouse, by the arrow keys, Enter and Escape, or by a game controller. "Keys and joysticks" there changes all the
 keys below, and saves them for you. Until you do that, `config/ctlassign.cfg` of your YSFLIGHT files says what keys, mouse and
@@ -127,9 +129,25 @@ The last three only if `ctlassign.cfg` gives them no function.
 
 # In a flight
 - **Where is the enemy?** An arrow beside the HUD, in every view, points to the nearest one that your radar sees and says how far away it is. Up is ahead. A missile that comes at you has the arrow for itself, in red.
+- **Did I hit?** Four white lines around the cross say so for a moment, in every view, and a red X that it's destroyed. A message says what it was.
+- **You feel it** in a game controller, a joystick with motors or an Android phone: your gun, hits, how hard the wheels touch the ground, and the air before a stall. "Vibration" in the options, page "Game", turns it off.
 - **Where am I?** "Map" in the menu of Escape shows you, the runways and whom your radar sees, and which runway is the best to land on from there. Before a flight "Map" below the start position shows all places to start from: click or tap on one, and once more where several are above each other. Drag it to look around, the wheel and "Zoom in" bring it nearer.
 - **How was that landing?** You read it two seconds after the wheels have touched: how soft, how fast you sank, and if you bounced.
 - **Your best** score of each game mode, field and mission, lap of each race and landing of each aircraft is kept. You read it on the page of the mode, and when you beat it.
+- **Medals**: who wins a game mode, a mission or a landing practice can get bronze, silver or gold for the score, and the best one stays beside your best score. There are 500 points for the success, 100 for each aircraft and 50 for each target on the ground,
+  and 100 for each one that you beat in a race. Who is fast gets up to 200 more. Then come home: a landing on a runway or a deck is worth up to 200, less for each bounce, and an aircraft without damage 100. You can still do that after the last enemy is gone,
+  by "Go on flying". A landing of the autopilot has none of these points.
+
+  | | Bronze | Silver | Gold | No points for the time after |
+  |-|-|-|-|-|
+  | Air combat | 600 | 800 | 1000 | 10 minutes |
+  | Endurance | 800 | 1200 | 1600 | |
+  | Intercept | 800 | 1200 | 1600 | 15 minutes |
+  | Close air support | 700 | 950 | 1200 | 15 minutes |
+  | Ground-to-air | 800 | 1100 | 1500 | 15 minutes |
+  | Race | 600 | 800 | 1000 | |
+  | Landing practice | 600 | 700 | 750 | |
+  | Missions | 600 | 800 | 1000 | 20 minutes |
 - **Damage** takes something away before it destroys the aircraft: the engine has less power, the tank leaks, elevator or ailerons do less, flaps are stuck, or the landing gear doesn't fold anymore. It depends on where you were hit, and red letters
   at the top say what it is. Enemies have the same, so who trails smoke may be on the way home. Only with [realistic flight](#realistic-flight).
 
@@ -289,7 +307,7 @@ simulated input. What they can't tell about:
 - Windows. There is code for it, but this version was never compiled there
 - Linux on a real computer, on x86-64 or with Wayland
 - a visible window, full screen, and other graphics cards than that of an Apple computer. On Linux Mesa drew without any
-- real joysticks and game controllers
+- real joysticks and game controllers, and how their vibration and that of a phone feels
 - how it sounds
 - how "Realistic flight" feels: tests measured what aircraft do, but nobody has flown them by hand, seen the cockpit shake or heard the rumble before a stall. It was never built or tested on Linux either, only on the Mac
 - the page in Firefox and on a real iPhone. It was tried in Chrome and in WebKit, which Safari uses, on a Mac

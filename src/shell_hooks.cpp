@@ -6,12 +6,14 @@
 
 constexpr ModeKind KINDS[] { // in the order of FlightMode
 	ModeKind::FREE_FLIGHT, ModeKind::AIR_COMBAT, ModeKind::ENDURANCE, ModeKind::INTERCEPT, ModeKind::CLOSE_AIR_SUPPORT,
-	ModeKind::GROUND_TO_AIR, ModeKind::RACE, ModeKind::LESSON,
+	ModeKind::GROUND_TO_AIR, ModeKind::RACE, ModeKind::LESSON, ModeKind::LANDING,
 };
 static_assert(std::size(KINDS) == (int) FlightMode::COUNT);
 
 mu::Str hook_mode_record(const World& world, const FlightSetup& setup) {
-	return record_text(world, record_of_mode(KINDS[(int) setup.mode], setup.scenery));
+	const auto record = record_of_mode(KINDS[(int) setup.mode], setup.scenery);
+	const auto best = record_text(world, record), medal = record_text(world, record_of_medal(record));
+	return medal.empty() ? best : mu::str_format("{}, {}", best, medal);
 }
 
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
@@ -21,12 +23,13 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 		.aircraft = setup.player.aircraft,
 		.vehicle = setup.vehicle,
 		.opponents = setup.num_enemies,
-		.wingmen = setup.mode == FlightMode::RACE || setup.mode == FlightMode::LESSON ? 0 : setup.num_wingmen, // the screen of the race has none
+		.wingmen = setup.mode == FlightMode::RACE || setup.mode == FlightMode::LESSON || setup.mode == FlightMode::LANDING ? 0 : setup.num_wingmen, // their screens have none
 		.wingman_level = setup.wingman_level,
 		.opponent_level = setup.enemy_level,
 		.missiles = setup.mode != FlightMode::ENDURANCE || setup.missiles, // only there the user has a choice
 		.attackers = {.stealth = setup.stealth, .heavy_bombers = setup.heavy_bombers, .bombs = setup.bombs, .escort = setup.escort},
 		.laps = setup.laps,
+		.runway = setup.runway,
 	});
 	if (error.empty()) {
 		flight_clear(world, setup.scenery);

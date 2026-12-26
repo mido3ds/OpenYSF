@@ -49,10 +49,12 @@ class Weapons(unittest.TestCase):
         self.game.key("up", "Space")
         self.game.step()
         fired = rounds - self.weapons()["counts"]["GUN"]
+        self.assertGreater(self.game.state()["vibration"], 0)
         self.assertTrue(20 <= fired <= 30, fired)  # two guns, a round each 0.04 s
         self.assertTrue(any(p["weapon"] == "GUN" for p in self.game.state()["projectiles"]))
         self.game.step(30)
         self.assertEqual(rounds - self.weapons()["counts"]["GUN"], fired)
+        self.assertEqual(self.game.state()["vibration"], 0)
 
     def test_missile_by_keys(self):
         for _ in range(12):
@@ -71,6 +73,7 @@ class Weapons(unittest.TestCase):
         self.game.step(60 * 6)
         self.assertTrue(self.plane(2)["damage"]["destroyed"])
         self.assertEqual(self.weapons()["kills"], {"aircraft": 1, "ground_objects": 0})
+        self.assertEqual(self.game.state()["instruments"]["messages"], ["TEST_FIGHTER DESTROYED"])
         self.assertEqual(self.game.state()["projectiles"], [])
 
     def test_no_lock_on_a_friend(self):

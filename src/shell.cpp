@@ -81,6 +81,7 @@ static void _draw_modes(World& world) {
 	_button_to(world, "Close air support", ShellScreen::CLOSE_AIR_SUPPORT);
 	_button_to(world, "Ground-to-air defense", ShellScreen::GROUND_TO_AIR);
 	_button_to(world, "Air race", ShellScreen::AIR_RACE);
+	_button_to(world, "Landing practice", ShellScreen::LANDING);
 	ui_gap(world.shell.ui);
 	if (ui_button(world.shell.ui, "Back")) {
 		shell_back(world);
@@ -114,7 +115,7 @@ static void _draw_result(World& world) {
 	const auto& result = world.flight_result;
 	_error_draw(self);
 	if (result.outcome != FlightOutcome::NONE) {
-		ui_label(ui, "Result", result.outcome == FlightOutcome::SUCCESS ? "SUCCESS" : "FAILURE");
+		ui_label(ui, "Result", mu::str_tmpf("{}{}", result.outcome == FlightOutcome::SUCCESS ? "SUCCESS" : "FAILURE", flight_medal_text(result)));
 	}
 	if (!result.reason.empty()) {
 		ui_label(ui, "Reason", result.reason);
@@ -134,6 +135,10 @@ static void _draw_result(World& world) {
 		ui_label(ui, "Score", is_race || best.empty() ? mu::str_tmpf("{}", result.score)
 			: best == mu::str_tmpf("{}", result.score) ? mu::str_tmpf("{}, your best", best) : mu::str_tmpf("{}, your best {}", result.score, best));
 	}
+	const bool may_come_home = player && player->id == result.comes_home && !player->damage.destroyed && !aircraft_on_ground(*player);
+	if (const auto points = flight_points_text(result); !points.empty()) {
+		ui_label(ui, "Points", mu::str_tmpf("{}{}", points, may_come_home ? ", and more when you land" : ""));
+	}
 	if (!world.landing.text.empty()) {
 		ui_label(ui, "Landing", world.landing.text);
 	}
@@ -142,9 +147,15 @@ static void _draw_result(World& world) {
 			: player->damage.broken ? mu::str_tmpf("damaged: {}", damage_parts_text(player->damage)) : "in one piece");
 	}
 	ui_gap(ui);
+	const bool practices = self.setup_is_flown && self.setup.mode == FlightMode::LANDING;
 	_button_for(self, "Main menu", ShellRequest::MAIN_MENU);
-	ui_default_focus();
+	if (!practices) {
+		ui_default_focus();
+	}
 	_button_for(self, "Fly again", ShellRequest::RETRY);
+	if (practices) { // so one press is enough
+		ui_default_focus();
+	}
 	const int vehicle = vehicle_index(world);
 	const bool can_go_on = vehicle != -1 ? !world.ground_objs[vehicle].damage.destroyed : player && !player->damage.destroyed;
 	_button_for(self, "Go on flying", ShellRequest::RESUME, can_go_on);
@@ -355,6 +366,7 @@ static const ScreenInfo SCREENS[] = {
 	{"close-air-support", "Close air support",     shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"ground-to-air",     "Ground-to-air defense", shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"air-race",          "Air race",              shell_draw_mode_setup, {0, 0}, LEFT, true},
+	{"landing-practice",  "Landing practice",      shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"open",              "Open flight",           _draw_open, {0, 0}, LEFT, true},
 	{"save",              "Save flight",           _draw_save, {0, 0}, LEFT, true},
 	{"map",               "Map",                   shell_draw_map, {0, 0}, {1, 1}, true},
@@ -364,7 +376,7 @@ static const ScreenInfo SCREENS[] = {
 	{"pause",             "Pause",                 _draw_pause, {0.34f, 0.13f}, {0.66f, 0.87f}},
 	{"supply",            "Refuel and reload",     shell_draw_supply, {0, 0}, LEFT, true},
 	{"players",           "Players",               _draw_players, {0, 0}, LEFT, true},
-	{"result",            "Flight over",           _draw_result, {0.28f, 0.03f}, {0.72f, 0.97f}},
+	{"result",            "Flight over",           _draw_result, {0.28f, 0.01f}, {0.72f, 0.99f}},
 };
 static_assert(std::size(SCREENS) == (int) ShellScreen::COUNT);
 
@@ -429,6 +441,7 @@ static void _prepare(World& world, ShellScreen screen) {
 	case ShellScreen::CLOSE_AIR_SUPPORT: self.setup.mode = FlightMode::CLOSE_AIR_SUPPORT; break;
 	case ShellScreen::GROUND_TO_AIR:     self.setup.mode = FlightMode::GROUND_TO_AIR; break;
 	case ShellScreen::AIR_RACE:          self.setup.mode = FlightMode::RACE; break;
+	case ShellScreen::LANDING:           self.setup.mode = FlightMode::LANDING; break;
 	case ShellScreen::OPEN:
 		self.files.clear();
 		_add_files(self.files, assets_path("mission"), "");
@@ -457,12 +470,6 @@ static void _prepare(World& world, ShellScreen screen) {
 		break;
 	case ShellScreen::MAP:
 		self.map.scale = 0;
-		if (const auto it = world.scenery_templates.find(self.setup.scenery); !self.in_flight && it != world.scenery_templates.end()
-			&& it->first != world.scenery.scenery_template.name) {
-			world.scenery.scenery_template = it->second; // what flies beside the menu does it there from now on
-			world.scenery.should_be_loaded = true;
-			self.demo_is_there = false;
-		}
 		break;
 	default: break;
 	}
@@ -695,6 +702,12 @@ static void _demo_update(World& world) {
 	const auto* shown = templates_default(world.aircraft_templates, wanted);
 	const int wingmen = chooses ? 0 : 2;
 	const auto* aircraft = world.camera.aircraft;
+	if (const auto it = world.scenery_templates.find(self.setup.scenery); (self.screen == ShellScreen::MAP || self.screen == ShellScreen::LANDING)
+		&& it != world.scenery_templates.end() && it->first != world.scenery.scenery_template.name) {
+		world.scenery.scenery_template = it->second; // both show what is there, and what flies beside the menu does it there from now on
+		world.scenery.should_be_loaded = true;
+		self.demo_is_there = false;
+	}
 	if (world.settings.realistic_flight != world.is_realistic && !net_is_client(world.network)) {
 		// the next flight has what the user wants, and the page "Loading" shows what this one carries
 		world.scenery.should_be_loaded = true;

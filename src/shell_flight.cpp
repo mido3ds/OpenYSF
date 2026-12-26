@@ -36,6 +36,7 @@ static bool _choice_or(ShellUi& ui, mu::StrView label, mu::Str& name, const char
 }
 
 static void _field_changed(Shell& self) {
+	self.setup.runway = -1;
 	self.setup.player.start.clear();
 	for (auto& member : self.setup.wingmen) { member.start.clear(); }
 	for (auto& member : self.setup.enemies) { member.start.clear(); }
@@ -240,6 +241,21 @@ void shell_draw_flight_setup(World& world) {
 	_footer(world);
 }
 
+static void _draw_runway_choice(World& world) {
+	auto& self = world.shell;
+	mu::Vec<mu::Str> names {"The best one"};
+	if (world.scenery.scenery_template.name == self.setup.scenery) { // else shell_update() is about to load it
+		for (const auto& runway : world.airports.runways) {
+			names.push_back(mu::str_format("{}, heading {:03}, {:.0f} m", runway.name.empty() ? mu::Str("No name") : runway.name,
+				nav_compass_degrees(world, heading_of(runway.dir)), runway.after));
+		}
+	}
+	int chosen = self.setup.runway + 1;
+	if (ui_choice(self.ui, "Runway", chosen, names)) {
+		self.setup.runway = chosen - 1;
+	}
+}
+
 // what the command line of the manual has for these: Airplane Field Stealth Escort HeavyBomber Bomb NEnemy NWingmen WingmenLvl
 void shell_draw_mode_setup(World& world) {
 	auto& self = world.shell;
@@ -257,6 +273,7 @@ void shell_draw_mode_setup(World& world) {
 	case FlightMode::CLOSE_AIR_SUPPORT: ui_note(ui, "Tanks drive to your base. Stop them."); break;
 	case FlightMode::GROUND_TO_AIR:     ui_note(ui, "Protect the base from the ground, by an anti-aircraft vehicle."); break;
 	case FlightMode::RACE:              ui_note(ui, "Through all the gates, faster than the others."); break;
+	case FlightMode::LANDING:           ui_note(ui, "You begin 5 km before the runway, on the way down, with gear and flaps out."); break;
 	default: break;
 	}
 	ui_gap(ui);
@@ -275,6 +292,9 @@ void shell_draw_mode_setup(World& world) {
 	if (const auto best = hook_mode_record(world, setup); !best.empty()) {
 		ui_label(ui, mode == FlightMode::RACE ? "Your best lap" : "Your best score", best);
 	}
+	if (mode == FlightMode::LANDING) {
+		_draw_runway_choice(world);
+	}
 	if (mode == FlightMode::GROUND_TO_AIR) {
 		if (self.vehicles.empty()) {
 			self.vehicles = _vehicle_names(world, vehicle_can_shoot);
@@ -291,14 +311,14 @@ void shell_draw_mode_setup(World& world) {
 	if (mode == FlightMode::RACE) {
 		ui_number(ui, "Others in the race", setup.num_enemies, 1, FLIGHT_ENEMIES_MAX, "%d");
 		ui_number(ui, "Laps", setup.laps, 1, LAPS_MAX, "%d");
-	} else {
+	} else if (mode != FlightMode::LANDING) {
 		if (mode != FlightMode::GROUND_TO_AIR) {
 			ui_number(ui, "Wingmen", setup.num_wingmen, 0, WINGMEN_MAX, "%d");
 			ui_number(ui, "Level of wingmen", setup.wingman_level, 1, LEVEL_MAX, "%d", setup.num_wingmen > 0);
 		}
 		ui_number(ui, "Enemies at once", setup.num_enemies, 1, FLIGHT_ENEMIES_MAX, "%d");
 	}
-	if (mode != FlightMode::CLOSE_AIR_SUPPORT) { // tanks have none
+	if (mode != FlightMode::CLOSE_AIR_SUPPORT && mode != FlightMode::LANDING) { // tanks have none
 		ui_number(ui, mode == FlightMode::RACE ? "Level of the others" : "Level of enemies", setup.enemy_level, 1, LEVEL_MAX, "%d");
 	}
 	if (mode == FlightMode::ENDURANCE) {

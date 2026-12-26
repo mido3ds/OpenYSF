@@ -194,6 +194,48 @@ TEST_SUITE(test_instruments_messages) {
 	mu_test(messages.empty());
 }
 
+// What the player hits and destroys, once for each kill
+TEST_SUITE(test_instruments_hits_and_kills) {
+	World world {};
+	fixture_world_init(world);
+	aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
+	aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
+	sim_advance(world, SIM_DT);
+	for (int i = 0; i < 3; i++) {
+		world.aircrafts[i].translation = {i * 500, -3000, 0};
+	}
+	const auto& self = world.instruments;
+	const auto id = [&](int index) { return world.aircrafts[index].id; };
+	const auto damage = [&](int index, float points, ObjectId attacker) {
+		aircraft_damage(world, index, points, DamageCause::WEAPON, world.aircrafts[index].translation, attacker);
+		sim_advance(world, SIM_DT);
+	};
+
+	damage(1, 1, id(2));
+	damage(1, 1, 0);
+	damage(0, 1, id(1));
+	damage(0, 1, id(0)); // in the blast of his own bomb
+	mu_test(self.hit_steps == 0 && self.kill_steps == 0);
+
+	damage(1, 1, id(0));
+	const int steps = self.hit_steps;
+	mu_test(steps > 0.2 / SIM_DT && steps < 0.5 / SIM_DT && self.kill_steps == 0);
+	sim_advance(world, 5 * SIM_DT);
+	mu_test(self.hit_steps == steps - 5);
+	damage(1, 1, id(0));
+	mu_test(self.hit_steps == steps); // that long after the last one
+	sim_advance(world, 1);
+	mu_test(self.hit_steps == 0 && self.messages.empty());
+
+	damage(1, 1000, id(0));
+	mu_test(self.kill_steps == steps && self.messages.size() == 1 && self.messages[0].text == "TEST_PLANE DESTROYED");
+	damage(2, 1000, id(1)); // not by him
+	mu_test(self.messages.size() == 1);
+	ground_obj_damage(world, 0, 1000, DamageCause::WEAPON, {}, id(0));
+	sim_advance(world, 1);
+	mu_test(self.kill_steps == 0 && self.messages.size() == 2 && self.messages[1].text == "TEST_TANK DESTROYED");
+}
+
 TEST_SUITE(test_instruments_keys) {
 	World world {};
 	fixture_world_init(world);

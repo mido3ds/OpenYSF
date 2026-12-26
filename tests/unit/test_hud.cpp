@@ -440,6 +440,67 @@ TEST_SUITE(test_hud_target) {
 	mu_test(!_shows(world, "TEST_PLANE"));
 }
 
+// What the weapons of the player have hit, around where the nose points to, or in the middle where nobody aims.
+TEST_SUITE(test_hud_hit_marker) {
+	World world {};
+	_plane(world);
+	aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
+	sim_load(world);
+	auto& plane = world.aircrafts[0];
+	auto& self = world.instruments;
+	const auto& lines = world.canvas.hud_geoms.list_lines;
+
+	const auto marker = [&](int hit_steps, int kill_steps) {
+		self.hit_steps = self.kill_steps = 0;
+		_draw(world);
+		const auto before = lines;
+		self.hit_steps = hit_steps;
+		self.kill_steps = kill_steps;
+		_draw(world);
+		mu::Vec<canvas::hud::Line> out;
+		for (const auto& line : lines) {
+			if (std::none_of(before.begin(), before.end(), [&](const auto& other) { return other.p0 == line.p0 && other.p1 == line.p1; })) {
+				out.push_back(line);
+			}
+		}
+		return out;
+	};
+	const auto middle_of = [](const mu::Vec<canvas::hud::Line>& lines) {
+		glm::vec2 sum {};
+		for (const auto& line : lines) {
+			sum += line.p0 + line.p1;
+		}
+		return sum / (2.0f * lines.size()); // NaN if there is none
+	};
+	const auto is_in_the_middle = [&](const mu::Vec<canvas::hud::Line>& lines) { return glm::distance(middle_of(lines), {0.5f, 0.5f}) < 0.001f; };
+	const auto length = [](const canvas::hud::Line& line) { return glm::distance(line.p0, line.p1); };
+
+	const auto hit = marker(5, 0), kill = marker(5, 5);
+	mu_test(is_in_the_middle(hit) && is_in_the_middle(kill));
+	mu_test(hit[0].color != kill[0].color && length(kill[0]) > 1.5f * length(hit[0]));
+	mu_test(is_in_the_middle(marker(0, 5))); // the last round has killed it
+
+	plane.cockpit_angles.y = 0.1f; // he looks a bit above the nose, and the cross is lower
+	const auto low = middle_of(marker(5, 0));
+	mu_test(_near(low.x, 0.5f) && low.y > 0 && low.y < 0.45f);
+	plane.cockpit_angles.x = RADIANS_MAX / 4; // to the side, where no gunsight is
+	mu_test(is_in_the_middle(marker(5, 0)));
+	plane.cockpit_angles = {};
+	world.camera.mode = CameraMode::Orbit;
+	mu_test(is_in_the_middle(marker(5, 0)));
+	world.replay.is_on = true; // it's about the end of the flight
+	mu_test(marker(5, 5).empty());
+	world.replay.is_on = false;
+	world.settings.hud.enabled = false;
+	mu_test(marker(5, 5).empty());
+	world.settings.hud.enabled = true;
+
+	// who drives has a cross in the middle
+	world.camera.aircraft = nullptr;
+	world.vehicle.id = world.ground_objs[0].id;
+	mu_test(is_in_the_middle(marker(5, 0)));
+}
+
 // The way to the nearest enemy, and to a missile before that, whatever the player looks at. No lock and no radar picture needed.
 TEST_SUITE(test_hud_enemy_arrow) {
 	World world {};

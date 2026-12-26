@@ -304,6 +304,7 @@ TEST_SUITE_TWICE(test_mission_goal_to_destroy_and_land) {
 		{.name = "TEST_TANK", .pos = {5000, 0, 5100}, .tag = "TANK_1", .iff = 1},
 	};
 	mission.goals = {{.kind = MissionGoalKind::DESTROY_GROUND, .tag = "TANK_1"}, {.kind = MissionGoalKind::LAND_REGION, .tag = "TEST_AIRPORT"}};
+	mission.file_path = "made_up.yfs"; // one without a file has no records and no medals
 	_start(world, mission);
 	sim_advance(world, 1);
 	mu_test(world.flight_result.outcome == FlightOutcome::NONE);
@@ -326,7 +327,10 @@ TEST_SUITE_TWICE(test_mission_goal_to_destroy_and_land) {
 	}
 	mu_test(world.flight_result.outcome == FlightOutcome::SUCCESS);
 	mu_test(world.flight_result.time > 30 && world.flight_result.kills.ground_objs == 1);
-	mu_test(world.flight_result.score == 500 + 50);
+	const auto& points = world.flight_result.points;
+	mu_test(points.time > 0 && points.time < 200 && world.flight_result.score == 500 + 50 + points.time);
+	mu_test(points.landing == 0 && points.undamaged == 0); // the computer has landed
+	mu_test(record_text(world, "medal mission made_up") == (world.flight_result.medal == Medal::BRONZE ? "bronze medal" : ""));
 
 	// it's over, nothing changes that anymore
 	const double time = world.flight_result.time;
