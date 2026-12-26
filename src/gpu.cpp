@@ -497,7 +497,7 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 			.enable_alpha_to_coverage = info.blend == GpuBlend::COVERAGE && g.pass_info.samples > 1,
 		},
 		.depth_stencil_state = {
-			.compare_op = SDL_GPU_COMPAREOP_GREATER,
+			.compare_op = info.depth == GpuDepth::BEHIND ? SDL_GPU_COMPAREOP_EQUAL : SDL_GPU_COMPAREOP_GREATER,
 			.enable_depth_test = info.depth != GpuDepth::NONE,
 			.enable_depth_write = info.depth == GpuDepth::TEST_AND_WRITE,
 		},
@@ -661,8 +661,8 @@ void gpu_pass_end() {
 	g.pass = nullptr;
 }
 
-void gpu_viewport_set(glm::ivec2 corner, glm::ivec2 size) {
-	const SDL_GPUViewport viewport { .x = (float) corner.x, .y = (float) corner.y, .w = (float) size.x, .h = (float) size.y, .max_depth = 1 };
+void gpu_viewport_set(glm::ivec2 corner, glm::ivec2 size, bool is_far) {
+	const SDL_GPUViewport viewport { .x = (float) corner.x, .y = (float) corner.y, .w = (float) size.x, .h = (float) size.y, .max_depth = is_far ? 0.0f : 1.0f };
 	const SDL_Rect scissor {corner.x, corner.y, size.x, size.y};
 	SDL_SetGPUViewport(g.pass, &viewport);
 	SDL_SetGPUScissor(g.pass, &scissor);

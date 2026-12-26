@@ -394,6 +394,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   a start or a mountain, and little up to 700 m (`LandMap::Cell::bend`). What a mission places doesn't count (`Field::gobs_of_scenery`), others may not have it. `land_map_in_file(map, place)` tells where in the files is what one sees at a place, for
   C++ and `land_map.frag`. Whoever asks for land or water takes `scenery_surface_at`, never the polygons of the file:
   what one sees as water is water (`land_map_shows_water()`), also where a file has no `DEFAREA` (NAHA_AIRPORT) or an `AREA LAND` that goes out to the sea (HAWAII).
+  It's asked in every step for everybody, so `LandMap::near` has the triangles around each place. `land_map_make()` makes it last, whoever changes `shapes` or `paved` after that has to make it again.
 - **Trees and villages** are in no file, and as solid as they look: aircraft and `World::vehicle` crash into them (`DamageCause::TREE`, `HOUSE`), weapons,
   gunners and cameras don't see them. They follow only from the scenery and `Nature::clearings`, never from settings, so they are the same for everybody
   in a network game. `nature_chunk()` makes the trees of a square when somebody asks. Whoever puts something on the ground doesn't have to care:
@@ -402,14 +403,16 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `growth_at()` of `src/shaders/nature.h` is the only place that knows where forests and fields are, C++ and GLSL both compile it.
   What has to be open around airports, runways and starts is made by `_open_land_add()` of `src/land_map.cpp`, with bent edges, so no forest ends in a straight line.
 - **Land map**: pictures at sea level that are land or water by their color (`Primitive2D::is_in_map`) aren't drawn, but become the map. `ground.frag` draws all
-  flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. All else, for example
+  flat land and water from it. `LandPictures` are five squares around the camera, each four times as wide as the one before. One that the camera has left by
+  a step of its grid is drawn again over some frames, to a layer that nobody sees, and then both change places (`LandPictures::next`). So ask `Level::layer` for its layer, and a frame right after a move may still
+  have the square of before. After a jump, in another scenery and for a screenshot all of them are drawn at once. All else, for example
   grass that lies on a runway, is still a picture on top, unless it's so big that it's rather the land around it (`built_max` in `land_map_make()`). A color is water by `is_water()` of `terrain.h`.
 - **Materials** follow from `CanvasMeshKind`: aircraft, guns and what can move by its `.dat` (`GroundObj::is_painted`) are painted, buildings are bare, the inside of a cockpit has neither. A ground object that is
   a big green shape (`GroundObj::is_hill`) is drawn as land, and one that is a tree gets the color of our trees. `Face::is_glass` is guessed
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
-  moon, whatever `GNDSPECULAR` and `SPEC` of the file say. It's in the picture before all else and has no depth, so what is below its surface is drawn over
-  it, as faint as `seen_through_water()` of `meshes.frag` says. Whoever draws such a thing gives `canvas_add_mesh()` its `water_y`, only wrecks do.
+  moon, whatever `GNDSPECULAR` and `SPEC` of the file say. It has no depth, and is drawn only where nothing else is, so what is below its surface shows as if it lay on
+  it. Only a wreck is as faint there as `seen_through_water()` of `meshes.frag` says: `canvas_add_mesh()` gets its `water_y`, and draws it after the water.
 - **Land**: `land_at()` says what a surface looks like: the color of the file, its slope and height decide between grass, dry grass, soil,
   sand, rock and snow. Pictures of files, and what `Primitive2D::is_land` or `TerrMesh::is_land` is false for (roads, runways, paint, buildings made of small cells), stay as they are.
   Its patterns repeat after a power of two of metres up to 16384, else they jump when `Frame::tile_origin` does.
@@ -487,6 +490,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   `through_air()`, and `shown()` is the last thing it does. What shines by itself has exactly the color of the file, by `shining_through_air()`.
 - **Depth** is `near / distance`, so 0 is infinitely far away, the greater one is in front, and a float is exact enough from a cockpit to
   the horizon. To draw something above what it lies on make its `gl_Position.z` a little greater, `gl_FragDepth` is slow.
+  What is behind all else and has no depth (sky, flat ground, pictures on it) is drawn late, by `GpuDepth::BEHIND` with a viewport that is far away, so the GPU leaves out what nobody sees of it.
 - **Light and weather**: `World::environment` has hour, visibility, turbulence and cloud layers. Missions and menus write it, and the hour
   doesn't go on in a flight. Ask `environment_is_night()`, it's day from about 6 to 18.
   `canvas_atmosphere()` makes `Canvas::atmosphere` of it, which is what drawing reads: `light_dir` is the sun, or the moon at night. There
@@ -497,8 +501,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   asks `clouds_before(place)` for what of them is in front of it, which `through_air()` does, so nothing has to be sorted. `Atmosphere::sunlight` and `ambient`
   are those of a clear sky, `sun_through_clouds()` and `ambient_at()` say what of them arrives at a place.
 - **Shadows**: `canvas_shadows_place()` puts four squares of growing size around the camera, seen from the sun. What throws a shadow is added
-  with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself. `light_on()` reads them, for
-  everything but the inside of the cockpit.
+  with those that `canvas_shadow_cascades()` finds for it, also when it's out of sight itself, but not when its shadow can't be in the picture either.
+  `light_on()` reads them, for everything but the inside of the cockpit.
 - **Effects**: `effects_update` is the last system of a step. It reads what happened, `World::damage_events` and
   `World::weapon_events` with the time of this step, and what is there: `World::projectiles`, `AircraftWeapons::smoke_on`, damage,
   forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their
@@ -872,11 +876,14 @@ canvas_rendering_begin
   _shadows_draw                 depth of all that throws shadows, seen from the sun, four times
   cloud_pictures_draw           clouds and their distances, to small pictures of their own
   begin a pass to Canvas::target, which has several samples of each pixel, and clear it
-  → canvas_render_ground         sky, sun, moon, stars, and all flat land and water of the land map, no depth
-  → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, no depth
-  → canvas_render_scenery        terrains, field meshes, pictures on terrains
-  → canvas_render_nature         houses, and trees whose leaves are cut out by the samples of a pixel
-  → canvas_render_meshes         opaque faces of aircraft, ground objects and cockpits
+                                what hides much comes first
+  → canvas_render_cockpit        opaque faces of the cockpit
+  → canvas_render_scenery        terrains, the nearest cells first, field meshes, pictures on terrains (no depth, so before what stands on them)
+  → canvas_render_nature         houses, and trees whose leaves are cut out by the samples of a pixel, the nearest first
+  → canvas_render_meshes         opaque faces of aircraft and ground objects
+  → canvas_render_ground         sky, sun, moon, stars, and all flat land and water of the land map, only where nothing is yet, no depth
+  → canvas_render_gnd_pictures   Field Picture2D at y=0, on the ground, same
+  → canvas_render_in_water       wrecks that one sees through the water
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
   → canvas_render_transparent    transparent faces and sprites (smoke, fire), the farthest first
   → canvas_render_axes, _lines, _text       debug gizmos, force vectors and their labels
@@ -909,7 +916,7 @@ Canvas {
   sky        { tables of sky.cpp }
   clouds     { CloudPictures: shape, shadow on the ground, what the camera sees }
 
-  meshes:   { list_land, list_scenery, list_regular, list_cockpit, list_transparent }
+  meshes:   { list_land, list_scenery, list_regular, list_cockpit, list_in_water, list_transparent }
   land:     { pictures of land_texture.frag, triangles of the cells of terrains, LandPictures }
   list_terrains (Terrain[])                                   // refined cells
   nature:   { leaves, shapes, list_trees, list_houses }       // squares of trees and villages

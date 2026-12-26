@@ -122,6 +122,7 @@ enum class GpuDepth {
 	NONE,
 	TEST,
 	TEST_AND_WRITE,
+	BEHIND, // only where nothing has left a depth. Needs a viewport that is far away
 };
 
 struct GpuPipeline {
@@ -171,8 +172,8 @@ struct GpuPass {
 void gpu_pass_begin(const GpuPass& pass);
 void gpu_pass_end();
 
-// from the upper left corner, in pixels. Nothing outside of it changes
-void gpu_viewport_set(glm::ivec2 corner, glm::ivec2 size);
+// from the upper left corner, in pixels. Nothing outside of it changes. is_far: all that is drawn is infinitely far away, for GpuDepth::BEHIND
+void gpu_viewport_set(glm::ivec2 corner, glm::ivec2 size, bool is_far = false);
 
 ///////////////////////////// drawing /////////////////////////////
 

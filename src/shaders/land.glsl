@@ -77,9 +77,9 @@ vec2 growth_of(float baked) { // see land_map.frag
 }
 
 MapPoint map_level_at(int level, vec2 uv, float texel) {
-	float size = frame.land_map[level].z, pixels = float(textureSize(map_shore, 0).x);
+	float size = frame.land_map[level].z, layer = frame.land_map[level].w, pixels = float(textureSize(map_shore, 0).x);
 	float lod = log2(max(texel * pixels / size, 1.0));
-	vec4 color = textureLod(map_colors, vec3(uv, level), lod), shore = textureLod(map_shore, vec3(uv, level), max(lod - 1.0, 0.0));
+	vec4 color = textureLod(map_colors, vec3(uv, layer), lod), shore = textureLod(map_shore, vec3(uv, layer), max(lod - 1.0, 0.0));
 	float metres = shore.g * 2.0 - 1.0, sharp = clamp(0.5 * texel * pixels / size, 0.08, 0.5);
 	return MapPoint(color.rgb, color.a, smoothstep(0.5 - sharp, 0.5 + sharp, shore.r), sign(metres) * metres * metres * 256.0, shore.b, growth_of(shore.a));
 }
@@ -148,6 +148,32 @@ vec3 field_color(vec2 at, vec2 dx, vec2 dy, vec4 noise, out float edge) {
 	return crop;
 }
 
+// Adds `part` of one kind of land. sides: how much of a cliff is seen from each, see detail_around()
+void land_add(int kind, float part, vec3 at, vec3 dx, vec3 dy, float texel, vec3 sides, inout vec3 color, inout vec3 bumps, inout float all) {
+	if (part < 0.02) {
+		return;
+	}
+	float size = LAND_SIZE[kind], layer = float(kind);
+	bool is_cliff = kind == LAND_ROCK && sides.y < 0.9;
+	Detail detail = Detail(vec4(0.5), vec3(0.0));
+	vec3 variation = vec3(1.0);
+	if (texel < size * 0.25) { // else there is nothing left of it
+		detail = is_cliff ? detail_around(at, dx, dy, layer, size, sides) : detail_above(at, dx, dy, layer, size);
+		variation = detail.color.rgb * 2.0;
+	}
+	if (texel < size * FAR * 0.05) {
+		Detail far = is_cliff ? detail_around(at, dx, dy, layer, size * 8.0, sides)
+			: detail_above(vec3(turned(at.xz), 0.0).xzy, vec3(turned(dx.xz), 0.0).xzy, vec3(turned(dy.xz), 0.0).xzy, layer, size * FAR);
+		variation *= far.color.rgb * 2.0;
+		detail.color.a = mix(detail.color.a, far.color.a, 0.5);
+		detail.bump += 0.7 * (is_cliff ? far.bump : vec3(3.0 * far.bump.x - 4.0 * far.bump.z, 0.0, 4.0 * far.bump.x + 3.0 * far.bump.z) / 5.0);
+	}
+	float weight = part * (0.2 + detail.color.a * detail.color.a);
+	color += LAND_COLOR[kind] * variation * weight;
+	bumps += detail.bump * weight;
+	all += weight;
+}
+
 // above: 0 in a valley to 1 on a ridge. normal: of the surface, +y is down. shore: metres to the coast. growth: see growth_at()
 // dx, dy: derivatives of the place, which can't be asked for in a branch
 Land land_at(vec3 file_color, vec3 place, vec3 dx, vec3 dy, vec3 normal, float above, float shore, vec2 growth) {
@@ -192,30 +218,13 @@ Land land_at(vec3 file_color, vec3 place, vec3 dx, vec3 dy, vec3 normal, float a
 	float all = 0.0;
 	vec3 sides = pow(abs(normal), vec3(4.0));
 	sides /= sides.x + sides.y + sides.z;
-	for (int i = 0; i < 6; i++) {
-		if (parts[i] < 0.02) {
-			continue;
-		}
-		float size = LAND_SIZE[i], layer = float(i);
-		bool is_cliff = i == LAND_ROCK && sides.y < 0.9;
-		Detail detail = Detail(vec4(0.5), vec3(0.0));
-		vec3 variation = vec3(1.0);
-		if (texel < size * 0.25) { // else there is nothing left of it
-			detail = is_cliff ? detail_around(at, dx, dy, layer, size, sides) : detail_above(at, dx, dy, layer, size);
-			variation = detail.color.rgb * 2.0;
-		}
-		if (texel < size * FAR * 0.05) {
-			Detail far = is_cliff ? detail_around(at, dx, dy, layer, size * 8.0, sides)
-				: detail_above(vec3(turned(at.xz), 0.0).xzy, vec3(turned(dx.xz), 0.0).xzy, vec3(turned(dy.xz), 0.0).xzy, layer, size * FAR);
-			variation *= far.color.rgb * 2.0;
-			detail.color.a = mix(detail.color.a, far.color.a, 0.5);
-			detail.bump += 0.7 * (is_cliff ? far.bump : vec3(3.0 * far.bump.x - 4.0 * far.bump.z, 0.0, 4.0 * far.bump.x + 3.0 * far.bump.z) / 5.0);
-		}
-		float weight = parts[i] * (0.2 + detail.color.a * detail.color.a);
-		color += LAND_COLOR[i] * variation * weight;
-		bumps += detail.bump * weight;
-		all += weight;
-	}
+	// not a loop, that takes a tenth more time in the mountains in a browser
+	land_add(LAND_GRASS, parts[LAND_GRASS], at, dx, dy, texel, sides, color, bumps, all);
+	land_add(LAND_DRY, parts[LAND_DRY], at, dx, dy, texel, sides, color, bumps, all);
+	land_add(LAND_SOIL, parts[LAND_SOIL], at, dx, dy, texel, sides, color, bumps, all);
+	land_add(LAND_SAND, parts[LAND_SAND], at, dx, dy, texel, sides, color, bumps, all);
+	land_add(LAND_ROCK, parts[LAND_ROCK], at, dx, dy, texel, sides, color, bumps, all);
+	land_add(LAND_SNOW, parts[LAND_SNOW], at, dx, dy, texel, sides, color, bumps, all);
 
 	Land land;
 	color /= max(all, 0.001);

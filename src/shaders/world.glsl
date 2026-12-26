@@ -146,14 +146,17 @@ float sunlit(vec3 place, vec3 normal) {
 		}
 		vec2 cell = vec2(i & 1, i >> 1);
 		vec2 uv = (vec2(at.x, -at.y) * 0.5 + 0.5 + cell) * 0.5;
-		vec2 step_uv = 1.0 / vec2(textureSize(shadow_texture, 0));
-		float light = 0.0, depth = max(at.z, 0.0); // far behind all that throws shadows
-		for (int x = -1; x <= 1; x++) {
-			for (int y = -1; y <= 1; y++) {
-				light += textureLod(shadow_texture, vec3(uv + vec2(x, y) * step_uv, depth), 0.0);
-			}
-		}
-		return clouds * (is_last ? mix(light / 9.0, 1.0, smoothstep(0.8, 0.98, side)) : light / 9.0);
+		float depth = max(at.z, 0.0); // far behind all that throws shadows
+		// The mean of 3x3 samples a texel apart. The texture filters each of them, so together they weigh the 4 texels of a row by 1 - part, 1, 1
+		// and part. One sample between two texels has both with their weights, so 2x2 samples are the same.
+		vec2 size = vec2(textureSize(shadow_texture, 0)), part = fract(uv * size - 0.5), second = uv * size - part; // middle of the second texel
+		vec2 weight_a = 2.0 - part, weight_b = 1.0 + part;
+		vec2 a = (second - 1.0 + 1.0 / weight_a) / size, b = (second + 1.0 + part / weight_b) / size;
+		float light = (weight_a.x * weight_a.y * textureLod(shadow_texture, vec3(a.x, a.y, depth), 0.0)
+			+ weight_b.x * weight_a.y * textureLod(shadow_texture, vec3(b.x, a.y, depth), 0.0)
+			+ weight_a.x * weight_b.y * textureLod(shadow_texture, vec3(a.x, b.y, depth), 0.0)
+			+ weight_b.x * weight_b.y * textureLod(shadow_texture, vec3(b.x, b.y, depth), 0.0)) / 9.0;
+		return clouds * (is_last ? mix(light, 1.0, smoothstep(0.8, 0.98, side)) : light);
 	}
 	return clouds;
 }

@@ -82,7 +82,7 @@ struct Textures {
 
 struct PassBegin { GpuPass pass; };
 struct PassEnd   { GpuPass pass; };
-struct Viewport  { glm::ivec2 corner, size; };
+struct Viewport  { glm::ivec2 corner, size; bool is_far; };
 struct Mipmaps   { const SDL_GPUTexture* texture; };
 
 struct Draw {
@@ -411,7 +411,7 @@ int gpu_samples_supported(int wanted) {
 
 // Without EXT_clip_control WebGL would throw the exactness of our depth away, see shaders/world.glsl. So the vertex shader hands it over, and
 // the fragment shader writes it. That is slower, because nothing hidden can be left out before. All samples of a pixel get the same depth, the
-// one of a place that the triangle covers (centroid), or what is behind a ridge would be seen on it.
+// one of a place that the triangle covers (centroid), or what is behind a ridge would be seen on it. What is BEHIND has the depth of its viewport.
 static GLuint _shader_new(const GpuShader& info, bool has_slow_depth) {
 	mu::Str source = info.essl;
 	if (has_slow_depth) {
@@ -430,7 +430,7 @@ static GLuint _shader_new(const GpuShader& info, bool has_slow_depth) {
 
 // begins to compile it if it's new
 static size_t _program_begin(const GpuPipeline& info) {
-	const bool has_slow_depth = info.depth != GpuDepth::NONE && (!g.has_clip_control || (info.clamps_depth && !g.has_depth_clamp));
+	const bool has_slow_depth = info.depth != GpuDepth::NONE && info.depth != GpuDepth::BEHIND && (!g.has_clip_control || (info.clamps_depth && !g.has_depth_clamp));
 	for (size_t i = 0; i < g.programs.size(); i++) {
 		const auto& program = g.programs[i];
 		if (program.vertex == info.vertex && program.fragment == info.fragment && program.has_slow_depth == has_slow_depth) {
@@ -571,6 +571,7 @@ static GLuint _framebuffer_of(const GpuPass& pass) {
 static void _run(const Viewport& self) {
 	glViewport(self.corner.x, self.corner.y, self.size.x, self.size.y);
 	glScissor(self.corner.x, self.corner.y, self.size.x, self.size.y);
+	glDepthRangef(0, self.is_far ? 0 : 1);
 }
 
 static void _run(const PassBegin& self) {
@@ -640,7 +641,7 @@ static void _pipeline_bind(const Pipeline& self) {
 	glColorMask(true, true, true, info.blend != GpuBlend::COVERAGE);
 	_enable(GL_SAMPLE_ALPHA_TO_COVERAGE, info.blend == GpuBlend::COVERAGE);
 	_enable(GL_DEPTH_TEST, info.depth != GpuDepth::NONE);
-	glDepthFunc(GL_GREATER);
+	glDepthFunc(info.depth == GpuDepth::BEHIND ? GL_EQUAL : GL_GREATER);
 	glDepthMask(info.depth == GpuDepth::TEST_AND_WRITE);
 	if (g.has_depth_clamp) {
 		_enable(GL_DEPTH_CLAMP_EXT, info.clamps_depth);
@@ -856,8 +857,8 @@ void gpu_pass_end() {
 	g.recording.commands.push_back(PassEnd { g.pass });
 }
 
-void gpu_viewport_set(glm::ivec2 corner, glm::ivec2 size) {
-	g.recording.commands.push_back(Viewport { corner, size });
+void gpu_viewport_set(glm::ivec2 corner, glm::ivec2 size, bool is_far) {
+	g.recording.commands.push_back(Viewport { corner, size, is_far });
 }
 
 ///////////////////////////// drawing /////////////////////////////
