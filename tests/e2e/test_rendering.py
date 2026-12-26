@@ -316,6 +316,23 @@ class Rendering(unittest.TestCase):
         blues = [pixel[2] - pixel[0] for pixel in column[:HEIGHT // 2]]
         self.assertLess(max(b - a for a, b in zip(blues, blues[1:])), 15, "no step in the sky")
 
+    def test_horizon_of_the_sub_window(self):
+        game = self.game()
+        self.eye_at(game, 300)
+        game.step()
+        game.set("sim.paused", True)
+        without = self.pixels(game)
+        for key in ("o", "1"):  # from the cockpit too
+            game.key("press", key)
+            game.step()
+        pixels = self.pixels(game)
+        left, upper = WIDTH - WIDTH // 3, HEIGHT - HEIGHT // 3
+        beside = [i for i in range(WIDTH * HEIGHT) if i % WIDTH < left - 2 or i // WIDTH < upper - 2]  # its border has 2 pixels
+        self.assertEqual([pixels[i] for i in beside], [without[i] for i in beside])
+        top, bottom = pixels[upper * WIDTH + left + 5], pixels[-WIDTH + left + 5]
+        self.assertGreater(top[2], 1.5 * top[0], "sky")
+        self.assertGreater(bottom[1], 1.05 * max(bottom[0], bottom[2]), "grass")
+
     def sea(self, **kwargs):
         """a game on an endless sea with an island in the north, that begins 800 m away"""
         (self.assets / "scenery/field.fld").write_text(

@@ -173,7 +173,7 @@ int canvas_shadow_cascades(const World& world, const glm::mat4& around_camera, c
 		const auto at = glm::abs(glm::vec2(cascade.from_place * center));
 		if (std::max(at.x, at.y) < 1 + radius / cascade.radius && radius > cascade.texel) {
 			cascades |= 1 << i;
-			margin = 5 * cascade.texel; // sun_on() of world.glsl goes 2.2 along the normal, and its filter 1.5 to each side
+			margin = 6 * cascade.texel; // sunlit() of world.glsl goes 2.2 along the normal, and its filter 2 along each axis: 5.03 at the diagonal
 		}
 	}
 	return cascades != 0 && _shadow_in_picture(world, around_camera, box, margin) ? cascades : 0;
