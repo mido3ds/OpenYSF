@@ -236,6 +236,18 @@ void ui_same_line(ShellUi&) {
 	ImGui::SameLine();
 }
 
+void ui_scroll_by_arrows(ShellUi&) {
+	constexpr float ROWS = 3;
+	const auto& g = *GImGui;
+	if (ImGui::GetCurrentWindow()->Appearing) {
+		ImGui::SetScrollY(0); // it was another text
+	} else if (g.NavMoveSubmitted && (g.NavMoveDir == ImGuiDir_Up || g.NavMoveDir == ImGuiDir_Down)) {
+		const float way = ROWS * ImGui::GetTextLineHeightWithSpacing() * (g.NavMoveDir == ImGuiDir_Up ? -1 : 1);
+		ImGui::SetScrollY(glm::clamp(ImGui::GetScrollY() + way, 0.0f, ImGui::GetScrollMaxY()));
+		ImGui::NavMoveRequestCancel();
+	}
+}
+
 bool ui_tabs(ShellUi& self, std::initializer_list<const char*> labels, int& selected) {
 	const int before = selected;
 	int i = 0;
@@ -432,7 +444,7 @@ bool ui_matches(mu::StrView name, mu::StrView search) {
 	return true;
 }
 
-bool ui_list(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::Str>& names, float height) {
+bool ui_list(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::Str>& names, float height, const mu::Vec<mu::Str>& notes) {
 	const auto before = name;
 	ui_text(self, "Search", self.search, 60);
 	if (_is_acted_on(self, ShellWidgetKind::LIST, label, name, true)) {
@@ -447,7 +459,8 @@ bool ui_list(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10 * self.scale, 8 * self.scale});
 	ImGui::BeginChild(_id(label).c_str(), {0, height * self.scale}, ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding);
 	int shown = 0;
-	for (const auto& other : names) {
+	for (size_t i = 0; i < names.size(); i++) {
+		const auto& other = names[i];
 		if (!ui_matches(other, self.search)) {
 			continue;
 		}
@@ -457,6 +470,11 @@ bool ui_list(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::
 		}
 		if (other == name && ImGui::IsWindowAppearing()) {
 			ImGui::SetScrollHereY();
+		}
+		if (i < notes.size() && !notes[i].empty()) {
+			const float left = ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(notes[i].c_str()).x;
+			ImGui::SameLine(std::max(left, ImGui::CalcTextSize(other.c_str()).x + ImGui::GetStyle().ItemSpacing.x));
+			ImGui::TextDisabled("%s", notes[i].c_str());
 		}
 	}
 	if (shown == 0) {
@@ -486,16 +504,46 @@ void ui_label(ShellUi& self, mu::StrView label, mu::StrView value) {
 }
 
 void ui_note(ShellUi& self, mu::StrView text, bool is_error) {
-	self.widgets.push_back(ShellWidget { .kind = ShellWidgetKind::LABEL, .label = is_error ? "error" : "note", .value = mu::Str(text), .enabled = true });
 	ImGui::PushFont(self.font, SMALL_SIZE * self.scale);
 	ImGui::PushStyleColor(ImGuiCol_Text, is_error ? ImVec4{1, 0.45f, 0.40f, 1} : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-	ImGui::PushTextWrapPos(0);
-	ImGui::TextUnformatted(text.data(), text.data() + text.size());
-	ImGui::PopTextWrapPos();
+	ui_paragraph(self, is_error ? "error" : "note", text);
 	ImGui::PopStyleColor();
 	ImGui::PopFont();
 }
 
+void ui_paragraph(ShellUi& self, mu::StrView label, mu::StrView text) {
+	self.widgets.push_back(ShellWidget { .kind = ShellWidgetKind::LABEL, .label = mu::Str(label), .value = mu::Str(text), .enabled = true });
+	ImGui::PushTextWrapPos(0);
+	ImGui::TextUnformatted(text.data(), text.data() + text.size());
+	ImGui::PopTextWrapPos();
+}
+
 void ui_gap(ShellUi& self) {
 	ImGui::Dummy({0, 4 * self.scale});
+}
+
+///////////////////////////// pictures /////////////////////////////
+
+void ui_picture_make(std::shared_ptr<ImTextureData>& self, int width, int height) {
+	if (!self) {
+		self = std::make_shared<ImTextureData>();
+		self->Create(ImTextureFormat_RGBA32, width, height);
+		self->UseColors = true;
+		self->SetStatus(ImTextureStatus_WantCreate);
+		ImGui::RegisterUserTexture(self.get());
+	}
+}
+
+void ui_picture_changed(ImTextureData& self) {
+	if (self.Status == ImTextureStatus_OK) {
+		self.UsedRect = self.UpdateRect = {0, 0, (unsigned short) self.Width, (unsigned short) self.Height};
+		self.Updates.push_back(self.UpdateRect);
+		self.SetStatus(ImTextureStatus_WantUpdates);
+	}
+}
+
+void ui_picture(ShellUi& self, ImTextureData& picture, glm::vec2 part) {
+	const ImVec2 size {picture.Width * part.x * self.scale, picture.Height * part.y * self.scale};
+	const float fits = std::min(1.0f, ImGui::GetContentRegionAvail().x / size.x);
+	ImGui::Image(picture.GetTexRef(), {size.x * fits, size.y * fits}, {0, 0}, {part.x, part.y});
 }

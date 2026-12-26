@@ -65,6 +65,7 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/shell_flight.cpp` | Screens to create flights and to refuel |
 | `src/shell_options.cpp` | Screens of the options and of keys and joysticks, what the user reads for each function of `ctlassign.cfg` |
 | `src/shell_map.cpp` | Screen of the map: where one is and can land, or where one can begin |
+| `src/shell_briefing.cpp` | Screen before a mission: briefing and picture of the file, goals, aircraft, weather |
 | `src/shell_ui.{h,cpp}` | The widgets of all these screens, their look and letters |
 | `src/shell_hooks.{h,cpp}` | What the menus ask of missions, game modes, replays and the network, nothing else connects them |
 | `src/flight_setup.{h,cpp}` | `FlightSetup`: what the user chooses before a flight, `flight_setup_begin` makes a world of it |
@@ -373,7 +374,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   each frame by the widgets of `shell_ui.h` and nothing else, so that keys, game controllers and scripts can use it. No two widgets of
   a screen have the same label. It changes `Shell::setup` or the settings at once, but what loads or ends a flight it puts to
   `Shell::request`, and `shell_update()` does that between two frames. Screens have no rules, they ask by `shell_hooks.h`.
-  `Shell::error` stays on the screen until the next request or another screen.
+  `Shell::error` stays on the screen until the next request or another screen. Where only text is above the footer `ui_scroll_by_arrows()` lets keys and game controllers scroll it.
+- **Briefing**: "Open flight" shows the screen `briefing` for a `.yfs` file that has a title, goals or a text, and the next `ShellRequest::OPEN` flies it. "Fly again", `load-mission`, the command line and a free flight that the user has saved begin at once.
+  `hook_mission_briefing()` says all that is on it, by the functions that `sys::mission_load()` uses too: `mission_goals()`, `mission_environment()` and `mission_player_load()`, which loads the aircraft as the mission will. So a new rule about
+  how a mission begins belongs into these, or the page is wrong.
 - **Map** (`src/shell_map.cpp`) is a screen too. Its land is made by `scenery_surface_at()`, for some milliseconds in each frame and coarse at first, so it shows what the simulation knows and needs no GPU. All else are lines and letters above it.
   It shows others only when `radar_sees()` them, and no starts of enemies. One picks a start by a click, and by the next click another one at the same place (`map_start_at()`). Scripts and keys use "Start position" above it.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
@@ -1095,8 +1099,7 @@ src/gpu.h:
 - Multiplayer is only tested on one computer and with simulated loss and latency, and the Winsock part of `src/net_socket.cpp` was never compiled.
   What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
-- Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. The pictures of a briefing are read and
-  not shown, letters that aren't ASCII lose their accents or are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
+- Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. A briefing shows only its first picture, no original one has more. Letters that aren't ASCII lose their accents or are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
   `READINESS`, the numbers of `LANDING_`, `IDANDTAG` and `STARTPOS` mean, they are read, kept and written.
 - Wingmen may touch each other when mountains push the formation up. Who waits on a ship for
   its catapult is moved there at once, nobody taxis on a deck. Harriers of computers don't use their nozzles, so they can't land on

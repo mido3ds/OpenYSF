@@ -194,7 +194,7 @@ static mu::Str _file_path(const World& world, mu::StrView name) {
 static void _draw_open(World& world) {
 	auto& self = world.shell;
 	_error_draw(self);
-	ui_list(self.ui, "Flight", self.file_name, self.files, 0);
+	ui_list(self.ui, "Flight", self.file_name, self.files, 0, self.records);
 	ui_footer(self.ui);
 	if (ui_button(self.ui, "Back", true, 160)) {
 		shell_back(world);
@@ -367,6 +367,7 @@ static const ScreenInfo SCREENS[] = {
 	{"ground-to-air",     "Ground-to-air defense", shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"air-race",          "Air race",              shell_draw_mode_setup, {0, 0}, LEFT, true},
 	{"landing-practice",  "Landing practice",      shell_draw_mode_setup, {0, 0}, LEFT, true},
+	{"briefing",          "Mission",               shell_draw_briefing, {0, 0}, LEFT, true},
 	{"open",              "Open flight",           _draw_open, {0, 0}, LEFT, true},
 	{"save",              "Save flight",           _draw_save, {0, 0}, LEFT, true},
 	{"map",               "Map",                   shell_draw_map, {0, 0}, {1, 1}, true},
@@ -447,6 +448,10 @@ static void _prepare(World& world, ShellScreen screen) {
 		_add_files(self.files, assets_path("mission"), "");
 		if (const auto dir = _flights_dir(world); !dir.empty()) {
 			_add_files(self.files, dir, OWN_FLIGHT);
+		}
+		self.records.clear();
+		for (const auto& file : self.files) {
+			self.records.push_back(hook_flight_record(world, _file_path(world, file)));
 		}
 		self.file_name = self.files.empty() ? mu::Str() : self.files[0];
 		break;
@@ -531,6 +536,12 @@ void shell_back(World& world) {
 	case ShellScreen::PAUSE:  self.request = ShellRequest::END_FLIGHT; break;
 	case ShellScreen::RESULT: self.request = ShellRequest::MAIN_MENU; break;
 	case ShellScreen::SUPPLY: self.request = ShellRequest::RESUME; break;
+	case ShellScreen::BRIEFING: {
+		const auto chosen = self.file_name;
+		shell_open(world, ShellScreen::OPEN);
+		self.file_name = chosen.empty() ? self.file_name : chosen;
+		break;
+	}
 	case ShellScreen::MAP:
 		shell_open(world, self.map.opened_from);
 		self.came_from = self.map.came_from;
@@ -604,6 +615,18 @@ static void _network_flight_began(World& world) {
 	_flight_began(world);
 }
 
+// the page about a mission, false if this one has nothing to read
+static bool _briefing_open(World& world, mu::StrView path) {
+	auto briefing = hook_mission_briefing(world, path);
+	if (!briefing.is_there) {
+		return false;
+	}
+	shell_open(world, ShellScreen::BRIEFING);
+	auto& self = world.shell.briefing;
+	self = {.data = std::move(briefing), .texture = self.texture};
+	return true;
+}
+
 static void _request_handle(World& world, ShellRequest request) {
 	auto& self = world.shell;
 	if (request == ShellRequest::NONE) {
@@ -640,6 +663,9 @@ static void _request_handle(World& world, ShellRequest request) {
 		break;
 	case ShellRequest::OPEN: {
 		const auto path = _file_path(world, self.file_name);
+		if (self.screen != ShellScreen::BRIEFING && _briefing_open(world, path)) {
+			break;
+		}
 		self.error = hook_flight_open(world, path);
 		if (self.error.empty()) {
 			self.opened_path = path;
@@ -698,7 +724,8 @@ static void _request_handle(World& world, ShellRequest request) {
 static void _demo_update(World& world) {
 	auto& self = world.shell;
 	const bool chooses = self.screen != ShellScreen::MAIN && self.screen != ShellScreen::MODES && self.screen != ShellScreen::OPTIONS && self.screen != ShellScreen::CONTROLS;
-	const auto& wanted = chooses ? self.setup.player.aircraft : world.settings.default_aircraft;
+	const bool reads = self.screen == ShellScreen::BRIEFING;
+	const auto& wanted = reads ? self.briefing.data.aircraft : chooses ? self.setup.player.aircraft : world.settings.default_aircraft;
 	const auto* shown = templates_default(world.aircraft_templates, wanted);
 	const int wingmen = chooses ? 0 : 2;
 	const auto* aircraft = world.camera.aircraft;
@@ -718,7 +745,7 @@ static void _demo_update(World& world) {
 		flight_demo_begin(world, shown->short_name, wingmen);
 		self.demo_is_there = true;
 		self.demo_wingmen = wingmen;
-		if (self.setup.player.loadout.is_custom && chooses && world.camera.aircraft) {
+		if (self.setup.player.loadout.is_custom && chooses && !reads && world.camera.aircraft) {
 			flight_loadout_apply(*world.camera.aircraft, self.setup.player.loadout);
 		}
 	}
@@ -838,7 +865,9 @@ void shell_draw(World& world) {
 	}
 	const auto& info = SCREENS[(int) self.screen];
 	ui_begin(self.ui);
-	ui_panel_begin(self.ui, info.name, info.title, info.from, info.to, info.has_footer);
+	const auto& mission = self.briefing.data.title;
+	const char* title = self.screen == ShellScreen::BRIEFING && !mission.empty() ? mission.c_str() : info.title;
+	ui_panel_begin(self.ui, info.name, title, info.from, info.to, info.has_footer);
 	info.draw(world);
 	ui_panel_end(self.ui, info.has_footer);
 	ui_end(self.ui);

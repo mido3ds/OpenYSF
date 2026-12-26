@@ -504,6 +504,8 @@ TEST_SUITE(test_shell_saves_and_opens_flights) {
 	mu_test(test.act("Open flight").empty());
 	mu_test(test.act("Flight", "tank.yfs").empty());
 	mu_test(test.act("Open").empty());
+	mu_test(test.screen() == ShellScreen::BRIEFING && !world.mission.is_running);
+	mu_test(test.act("Fly").empty());
 	mu_test(test.screen() == ShellScreen::NONE && world.mission.is_running && world.aircrafts.size() == 2);
 	mu_test(world.camera.aircraft == &world.aircrafts[0] && world.camera.mode == CameraMode::Cockpit);
 	const auto id = world.camera.aircraft->id;
@@ -523,7 +525,7 @@ TEST_SUITE(test_shell_saves_and_opens_flights) {
 	mu_test(!world.mission.is_running);
 	test.act("Open flight");
 	mu_test(test.act("Flight", "My flights/___mine.yfs").empty());
-	mu_test(test.act("Open").empty());
+	mu_test(test.act("Open").empty() && test.act("Fly").empty()); // still a mission
 	mu_test(test.screen() == ShellScreen::NONE && world.mission.is_running && world.mission.data.goals.size() == 1);
 
 	// what is no flight says so, and the menu stays
@@ -535,6 +537,165 @@ TEST_SUITE(test_shell_saves_and_opens_flights) {
 	test.act("Flight", "My flights/broken.yfs");
 	test.act("Open");
 	mu_test(test.screen() == ShellScreen::OPEN && !world.shell.error.empty());
+}
+
+// writes it to the flights of the user, and opens it from the main menu
+static void _open_mission(ShellTest& test, const mu::Str& content) {
+	config_write_file(config_path(test.world, "flights") + "/mine.yfs", content);
+	shell_open(test.world, ShellScreen::MAIN);
+	test.frame();
+	mu_test(test.act("Open flight").empty() && test.act("Flight", "My flights/mine.yfs").empty() && test.act("Open").empty());
+	test.frame();
+	test.frame(); // the focus and the end of the scroll bar come a frame later
+}
+
+constexpr const char* MINE = "SIMTITLE \"Mine\"\nFIELDNAM TEST_FIELD 0 0 0 0 0 0 FALSE\nAIRPLANE TEST_PLANE TRUE\nSTARTPOS 0 PARKED\nIDENTIFY 0\n";
+
+TEST_SUITE(test_shell_briefing) {
+	ShellTest test;
+	auto& world = test.world;
+	const auto value = [&](mu::StrView label) {
+		const auto* widget = test.widget(label);
+		return widget ? widget->value : mu::Str("nothing");
+	};
+	shell_begin(world);
+	test.frame();
+	record_offer(world, "score mission tank", 700);
+	record_offer(world, "medal mission tank", 2);
+	test.act("Open flight");
+	mu_test(world.shell.files.size() == 1 && world.shell.records[0] == "700, silver medal");
+	test.act("Open");
+	test.frame();
+	test.frame(); // the focus comes a frame later
+	mu_test(world.shell.briefing.data.title == "Tank Hunt" && value("Briefing") == "DESTROY THE TANK" && value("Your task") == "DESTROY TANK_1");
+	mu_test(value("Aircraft") == "TEST_PLANE" && value("Weapons") == "None" && value("Fuel") == "50%, 1000 kg");
+	mu_test(value("You begin at") == "TEST_FIELD, in the air at 3281 ft and 292 kt");
+	mu_test(value("Time") == "Day" && value("Wind") == "None" && value("Clouds") == "None" && value("Visibility") == "4.3 miles");
+	mu_test(value("Your best score") == "700, silver medal" && test.widget("Fly")->focused);
+	mu_test(shell_shows_demo(world) && !world.mission.is_running);
+	test.escape();
+	mu_test(test.screen() == ShellScreen::OPEN && world.shell.file_name == "tank.yfs");
+	test.escape();
+	mu_test(test.screen() == ShellScreen::MAIN);
+
+	// all that a file can say
+	auto& airfield = world.scenery_templates["TEST_AIRFIELD"];
+	airfield = {.name = "TEST_AIRFIELD", .fld = fixture_path("pilots/airfield.fld"), .stp = fixture_path("scenery/starts.stp")};
+	_open_mission(test, config_read_file(fixture_path("missions/all_tokens.yfs")));
+	mu_test(value("Briefing") == "for all\nin English");
+	const auto task = value("Your task");
+	mu_test(task.starts_with("DESTROY TANK_1\nDESTROY 3 PRIMARY TARGETS\nSHOOT DOWN ALL ENEMIES\n") && task.find("FRIEND HAS TO LAND\nLAND AND STOP") != mu::Str::npos);
+	mu_test(task.ends_with("You have only one aircraft, without it the mission is lost"));
+	mu_test(value("You begin at") == "TEST_AIRFIELD, PARKED, before take-off" && value("Wind") == "10 kt from 323");
+	mu_test(value("Clouds") == "Overcast, 656 to 984 ft" && value("Weapons") == "SMOKE 25");
+	mu_test(test.widget("Fly")->enabled && !test.widget("Your best score"));
+
+	// without goals there may be enemies
+	const mu::Str enemy = "AIRPLANE TEST_PLANE FALSE\nSTARTPOS 0 PARKED\nIDENTIFY 1\n";
+	_open_mission(test, MINE);
+	mu_test(value("Your task") == "Fly as long as you like, there is nothing to win" && value("Briefing") == "nothing");
+	_open_mission(test, mu::Str(MINE) + "MSSNGOAL ITEXT en \"\u516B\u6238: Overcast\"\nMSSNGOAL ITEXT en \"Caf\u00E9 \u2013 5 miles\"\n");
+	mu_test(value("Briefing") == "Caf\u00E9 \u2013 5 miles"); // the font has no Japanese
+	_open_mission(test, MINE + enemy);
+	mu_test(value("Your task") == "SHOOT DOWN ALL ENEMIES");
+	test.act("Fly");
+	mu_test(world.mission.is_running && world.mission.data.goals.size() == 1);
+
+	// who can't fly it hears of it here
+	for (const auto& [content, error] : std::initializer_list<std::pair<mu::Str, mu::Str>> {
+		{"SIMTITLE x\nFIELDNAM NOWHERE\nAIRPLANE TEST_PLANE TRUE\n", "You don't have its field 'NOWHERE'"},
+		{"SIMTITLE x\nFIELDNAM TEST_FIELD\nAIRPLANE NOTHING TRUE\n", "You don't have its aircraft 'NOTHING'"},
+		{"SIMTITLE x\nFIELDNAM TEST_FIELD\nAIRPLANE TEST_PLANE FALSE\n", "This flight has no aircraft for you"},
+	}) {
+		_open_mission(test, content);
+		mu_test(test.screen() == ShellScreen::BRIEFING && value("error") == error);
+		mu_test(!test.act("Fly").empty());
+		mu_test(test.screen() == ShellScreen::BRIEFING && test.widget("Back")->focused);
+	}
+
+	// a free flight of the user has nothing to read
+	const mu::Str free_flight = mu::Str(MINE).substr(mu::Str(MINE).find("FIELDNAM"));
+	_open_mission(test, free_flight);
+	mu_test(test.screen() == ShellScreen::NONE && world.mission.is_running);
+	_open_mission(test, "FIELDNAM NOWHERE\nAIRPLANE TEST_PLANE TRUE\n");
+	mu_test(test.screen() == ShellScreen::OPEN && value("error") == "You don't have its field 'NOWHERE'");
+}
+
+// a long one is below the end of the panel, and keys, game controllers, fingers and a wheel get there
+TEST_SUITE(test_shell_briefing_scrolls) {
+	ShellTest test;
+	auto& world = test.world;
+	// 4x2 and 1024x64 red pixels
+	const mu::Str small = "MSSNGOAL BASE64PNG 0 iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEElEQVR42mP4z8AARwzIHABvqgf5aN2vpwAAAABJRU5ErkJggg==\n";
+	const mu::Str big = "MSSNGOAL BASE64PNG 0 iVBORw0KGgoAAAANSUhEUgAABAAAAABACAIAAAALaJKrAAABMklEQVR42u3XMQ0AAAjAsPk3DS54aFIF+9YUAADwhAQAAGAAAAAAAwAAABgAAADAAAAAAAYAAAAwAAAAgAEA"
+		"AAAMAAAAYAAAAAADAAAAGAAAADAAAACAAQAAAAwAAABgAAAAAAMAAAAYAAAAwAAAAAAGAAAAMAAAAIABAAAADAAAABgAAADAAAAAAAYAAAAwAAAAgAEAAAAMAAAAYAAAAAADAAAAGAAAAMAAAAAABgAAAAwAAABgAAAAAAMAAAAYAAAAwAAAAAAGAAAA"
+		"MAAAAIABAAAADAAAAGAAAAAAAwAAAAYAAAAwAAAAgAEAAAAMAAAAYAAAAAADAAAAGAAAAMAAAAAABgAAADAAAACAAQAAAAwAAAAYAAAAwAAAAAAGAAAAMAAAAIABAAAADAAAAHBgAb3SDvKp5KhzAAAAAElFTkSuQmCC\n";
+	mu::Str text;
+	for (int i = 0; i < 60; i++) {
+		text += mu::str_format("MSSNGOAL TEXT \"line {} OF A LONG BRIEFING, WITH MORE LETTERS THAN SOME PANELS ARE WIDE FOR\"\n", i);
+	}
+	const auto content = []() -> ImGuiWindow* {
+		for (auto* window : GImGui->Windows) {
+			if (window->Active && strstr(window->Name, "content")) {
+				return window;
+			}
+		}
+		return nullptr;
+	};
+	shell_begin(world);
+	for (const auto size : {glm::ivec2{1080, 720}, {1280, 720}, {844, 390}, {640, 480}}) {
+		world.headless_size = size;
+		_open_mission(test, MINE + small);
+		mu_test(content() && content()->ScrollMax.y == 0); // a short one fits
+		mu_test(world.shell.briefing.picture_part.x * 512 == 4 && world.shell.briefing.picture_part.y * 512 == 2);
+		mu_test(((uint32_t*) world.shell.briefing.texture->GetPixels())[1] == IM_COL32(255, 0, 0, 255));
+
+		_open_mission(test, MINE + big + text);
+		mu_test(world.shell.briefing.picture_part == glm::vec2(1, 32 / 512.0f));
+		for (const auto [down, up] : {std::pair{ImGuiKey_DownArrow, ImGuiKey_UpArrow}, {ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadUp}}) {
+			auto& io = ImGui::GetIO();
+			io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+			io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+			const auto press = [&](ImGuiKey key) {
+				for (const bool is_down : {true, false}) {
+					io.AddKeyEvent(key, is_down);
+					test.frame();
+				}
+			};
+			mu_test(content()->Scroll.y == 0 && content()->ScrollMax.y > 100);
+			for (int i = 0; i < 60 && content()->Scroll.y < content()->ScrollMax.y; i++) {
+				press(down);
+			}
+			mu_test(content()->Scroll.y == content()->ScrollMax.y && test.widget("Fly")->focused);
+			for (int i = 0; i < 60 && content()->Scroll.y > 0; i++) {
+				press(up);
+			}
+		}
+		auto& io = ImGui::GetIO();
+		const auto middle = content()->Rect().GetCenter();
+		io.AddMousePosEvent(middle.x, middle.y);
+		io.AddMouseWheelEvent(0, -1);
+		test.frame();
+		test.frame();
+		mu_test(content()->Scroll.y > 0);
+		const float by_wheel = content()->Scroll.y;
+		io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+		io.AddMouseButtonEvent(0, true);
+		test.frame();
+		io.AddMousePosEvent(middle.x, middle.y - 80);
+		test.frame();
+		test.frame();
+		io.AddMouseButtonEvent(0, false);
+		test.frame();
+		mu_test(std::abs(content()->Scroll.y - by_wheel - 80) < 1 && test.screen() == ShellScreen::BRIEFING);
+		io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+		_open_mission(test, MINE + big + text); // another one begins at its first line
+		mu_test(content()->Scroll.y == 0);
+	}
+	_open_mission(test, mu::Str(MINE) + "MSSNGOAL BASE64PNG 0 AAAA\n"); // that is no picture
+	mu_test(world.shell.briefing.picture_is_loaded && world.shell.briefing.picture_part.x == 0);
+	test.act("Fly");
+	mu_test(test.screen() == ShellScreen::NONE);
 }
 
 TEST_SUITE(test_shell_shows_the_replay) {
@@ -720,6 +881,7 @@ TEST_SUITE(test_shell_network) {
 	test.act("Open flight");
 	test.act("Flight", "tank.yfs");
 	test.act("Open");
+	test.act("Fly");
 	test.escape();
 	test.act("Players");
 	world.shell.network.port = _free_port();

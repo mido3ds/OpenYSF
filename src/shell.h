@@ -22,7 +22,7 @@ struct ImTextureData;
 // control.cpp and the tests call them by the names in SCREENS
 enum class ShellScreen {
 	NONE, // the flight
-	MAIN, MODES, NEW_FLIGHT, AIR_COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, AIR_RACE, LANDING, OPEN, SAVE, MAP, OPTIONS, CONTROLS, NETWORK,
+	MAIN, MODES, NEW_FLIGHT, AIR_COMBAT, ENDURANCE, INTERCEPT, CLOSE_AIR_SUPPORT, GROUND_TO_AIR, AIR_RACE, LANDING, BRIEFING, OPEN, SAVE, MAP, OPTIONS, CONTROLS, NETWORK,
 	PAUSE, SUPPLY, PLAYERS, RESULT, // in a flight
 	COUNT
 };
@@ -54,6 +54,14 @@ struct ShellMap {
 	std::shared_ptr<ImTextureData> picture; // null until it's needed
 };
 
+// the screen BRIEFING
+struct ShellBriefing {
+	MissionBriefing data;
+	bool picture_is_loaded; // to `texture`, or it can't be
+	glm::vec2 picture_part; // of `texture`, 0..1
+	std::shared_ptr<ImTextureData> texture; // null until it's needed
+};
+
 struct Shell {
 	bool enabled;         // The menus have the Escape key. Not in controlled games, until a script opens one.
 	ShellScreen screen, came_from;
@@ -80,9 +88,10 @@ struct Shell {
 	mu::Vec<mu::Str> vehicles, drivable; // that shoot, and that drive. Empty until they are needed
 	FlightLoadout supply;
 	ShellMap map;
+	ShellBriefing briefing;
 
 	mu::Str file_name;    // to save or to open
-	mu::Vec<mu::Str> files;
+	mu::Vec<mu::Str> files, records; // records: the best that the user did in each of them, or empty
 	NetworkForm network;
 	bool is_joining;      // until hook_network_state() has an answer
 
@@ -143,6 +152,7 @@ void shell_draw_start_choice(World& world);
 void shell_draw_mode_setup(World& world);
 void shell_draw_supply(World& world);
 void shell_draw_map(World& world); // shell_map.cpp
+void shell_draw_briefing(World& world); // shell_briefing.cpp
 void shell_draw_options(World& world);
 void shell_draw_controls(World& world);
 
