@@ -495,3 +495,274 @@ TEST_SUITE(test_effects_of_original_aircraft) {
 		mu_test(self.effects.vapor[0].x != 0 && self.effects.vapor[1].x != 0);
 	}
 }
+
+// the color that the flat ground of a fixture has where no picture is, as from a file
+static void _ground_set(World& world, const glm::vec3& color) {
+	world.scenery.land_map.around.color = glm::vec4(color, 1);
+}
+constexpr glm::vec3 ASPHALT {0.3f, 0.3f, 0.3f}, GRASS {0, 0.5f, 0}, SAND {0.8f, 0.7f, 0.5f};
+
+// how many are there that began in the last step, and how thick they are together
+struct Puffs {
+	int count;
+	float alpha;
+};
+static Puffs _new_puffs(const World& world) {
+	Puffs out {};
+	for (const auto& particle : world.effects.particles) {
+		if (particle.life > 0 && std::abs(particle.born - world.sim.time) < SIM_DT / 2) {
+			out.count++;
+			out.alpha += particle.color.a;
+		}
+	}
+	return out;
+}
+
+static Puffs _puffs_in(World& world, int steps) {
+	Puffs out {};
+	for (int i = 0; i < steps; i++) {
+		_step(world, 1);
+		const auto now = _new_puffs(world);
+		out.count += now.count;
+		out.alpha += now.alpha;
+	}
+	return out;
+}
+
+// just above the runway of the airfield with its wheels down, in the direction of it. beside: metres to the right
+static Aircraft& _touch_down(World& world, float speed, float sink, float beside = 0) {
+	auto& self = world.aircrafts[0];
+	const float height = self.landing_gear.rest_height + 0.3f;
+	airfield_put_in_air(self, {beside, -height, -1000}, 0, speed);
+	self.velocity.y = sink;
+	self.controls.gear = {1, 1};
+	self.controls.throttle = self.engine.speed_percent = 0;
+	return self;
+}
+
+TEST_SUITE_TWICE(test_effects_tyre_smoke) {
+	const auto smoke_of = [](float speed, float sink) {
+		World world {};
+		airfield_world_init(world);
+		_ground_set(world, ASPHALT);
+		mu_test(_puffs_in(world, 60).count == 0); // it stands
+		auto& plane = _touch_down(world, speed, sink);
+		const auto smoke = _puffs_in(world, 60);
+		mu_test(aircraft_on_ground(plane) && !plane.damage.destroyed);
+		_step(world, 120);
+		mu_test(plane.velocity.z > 0.5f * speed && _puffs_in(world, 60).count == 0); // it only rolls
+		mu_test(effects_count_particles(world) < 10); // the runway is free again after 4 seconds
+		return smoke;
+	};
+	const auto usual = smoke_of(70, 0.7f);
+	mu_test(usual.count > 5 && usual.count < 100);
+	mu_test(smoke_of(40, 0.7f).alpha < 0.7f * usual.alpha);
+	mu_test(smoke_of(70, 2.5f).alpha > 1.1f * usual.alpha);
+
+	// neither does a take-off, whose wheels have always been on the ground
+	World world {};
+	airfield_world_init(world);
+	_ground_set(world, ASPHALT);
+	auto& plane = world.aircrafts[0];
+	plane.controls.throttle = plane.engine.speed_percent = 1;
+	plane.controls.wheel_brake = false;
+	mu_test(_puffs_in(world, 10 * 60).count == 0 && plane.velocity.z > 30);
+
+	// what costs time is off on slow computers
+	world.settings.rendering.detail = 0;
+	_touch_down(world, 70, 1);
+	mu_test(_puffs_in(world, 60).count == 0);
+}
+
+// wheels of others say only that they are on the ground, and nothing of how hard
+TEST_SUITE(test_effects_tyre_smoke_of_others) {
+	World world {};
+	airfield_world_init(world);
+	_ground_set(world, ASPHALT);
+	auto& plane = _touch_down(world, 70, 0);
+	plane.is_remote = true;
+	world.camera.aircraft = nullptr;
+	mu_test(_puffs_in(world, 10).count == 0);
+	plane.translation.y += 0.25f;
+	plane.forces.ground = aircraft_mass_total(plane) * GRAVITY;
+	mu_test(_puffs_in(world, 30).count > 5);
+	mu_test(_puffs_in(world, 30).count == 0);
+}
+
+TEST_SUITE(test_effects_tyre_smoke_in_replay) {
+	World world {};
+	airfield_world_init(world);
+	_ground_set(world, ASPHALT);
+	_touch_down(world, 70, 1);
+	replay_clear(world);
+	const int smoke = _puffs_in(world, 60).count;
+	_step(world, 4 * 60);
+	mu_test(smoke > 5 && replay_start(world));
+	int again = 0;
+	for (int i = 0; i < 60; i++) {
+		replay_advance(world);
+		again += _new_puffs(world).count;
+	}
+	mu_test(std::abs(again - smoke) <= 6); // only each third step is recorded
+
+	// it goes back to a moment when it rolled already, that isn't a landing
+	replay_command(world, ReplayCommand::REWIND);
+	for (int i = 0; i < 20; i++) {
+		replay_advance(world);
+	}
+	replay_command(world, ReplayCommand::PLAY);
+	for (int i = 0; i < 20; i++) {
+		replay_advance(world);
+		mu_test(_new_puffs(world).count == 0);
+	}
+	replay_stop(world);
+}
+
+TEST_SUITE(test_effects_dust_of_wheels) {
+	const auto dust_on = [](const glm::vec3& color, float speed) {
+		World world {};
+		airfield_world_init(world);
+		_ground_set(world, color);
+		auto& plane = _touch_down(world, speed, 0, 300);
+		_step(world, 60);
+		mu_test(aircraft_on_ground(plane));
+		return _puffs_in(world, 60).alpha;
+	};
+	const float on_sand = dust_on(SAND, 50);
+	mu_test(on_sand > 5);
+	mu_test(dust_on(SAND, 15) < 0.5f * on_sand);
+	mu_test(dust_on(SAND, 3) == 0);
+	const float on_grass = dust_on(GRASS, 50);
+	mu_test(on_grass > 0 && on_grass < 0.7f * on_sand);
+}
+
+TEST_SUITE_TWICE(test_effects_hover) {
+	World world {};
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr;
+	world.aircrafts[0].aircraft_template.dat = fixture_path("modes/helicopter.dat");
+	_step(world, 1);
+	world.ground_objs.clear();
+	auto& self = world.aircrafts[0];
+	const auto puffs_at = [&](float height, float speed) {
+		effects_clear(world);
+		Puffs out {};
+		for (int i = 0; i < 60; i++) {
+			self.translation = {0, -height, 0};
+			self.velocity = {0, 0, speed};
+			self.controls.throttle = self.engine.speed_percent = self.rotor.hover_throttle;
+			_step(world, 1);
+			const auto now = _new_puffs(world);
+			out.count += now.count;
+			out.alpha += now.alpha;
+		}
+		return out;
+	};
+	const auto is_white = [&] {
+		return std::all_of(world.effects.particles.begin(), world.effects.particles.end(), [](const Particle& particle) {
+			return particle.life == 0 || glm::vec3(particle.color) == glm::vec3(1);
+		});
+	};
+
+	self.engine.cutoff = true; // the engine is off, and it stands there
+	mu_test(_puffs_in(world, 60).count == 0);
+	self.engine.cutoff = false;
+	for (const auto& color : {SAND, GRASS}) {
+		_ground_set(world, color);
+		const auto low = puffs_at(4, 0);
+		mu_test(low.count > 50 && !is_white());
+		mu_test(puffs_at(15, 0).alpha < 0.8f * low.alpha);
+		mu_test(puffs_at(60, 0).count == 0 && puffs_at(4, 40).count == 0);
+	}
+	_ground_set(world, SAND);
+	const float sand = puffs_at(4, 0).alpha;
+	_ground_set(world, GRASS);
+	mu_test(puffs_at(4, 0).alpha < 0.7f * sand);
+
+	// the ring flows out, along the ground
+	int outwards = 0, all = 0;
+	for (const auto& particle : world.effects.particles) {
+		if (particle.life > 0) {
+			const auto later = particle_position(particle, 1);
+			outwards += glm::length(glm::vec2(later.x, later.z)) > glm::length(glm::vec2(particle.position.x, particle.position.z)) + 2 && later.y > -5;
+			all++;
+		}
+	}
+	mu_test(outwards == all);
+
+	_ground_set(world, ASPHALT);
+	world.scenery.ground.regions.push_back({.id = FieldID::RUNWAY, .min = {-50, -50}, .max = {50, 50}, .inverse = glm::mat4(1), .bounds = {{-50, -50}, {50, 50}}});
+	mu_test(puffs_at(4, 0).count == 0);
+	world.scenery.ground.regions.clear();
+
+	world.scenery.root_fld.default_area = AreaKind::WATER;
+	mu_test(puffs_at(4, 0).count > 50 && is_white());
+	mu_test(puffs_at(60, 0).count == 0);
+}
+
+TEST_SUITE(test_effects_spray_of_low_flight) {
+	World world {};
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr;
+	_step(world, 1);
+	const auto spray_of = [&](float height, float speed) {
+		effects_clear(world);
+		float out = 0;
+		for (int i = 0; i < 60; i++) {
+			airfield_put_in_air(world.aircrafts[0], {500, -height, 100}, 0, speed);
+			_step(world, 1);
+			out += _new_puffs(world).alpha;
+		}
+		return out;
+	};
+	mu_test(spray_of(5, 200) == 0); // land
+	world.scenery.root_fld.default_area = AreaKind::WATER;
+	const float low = spray_of(5, 200);
+	mu_test(low > 10);
+	const float higher = spray_of(9, 200), slower = spray_of(5, 90);
+	mu_test(higher > 0 && higher < 0.8f * low && slower > 0 && slower < 0.8f * low);
+	mu_test(spray_of(50, 200) == 0 && spray_of(5, 40) == 0);
+}
+
+// more than there is place for, and all of it can be drawn
+TEST_SUITE(test_effects_budget_near_the_sea) {
+	World world {};
+	fixture_world_init(world);
+	world.camera.aircraft = nullptr;
+	_step(world, 1);
+	world.scenery.root_fld.default_area = AreaKind::WATER;
+	for (int i = 0; i < 19; i++) {
+		aircraft_add(world, world.aircraft_templates["TEST_PLANE"]);
+	}
+	for (int step = 0; step < 3 * 60; step++) {
+		for (int i = 0; i < (int) world.aircrafts.size(); i++) {
+			airfield_put_in_air(world.aircrafts[i], {100 * i, -5, 0}, 0, 200);
+		}
+		_step(world, 1);
+	}
+	mu_test(world.effects.particles.size() == MAX_PARTICLES && effects_count_particles(world) > MAX_PARTICLES / 2);
+	sys::cached_matrices_recalc(world);
+	sys::effects_prepare_render(world);
+	mu_test(world.canvas.sprites.list.size() <= MAX_PARTICLES + MAX_TRAIL_POINTS);
+}
+
+// what tyre smoke and dust ask of the ground
+TEST_SUITE(test_assets_effects_runways_are_paved) {
+	TEST_NEEDS_ASSETS();
+	int count = 0;
+	for (const auto& [name, scenery_template] : scenery_templates_from_dir(assets_path("scenery"))) {
+		World world {};
+		fixture_world_init(world);
+		world.settings.traffic = false;
+		world.scenery = scenery_new(scenery_template);
+		_step(world, 1);
+		for (const auto& runway : world.airports.runways) {
+			if (world_surface_at(world, runway.touchdown).deck == -1) {
+				mu_test(scenery_look_at(world.scenery, runway.touchdown.x, runway.touchdown.z).is_built);
+				count++;
+			}
+		}
+		memory_reset_tmp();
+	}
+	mu_test(count > 40);
+}

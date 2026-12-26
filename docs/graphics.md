@@ -22,7 +22,7 @@ and its formats get no new key or token.
 | Hour | Any, chosen before the flight. It doesn't go on. Missions by `DAY` begin at noon and those by `NIGHT` at midnight |
 | Clouds | Volumes that one flies into, lit by the sun, with shadows on the ground |
 | Aircraft, ships, buildings | Colors of the files, and their shape as the base: it may get rounder, and parts that they leave out, like the inside of a cockpit. Materials by code or by textures of our own |
-| Smoke, fire, trails | As before, with the new light |
+| Smoke, fire, trails | As before, with the new light, and [what is stirred up from the ground](#near-the-ground) |
 
 Not part of it: rain and snow, seasons, ray tracing, ships that move with the waves, a time that goes on.
 
@@ -91,6 +91,14 @@ what is nearer than itself: aircraft vanish slowly in a cloud, mountains stand o
 Shadows on the ground are a picture of the same 65 km, seen from the sun, with the altitude at which the light gets lost.
 
 Quality levels change the number of pixels and steps, not where clouds are.
+
+## Near the ground
+
+A tyre stands still in the air and smokes on asphalt until it turns as fast as the ground goes by: the faster and harder the landing, the more. On open ground wheels throw up dust from 30 km/h on.
+Below who hovers, on a rotor or on nozzles, a ring of dust or spray flows outwards, up to about two spans high. Who flies faster than 180 km/h and lower than about 15 m over water has a curtain of spray behind the wings.
+
+Dust has the color that the file gives the ground there, paler, because the ground takes little of it too. Grass gives half as much as sand, and what somebody has built nothing. All of it is gone after 4 seconds,
+so nobody lands in the smoke of the one before. Detail Low has none of it. Sizes and amounts are guessed.
 
 ## Materials
 

@@ -304,6 +304,31 @@ bool scenery_hides(const Scenery& self, const glm::vec3& from, const glm::vec3& 
 	return false;
 }
 
+LandLook scenery_look_at(const Scenery& self, float x, float z) {
+	auto out = land_map_look(self.land_map, land_map_in_file(self.land_map, {x, z}));
+	if (out.is_built) {
+		return out; // roads and runways lie on the mountains too
+	}
+	float top = 0;
+	for (const auto& terrain : self.ground.terrains) {
+		if (!_box_has(terrain.bounds.min, terrain.bounds.max, {x, z})) {
+			continue;
+		}
+		const auto& mesh = *terrain.mesh;
+		const auto p = terrain.inverse * glm::vec4{x, 0, z, 1};
+		float height;
+		glm::vec3 normal;
+		if (terr_mesh_surface_at(mesh, {p.x, p.z}, height, normal, false) && height + terrain.transformation[3].y <= top) {
+			top = height + terrain.transformation[3].y;
+			const auto cell = glm::min(glm::vec2(p.x, p.z) / mesh.scale, glm::vec2(mesh.blocks[0].size(), mesh.blocks.size()) - 1.0f);
+			const auto& colors = mesh.blocks[(size_t) cell.y][(size_t) cell.x].faces_color;
+			out = {mesh.gradient.enabled ? 0.5f * (mesh.gradient.bottom_color + mesh.gradient.top_color)
+				: glm::vec3(colors[colors[0].a != 0 ? 0 : 1]), false, true};
+		}
+	}
+	return out;
+}
+
 GroundSurface scenery_surface_at(const Scenery& self, float x, float z, bool is_refined) {
 	GroundSurface out {
 		.y = 0,

@@ -50,7 +50,7 @@ struct TrailStyle {
 	float fade_in;            // seconds until it's as thick as its color says. Its pieces would cut hard edges into flames
 };
 
-// All that can be seen in the air and doesn't touch anything.
+// All that can be seen in the air and doesn't touch anything, also what wheels, rotors and wings stir up from the ground.
 struct Effects {
 	mu::Vec<Particle> particles;      // MAX_PARTICLES once there are some
 	size_t next_particle;
@@ -76,6 +76,9 @@ struct AircraftEffects {
 	uint32_t vapor_trails[2], fire_trail;
 
 	float burning;  // seconds since it was destroyed
+
+	float wheel_speeds[3]; // m/s of the tyres, order of Aircraft::landing_gear. They smoke until they turn as fast as the ground goes by
+	bool knows_wheels;     // false until the first step that sees it, and after a jump of a replay
 };
 
 // Continue a trail to where its source is now. Call it in each simulation step, and set `end` to 0 when the source stops.

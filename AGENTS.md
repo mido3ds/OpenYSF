@@ -53,7 +53,7 @@ is copied from an original file. The simulation doesn't depend on them. The rule
 | `src/collision.cpp` | Who touches whom to `World::collisions`, decks of ground objects, `world_segment_hit`, draw boxes |
 | `src/collision_model.{h,cpp}` | Triangles of a collision model, do two of them touch on their way, segment against one |
 | `src/damage.{h,cpp}` | Damage, crashes on the ground, wrecks, respawn |
-| `src/effects.{h,cpp}` | Particles and trails: explosions, fire, smoke, vapor, contrails, tracers, landing lights |
+| `src/effects.{h,cpp}` | Particles and trails: explosions, fire, smoke, vapor, contrails, tracers, smoke of tyres, dust, spray, landing lights |
 | `src/weather.cpp` | The wind: by height, gusts, slopes (`wind_at`, `wind_around`, `wind_steady_at`), and `cloud_density_at` |
 | `src/clouds.{h,cpp}`, `src/shaders/clouds*`, `cloud_*` | Pictures of clouds. `clouds.h` says where they are, for the simulation and the picture |
 | `src/camera.{h,cpp}` | All views, projection, cached matrices |
@@ -541,6 +541,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   forces. Nothing calls effects, and nothing in the simulation reads them. Particles and points of trails are never moved, their
   place follows from their age. Both have a fixed budget, the new ones replace the old ones. Whatever leaves a trail keeps the
   serial of its end and gives it to `effects_trail()` in each step.
+  What tyres, rotors and wings stir up near the ground (`_aircraft_wheels()`, `_aircraft_wash()`) follows only from places, speeds, the engine and `forces.ground`, because others in a network game and replays have
+  no more. It's off at Detail Low. `AircraftEffects::wheel_speeds` is how fast tyres turn, and is unknown after a jump. `scenery_look_at()` is the color of the ground in the file, and if somebody has built it: only for the picture, the simulation never asks it.
 - **Sprites**: smoke and fire are quads around the camera (`canvas::Sprite`), and `canvas_render_transparent` sorts them
   together with the transparent faces of models. `glow` 1 only adds light, 0 covers what is behind and is lit by the sun.
 - **GPU**: only `gpu.h` talks to SDL_GPU. A pipeline is described where it's used, `gpu_pipeline_use()` keeps those that were made.
