@@ -143,6 +143,14 @@ class TestWeb(unittest.TestCase):
             game.step()
             self.assertTrue(game.script("document.getElementById('start').hidden"))
 
+    def test_says_that_a_texture_is_too_big(self):
+        # WebGL itself makes none then and says nothing, and all mountains of a field were missing
+        small = """{ const gl = WebGL2RenderingContext.prototype, get = gl.getParameter;
+            gl.getParameter = function (name) { return name === this.MAX_TEXTURE_SIZE ? 1000 : get.call(this, name); }; }"""
+        with harness.fixture_game(inject=small, timeout=15) as game, self.assertRaises(harness.GameError) as caught:
+            game.screenshot(os.devnull)
+        self.assertRegex(str(caught.exception), r"has stopped(.|\n)*can't make a picture of \d+x\d+ pixels, 1000 is the most")
+
     def test_says_which_file_did_not_arrive(self):
         with self.assertRaises(harness.GameError) as caught:
             harness.fixture_game(cut="open-ysf.wasm")

@@ -14,6 +14,7 @@ const element = id => document.getElementById(id);
 ///////////////////////////// messages /////////////////////////////
 
 const is_running = () => element("start").hidden;
+const last_lines = []; // that the game printed, a panic too
 let sound = null; // see sound_begin()
 
 function show_error(text) {
@@ -29,7 +30,7 @@ function show_error(text) {
 	}
 }
 
-addEventListener("error", event => show_error(`OpenYSF has stopped: ${event.message}`));
+addEventListener("error", event => show_error(`OpenYSF has stopped: ${event.message}\n${last_lines.join("\n")}`));
 
 ///////////////////////////// loading /////////////////////////////
 
@@ -95,8 +96,7 @@ function script_run(name) {
 
 ///////////////////////////// the game /////////////////////////////
 
-const last_lines = []; // that the game printed
-const log = [];        // same, that a script doesn't know yet
+const log = []; // what the game printed and a script doesn't know yet
 
 globalThis.Module = {
 	canvas: element("canvas"),
@@ -141,7 +141,7 @@ globalThis.Module = {
 			fps_show();
 		}
 		if (is_controlled) {
-			control_obey();
+			control_obey().catch(reportError);
 		}
 	},
 };
