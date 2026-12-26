@@ -238,7 +238,7 @@ static ObjectId _aircraft_place(World& world, const mu::Str& name, const StartIn
 static void _pilot_set(World& world, ObjectId id, const PilotOrder& order, int level) {
 	auto& aircraft = world.aircrafts[world_find_aircraft(world, id)];
 	aircraft.pilot = pilot_new(order);
-	aircraft.pilot.skill = 0.4f + 0.12f * level; // 1 -> about half of what the aircraft can, 5 -> all
+	aircraft.pilot.skill = glm::mix(PILOT_SKILL_MIN, 1.0f, (level - 1) / 4.0f);
 	aircraft.pilot.returns_to_base = false;
 }
 

@@ -61,11 +61,12 @@ mu::StrView pilot_phase_name(PilotPhase phase);
 
 // A pilot flies by Aircraft::controls as a human does, sys::pilots_update() writes them before the physics reads them.
 constexpr float PILOT_WAITS = -20; // seconds until it looks again
+constexpr float PILOT_SKILL_MIN = 0.68f; // of level 1 in the menus, level 5 has 1
 
 struct Pilot {
 	PilotOrder order;
 	bool ignores_radio;  // AIRFLAGS 1: traffic of the scenery
-	float skill = 1;     // of the g that the aircraft can, how much it dares in a fight
+	float skill = 1;     // of the g that the aircraft can, how much it dares in a fight. With less it also sees and aims worse, see src/pilot_combat.cpp
 	bool returns_to_base = true; // lands when fuel or weapons run out, unless it's the autopilot of the player
 
 	// of a mission, see MissionIntention
@@ -108,6 +109,7 @@ struct Pilot {
 	ObjectId enemy;         // Aircraft::id or GroundObj::id
 	double enemy_time;      // World::sim.time of the next look for a better one
 	double fight_begin;     // World::sim.time when it chose this enemy
+	double seen_time;       // World::sim.time when it saw this one the last time without looking behind
 	bool is_leaving;        // away from the target, to come back for the next pass
 	int bombs_of_pass;      // that it dropped in this one
 	double ground_look_time; // World::sim.time of the next look for ground_ahead

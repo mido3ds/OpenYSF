@@ -68,7 +68,7 @@ or what of the touch screen: full power, lift the nose, once around the runway t
 Only in this flight the aircraft keeps its height in turns by itself. In all others you have to pull the stick a little when you lean.
 
 # Keys
-"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air, race and landing practice.
+"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air, race and landing practice. The level of enemies and wingmen, 1 to 5, is how hard they turn, how well they aim, and how soon they see who is behind them or that a missile comes.
 
 **Landing practice** begins where only the landing is left: 5 km before the runway that you choose, on the way down, slow, with gear and flaps out. The result says how it was, and Enter begins again. Runways that are far too short for the aircraft or have hills before them are refused, and so are ships.
 

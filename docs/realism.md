@@ -365,7 +365,7 @@ All of this is measured. What is off by more than 10% is printed by `test_assets
 - **Limiters**: who pulls an A320 or a B-2 up until it hardly flies falls through its limit for up to 9 seconds. The NTSB says of the A320 (AAR-10/03, page 12) that it can't be stalled.
 - **Helicopters**: an AH-64 climbs 9% slower than its manual says and hovers up to 9% higher. One wants more power and the other less. The rotor of its model is 14% too small, which `PROPEFCY` makes up for. No blade stalls in thin air,
   so AH-1, AH-64 and UH-60 with the weights of the tests still climb 100 ft/min at 20,000 to 23,000 ft, and light ones get to 8 km and more. We have a source only for the V-107.
-- **Duels without a winner**: two bad pilots (about half of the skill) of the same type still turn around each other until the fuel is gone.
+- **Duels without a winner**: 9 of 72 with only guns between two pilots of level 1 have none after 10 minutes, they turn around each other.
 - **Races**: the smallest circle of an aircraft grows with its stall speed, so some don't get around the gates as with the wings of their original files, and fly away from a gate first that lies inside of their circle. In 8 minutes at RACING_VALLEY
   computers pass 21 gates with the switch off and 20 to 22 of most types with it on, but 19 of an F-4E, 16 of an A-6 or a HAWK, 15 of an SU-24, 12 of a TORNADO and 10 of an F-104. B747, B767, B777, A300 and B-52 touch each other on the way to the first gate, because all
   begin side by side, and a B-52 does that with the switch off too. Who stalls above 76 m/s with the flaps in flies at the same speed on all levels, because 1.7 times that is more than the highest one asks for.

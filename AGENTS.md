@@ -327,7 +327,11 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
   Places bank with the leader, ask `pilot_formation_offset()` where one is.
   Pilots don't get out of the way of their own leader. In a fight everybody gets out of the way of everybody, `_avoid_collision()`.
-  `Pilot::skill` (0 to 1) is how much of the allowed g one uses in a fight. `FLY_OVER` passes over a place, `GO_TO` circles there.
+  `FLY_OVER` passes over a place, `GO_TO` circles there.
+- **Levels** of opponents and wingmen, 1 to 5, are `Pilot::skill`, from `PILOT_SKILL_MIN` to 1: how much of the allowed g one uses in a fight, and how much he has of the mistakes at the top of
+  `src/pilot_combat.cpp`: where he aims, when he sees somebody behind him, a missile or a turn, and when he fires missiles. All other pilots have 1 and make none of them, to the last bit, so whatever
+  gets worse with less skill is multiplied by `_lack()`. Nobody avoids the ground or others worse. Head-on who fires first wins, so nobody with less skill may do that sooner.
+  After a change of these numbers let many levels fight, also head-on in a game mode, a single duel says nothing.
 - **Game modes**: `mode_start(world, settings)` checks the settings and returns what is wrong. The next `sim_load` loads the scenery
   again and `sys::mode_load` places everybody. What only the loaded scenery shows, like no land for tanks or no base, ends the mode at
   once and is in `ModeRun::error`. `sys::mode_update` runs after all that damages, and only reads `World::damage_events`

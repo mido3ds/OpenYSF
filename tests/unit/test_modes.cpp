@@ -183,7 +183,7 @@ TEST_SUITE_TWICE(test_mode_air_combat) {
 			wingmen++;
 			mu_test(distance < 200 && other.pilot.order.task == PilotTask::COVER && other.pilot.skill == 1);
 		} else if (other.iff != _player(world).iff) {
-			mu_test(distance > 5000 && other.pilot.order.task == PilotTask::DOGFIGHT && other.pilot.skill < 0.6f);
+			mu_test(distance > 5000 && other.pilot.order.task == PilotTask::DOGFIGHT && other.pilot.skill == PILOT_SKILL_MIN);
 			mu_test(glm::dot(other.velocity, _player(world).translation - other.translation) > 0); // they come
 		}
 	}

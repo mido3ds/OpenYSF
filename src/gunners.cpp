@@ -7,10 +7,11 @@ constexpr float LOOK_PERIOD = 1; // seconds between two looks for a target
 // Nobody holds a gun still in the wind. A gunner only shoots while it points near the target, so it's in bursts that spread, and
 // a fighter can get through a formation of bombers. The same in each flight, and different for each turret.
 // shortcut: guessed, so that a fighter survives some attacks, change it when somebody measures it in YSFLIGHT
-static glm::vec2 _sway(double time, int aircraft, int turret) {
-	constexpr float ANGLE = 1.2f; // degrees
+constexpr float SWAY = 1.2f; // degrees
+
+glm::vec2 gunner_sway(double time, int aircraft, int turret) {
 	const float phase = std::fmod(time, 1000.0) + aircraft * 7.3f + turret * 2.9f;
-	return glm::radians(ANGLE) * glm::vec2{std::sin(1.3f * phase), std::sin(2.1f * phase)};
+	return {std::sin(1.3f * phase), std::sin(2.1f * phase)};
 }
 
 static bool _is_flying(const World& world, const Aircraft& self) {
@@ -77,7 +78,7 @@ namespace sys {
 				}
 				if (_is_in_range(world, turret.weapon, self.translation)) {
 					aircraft_turret_aim(world, i, t, turret.weapon.target);
-					turret.command = glm::clamp(turret.command + _sway(world.sim.time, i, t), turret.min, turret.max);
+					turret.command = glm::clamp(turret.command + glm::radians(SWAY) * gunner_sway(world.sim.time, i, t), turret.min, turret.max);
 				} else {
 					turret.command = turret.neutral;
 				}

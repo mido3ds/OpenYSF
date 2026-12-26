@@ -124,6 +124,14 @@ class Modes(unittest.TestCase):
         self.assert_outcome(state, "success", "ALL ENEMIES ARE SHOT DOWN")
         self.assertEqual(state["result"]["aircraft_kills"], 1)
 
+    def test_air_combat_begins_head_on(self):
+        """who fires first would win the first pass, however bad he is"""
+        for level in (1, 2, 3, 4):
+            with self.subTest(level=level):
+                self.begin("air-combat", aircraft="TEST_FIGHTER", opponent="TEST_FIGHTER", opponent_level=level)
+                self.order("dogfight")
+                self.assertEqual(self.play(30)["result"]["outcome"], "none")
+
     def test_air_combat_lost(self):
         state = self.begin("air-combat")
         self.game.command("damage", state["player"], 100, state["mode"]["opponents"][0])
