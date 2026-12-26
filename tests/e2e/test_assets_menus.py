@@ -47,6 +47,35 @@ class OriginalMenus(unittest.TestCase):
                 self.assertEqual(state["realistic"], realistic == "true")
                 self.assertAlmostEqual(player["fuel"], mass, delta=100)
 
+    def test_every_mission_can_be_read_before(self):
+        game = self.game
+        for name in game.names("missions"):
+            with self.subTest(mission=name):
+                game.menu("open", "main")
+                game.menu("press", "Open flight")
+                game.menu("set", "Flight", name)
+                game.menu("press", "Open")
+                game.step(2)
+                menu = game.menu()
+                self.assertEqual(menu["screen"], "briefing")
+                page = {w["label"]: w for w in menu["widgets"]}
+                self.assertNotIn("error", page)
+                self.assertGreater(len(page["Your task"]["value"]), 10)
+                self.assertTrue(page["Fly"]["focused"])
+
+                game.menu("press", "Fly")
+                state = game.state()
+                self.assertEqual((game.menu()["screen"], state["mission"] is not None), ("none", True))
+                player = state["aircraft"][state["player"]]
+                self.assertEqual(page["Aircraft"]["value"], player["name"])
+                self.assertAlmostEqual(float(page["Fuel"]["value"].split()[1]), player["fuel"], delta=1)
+                self.assertEqual("in the air" in page["You begin at"]["value"], player["velocity"] != [0, 0, 0])
+                goals = [goal["text"] for goal in state["mission"]["goals"]]
+                shown = page["Your task"]["value"].split("\n")
+                self.assertEqual(sorted(goals), sorted(line for line in shown if line.isupper()))
+        complaints = [line for line in game.log().splitlines() if "picture" in line and "[warning]" in line]
+        self.assertEqual(complaints, [])
+
     def test_air_combat(self):
         game = self.game
         aircraft, scenery = game.names("aircraft"), game.names("scenery")

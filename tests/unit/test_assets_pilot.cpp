@@ -398,6 +398,38 @@ TEST_SUITE_REALISTIC(test_assets_pilot_dogfight_of_equals) {
 	mu_test(won >= TRIES / 2);
 }
 
+// Level 1 against level 5, both in the same aircraft. Which of them wins one fight depends on the last bit, so there are many.
+TEST_SUITE_TWICE(test_assets_pilot_level_wins) {
+	TEST_NEEDS_ASSETS()
+
+	int won = 0, lost = 0;
+	for (int i = 0; i < 12; i++) {
+		World world {};
+		_init(world);
+		const auto* name = i % 4 < 2 ? "F-16C_FIGHTINGFALCON" : "P-51_MUSTANG";
+		const int fighters[] {
+			airfield_add_plane(world, 1, {-20'000, -3000, 0}, 0, 200, name),
+			airfield_add_plane(world, 2, {-19'700.0f + 300 * i, -3000 - 100 * i, 8000}, 180, 200, name),
+		};
+		const int best = fighters[i % 2], worst = fighters[1 - i % 2];
+		for (const int fighter : fighters) {
+			auto& self = world.aircrafts[fighter];
+			aircraft_unload_weapons(self);
+			airfield_load_gun(self, 3000);
+			pilot_command(self, {.task = PilotTask::DOGFIGHT});
+			self.pilot.skill = fighter == best ? 1 : PILOT_SKILL_MIN;
+		}
+		for (int second = 0; second < 300 && !world.aircrafts[best].damage.destroyed && !world.aircrafts[worst].damage.destroyed; second++) {
+			sim_advance(world, 1);
+			memory_reset_tmp();
+		}
+		won += world.aircrafts[worst].damage.destroyed;
+		lost += world.aircrafts[best].damage.destroyed;
+	}
+	mu::log_info("level 5 wins {} and loses {}", won, lost);
+	mu_test(won >= 8 && lost <= 4);
+}
+
 // weak engines and steep hills
 TEST_SUITE_TWICE(test_assets_pilot_dogfight_in_hills) {
 	TEST_NEEDS_ASSETS()

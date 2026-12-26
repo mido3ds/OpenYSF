@@ -1,5 +1,6 @@
 #include "world.h"
 
+#include <algorithm>
 #include <filesystem>
 
 #include "shell_hooks.h"
@@ -10,18 +11,33 @@ constexpr ModeKind KINDS[] { // in the order of FlightMode
 };
 static_assert(std::size(KINDS) == (int) FlightMode::COUNT);
 
-mu::Str hook_mode_record(const World& world, const FlightSetup& setup) {
-	const auto record = record_of_mode(KINDS[(int) setup.mode], setup.scenery);
+constexpr const char* NO_PLAYER = "This flight has no aircraft for you";
+
+static mu::Str _record_with_medal(const World& world, const mu::Str& record) {
 	const auto best = record_text(world, record), medal = record_text(world, record_of_medal(record));
 	return medal.empty() ? best : mu::str_format("{}, {}", best, medal);
+}
+
+mu::Str hook_mode_record(const World& world, const FlightSetup& setup) {
+	return _record_with_medal(world, record_of_mode(KINDS[(int) setup.mode], setup.scenery));
+}
+
+static bool _has_extension(mu::StrView path, mu::StrView extension) {
+	return SDL_strcasecmp(std::filesystem::path(path).extension().string().c_str(), extension.data()) == 0;
+}
+
+mu::Str hook_flight_record(const World& world, mu::StrView path) {
+	return _has_extension(path, ".yfs") ? _record_with_medal(world, record_of_mission(path)) : mu::Str();
 }
 
 mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 	auto error = mode_start(world, ModeSettings {
 		.kind = KINDS[(int) setup.mode],
+		.lesson = setup.lesson,
 		.scenery = setup.scenery,
 		.aircraft = setup.player.aircraft,
 		.vehicle = setup.vehicle,
+		.opponent = setup.mode == FlightMode::LESSON ? setup.enemies[0].aircraft : mu::Str(),
 		.opponents = setup.num_enemies,
 		.wingmen = setup.mode == FlightMode::RACE || setup.mode == FlightMode::LESSON || setup.mode == FlightMode::LANDING ? 0 : setup.num_wingmen, // their screens have none
 		.wingman_level = setup.wingman_level,
@@ -35,7 +51,7 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 		flight_clear(world, setup.scenery);
 		flight_conditions_apply(world, setup.conditions);
 		flight_view_begin(world);
-		if (setup.mode == FlightMode::LESSON) {
+		if (setup.mode == FlightMode::LESSON && setup.lesson != LessonKind::DOGFIGHT) { // the cross and the circle are on the HUD of the cockpit
 			world.camera.mode = CameraMode::Orbit; // a beginner sees how it leans there, and hud_shown() adds the HUD
 		}
 		error = world.mode.error; // it's known now what the field has
@@ -44,7 +60,7 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup) {
 }
 
 mu::Str hook_flight_open(World& world, mu::StrView path) {
-	if (SDL_strcasecmp(std::filesystem::path(path).extension().string().c_str(), REPLAY_EXTENSION.data()) == 0) {
+	if (_has_extension(path, REPLAY_EXTENSION)) {
 		const auto error = replay_open(world, path);
 		world.camera.mode = CameraMode::Chase; // one sees more of it than from the cockpit
 		return error;
@@ -53,16 +69,105 @@ mu::Str hook_flight_open(World& world, mu::StrView path) {
 	if (!mission_from_yfs_file(path, mission) || mission.scenery.empty()) {
 		return "This file is no flight";
 	}
-	if (!mission_start(world, mission)) {
-		return mu::str_format("You don't have its field '{}' or its aircraft", mission.scenery);
+	if (const auto why_not = mission_why_not_flown(world, mission); !why_not.empty()) {
+		return why_not;
 	}
+	mission_start(world, mission);
 	flight_clear(world, mission.scenery);
 	flight_view_begin(world);
 	if (!world.camera.aircraft) {
 		mission_end(world);
-		return "This flight has no aircraft for you";
+		return NO_PLAYER;
 	}
 	return {};
+}
+
+///////////////////////////// before a mission /////////////////////////////
+
+constexpr float FEET = 0.3048f, KNOT = NAUTICAL_MILE / 3600; // metres, m/s
+
+static mu::Str _start_text(const Mission& mission, const StartInfo& start) {
+	auto out = mission.scenery;
+	if (!start.name.empty()) {
+		mu::str_push(out, ", {}", start.name);
+	}
+	if (start.speed == 0 && start.landing_gear_is_out) {
+		return out + ", before take-off";
+	}
+	// shortcut: above the level of the field, BASEELV is only known when that is loaded
+	mu::str_push(out, ", in the air at {:.0f} ft and {:.0f} kt", -start.position.y / FEET, start.speed / KNOT);
+	return out;
+}
+
+static mu::Str _wind_text(const glm::vec3& wind) {
+	const float speed = std::round(glm::length(wind) / KNOT);
+	const int from = ((int) std::round(glm::degrees(heading_of(-wind))) + 360) % 360;
+	return speed > 0 ? mu::str_format("{:.0f} kt from {:03}", speed, from) : "None";
+}
+
+static mu::Str _clouds_text(const mu::Vec<CloudLayer>& clouds) {
+	mu::Str out;
+	for (const auto& layer : clouds) { // files have only overcast ones
+		mu::str_push(out, "{} {:.0f} to {:.0f} ft", out.empty() ? "Overcast," : ",", layer.bottom / FEET, layer.top / FEET);
+	}
+	return out.empty() ? "None" : out;
+}
+
+MissionBriefing hook_mission_briefing(const World& world, mu::StrView path) {
+	MissionBriefing out;
+	Mission mission;
+	if (_has_extension(path, REPLAY_EXTENSION) || !mission_from_yfs_file(path, mission) || mission.scenery.empty()) {
+		return out;
+	}
+	for (const auto& line : mission_briefing(mission)) {
+		// shortcut: the font of the menus has no Japanese (U+3000 and above), until it does such lines are left out. One original file calls some English
+		if (std::any_of(line.begin(), line.end(), [](char c) { return (uint8_t) c >= 0xE3; })) {
+			continue;
+		}
+		mu::str_push(out.text, "{}{}", out.text.empty() ? "" : "\n", line);
+	}
+	out.is_there = !mission.title.empty() || !mission.goals.empty() || !out.text.empty();
+	out.title = mission.title;
+	out.picture = mission.pictures.empty() ? mu::Str() : mission.pictures[0]; // no original one has more
+
+	auto goals = mission_goals(world, mission);
+	std::stable_partition(goals.begin(), goals.end(), [](const auto& goal) { return goal.kind < MissionGoalKind::LAND; }); // that counts last
+	for (const auto& goal : goals) {
+		mu::str_push(out.goals, "{}{}", out.goals.empty() ? "" : "\n", mission_goal_text(goal));
+	}
+	if (goals.empty()) {
+		out.goals = "Fly as long as you like, there is nothing to win";
+	}
+	if (!mission.can_continue) {
+		out.goals += "\nYou have only one aircraft, without it the mission is lost";
+	}
+
+	out.why_not = mission_why_not_flown(world, mission);
+	if (Aircraft aircraft {}; mission_player_load(world, mission, aircraft)) {
+		out.aircraft = aircraft.aircraft_template.short_name;
+		out.facts.push_back({"Aircraft", out.aircraft});
+		mu::Str weapons;
+		for (const auto& item : weapons_shown(world, aircraft).items) {
+			if (item.count > 0) {
+				mu::str_push(weapons, "{}{} {}", weapons.empty() ? "" : ", ", item.name, item.count);
+			}
+		}
+		out.facts.push_back({"Weapons", weapons.empty() ? "None" : weapons});
+		out.facts.push_back({"Fuel", mu::str_format("{}%, {:.0f} kg", flight_loadout_of(aircraft).fuel, aircraft.mass.fuel)});
+		out.facts.push_back({"You begin at", _start_text(mission, aircraft.start)});
+		aircraft_unload(aircraft);
+	} else if (out.why_not.empty()) {
+		out.why_not = NO_PLAYER;
+	}
+	const auto environment = mission_environment(mission);
+	out.facts.push_back({"Time", environment_is_night(environment) ? "Night" : "Day"});
+	out.facts.push_back({"Wind", _wind_text(mission.wind.value_or(glm::vec3{}))});
+	out.facts.push_back({"Clouds", _clouds_text(environment.clouds)});
+	out.facts.push_back({"Visibility", mu::str_format("{:.1f} miles", environment.visibility / NAUTICAL_MILE)});
+	if (const auto best = hook_flight_record(world, path); !best.empty()) {
+		out.facts.push_back({"Your best score", best});
+	}
+	return out;
 }
 
 mu::Str hook_flight_why_not_saved(const World& world) {

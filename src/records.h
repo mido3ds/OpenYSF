@@ -19,6 +19,9 @@ void records_load(World& world); // by config_load()
 // what a mode keeps, empty if it has nothing to compare
 mu::Str record_of_mode(ModeKind kind, mu::StrView scenery);
 
+// same for a mission by its file, empty if it has none
+mu::Str record_of_mission(mu::StrView path);
+
 // what the best medal of these flights is kept as, `record` is the one of their score or lap
 mu::Str record_of_medal(mu::StrView record);
 

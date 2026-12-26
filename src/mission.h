@@ -11,6 +11,7 @@
 #include "flight_result.h"
 #include "pilot.h"
 
+struct Environment;
 struct World;
 
 ///////////////////////////// .yfs files /////////////////////////////
@@ -225,6 +226,18 @@ struct MissionRun {
 // Fly it from the beginning. Loads the scenery and brings all aircraft with the next sim_load(), in the order of
 // Mission::aircrafts. False if its scenery or the aircraft of the player isn't there, then nothing changes.
 bool mission_start(World& world, const Mission& mission);
+
+// "You don't have its field 'HAWAII'", empty if mission_start() would begin it
+mu::Str mission_why_not_flown(const World& world, const Mission& mission);
+
+// What the player finds when it begins, for who asks before that: his aircraft at its start, with fuel and weapons, for a flight as
+// realistic as the user wants the next one. It isn't in the world, so aircraft_unload() it. False if he has none.
+bool mission_player_load(const World& world, const Mission& mission, Aircraft& out);
+Environment mission_environment(const Mission& mission);
+
+// Those of the file. A dogfight that says nothing about goals is won like the others, and a free flight that was saved has no title and
+// still no end.
+mu::Vec<MissionGoal> mission_goals(const World& world, const Mission& mission);
 
 // The flight goes on, but nobody judges it, and the computer pilots go on with what they do now.
 void mission_end(World& world);

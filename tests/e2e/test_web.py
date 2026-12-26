@@ -181,6 +181,11 @@ class TestWeb(unittest.TestCase):
                 urllib.request.urlopen(urllib.request.Request(url, headers={"If-Modified-Since": since}))
             caught.exception.close()
             self.assertEqual(caught.exception.code, 304, "nobody loads the same file twice")
+            # another build at the same address may be older than what the browser has
+            Path(directory, "page.js").write_text("0")
+            os.utime(Path(directory, "page.js"), (1e9, 1e9))
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"If-Modified-Since": since})) as reply:
+                self.assertEqual(reply.read(), b"0")
 
     def test_server_sends_the_smallest_file(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,9 +1,12 @@
 #pragma once
 
+#include <memory>
+
 #include <mu/utils.h>
 #include <glm/vec2.hpp>
 
 struct ImFont;
+struct ImTextureData;
 struct World;
 
 // Widgets of the menus: one look, usable by mouse, keyboard and game controller, and scripts see and press them by their labels.
@@ -60,6 +63,9 @@ void ui_default_focus();
 
 bool ui_button(ShellUi& self, mu::StrView label, bool enabled = true, float width = 0); // true if pressed, width 0 -> the whole row
 void ui_same_line(ShellUi& self);
+
+// For a panel that has nothing but text above its footer: up and down have no other widget to go to, so they scroll it. Call it first.
+void ui_scroll_by_arrows(ShellUi& self);
 bool ui_tabs(ShellUi& self, std::initializer_list<const char*> labels, int& selected); // these return true if the user changed it
 bool ui_toggle(ShellUi& self, mu::StrView label, bool& value, bool enabled = true);
 bool ui_number(ShellUi& self, mu::StrView label, float& value, float min, float max, const char* format, bool enabled = true);
@@ -68,8 +74,9 @@ bool ui_choice(ShellUi& self, mu::StrView label, int& index, const mu::Vec<mu::S
 bool ui_choice(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::Str>& names, bool enabled = true); // one of them
 bool ui_text(ShellUi& self, mu::StrView label, mu::Str& value, int length_max);
 
-// One of many names, with a field to search in them. height: units, 0 -> all that is left of the panel
-bool ui_list(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::Str>& names, float height);
+// One of many names, with a field to search in them. height: units, 0 -> all that is left of the panel. notes: what is at the end of
+// the row of each name, or nothing
+bool ui_list(ShellUi& self, mu::StrView label, mu::Str& name, const mu::Vec<mu::Str>& names, float height, const mu::Vec<mu::Str>& notes = {});
 bool ui_matches(mu::StrView name, mu::StrView search); // has all words of it, in any case
 
 // a function with its key, true if the user wants another one. The second one is the button at the end of that row.
@@ -79,4 +86,10 @@ bool ui_binding_clear(ShellUi& self, mu::StrView label);
 void ui_heading(ShellUi& self, mu::StrView text);
 void ui_label(ShellUi& self, mu::StrView label, mu::StrView value); // to read only
 void ui_note(ShellUi& self, mu::StrView text, bool is_error = false);
+void ui_paragraph(ShellUi& self, mu::StrView label, mu::StrView text); // the user doesn't see the label, scripts do
 void ui_gap(ShellUi& self);
+
+// A picture of RGBA pixels that stays for the whole program. Write to its pixels, and then tell that they have changed.
+void ui_picture_make(std::shared_ptr<ImTextureData>& self, int width, int height); // does nothing if it's there
+void ui_picture_changed(ImTextureData& self);
+void ui_picture(ShellUi& self, ImTextureData& picture, glm::vec2 part); // its left upper part, 0..1. A pixel is a unit if there is place

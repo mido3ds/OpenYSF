@@ -220,6 +220,9 @@ bool aircraft_fire_weapon(World& world, int index, WeaponKind kind);
 bool aircraft_turret_aim(World& world, int aircraft, int turret, ObjectId target);
 bool ground_obj_turret_aim(World& world, int ground_obj, int turret, ObjectId target);
 
+// Nobody holds a gun still: where it points beside the target now, from -1 to 1 to the right and down.
+glm::vec2 gunner_sway(double time, int aircraft, int turret);
+
 ///////////////////////////// for AI, HUD and views /////////////////////////////
 
 // index in World::aircrafts, World::ground_objs or World::projectiles, -1 if it's gone

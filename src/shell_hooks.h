@@ -15,6 +15,20 @@ mu::Str hook_mode_begin(World& world, const FlightSetup& setup);
 mu::Str hook_mode_record(const World& world, const FlightSetup& setup); // what the user did best there, empty if nothing yet
 
 mu::Str hook_flight_open(World& world, mu::StrView path); // a .yfs file or a replay, the world is that flight then
+mu::Str hook_flight_record(const World& world, mu::StrView path); // same as of a mode, only missions have one
+
+// What a mission is about, to read before it begins.
+struct MissionBriefing {
+	bool is_there = false; // else there is nothing to read: a replay, no flight at all, or a free flight that the user has saved
+	mu::Str why_not = "No mission is open"; // nobody can fly it, empty if one can
+	mu::Str title, text;   // text: of the file, with line ends
+	mu::Str goals;         // one in each line
+	mu::Str aircraft, picture; // picture: .png in base64
+	struct Fact { const char* label; mu::Str value; };
+	mu::Vec<Fact> facts;
+};
+MissionBriefing hook_mission_briefing(const World& world, mu::StrView path);
+
 mu::Str hook_flight_why_not_saved(const World& world); // empty if it can be saved
 mu::Str hook_flight_save(World& world, mu::StrView yfs_path);
 

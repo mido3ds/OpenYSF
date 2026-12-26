@@ -61,14 +61,18 @@ your YSFLIGHT files with it. Never put the page where others find it, these file
   who they are. Build the game and the page from the same version.
 - Escape gives the mouse back and pauses, because the browser wants it that way.
 
-# First flight
-"First flight, step by step" in the main menu is for who has never flown. It begins on a long runway of HAWAII in a CESSNA_172R, without wind. One line at a time says what to do next, and by which of your keys
-or what of the touch screen: full power, lift the nose, once around the runway through three rings, and back to it. It follows what the aircraft does, and who comes in too high or too near flies around once more. It takes 5 to 7 minutes.
+# Lessons
+"Lessons, step by step" in the main menu are for who has never done that. One line at a time says what to do next, and by which of your keys or what of the touch screen. Nobody counts points.
 
-Only in this flight the aircraft keeps its height in turns by itself. In all others you have to pull the stick a little when you lean.
+- "First flight" begins on a long runway of HAWAII in a CESSNA_172R, without wind: full power, lift the nose, once around the runway through three rings, and back to it. It follows what the aircraft does, and who comes in too high or too near flies around once more. It takes 5 to 7 minutes.
+- "Landing" is only the end of that, from 5 km before the runway on, in 3 minutes. Who misses the runway flies around it once more.
+- "Stall and spin" begins high above the ground. You fly so slowly that the wings don't carry it anymore, and get out of that. With realistic flight on it spins after that, and you stop it.
+- "Dogfight" puts you in a HAWK behind a transport that doesn't shoot. You find it, get behind it, and hit it with a missile and with the gun.
+
+Only in lessons the aircraft keeps its height in turns by itself. In all other flights you have to pull the stick a little when you lean.
 
 # Keys
-"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air, race and landing practice.
+"Fly now" in the main menu begins at once. "Create new flight" has a flight of your own choice and all game modes: air combat, endurance, intercept, close air support, ground-to-air, race and landing practice. The level of enemies and wingmen, 1 to 5, is how hard they turn, how well they aim, and how soon they see who is behind them or that a missile comes.
 
 **Landing practice** begins where only the landing is left: 5 km before the runway that you choose, on the way down, slow, with gear and flaps out. The result says how it was, and Enter begins again. Runways that are far too short for the aircraft or have hills before them are refused, and so are ships.
 
@@ -177,6 +181,9 @@ Options, keys, your best results and flights that you save are in a directory of
 Or in the one that the environment variable `OPENYSF_CONFIG_DIR` says. The first time options come from `config/flight.cfg` and `config/option.cfg` of your YSFLIGHT files.
 
 # Missions
+"Open flight" in the main menu has the missions of YSFLIGHT and the flights that you have saved, with your best score and medal beside them. Before a mission begins you read what it is about: the briefing with its picture, what you have to do, your
+aircraft, its weapons and fuel, where you begin, and the weather. Up and down scroll a long one, "Fly" begins it.
+
 `open-ysf EscortMission.yfs` flies a mission: a file, or the name of one in `<assets>/mission`.
 `-flyyfs EscortMission.yfs` does the same, as in YSFLIGHT. So do `-freeflight`, `-endurance` and
 `-intercept`, `open-ysf --help` has their arguments.
@@ -291,7 +298,7 @@ Both variables are optional: the default is the build of this repo, and the file
 - Multiplayer has its own protocol. OpenYSF and YSFLIGHT can't play with each other.
 - Replays have files of their own format, which YSFLIGHT can't read.
 - Instrument panels have a board behind their gauges where the files have none.
-- No refuelling in the air, no language but English, and no pictures in the briefing of a mission.
+- No refuelling in the air, and no language but English.
 - Mountains have finer shapes than in the files, coasts are bent, and there are forests, fields and villages that no file has. They are the same for
   everybody, and who touches a tree or a house crashes.
 - Light, sky, clouds and shadows are made by code for any hour of the day. Some options of old graphics cards in `flight.cfg` do nothing.

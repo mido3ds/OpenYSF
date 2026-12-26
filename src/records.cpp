@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include <cmath>
+#include <filesystem>
 
 #include "config.h"
 
@@ -43,6 +44,11 @@ mu::Str record_of_mode(ModeKind kind, mu::StrView scenery) {
 	case ModeKind::RACE: return mu::str_format("lap {}", scenery); // its score is mostly that of the place
 	default: return mu::str_format("score {} {}", mode_name(kind), scenery);
 	}
+}
+
+mu::Str record_of_mission(mu::StrView path) {
+	const auto name = std::filesystem::path(path).stem().string();
+	return name.empty() ? mu::Str() : mu::str_format("score mission {}", name);
 }
 
 mu::Str record_of_medal(mu::StrView record) {

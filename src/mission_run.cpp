@@ -68,14 +68,13 @@ static void _load(const Mission& mission, const MissionLoadout& loadout, Aircraf
 	}
 }
 
-static StartInfo _start_of(const World& world, const MissionAircraft& self, int index) {
-	const auto& starts = world.scenery.start_infos;
+static StartInfo _start_of(mu::StrView scenery, const mu::Vec<StartInfo>& starts, const MissionAircraft& self, int index) {
 	StartInfo start { .landing_gear_is_out = !self.speed || *self.speed == 0 };
 	const auto it = std::find_if(starts.begin(), starts.end(), [&self](const auto& other) { return other.name == self.start; });
 	if (it != starts.end()) {
 		start = *it;
 	} else if (!self.start.empty() || !self.position) {
-		mu::log_warning("'{}' has no start '{}' for '{}'", world.scenery.scenery_template.name, self.start, self.name);
+		mu::log_warning("'{}' has no start '{}' for '{}'", scenery, self.start, self.name);
 		if (!self.position && !starts.empty()) {
 			start = starts[index % starts.size()];
 		}
@@ -98,6 +97,14 @@ static StartInfo _start_of(const World& world, const MissionAircraft& self, int 
 	return start;
 }
 
+static void _load_at_start(const Mission& mission, const MissionAircraft& data, const StartInfo& start, bool is_realistic, Aircraft& aircraft) {
+	aircraft_set_start(aircraft, start);
+	aircraft.iff = data.iff; // not of the start
+	aircraft.tag = data.tag;
+	aircraft_load(aircraft, is_realistic);
+	_load(mission, data.loadout, aircraft);
+}
+
 static MissionRun::Crew _place(World& world, const Mission& mission, int index) {
 	const auto& data = mission.aircrafts[index];
 	const auto it = world.aircraft_templates.find(data.name);
@@ -106,11 +113,7 @@ static MissionRun::Crew _place(World& world, const Mission& mission, int index) 
 		return {};
 	}
 	auto& aircraft = aircraft_add(world, it->second);
-	aircraft_set_start(aircraft, _start_of(world, data, index));
-	aircraft.iff = data.iff; // not of the start
-	aircraft.tag = data.tag;
-	aircraft_load(aircraft, world.is_realistic);
-	_load(mission, data.loadout, aircraft);
+	_load_at_start(mission, data, _start_of(mission.scenery, world.scenery.start_infos, data, index), world.is_realistic, aircraft);
 	aircraft.pilot.ignores_radio = data.ignores_radio;
 	aircraft.pilot.home = data.home;
 	if (data.is_player) {
@@ -119,24 +122,50 @@ static MissionRun::Crew _place(World& world, const Mission& mission, int index) 
 	return {.id = aircraft.id, .base = aircraft.translation, .intention_time = world.sim.time};
 }
 
-bool mission_start(World& world, const Mission& mission) {
-	const auto scenery = world.scenery_templates.find(mission.scenery);
-	if (scenery == world.scenery_templates.end()) {
-		mu::log_error("mission '{}' needs the scenery '{}', which isn't there", mission.title, mission.scenery);
+// index in Mission::aircrafts, the last one if a file has more, -1 if it has none
+static int _player_of(const Mission& self) {
+	int player = -1;
+	for (size_t i = 0; i < self.aircrafts.size(); i++) {
+		player = self.aircrafts[i].is_player ? i : player;
+	}
+	return player;
+}
+
+bool mission_player_load(const World& world, const Mission& mission, Aircraft& out) {
+	const int player = _player_of(mission);
+	if (player == -1 || !mission_why_not_flown(world, mission).empty()) {
 		return false;
+	}
+	const auto& data = mission.aircrafts[player];
+	const auto starts = start_info_from_stp_file(world.scenery_templates.at(mission.scenery).stp);
+	out = aircraft_new(world.aircraft_templates.at(data.name));
+	_load_at_start(mission, data, _start_of(mission.scenery, starts, data, player), world.settings.realistic_flight, out);
+	return true;
+}
+
+mu::Str mission_why_not_flown(const World& world, const Mission& mission) {
+	if (!world.scenery_templates.contains(mission.scenery)) {
+		return mu::str_format("You don't have its field '{}'", mission.scenery);
 	}
 	for (const auto& aircraft : mission.aircrafts) {
 		if (aircraft.is_player && !world.aircraft_templates.contains(aircraft.name)) {
-			mu::log_error("mission '{}' needs the aircraft '{}', which isn't there", mission.title, aircraft.name);
-			return false;
+			return mu::str_format("You don't have its aircraft '{}'", aircraft.name);
 		}
+	}
+	return {};
+}
+
+bool mission_start(World& world, const Mission& mission) {
+	if (const auto why_not = mission_why_not_flown(world, mission); !why_not.empty()) {
+		mu::log_error("mission '{}': {}", mission.title, why_not);
+		return false;
 	}
 
 	auto data = mission; // it may be World::mission
 	mode_end(world);
 	vehicle_leave(world);
 	world.mission = MissionRun { .data = std::move(data), .is_running = true, .should_be_placed = true };
-	world.scenery.scenery_template = scenery->second;
+	world.scenery.scenery_template = world.scenery_templates.at(world.mission.data.scenery);
 	world.scenery.should_be_loaded = true;
 	for (auto& aircraft : world.aircrafts) {
 		aircraft.should_be_removed = true;
@@ -157,9 +186,7 @@ void mission_change_scenery(World& world) {
 		return;
 	}
 	const auto& mission = self.data;
-	if (const auto name = std::filesystem::path(mission.file_path).stem().string(); !name.empty()) {
-		world.flight_result.record = mu::str_format("score mission {}", name);
-	}
+	world.flight_result.record = record_of_mission(mission.file_path);
 	for (Field* field : field_list_recursively(world.scenery.root_fld, mu::memory::tmp())) {
 		if (!mission.has_scenery_ground_objs) {
 			field->gobs.clear();
@@ -579,6 +606,17 @@ static bool _is_defending(MissionGoalKind kind) {
 	return kind == MissionGoalKind::DEFEND_GROUND || kind == MissionGoalKind::DEFEND_PRIMARY || kind == MissionGoalKind::DEFEND_AIR;
 }
 
+mu::Vec<MissionGoal> mission_goals(const World& world, const Mission& mission) {
+	const int player = _player_of(mission);
+	if (!mission.goals.empty() || mission.title.empty() || player == -1) {
+		return mission.goals;
+	}
+	const bool has_enemy = std::any_of(mission.aircrafts.begin(), mission.aircrafts.end(), [&](const auto& other) {
+		return other.iff != mission.aircrafts[player].iff && world.aircraft_templates.contains(other.name);
+	});
+	return has_enemy ? mu::Vec<MissionGoal>{{.kind = MissionGoalKind::DESTROY_ALL_AIR}} : mu::Vec<MissionGoal>{};
+}
+
 // others_done: for landing all other goals, for defending all that are neither
 static MissionGoalState _judge(const World& world, const MissionGoal& goal, int iff, bool others_done) {
 	using State = MissionGoalState;
@@ -646,10 +684,7 @@ static MissionGoalState _judge(const World& world, const MissionGoal& goal, int 
 static void _goals_update(World& world) {
 	auto& self = world.mission;
 	const auto& goals = self.data.goals;
-	int player = -1; // in crews
-	for (size_t i = 0; i < self.crews.size(); i++) {
-		player = self.data.aircrafts[i].is_player ? i : player;
-	}
+	const int player = _player_of(self.data); // in crews
 	const int iff = player == -1 ? 0 : self.data.aircrafts[player].iff;
 
 	const auto is_pending = [&](auto is_of_kind) {
@@ -729,6 +764,12 @@ static void _briefing_update(World& world) {
 	self.text_time = self.next_text < (int) lines.size() ? world.sim.time + SECONDS : INFINITY;
 }
 
+Environment mission_environment(const Mission& mission) {
+	Environment out { .hour = mission.night ? 0.0f : 12.0f, .clouds = mission.clouds };
+	out.visibility = mission.visibility.value_or(out.visibility);
+	return out;
+}
+
 namespace sys {
 
 	// the scenery is there, and nobody flies yet
@@ -742,8 +783,7 @@ namespace sys {
 		self.should_be_placed = false;
 		const auto& mission = self.data;
 
-		world.environment = Environment { .hour = mission.night ? 0.0f : 12.0f, .clouds = mission.clouds };
-		world.environment.visibility = mission.visibility.value_or(world.environment.visibility);
+		world.environment = mission_environment(mission);
 		world.wind = mission.wind.value_or(glm::vec3{});
 		world.projectiles.clear();
 		world.pilot_menu = {};
@@ -762,15 +802,7 @@ namespace sys {
 				mu::log_warning("mission '{}' has no '{}'", mission.title, goal.tag);
 			}
 		}
-		// A dogfight that says nothing about goals is won like the others. A free flight that was saved has no title and still no end.
-		if (const int player = player_index(world); mission.goals.empty() && !mission.title.empty() && player != -1) {
-			const int iff = world.aircrafts[player].iff;
-			for (size_t i = 0; self.data.goals.empty() && i < self.crews.size(); i++) {
-				if (self.crews[i].id != 0 && mission.aircrafts[i].iff != iff) {
-					self.data.goals = {{.kind = MissionGoalKind::DESTROY_ALL_AIR}};
-				}
-			}
-		}
+		self.data.goals = mission_goals(world, mission);
 		self.goals.assign(mission.goals.size(), MissionGoalState::PENDING);
 	}
 

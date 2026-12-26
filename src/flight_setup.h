@@ -3,6 +3,7 @@
 #include <glm/vec3.hpp>
 #include <mu/utils.h>
 
+#include "lesson.h"
 #include "weapons.h"
 
 struct World;
@@ -50,6 +51,7 @@ struct FlightConditions {
 
 struct FlightSetup {
 	FlightMode mode = FlightMode::FREE;
+	LessonKind lesson = LessonKind::FIRST_FLIGHT; // of LESSON
 	mu::Str scenery;
 	FlightMember player;
 	FlightMember wingmen[FLIGHT_WINGMEN_MAX], enemies[FLIGHT_ENEMIES_MAX];
@@ -70,8 +72,8 @@ struct FlightSetup {
 // The settings of the user as a flight. Names that nobody has are replaced by the first ones.
 FlightSetup flight_setup_default(const World& world);
 
-// The first flight of a beginner, on a calm day.
-FlightSetup flight_setup_lesson(const World& world);
+// A lesson for a beginner, on a calm day.
+FlightSetup flight_setup_lesson(const World& world, LessonKind lesson);
 
 // what is loaded in an aircraft now
 FlightLoadout flight_loadout_of(const Aircraft& self);

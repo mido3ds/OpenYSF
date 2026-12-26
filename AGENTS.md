@@ -65,13 +65,14 @@ The `assets/` directory contains original YS Flight Simulator game files. **We m
 | `src/shell_flight.cpp` | Screens to create flights and to refuel |
 | `src/shell_options.cpp` | Screens of the options and of keys and joysticks, what the user reads for each function of `ctlassign.cfg` |
 | `src/shell_map.cpp` | Screen of the map: where one is and can land, or where one can begin |
+| `src/shell_briefing.cpp` | Screen before a mission: briefing and picture of the file, goals, aircraft, weather |
 | `src/shell_ui.{h,cpp}` | The widgets of all these screens, their look and letters |
 | `src/shell_hooks.{h,cpp}` | What the menus ask of missions, game modes, replays and the network, nothing else connects them |
 | `src/flight_setup.{h,cpp}` | `FlightSetup`: what the user chooses before a flight, `flight_setup_begin` makes a world of it |
 | `src/config.{h,cpp}` | The directory of the user: `settings.cfg`, and what `flight.cfg` and `option.cfg` say to somebody who has none yet |
 | `src/modes.{h,cpp}` | Game modes: free flight, air combat, endurance, intercept, close air support, ground-to-air, race, landing practice |
 | `src/race.{h,cpp}` | Course, gates, laps and times of the race sceneries, and the arrow beside the HUD that shows a way (`way_arrow_draw`) |
-| `src/lesson.{h,cpp}` | The first flight of a beginner, a game mode: its steps, the rings, and what the message says now |
+| `src/lesson.{h,cpp}` | Lessons for beginners, a game mode: first flight, landing, stall and spin, dogfight. Their steps, the rings, and what the message says now |
 | `src/vehicle.{h,cpp}` | `World::vehicle`: a ground object that the user drives and aims, its view and HUD |
 | `src/supply.{h,cpp}` | Who gets fuel and weapons where, the menu of HOME asks how much |
 | `src/carrier.{h,cpp}` | Catapults and arrester wires |
@@ -266,7 +267,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - `replay start` shows the flight again from the beginning, `replay stop` goes on with it, `help` has the rest. While it's on, `step`
   moves the replay, and `state` is what it shows. `save-replay <path>` writes the recording to a file, `load-replay <path>` shows one.
 - `mode <name> [<key>=<value>...]` begins a game mode with the next step, `mode none` ends it. `state` has `mode` (status, wave,
-  opponents, base, race, `step` and `target` of `first-flight`) while it goes on, and `result` (outcome, reason, score, medal, points, kills) also after that. `damage` and `damage-ground`
+  opponents, base, race, `lesson`, `step` and `target` of a lesson) while it goes on, and `result` (outcome, reason, score, medal, points, kills) also after that. `damage` and `damage-ground`
   take who shot as their last argument: the index of an aircraft, or `vehicle`.
 - `vehicle <index>` drives a ground object with the keys, `state` has `vehicle` then, and no player.
 - `set settings.traffic 0` before `load-scenery` leaves out the aircraft of the scenery.
@@ -282,7 +283,7 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 
 ## Contracts between domains
 - **Realistic flight**: `Settings::realistic_flight` is what the user wants, `World::is_realistic` what this flight has. Only `sys::scenery_update()` sets it, when a scenery is loaded, and a client takes it from the server. Physics and
-  whoever has an aircraft read `Aircraft::is_realistic`, all else the one of the world. What is new in the flight model or in what pilots do asks for it, because with the switch off no number may change. The `.dat` of an aircraft comes from
+  whoever has an aircraft read `Aircraft::is_realistic`, all else the one of the world. What is new in the flight model or in what pilots do asks for it, because with the switch off no number may change. The only exception is the level of opponents and wingmen, see Levels: below 5 they fly differently than before with the switch off too, and `compare_flight.py` shows it. The `.dat` of an aircraft comes from
   `aircraft_dat(template, is_realistic)` and never from `datmap_from_dat_file()`. If the value changes, aircraft that outlive the scenery are loaded again, keep their damage and stay the wrecks that they are. Behind the menus `_demo_update()` loads the scenery again when the user changes the switch, else the page "Loading" would show another aircraft than he gets.
   A number of our files needs a source, and one that has none is guessed and gets a `shortcut:` comment. Read `docs/realism.md` before you change anything of it.
 - **Controls**: pilots (keyboard, AI, replay, tests) write `Aircraft::controls`, and only the `command` of slow devices
@@ -326,7 +327,11 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
 - **Formations**: wingmen take off beside their leader, and join in layers one above the other until they are near their places.
   Places bank with the leader, ask `pilot_formation_offset()` where one is.
   Pilots don't get out of the way of their own leader. In a fight everybody gets out of the way of everybody, `_avoid_collision()`.
-  `Pilot::skill` (0 to 1) is how much of the allowed g one uses in a fight. `FLY_OVER` passes over a place, `GO_TO` circles there.
+  `FLY_OVER` passes over a place, `GO_TO` circles there.
+- **Levels** of opponents and wingmen, 1 to 5, are `Pilot::skill`, from `PILOT_SKILL_MIN` to 1: how much of the allowed g one uses in a fight, and how much he has of the mistakes at the top of
+  `src/pilot_combat.cpp`: where he aims, when he sees somebody behind him, a missile or a turn, and when he fires missiles. All other pilots have 1 and make none of them, to the last bit, so whatever
+  gets worse with less skill is multiplied by `_lack()`. Nobody avoids the ground or others worse. Head-on who fires first wins, so nobody with less skill may do that sooner.
+  After a change of these numbers let many levels fight, also head-on in a game mode, a single duel says nothing.
 - **Game modes**: `mode_start(world, settings)` checks the settings and returns what is wrong. The next `sim_load` loads the scenery
   again and `sys::mode_load` places everybody. What only the loaded scenery shows, like no land for tanks or no base, ends the mode at
   once and is in `ModeRun::error`. `sys::mode_update` runs after all that damages, and only reads `World::damage_events`
@@ -334,14 +339,14 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   the mode. `World::mode` is for reading, `mode_start` with `World::mode.settings`
   tries again. Ground-to-air has nobody for escorts to fight with: they cover the bombers, nobody has to stop them
   (`Opponent::only_escorts`), and they leave when the bombers are gone.
-- **First flight** (`ModeKind::LESSON`): `_text()` of `src/lesson.cpp` has one instruction at a time: lean for the direction, then the nose for the height, then the power for the speed. Who dives or is too low hears of the nose first. Each begins when something is
-  off now and in a moment, and ends when it will be right in a moment, because one needs time to let go of a key. `_by()` names the key of the user, or the control of the touch screen, never write one in a text.
-  `test_lesson_is_enough_to_land` and `test_assets_lesson` fly by nothing but these words, and log them. Run both after a change of the flight model or of a text. A new instruction needs a line in `_obey()` there.
-  Slow hands make waves, so `Press` says how: ONCE for the nose, TAP to roll, HOLD where a tap is too weak. In this mode `_trim_follow()` holds the climb in turns too, because taps are too weak for that. Try many kinds of `Hands` after a change,
-  one that lands says nothing about the others. It's made for the CESSNA_172R, which 48 of 48 landed, a jet needs quick hands.
-- **Landing practice** (`ModeKind::LANDING`): `_begin_on_final()` of `src/modes.cpp` puts the player 5 km before the runway, in balance: who touches nothing stays on the glide path. It ends when `World::landing` has told how it was and he's slower
-  than 10 m/s. There is no traffic, and no gun fires. Runways are chosen by their index in `Airports::runways`, because many have no name or the same one, so the screen loads the chosen field behind it (`_demo_update()`), as the map does.
-  `test_assets_landing_practice` lets go of the stick for 10 s and then lets a computer land.
+- **Lessons** (`ModeKind::LESSON`, `LessonKind`): `src/lesson.cpp` has one instruction at a time. All four take turns, height and power from `_steer()` and `_power_to()`: lean for the direction, then the nose for the height, then the
+  power for the speed. Who dives or is too low hears of the nose first. Each begins when something is off now and in a moment, and ends when it will be right in a moment, because one needs time to let go of a key (`LET_GO`). `_by()` names the key
+  of the user, or the control of the touch screen, never write one in a text. `Lesson::outcome` ends one that isn't over by a landing or a crash. There is no score for one (`FlightResult::is_lesson`).
+  `test_lesson_*` and `test_assets_lesson*` fly by nothing but these words, and log them. Run them after a change of the flight model or of a text. A new instruction needs a line in `_obey()` there.
+  Slow hands make waves, so `Press` says how: ONCE for the nose, TAP to roll, HOLD where a tap is too weak. A jet rolls too fast for TAP, so with `Way::lean_each` it leans by the angle that is left, ONCE at a time. In this mode `_trim_follow()` holds
+  the climb in turns too, because taps are too weak for that. One that gets through says nothing about others, so fly with all hands after a change: `OPENYSF_HANDS=0 open-ysf-tests test_assets_lesson_landing_realistic`, for each of the 8 suites.
+  Of 32 hands at least 29 got to the end of each lesson, with realistic flight on and off. Those who don't are the slowest, with the shortest or longest taps, and most of them still fly around the runway after 15 minutes. Two or three more or less
+  is chance, a single other tap changes the whole flight. A first flight with a jet needs quick hands: of the same 32 only 14 landed the TEST_PLANE.
 - **Ground vehicles**: `Camera::aircraft` is null while `World::vehicle.id` isn't 0, so nobody may assume that there is a player.
   `vehicle_enter` and `vehicle_leave` are the only way in and out, gunners leave its turrets alone, and `vehicle_advance` moves it in
   place of its ground path. `vehicle_place(world, name, near)` adds one on dry, level and free land and gets in.
@@ -373,7 +378,10 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   each frame by the widgets of `shell_ui.h` and nothing else, so that keys, game controllers and scripts can use it. No two widgets of
   a screen have the same label. It changes `Shell::setup` or the settings at once, but what loads or ends a flight it puts to
   `Shell::request`, and `shell_update()` does that between two frames. Screens have no rules, they ask by `shell_hooks.h`.
-  `Shell::error` stays on the screen until the next request or another screen.
+  `Shell::error` stays on the screen until the next request or another screen. Where only text is above the footer `ui_scroll_by_arrows()` lets keys and game controllers scroll it.
+- **Briefing**: "Open flight" shows the screen `briefing` for a `.yfs` file that has a title, goals or a text, and the next `ShellRequest::OPEN` flies it. "Fly again", `load-mission`, the command line and a free flight that the user has saved begin at once.
+  `hook_mission_briefing()` says all that is on it, by the functions that `sys::mission_load()` uses too: `mission_goals()`, `mission_environment()` and `mission_player_load()`, which loads the aircraft as the mission will. So a new rule about
+  how a mission begins belongs into these, or the page is wrong.
 - **Map** (`src/shell_map.cpp`) is a screen too. Its land is made by `scenery_surface_at()`, for some milliseconds in each frame and coarse at first, so it shows what the simulation knows and needs no GPU. All else are lines and letters above it.
   It shows others only when `radar_sees()` them, and no starts of enemies. One picks a start by a click, and by the next click another one at the same place (`map_start_at()`). Scripts and keys use "Start position" above it.
 - **Settings** of the user are the ones in the table of `config.cpp`. A new one needs a row there, a widget in `shell_options.cpp`, and
@@ -1095,8 +1103,7 @@ src/gpu.h:
 - Multiplayer is only tested on one computer and with simulated loss and latency, and the Winsock part of `src/net_socket.cpp` was never compiled.
   What it leaves out is at the end of `docs/network.md`.
 - A route of a scenery isn't checked for other traffic in the air, only runways are.
-- Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. The pictures of a briefing are read and
-  not shown, letters that aren't ASCII lose their accents or are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
+- Of missions: the numbers of the score and `ENVIRONM NIGHT` are guessed, only `DAY` occurs. A briefing shows only its first picture, no original one has more. Letters that aren't ASCII lose their accents or are question marks, only overcast layers of clouds are saved. Nobody knows what `LANDLWFL`,
   `READINESS`, the numbers of `LANDING_`, `IDANDTAG` and `STARTPOS` mean, they are read, kept and written.
 - Wingmen may touch each other when mountains push the formation up. Who waits on a ship for
   its catapult is moved there at once, nobody taxis on a deck. Harriers of computers don't use their nozzles, so they can't land on

@@ -16,7 +16,7 @@ constexpr int SCORE_PLACE = 100; // for each one that was slower in a race
 constexpr struct { ModeKind kind; mu::StrView name; } NAMES[] {
 	{ModeKind::FREE_FLIGHT, "free-flight"}, {ModeKind::AIR_COMBAT, "air-combat"}, {ModeKind::ENDURANCE, "endurance"},
 	{ModeKind::INTERCEPT, "intercept"}, {ModeKind::CLOSE_AIR_SUPPORT, "close-air-support"},
-	{ModeKind::GROUND_TO_AIR, "ground-to-air"}, {ModeKind::RACE, "race"}, {ModeKind::LESSON, "first-flight"},
+	{ModeKind::GROUND_TO_AIR, "ground-to-air"}, {ModeKind::RACE, "race"}, {ModeKind::LESSON, "lesson"},
 	{ModeKind::LANDING, "landing-practice"},
 };
 
@@ -166,7 +166,7 @@ mu::Str mode_start(World& world, const ModeSettings& settings) {
 // guns and missiles on the ground of his own team, else they win without the player. All of them for who practices
 static void _silence_ground(World& world) {
 	for (auto& ground_obj : world.ground_objs) {
-		if (ground_obj.id != world.mode.player && (ground_obj.spawn.iff == world.mode.iff || world.mode.settings.kind == ModeKind::LANDING)) {
+		if (ground_obj.id != world.mode.player && (ground_obj.spawn.iff == world.mode.iff || mode_is_practice(world.mode.settings))) {
 			for (auto& turret : ground_obj.turrets) {
 				turret.weapon.rounds = 0;
 			}
@@ -238,7 +238,7 @@ static ObjectId _aircraft_place(World& world, const mu::Str& name, const StartIn
 static void _pilot_set(World& world, ObjectId id, const PilotOrder& order, int level) {
 	auto& aircraft = world.aircrafts[world_find_aircraft(world, id)];
 	aircraft.pilot = pilot_new(order);
-	aircraft.pilot.skill = 0.4f + 0.12f * level; // 1 -> about half of what the aircraft can, 5 -> all
+	aircraft.pilot.skill = glm::mix(PILOT_SKILL_MIN, 1.0f, (level - 1) / 4.0f);
 	aircraft.pilot.returns_to_base = false;
 }
 
@@ -410,9 +410,29 @@ static void _wave_begin(World& world) {
 	self.settings.kind == ModeKind::CLOSE_AIR_SUPPORT ? _wave_of_tanks(world) : _wave_of_aircraft(world);
 }
 
+// where the ground is lowest on the next kilometres
+static float _heading_over_low_ground(const World& world, const glm::vec3& pos) {
+	constexpr float DISTANCE = 20000, STEP = 1000; // m
+	float best = 0, lowest = INFINITY;
+	for (float heading = 0; heading < RADIANS_MAX - 0.01f; heading += RADIANS_MAX / 8) {
+		float highest = 0;
+		for (float distance = STEP; distance <= DISTANCE; distance += STEP) {
+			highest = std::max(highest, -_surface(world, pos + distance * heading_dir(heading)).y);
+		}
+		if (highest < lowest) {
+			lowest = highest;
+			best = heading;
+		}
+	}
+	return best;
+}
+
 static StartInfo _start_of_player(const World& world) {
 	const auto& self = world.mode;
 	const auto& settings = self.settings;
+	if (settings.kind == ModeKind::LESSON && settings.lesson >= LessonKind::STALL) {
+		return _in_the_air(_above(world, self.base, 2500), _heading_over_low_ground(world, self.base), _speed(self, settings.aircraft));
+	}
 	const auto& starts = world.scenery.start_infos;
 	const auto it = std::find_if(starts.begin(), starts.end(), [&](const auto& start) { return start.name == settings.start; });
 	if (it != starts.end()) {
@@ -443,6 +463,16 @@ static void _refuse(World& world, const char* why) {
 	world.mode.error = why;
 	message_show(world, why);
 	mode_end(world);
+}
+
+// The engine holds the speed that it begins with, height is above the ground
+static void _begin_in_balance(const World& world, Aircraft& player, float height) {
+	const float air_density = air_density_at(world.scenery.root_fld.base_elevation - player.translation.y), speed = player.start.speed;
+	player.forces.drag = 0.5f * air_density * speed * speed * player.wing_area
+		* aircraft_calc_drag_coeff(player, aircraft_level_aoa(player, air_density), speed, air_density, height);
+	pilot_hold_speed(player, pilot_flight_state(world, player), speed, false);
+	player.controls.spoiler = {};
+	player.start.throttle = player.engine.speed_percent = player.controls.throttle;
 }
 
 // The player is as slow there as the computers are, with gear and flaps out, and the engine holds that speed. Returns why he can't land there, or null.
@@ -496,13 +526,42 @@ static const char* _begin_on_final(World& world, Aircraft& player) {
 		.position = pos, .attitude = {-heading_of(in_the_air), -std::asin(clamp(in_the_air.y / speed, -1.0f, 1.0f)), 0}, .speed = speed, .iff = player.start.iff,
 	});
 	if (!player.rotor.exists) {
-		player.forces.drag = 0.5f * air_density * speed * speed * player.wing_area
-			* aircraft_calc_drag_coeff(player, aircraft_level_aoa(player, air_density), speed, air_density, runway.touchdown.y - pos.y);
-		pilot_hold_speed(player, pilot_flight_state(world, player), speed, false);
-		player.controls.spoiler = {};
-		player.start.throttle = player.engine.speed_percent = player.controls.throttle;
+		_begin_in_balance(world, player, runway.touchdown.y - pos.y);
 	}
 	return nullptr;
+}
+
+// Returns why it can't begin here, or null.
+static const char* _lesson_begin(World& world) {
+	auto& self = world.mode;
+	const auto kind = self.settings.lesson;
+	if (kind == LessonKind::LANDING) {
+		if (const char* why_not = _begin_on_final(world, *world.camera.aircraft)) {
+			return why_not;
+		}
+	} else if (kind != LessonKind::FIRST_FLIGHT) {
+		_begin_in_balance(world, *world.camera.aircraft, 2500);
+	}
+	if (kind == LessonKind::DOGFIGHT) {
+		// shortcut: distances, speed and strength are guessed. He flies straight on at any level, and is slow enough for everybody
+		constexpr float AHEAD = 2500, BESIDE = 800, SPEED = 130; // m, m, m/s
+		constexpr float STRENGTH = 25; // points, a missile takes 12 of them and he flies on for the gun
+		auto& player = *world.camera.aircraft;
+		aircraft_unload_weapons(player);
+		aircraft_load_weapon(player, "AIM9", 2); // and the gun, so that one press chooses the other
+		const float heading = heading_of(player.velocity);
+		const auto pos = player.translation + AHEAD * heading_dir(heading) + BESIDE * heading_dir(heading + RADIANS_MAX / 4);
+		_opponent_add(world, _pick(self, {"NORMAL", "FIGHTER"}), _in_the_air(pos, heading, SPEED), {.task = PilotTask::STRAIGHT, .speed = SPEED});
+		auto& enemy = world.aircrafts.back();
+		enemy.damage.strength = STRENGTH;
+		aircraft_unload_weapons(enemy); // no flares
+		enemy.weapons.gun_rounds = 0;
+		for (auto& turret : enemy.turrets) {
+			turret.weapon.rounds = 0;
+		}
+	}
+	return lesson_prepare(world, self.lesson, kind, world.aircrafts[world_find_aircraft(world, self.player)],
+		self.opponents.empty() ? 0 : self.opponents[0].id) ? nullptr : "This field doesn't begin on a long runway, take another one";
 }
 
 static void _place_all(World& world) {
@@ -616,9 +675,11 @@ static void _place_all(World& world) {
 			self.race.racers.push_back({ .id = id });
 			_pilot_set(world, id, race_order(self.race, self.race.racers.back(), speed), settings.opponent_level);
 		}
-	} else if (settings.kind == ModeKind::LESSON && !lesson_prepare(world, self.lesson, world.aircrafts[player])) {
-		_refuse(world, "This field doesn't begin on a long runway, take another one");
-		return;
+	} else if (settings.kind == ModeKind::LESSON) {
+		if (const char* why_not = _lesson_begin(world)) {
+			_refuse(world, why_not);
+			return;
+		}
 	}
 	mu::log_info("mode '{}' begins, base at {:.0f} {:.0f} with {} facilities", mode_name(settings.kind), self.base.x, self.base.z, self.facilities.size());
 }
@@ -804,10 +865,17 @@ static void _rules_update(World& world) {
 	if (_has_base(kind)) {
 		_base_update(world);
 	} else if (kind == ModeKind::FREE_FLIGHT || kind == ModeKind::LESSON) {
+		auto& lesson = self.lesson;
 		if (kind == ModeKind::LESSON) {
-			lesson_update(world, self.lesson, world.aircrafts[world_find_aircraft(world, self.player)]);
+			lesson_update(world, lesson, world.aircrafts[world_find_aircraft(world, self.player)]);
+			if (lesson.outcome != FlightOutcome::NONE) {
+				_finish(world, lesson.outcome, lesson.reason);
+				return;
+			}
 		}
-		if (has_landed) {
+		if (has_landed && kind == ModeKind::LESSON && lesson.kind == LessonKind::LANDING && !world.landing.on_runway) {
+			_finish(world, FlightOutcome::FAILURE, "YOU MISSED THE RUNWAY");
+		} else if (has_landed) {
 			_finish(world, FlightOutcome::SUCCESS, "LANDED SAFELY");
 		}
 	} else if (kind == ModeKind::LANDING) {
@@ -854,7 +922,7 @@ mu::Str mode_status_text(const World& world) {
 		return seconds > 0 ? mu::str_format("{}  KILLS {}", time, world.flight_result.kills.aircraft)
 			: left > 0 ? mu::str_format("SHOOT DOWN THE LAST {}", left) : mu::Str("NOW LAND");
 	case ModeKind::RACE: return race_status_text(self.race);
-	case ModeKind::LESSON: return lesson_status_text(self.lesson);
+	case ModeKind::LESSON: return lesson_status_text(world, self.lesson);
 	default: return "";
 	}
 }
@@ -882,7 +950,7 @@ namespace sys {
 			return;
 		}
 		self.should_be_placed = false;
-		world.flight_result = {.record = record_of_mode(self.settings.kind, world.scenery.scenery_template.name)};
+		world.flight_result = {.is_lesson = self.settings.kind == ModeKind::LESSON, .record = record_of_mode(self.settings.kind, world.scenery.scenery_template.name)};
 		world.instruments.messages.clear();
 		_place_all(world);
 	}

@@ -64,22 +64,8 @@ static void _land_update(ShellMap& self, const Scenery& scenery, float pixel) {
 		}
 		auto& picture = *self.picture;
 		std::copy(self.pixels.begin(), self.pixels.end(), (uint32_t*) picture.GetPixels());
-		if (picture.Status == ImTextureStatus_OK) {
-			picture.UsedRect = picture.UpdateRect = {0, 0, WIDTH, HEIGHT};
-			picture.Updates.push_back(picture.UpdateRect);
-			picture.SetStatus(ImTextureStatus_WantUpdates);
-		}
+		ui_picture_changed(picture);
 		self.shown = next;
-	}
-}
-
-static void _picture_make(ShellMap& self) {
-	if (!self.picture) {
-		self.picture = std::make_shared<ImTextureData>();
-		self.picture->Create(ImTextureFormat_RGBA32, WIDTH, HEIGHT);
-		self.picture->UseColors = true;
-		self.picture->SetStatus(ImTextureStatus_WantCreate);
-		ImGui::RegisterUserTexture(self.picture.get());
 	}
 }
 
@@ -198,7 +184,7 @@ static void _draw_map(World& world, glm::vec2 size) {
 	self.scale = glm::clamp(self.scale, SPAN_MIN / size.x, SPAN_MAX / size.x);
 	self.seen = size * self.scale;
 
-	_picture_make(self);
+	ui_picture_make(self.picture, WIDTH, HEIGHT);
 	_land_update(self, world.scenery, MARGIN * std::max(self.seen.x / WIDTH, self.seen.y / HEIGHT));
 
 	auto& draw = *ImGui::GetWindowDrawList();

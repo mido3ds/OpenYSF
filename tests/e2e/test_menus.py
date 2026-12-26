@@ -50,7 +50,7 @@ class Menus(unittest.TestCase):
 
         # the arrows go through the buttons, Enter presses one, and Escape goes back
         self.press(game, "Down")
-        self.assertEqual(self.focus(game), "First flight, step by step")
+        self.assertEqual(self.focus(game), "Lessons, step by step")
         self.press(game, "Down")
         self.assertEqual(self.focus(game), "Create new flight")
         self.press(game, "Return")
@@ -165,6 +165,68 @@ class Menus(unittest.TestCase):
         game.menu("press", "Open")
         self.assertEqual(self.screen(game), "open")
         self.assertIn("no replay", self.value(game, "error"))
+
+    def test_a_mission_by_keys(self):
+        """from the main menu to its page, into the flight, and the same flight again without the page"""
+        game = self.game()
+        game.menu("open", "main")
+        game.step(2)
+        self.go_to(game, "Open flight")
+        self.press(game, "Return")
+        self.assertEqual((self.screen(game), self.value(game, "Flight")), ("open", "tank.yfs"))
+        self.go_to(game, "Open")
+        self.press(game, "Return")
+        self.assertEqual((self.screen(game), self.focus(game)), ("briefing", "Fly"))
+        self.assertEqual((self.value(game, "Briefing"), self.value(game, "Your task")), ("DESTROY THE TANK", "DESTROY TANK_1"))
+        self.assertIsNone(game.state()["mission"])
+        self.press(game, "Down", "Up", "Left")
+        self.assertEqual(self.focus(game), "Back")
+        self.press(game, "Return")
+        self.assertEqual((self.screen(game), self.value(game, "Flight")), ("open", "tank.yfs"))
+        self.go_to(game, "Open")
+        self.press(game, "Return", "Return")  # one more begins
+        self.assertEqual(self.screen(game), "none")
+        self.assertEqual(game.state()["mission"]["title"], "Tank Hunt")
+        game.step(60)
+        self.assertIn("DESTROY THE TANK", " ".join(game.state()["instruments"]["messages"]))  # others in a network game need it
+
+        self.press(game, "Escape", "Escape")
+        self.assertEqual(self.screen(game), "result")
+        self.go_to(game, "Fly again")
+        self.press(game, "Return")
+        self.assertEqual(self.screen(game), "none")
+        self.assertLess(game.state()["mission"]["time"], 0.1)
+
+    def test_missions_of_the_user(self):
+        flights = self.config / "flights"
+        flights.mkdir(parents=True)
+        everything = (harness.FIXTURES / "missions/all_tokens.yfs").read_text()
+        (flights / "all.yfs").write_text(everything)
+        (flights / "lost.yfs").write_text(everything.replace("TEST_AIRFIELD", "NOWHERE"))
+        assets = self.config.parent / "assets"
+        shutil.copytree(harness.FIXTURES, assets)
+        shutil.copy(assets / "pilots/scenery_airfield.lst", assets / "scenery")
+        shutil.copy(assets / "pilots/ground_airfield.lst", assets / "ground")
+        game = self.game(assets=assets)
+
+        def read(name):
+            for args in (("open", "main"), ("press", "Open flight"), ("set", "Flight", f"My flights/{name}.yfs"), ("press", "Open")):
+                game.menu(*args)
+            game.step(2)
+            self.assertEqual(self.screen(game), "briefing")
+            return {w["label"]: w for w in game.menu()["widgets"]}
+
+        page = read("lost")
+        self.assertIn("NOWHERE", page["error"]["value"])
+        self.assertFalse(page["Fly"]["enabled"])
+        self.assertEqual(self.focus(game), "Back")
+        page = read("all")
+        self.assertEqual(page["Briefing"]["value"], "for all\nin English")
+        self.assertIn("LAND ON SHIP_1 AND STOP", page["Your task"]["value"])
+        self.assertTrue(page["Fly"]["enabled"])
+        game.menu("press", "Fly")
+        game.step(2)
+        self.assertEqual((self.screen(game), game.state()["mission"]["title"]), ("none", "All Tokens"))
 
     def test_mouse(self):
         game = self.game(size=(1080, 720))

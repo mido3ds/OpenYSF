@@ -229,3 +229,87 @@ TEST_SUITE_TWICE(test_fight_autopilot_dispenses_flares) {
 		mu_test((weapons_count(world.aircrafts[0], WeaponKind::FLR) < before) == fights);
 	}
 }
+
+// The level of opponents and wingmen is Pilot::skill: PILOT_SKILL_MIN is level 1, and 1 is level 5, who makes no mistakes.
+static Aircraft& _pilot_add(World& world, glm::vec3 position, int iff, float skill) {
+	auto& self = weapons_add(world, "fighter.dat", position, iff, 200);
+	pilot_command(self, {.task = PilotTask::DOGFIGHT});
+	self.pilot.skill = skill;
+	return self;
+}
+
+TEST_SUITE_TWICE(test_fight_level_aims) {
+	const auto seconds_until_he_wins = [](float skill) {
+		World world {};
+		weapons_world_init(world);
+		weapons_add(world, "fighter.dat", {0, -3000, 700}, 1, 180);
+		pilot_command(world.aircrafts[0], {.task = PilotTask::HEADING, .altitude = 3000, .speed = 180, .heading = 0});
+		auto& self = _pilot_add(world, {0, -3000, 0}, 0, skill);
+		aircraft_unload_weapons(self);
+		float seconds = 0;
+		for (; seconds < 60 && !world.aircrafts[0].damage.destroyed; seconds += 0.1f) {
+			sim_advance(world, 0.1);
+		}
+		mu::log_info("skill {} needs {} s and {} rounds", skill, seconds, 1001 - world.aircrafts[1].weapons.gun_rounds);
+		mu_test(world.aircrafts[1].weapons.gun_rounds < 1001); // he tries at least
+		return seconds;
+	};
+	const float worst = seconds_until_he_wins(PILOT_SKILL_MIN), best = seconds_until_he_wins(1);
+	mu_test(best < 8 && worst > 2 * best);
+}
+
+// somebody comes from behind
+TEST_SUITE_TWICE(test_fight_level_notices_enemy) {
+	const auto seconds_until_he_turns = [](float skill) {
+		World world {};
+		weapons_world_init(world);
+		world.sim.time = 100; // he had nobody to look at for long
+		_pilot_add(world, {0, -3000, 0}, 0, skill);
+		weapons_add(world, "fighter.dat", {0, -3000, -1500}, 1, 200);
+		pilot_command(world.aircrafts[1], {.task = PilotTask::HEADING, .altitude = 3000, .speed = 200, .heading = 0});
+		float seconds = 0;
+		for (; seconds < 15 && glm::normalize(world.aircrafts[0].velocity).z > 0.97f; seconds += 0.1f) {
+			sim_advance(world, 0.1);
+		}
+		mu::log_info("skill {} turns after {} s", skill, seconds);
+		return seconds;
+	};
+	const float worst = seconds_until_he_turns(PILOT_SKILL_MIN), best = seconds_until_he_turns(1);
+	mu_test(best < 3 && worst > best + 2 && worst < 10);
+}
+
+TEST_SUITE_TWICE(test_fight_level_notices_missile) {
+	const auto flares_against = [](float skill, float distance) {
+		World world {};
+		weapons_world_init(world);
+		_pilot_add(world, {0, -3000, 0}, 0, skill);
+		weapons_add(world, "fighter.dat", {0, -3000, -distance}, 1, 200);
+		const int before = weapons_count(world.aircrafts[0], WeaponKind::FLR);
+		aircraft_select_weapon(world.aircrafts[1], WeaponKind::AIM9X);
+		world.aircrafts[1].weapons.locked_target = world.aircrafts[0].id;
+		mu_test(aircraft_fire_weapon(world, 1, WeaponKind::AIM9X));
+		sim_advance(world, 1);
+		return before - weapons_count(world.aircrafts[0], WeaponKind::FLR);
+	};
+	mu_test(flares_against(1, 2000) > 0);
+	mu_test(flares_against(PILOT_SKILL_MIN, 2000) == 0);
+}
+
+// The best one fires as soon as he can, the worst one looks at him for a while.
+TEST_SUITE_TWICE(test_fight_level_fires_missile) {
+	const auto seconds_until_he_fires = [](float skill) {
+		World world {};
+		weapons_world_init(world);
+		weapons_add(world, "fighter.dat", {0, -3000, 2500}, 1, 180);
+		pilot_command(world.aircrafts[0], {.task = PilotTask::HEADING, .altitude = 3000, .speed = 180, .heading = 0});
+		_pilot_add(world, {0, -3000, 0}, 0, skill).weapons.gun_rounds = 0;
+		float seconds = 0;
+		for (; seconds < 20 && weapons_projectiles(world, WeaponKind::AIM9X) + weapons_projectiles(world, WeaponKind::AIM9) + weapons_projectiles(world, WeaponKind::AIM120) == 0; seconds += 0.1f) {
+			sim_advance(world, 0.1);
+		}
+		mu::log_info("skill {} fires after {} s", skill, seconds);
+		return seconds;
+	};
+	const float worst = seconds_until_he_fires(PILOT_SKILL_MIN), best = seconds_until_he_fires(1);
+	mu_test(best < 1 && worst > 5 && worst < 15);
+}

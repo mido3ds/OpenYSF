@@ -19,7 +19,7 @@ enum class ModeKind {
 	CLOSE_AIR_SUPPORT, // waves of tanks drive to the base
 	GROUND_TO_AIR,     // as INTERCEPT, in a ground vehicle
 	RACE,              // through the gates of a race scenery
-	LESSON,            // once around the runway, step by step
+	LESSON,            // step by step, see LessonKind
 	LANDING,           // begins on final to a runway, ends when it's down
 };
 
@@ -28,6 +28,7 @@ bool mode_from_name(mu::StrView name, ModeKind& kind);
 
 struct ModeSettings {
 	ModeKind kind;
+	LessonKind lesson; // of LESSON
 	mu::Str scenery;  // empty -> the one that is there now
 	mu::Str aircraft; // of the player and his wingmen, empty -> what he has now
 	mu::Str start;    // name in the .stp file, empty -> the first one, or in the air for a fight
@@ -36,7 +37,7 @@ struct ModeSettings {
 
 	int opponents = 1;      // 1 to 5: at once, in each wave, or that race with the player
 	int wingmen = 0;        // 0 to 2
-	int wingman_level = 3;  // 1 to 5, how hard they turn
+	int wingman_level = 3;  // 1 to 5, how well they aim, see and turn
 	int opponent_level = 3; // the same
 	bool missiles = true;   // else all have only guns
 	struct {
@@ -51,6 +52,11 @@ struct ModeSettings {
 	int runway = -1;        // of LANDING: index in Airports::runways, -1 -> the best one
 	int seed;               // another one brings them from other sides
 };
+
+// Nobody else shall be in the way or shoot. The first flight has always had the traffic of its field
+inline bool mode_is_practice(const ModeSettings& self) {
+	return self.kind == ModeKind::LANDING || (self.kind == ModeKind::LESSON && self.lesson != LessonKind::FIRST_FLIGHT);
+}
 
 // The mode that the player flies, World::mode. For reading only.
 struct ModeRun {

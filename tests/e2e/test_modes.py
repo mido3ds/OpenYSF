@@ -124,6 +124,14 @@ class Modes(unittest.TestCase):
         self.assert_outcome(state, "success", "ALL ENEMIES ARE SHOT DOWN")
         self.assertEqual(state["result"]["aircraft_kills"], 1)
 
+    def test_air_combat_begins_head_on(self):
+        """who fires first would win the first pass, however bad he is"""
+        for level in (1, 2, 3, 4):
+            with self.subTest(level=level):
+                self.begin("air-combat", aircraft="TEST_FIGHTER", opponent="TEST_FIGHTER", opponent_level=level)
+                self.order("dogfight")
+                self.assertEqual(self.play(30)["result"]["outcome"], "none")
+
     def test_air_combat_lost(self):
         state = self.begin("air-combat")
         self.game.command("damage", state["player"], 100, state["mode"]["opponents"][0])
@@ -269,6 +277,21 @@ class Modes(unittest.TestCase):
         self.assertEqual(self.game.state()["mode"]["name"], "landing-practice")
         self.assertAlmostEqual(self.player()["position"][2], begin["position"][2], delta=10)
         self.assertEqual(game.menu()["screen"], "none")
+
+    def test_lessons(self):
+        for lesson, aircraft, text in (("first-flight", "TEST_JET", "BRAKE OFF"), ("landing", "TEST_JET", "POWER"),
+                                       ("stall", "TEST_JET", "POWER OFF"), ("dogfight", "TEST_FIGHTER", "ENEMY")):
+            with self.subTest(lesson=lesson):
+                state = self.begin("lesson", lesson=lesson, aircraft=aircraft)
+                self.assertEqual((state["mode"]["lesson"], state["mode"]["step"]), (lesson, 1))
+                self.assertEqual(len(state["instruments"]["messages"]), 1)
+                self.assertIn(text, state["instruments"]["messages"][0])
+        self.game.command("damage", state["mode"]["opponents"][0], 100, state["player"])
+        self.game.step()
+        result = self.game.state()["result"]
+        self.assertEqual((result["outcome"], result["score"]), ("success", 0))
+        with self.assertRaises(harness.CommandError):
+            self.game.command("mode", "lesson", "lesson=nothing")
 
     def test_supply(self):
         """a truck, the key HOME and its menu fill the tanks"""
