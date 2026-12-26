@@ -610,7 +610,7 @@ static void _run(const PassEnd& self) {
 	// phones needn't write to their memory what nobody reads
 	GLenum unneeded[2];
 	int count = 0;
-	if (pass.resolve) {
+	if (pass.resolve && !pass.keeps_samples) {
 		unneeded[count++] = GL_COLOR_ATTACHMENT0;
 	}
 	if (pass.depth && !pass.keeps_depth) {
@@ -639,8 +639,9 @@ static void _pipeline_bind(const Pipeline& self) {
 	}
 	const auto& info = self.info;
 	_enable(GL_BLEND, info.blend != GpuBlend::NONE && info.blend != GpuBlend::COVERAGE);
-	glBlendFunc(info.blend == GpuBlend::PREMULTIPLIED ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	glColorMask(true, true, true, info.blend != GpuBlend::COVERAGE);
+	const bool is_glow = info.blend == GpuBlend::GLOW;
+	glBlendFuncSeparate(info.blend == GpuBlend::PREMULTIPLIED ? GL_ONE : GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, is_glow ? GL_ZERO : GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	glColorMask(!is_glow, !is_glow, !is_glow, info.blend != GpuBlend::COVERAGE);
 	_enable(GL_SAMPLE_ALPHA_TO_COVERAGE, info.blend == GpuBlend::COVERAGE);
 	_enable(GL_DEPTH_TEST, info.depth != GpuDepth::NONE);
 	glDepthFunc(info.depth == GpuDepth::BEHIND ? GL_EQUAL : GL_GREATER);

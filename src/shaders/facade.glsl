@@ -84,15 +84,16 @@ Facade facade_at(vec2 uv, vec3 albedo) {
 }
 
 // Color of the pixel, for the eye. wall: that of the wall alone. Each part is made for the eye before they are mixed, as the samples of an
-// edge are, so a building doesn't get brighter where its windows are too small to see
-vec3 facade_over(Facade self, vec3 wall, vec3 place, vec3 facing, float sun, float brightness) {
+// edge are, so a building doesn't get brighter where its windows are too small to see. Alpha: see glow.h
+vec4 facade_over(Facade self, vec3 wall, vec3 place, vec3 facing, float sun, float brightness) {
 	vec3 light = self.inside * brightness * light_with(place, facing, sun);
 	if (brightness == 1.0) { // no glass and no lamps in a wreck
 		light += 3.0 * mirrored_by(place, facing, sun, 0.12); // two panes have four sides, and it's about one
 	}
 	vec3 window = shown(through_air(light, place));
-	if (self.lit > 0.0 && brightness == 1.0) {
-		window = mix(window, shining_through_air(self.lamp, place), self.lit);
+	float lit = brightness == 1.0 ? self.lit : 0.0;
+	if (lit > 0.0) {
+		window = mix(window, shining_through_air(self.lamp, place), lit);
 	}
-	return mix(wall, window, self.opening);
+	return vec4(mix(wall, window, self.opening), 1.0 - WINDOW_GLOW * lit * self.opening);
 }

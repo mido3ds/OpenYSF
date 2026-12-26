@@ -109,6 +109,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 		.ground_y = ground_y,
 		.water_y = water_y,
 		.is_land = kind == CanvasMeshKind::HILL,
+		.is_flame = mesh.animation_type == AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT,
 	});
 	if (mesh.facade.len > 0 && world.settings.rendering.detail > 0) {
 		list.back().buf = mesh.facade.handle;
@@ -125,6 +126,7 @@ void canvas_add_mesh(World& world, const Mesh& mesh, const glm::mat4& around_cam
 			.distance = (world.mats.projection_rotation * around_camera * glm::vec4{face.center, 1}).w,
 			.is_inside = kind == CanvasMeshKind::COCKPIT,
 			.water_y = water_y,
+			.is_flame = mesh.animation_type == AnimationClass::AIRCRAFT_AFTERBURNER_REHEAT,
 		});
 	}
 
@@ -754,6 +756,10 @@ static void _shadows_draw(World& world) {
 	gpu_pass_end();
 }
 
+static bool _has_glow(const World& world) {
+	return world.settings.rendering.detail > 0;
+}
+
 // what a view needs before anything of it is drawn, outside of a pass
 static void _view_begin(World& world, bool is_first) {
 	auto& canvas = world.canvas;
@@ -787,13 +793,14 @@ static void _view_begin(World& world, bool is_first) {
 	}
 }
 
-// is_last: nothing else is drawn to it after this pass
-static void _target_pass_begin(World& world, bool is_first, bool is_last) {
+// is_last: nothing else is drawn to it after this pass, or only what is above the glow
+static void _target_pass_begin(World& world, bool is_first, bool is_last, bool glows_after) {
 	const auto& self = world.canvas.target;
 	const bool has_samples = self.samples > 1;
 	gpu_pass_begin({
 		.color = has_samples ? self.color.handle : self.picture.handle,
 		.resolve = has_samples && is_last ? self.picture.handle : nullptr,
+		.keeps_samples = glows_after,
 		.depth = self.depth.handle,
 		.samples = self.samples,
 		.clears_color = is_first,
@@ -828,6 +835,7 @@ namespace sys {
 		sky_tables_free(self.sky);
 		land_pictures_free(self.land.map);
 		cloud_pictures_free(self.clouds);
+		glow_pictures_free(self.glow);
 		for (auto* texture : {&self.white_texture, &self.shadows.texture, &self.land.colors, &self.land.bumps, &self.nature.leaves, &self.text.texture, &self.sprites.texture}) {
 			gpu_texture_free(*texture);
 		}
@@ -847,7 +855,7 @@ namespace sys {
 		if (!is_empty) {
 			_view_begin(world, true);
 		}
-		_target_pass_begin(world, true, is_empty || !sub_window_is_shown(world));
+		_target_pass_begin(world, true, is_empty || !sub_window_is_shown(world), !is_empty && _has_glow(world));
 	}
 
 	static void _lines_draw(const mu::Vec<LineVertex>& vertices, bool on_top) {
@@ -870,7 +878,7 @@ namespace sys {
 		self.view_size = size;
 		gpu_pass_end();
 		_view_begin(world, false);
-		_target_pass_begin(world, false, true); // forgets the depth of the big picture
+		_target_pass_begin(world, false, true, _has_glow(world)); // forgets the depth of the big picture
 
 		gpu_viewport_set(corner - BORDER, size + BORDER);
 		mu::Vec<LineVertex> border(mu::memory::tmp());
@@ -889,6 +897,20 @@ namespace sys {
 		self.view_corner = {0, 0};
 		self.view_size = self.size;
 		gpu_viewport_set({0, 0}, self.size);
+	}
+
+	void canvas_render_glow(World& world) {
+		DEF_SYSTEM
+
+		if (!_has_glow(world)) {
+			return;
+		}
+		constexpr float STRENGTH_DAY = 0.5f, STRENGTH_NIGHT = 1; // the eye gets used to light
+		const float night = glm::smoothstep(-0.06f, 0.06f, world.canvas.atmosphere.sun_dir.y); // as in facade.glsl
+		gpu_pass_end();
+		glow_pictures_draw(world.canvas.glow, world.canvas.target.picture, world.canvas.target.size, glm::mix(STRENGTH_DAY, STRENGTH_NIGHT, night));
+		_target_pass_begin(world, false, true, false);
+		glow_over(world.canvas.glow);
 	}
 
 	// Nothing but windows of ImGui comes after it, they are drawn to target.picture
@@ -978,13 +1000,22 @@ namespace sys {
 			.strength_min = environment_is_night(world.environment) ? LIGHT_MIN_STRENGTH_NIGHT : LIGHT_MIN_STRENGTH_DAY,
 		});
 
-		for (const auto& lights : self.list_lights) {
-			_placement_set(lights.model);
-			gpu_draw_instances({ lights.buf, 0 }, 6, lights.buf_len);
-		}
-		if (!self.list.empty()) {
-			_placement_set(glm::mat4(1));
-			gpu_draw_instances(gpu_stream(self.list.data(), self.list.size() * sizeof(self.list[0])), 6, self.list.size());
+		const auto on_gpu = self.list.empty() ? GpuSlice {} : gpu_stream(self.list.data(), self.list.size() * sizeof(self.list[0]));
+		for (const auto blend : {GpuBlend::ALPHA, GpuBlend::GLOW}) {
+			if (blend == GpuBlend::GLOW) {
+				if (!_has_glow(world)) {
+					break;
+				}
+				gpu_pipeline_use({ .vertex = &shaders::LIGHTS_VERT, .fragment = &shaders::LIGHTS_FRAG, .blend = blend, .depth = GpuDepth::TEST });
+			}
+			for (const auto& lights : self.list_lights) {
+				_placement_set(lights.model);
+				gpu_draw_instances({ lights.buf, 0 }, 6, lights.buf_len);
+			}
+			if (!self.list.empty()) {
+				_placement_set(glm::mat4(1));
+				gpu_draw_instances(on_gpu, 6, self.list.size());
+			}
 		}
 	}
 
@@ -1035,6 +1066,7 @@ namespace sys {
 			.ground_y = mesh.ground_y,
 			.water_y = mesh.water_y,
 			.down_x = down.x, .down_y = down.y, .down_z = down.z,
+			.is_flame = float(mesh.is_flame),
 		});
 	}
 
@@ -1168,6 +1200,25 @@ namespace sys {
 		gpu_draw(vertices, first, count);
 	}
 
+	// Again, but only how much they shine.
+	// shortcut: smoke in front of fire doesn't hide its glow, sort them again when one sees that
+	static void _transparent_glow_draw(World& world, const GpuSlice& sprites, size_t sprites_count) {
+		if (sprites_count > 0) {
+			gpu_pipeline_use({ .vertex = &shaders::SPRITES_VERT, .fragment = &shaders::SPRITES_GLOW_FRAG, .blend = GpuBlend::GLOW, .depth = GpuDepth::TEST });
+			_textures_use(world, world.canvas.sprites.texture);
+			gpu_draw(sprites, 0, sprites_count);
+		}
+		for (const auto& face : world.canvas.meshes.list_transparent) {
+			if (face.is_flame) {
+				gpu_pipeline_use({ .vertex = &shaders::MESHES_VERT, .fragment = &shaders::MESHES_FRAG, .blend = GpuBlend::GLOW, .depth = GpuDepth::TEST });
+				_textures_use(world);
+				_placement_set(face.model);
+				_mesh_look_set({ .model = face.model, .water_y = face.water_y });
+				gpu_draw(face.buf, face.first, face.buf_len);
+			}
+		}
+	}
+
 	// after all that isn't transparent, it doesn't hide what comes later
 	void canvas_render_transparent(World& world) {
 		DEF_SYSTEM
@@ -1225,6 +1276,9 @@ namespace sys {
 				_sprites_draw(world, on_gpu, num_vertices, count * 6);
 				num_vertices += count * 6;
 			}
+		}
+		if (_has_glow(world)) {
+			_transparent_glow_draw(world, on_gpu, num_vertices);
 		}
 	}
 

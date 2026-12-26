@@ -23,14 +23,15 @@ float stars(vec3 dir, float texel) {
 	return (1.0 - smoothstep(0.2, 1.2, length(dir - star) / max(texel, 0.0004))) * (0.08 + 0.92 * pow((chance - 0.985) / 0.015, 6.0));
 }
 
-// the sun or the moon itself, and what the eye sees around it
-vec3 disc(vec3 dir) {
+// the sun or the moon itself, and what the eye sees around it. shines: see glow.h
+vec3 disc(vec3 dir, out float shines) {
 	float is_sun = float(dot(frame.sun_dir, frame.light_dir) > 0.999);
 	vec3 way = dir - frame.light_dir;
 	float d = length(way) / mix(0.011, 0.0055, is_sun); // radius, bigger than they are, like in the eye of a pilot
 	float edge = fwidth(d);
 	float shape = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, d);
 	vec3 sun = frame.sunlight * (shape * 30.0 + 0.5 * exp(-d * 0.5) + 0.06 * exp(-d * 0.06));
+	shines = is_sun * min(shape + 0.6 * exp(-d * 0.25), 1.0) * step(0.0001, dot(frame.sunlight, vec3(1.0)));
 	vec3 moon = vec3(0.9, 0.95, 1.0) * shape * (0.55 + 0.45 * smoothstep(-0.6, 0.6, sin(way.x * 350.0) * sin(way.y * 250.0 + 1.0)))
 		* step(0.0001, dot(frame.sunlight, vec3(1.0)));
 	return mix(moon, sun, is_sun);
@@ -38,7 +39,8 @@ vec3 disc(vec3 dir) {
 
 void main() {
 	vec3 dir = normalize(ray);
-	vec3 sky = sky_light(dir) + frame.stars * stars(dir, length(fwidth(dir))) * smoothstep(0.0, 0.3, -dir.y) + disc(dir);
+	float shines;
+	vec3 sun = disc(dir, shines), sky = sky_light(dir) + frame.stars * stars(dir, length(fwidth(dir))) * smoothstep(0.0, 0.3, -dir.y) + sun;
 
 	// the ground is at y=0, and +y is down
 	float t = dir.y == 0.0 ? 0.0 : -frame.camera_pos.y / dir.y;
@@ -57,6 +59,6 @@ void main() {
 		out_color = vec4(shown(through_air(light, dir * min(t, 1e9))), 1.0); // not place, which stops at 1000 km and would be too low
 	} else {
 		vec4 clouds = clouds_all();
-		out_color = vec4(shown(sky * (1.0 - clouds.a) + clouds.rgb), 1.0);
+		out_color = vec4(shown(sky * (1.0 - clouds.a) + clouds.rgb), 1.0 - shines * (1.0 - clouds.a));
 	}
 }

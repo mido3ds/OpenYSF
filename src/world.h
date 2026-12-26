@@ -545,6 +545,7 @@ namespace sys {
 	void canvas_lists_clear(World& world); // forget what was added
 	void canvas_sub_window_begin(World& world, glm::ivec2 size);
 	void canvas_sub_window_end(World& world);
+	void canvas_render_glow(World& world); // after both views, and before all that has to stay sharp
 	void canvas_resolve(World& world);
 	void canvas_render_ground(World& world);
 	void canvas_render_gnd_pictures(World& world);

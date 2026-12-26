@@ -212,6 +212,7 @@ void render_frame(World& world) {
 		if (sub_window_is_shown(world)) {
 			_sub_window_draw(world); // empties the lists of the canvas
 		}
+		sys::canvas_render_glow(world);
 
 		// above the sub window too, it is where the HUD has gauges
 		if (!shell_shows_demo(world)) {

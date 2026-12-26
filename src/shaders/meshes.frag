@@ -59,7 +59,7 @@ void main() {
 	float seen = seen_through_water(); // all water is in the picture already, and has no depth
 
 	if (dot(normal, normal) == 0.0) {
-		out_color = vec4(shining_through_air(c.rgb * look.brightness, place), c.a * seen);
+		out_color = vec4(shining_through_air(c.rgb * look.brightness, place), c.a * seen * (1.0 - look.is_flame)); // see glow.h
 		return;
 	}
 	// everything is drawn from both sides
@@ -95,6 +95,6 @@ void main() {
 	}
 	out_color = vec4(shown(through_air(light, place)), c.a * seen);
 	if (facade.opening > 0.0) {
-		out_color.rgb = facade_over(facade, out_color.rgb, place, facing, sun, look.brightness);
+		out_color = facade_over(facade, out_color.rgb, place, facing, sun, look.brightness);
 	}
 }

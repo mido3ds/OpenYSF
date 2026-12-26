@@ -65,6 +65,8 @@ struct MeshLook {
 	float ground_y;  // around the camera, what stands there is dirty near it. Far below without a ground
 	float water_y;   // around the camera, surface of the water that it's in. Far below without one
 	float down_x, down_y, down_z; // of a cockpit, unit
+	float is_flame; // all of it shines, see glow.h
+	float _unused0, _unused1, _unused2;
 };
 
 struct PictureColors {
@@ -175,3 +177,13 @@ struct SkyTables {
 const float FACADE_CELL = 3.0f, FACADE_STOREY = 3.2f; // metres, how wide and how high a cell is
 const float FACADE_ROWS = 256.0f; // uv.y is the kind times that, and the storey, of which the lowest one is 1
 const int FACADE_WINDOWS = 1, FACADE_OFFICES = 2, FACADE_GLASS = 3, FACADE_HALL = 4, FACADE_ENTRANCE = 5, FACADE_GATE = 6;
+
+const int GLOW_LEVELS = 4; // smaller versions of what shines, each half as big
+const float WINDOW_GLOW = 0.12f; // of a lamp, windows are big and many
+
+// see glow.h
+struct GlowLook {
+	vec2 picture_size; // pixels
+	float strength;
+	float _unused0;
+};

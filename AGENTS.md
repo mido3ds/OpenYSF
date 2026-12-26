@@ -109,6 +109,7 @@ is copied from an original file. The simulation doesn't depend on them. The rule
 | `src/nature.{h,cpp}`, `src/shaders/nature.h` | Where trees, fields and villages are, who touches them, and clearings, for the simulation and the picture |
 | `src/nature_render.cpp`, `src/shaders/trees*`, `houses*`, `leaves_texture.frag` | Their shapes, and which of them are drawn |
 | `src/facade.{h,cpp}`, `src/shaders/facade.glsl` | Windows, doors and gates on the walls of buildings, only for the picture |
+| `src/glow.{h,cpp}`, `src/shaders/glow_*`, `sprites_glow.frag` | Light around what shines |
 | `src/sky.{h,cpp}` | Where the sun is, light of the sky (`sky_light`), and the tables that shaders take it from |
 | `src/sprites.cpp` | Pictures of smoke and fire (`SPRITE_*`), of `misc/particle_tile.png` or made up |
 | `src/model.{h,cpp}` | `.dnm` and `.srf` |
@@ -444,6 +445,8 @@ printf 'spawn F-15C_EAGLE\nstep 60\nstate\nscreenshot a.png\n' | open-ysf --head
   by the color, see `meshes_find_glass()`. `mirrored_by()` of `world.glsl` is what anything smooth adds to its own color. A wreck mirrors nothing.
 - **Windows**: `facade_is_building()` decides by the shape and the `.dat` which ground objects get some, never by the name. `Mesh::facade` is what `canvas_add_mesh()` draws in place of `Mesh::gpu_buf` unless
   Detail is Low: the same faces, and rectangles whose `MeshVertex::uv` counts cells (`FACADE_*` in `uniforms.h`). All other models leave `uv` at 0. The coarse model of a building has no windows and is drawn only at Low.
+- **Glow**: the alpha of the picture is 1 minus how much a pixel shines, so a shader that draws something solid writes 1. What shines writes less (`Facade`, `houses.frag`, the sun, `MeshLook::is_flame`), or is
+  drawn a second time by `GpuBlend::GLOW` if it's transparent. `canvas_render_glow()` comes after both views, whatever must stay sharp is drawn after that.
 - **Water** is level for the simulation. Waves are only in the light, move with `World::sim.time`, and are lower in lakes than in the sea. All water mirrors sky, sun and
   moon, whatever `GNDSPECULAR` and `SPEC` of the file say. It has no depth, and is drawn only where nothing else is, so what is below its surface shows as if it lay on
   it. Only a wreck is as faint there as `seen_through_water()` of `meshes.frag` says: `canvas_add_mesh()` gets its `water_y`, and draws it after the water.
@@ -931,6 +934,7 @@ canvas_rendering_begin
   → canvas_render_zlpoints       lights: ZL of models, PST of fields
   → canvas_render_transparent    transparent faces and sprites (smoke, fire), the farthest first
   → canvas_render_axes, _lines, _text       debug gizmos, force vectors and their labels
+  → canvas_render_glow           light around what shines, in a pass of its own between two of the picture. Not at Detail Low
   → canvas_render_hud_geoms, _hud_text      HUD, [0,1] coordinates
 canvas_resolve                end of the pass, target.picture has one color for each pixel now
   → imgui_rendering_begin/end    debug UI

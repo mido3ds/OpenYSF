@@ -456,19 +456,19 @@ static SDL_GPUGraphicsPipeline* _pipeline_new(const GpuPipeline& info) {
 		}
 	}
 
-	const auto from = info.blend == GpuBlend::PREMULTIPLIED ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+	const bool is_glow = info.blend == GpuBlend::GLOW;
 	SDL_GPUColorTargetDescription colors[2] {{
 		.format = g.pass_info.color_format,
 		.blend_state = {
-			.src_color_blendfactor = from,
+			.src_color_blendfactor = info.blend == GpuBlend::PREMULTIPLIED ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_SRC_ALPHA,
 			.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
 			.color_blend_op = SDL_GPU_BLENDOP_ADD,
-			.src_alpha_blendfactor = from,
+			.src_alpha_blendfactor = is_glow ? SDL_GPU_BLENDFACTOR_ZERO : SDL_GPU_BLENDFACTOR_ONE,
 			.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
 			.alpha_blend_op = SDL_GPU_BLENDOP_ADD,
-			.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B,
+			.color_write_mask = SDL_GPUColorComponentFlags(is_glow ? SDL_GPU_COLORCOMPONENT_A : SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B),
 			.enable_blend = info.blend != GpuBlend::NONE && info.blend != GpuBlend::COVERAGE,
-			.enable_color_write_mask = info.blend == GpuBlend::COVERAGE,
+			.enable_color_write_mask = info.blend == GpuBlend::COVERAGE || is_glow,
 		},
 	}};
 	colors[1] = colors[0];
@@ -639,7 +639,7 @@ void gpu_pass_begin(const GpuPass& info) {
 		.layer_or_depth_plane = (uint32_t) info.color_layer,
 		.clear_color = {info.clear_color.r, info.clear_color.g, info.clear_color.b, info.clear_color.a},
 		.load_op = info.clears_color ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
-		.store_op = info.resolve ? SDL_GPU_STOREOP_RESOLVE : SDL_GPU_STOREOP_STORE,
+		.store_op = !info.resolve ? SDL_GPU_STOREOP_STORE : info.keeps_samples ? SDL_GPU_STOREOP_RESOLVE_AND_STORE : SDL_GPU_STOREOP_RESOLVE,
 		.resolve_texture = info.resolve,
 	}};
 	colors[1] = colors[0];

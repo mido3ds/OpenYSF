@@ -121,6 +121,16 @@ a window, a door or a part of a gate in each. That is off at Detail Low.
 - How much of a pixel is glass is calculated and not sampled, so nothing flickers from far away. Glass, wall and lamps are mixed as the eye sees them, as the
   samples of an edge are, so a building doesn't get brighter where its windows are too small to see.
 
+## Glow
+
+The eye sees light around the sun, fire, flames of afterburners, lamps, and a little around windows that are lit by night. That is off at Detail Low, and takes
+half a millisecond at 1920x1080 at the others.
+
+- What shines says so in the alpha channel of the picture, which nobody else needs. A threshold would take white clouds, snow and walls in the sun for lamps,
+  because the colors of the picture are those for the eye already.
+- `src/glow.cpp` makes a smaller picture of only that, spreads it, and adds it before the HUD is drawn, which stays sharp.
+- By day it's half as strong as by night. How strong and how wide it is, is guessed.
+
 ## Steps
 
 1. SDL 3 and SDL_GPU, with the same picture as before
